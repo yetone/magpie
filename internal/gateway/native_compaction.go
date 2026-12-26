@@ -154,9 +154,9 @@ func (s *Server) nativeCompactionFor(asked string) bool {
 // a plan weighs the keys, and a provider routed in turn would move its
 // turn along for a request that never went (every Codex turn is decided).
 func (s *Server) plannedCarrier(p provider.Provider, model string) bool {
-	cs, aside, _, barred := perKeyBarred(p, model, provider.Responses)
+	cs, aside, _, barred := perKeyBarred(&p, model, provider.Responses)
 	for _, l := range [][]candidate{cs, aside, creditsHeld(barred), capHeldOnly(barred)} {
-		if slices.ContainsFunc(l, func(c candidate) bool { return s.carriesCompaction(c.p, c.model) }) {
+		if someOf(l, func(c *candidate) bool { return s.carriesCompaction(c.p, c.model) }) {
 			return true
 		}
 	}
@@ -327,7 +327,7 @@ func checkpointOfSealed(encs []string) (checkpointWriter, bool) {
 }
 
 // wroteCheckpoint remembers that c sealed the compaction enc.
-func wroteCheckpoint(enc string, c candidate) {
+func wroteCheckpoint(enc string, c *candidate) {
 	now := time.Now()
 	checkpoints.Lock()
 	checkpointFor(enc) // the file's, read in first so the write keeps them
@@ -399,15 +399,15 @@ func saveCheckpoints() {
 // tried and unlisted, skipped.
 func checkpointReaders(cands []candidate, pl planned, cp checkpointWriter) (_ []candidate, _ planned, left bool) {
 	// behind a remote magpie, the provider there that sealed it too
-	writes := func(c candidate) bool { return c.sameVendor(cp.Who, cp.Model) }
+	writes := func(c *candidate) bool { return c.sameVendor(cp.Who, cp.Model) }
 	now := time.Now()
-	reads := func(c candidate) bool { return writes(c) || poolReader(c, cp, now) }
+	reads := func(c *candidate) bool { return writes(c) || poolReader(c, cp, now) }
 	kept, pl, ok := keepCandidates(cands, pl, reads)
 	kept, pl.order = writerFirst(kept, pl.order, writes, now)
 	var found []candidate
 	var ws []Weighed
 	for i, c := range pl.unlisted {
-		if !writes(c) {
+		if !writes(&c) {
 			continue
 		}
 		found = append(found, c)
@@ -439,7 +439,7 @@ func checkpointReaders(cands []candidate, pl planned, cp checkpointWriter) (_ []
 // backend (chestnutLeeeee, b1ghawk119), where every other vendor, and a
 // key, reads only its own (#1099); never one behind a remote magpie,
 // whose upstream there is its own.
-func poolReader(c candidate, cp checkpointWriter, now time.Time) bool {
+func poolReader(c *candidate, cp checkpointWriter, now time.Time) bool {
 	a := c.p.Account
 	if a == nil || a.Agent != "codex" || c.p.ID != cp.Provider || c.p.IsRemoteMagpie() || !pooled(cp) {
 		return false
@@ -452,18 +452,15 @@ func poolReader(c candidate, cp checkpointWriter, now time.Time) bool {
 // accounts that may read it when it can serve: not resting, nor spending
 // its credits last, nor known to lack the model. Else it stays where
 // restLast put it, behind those ready, for them to be asked first.
-func writerFirst(cands []candidate, order []Weighed, writes func(candidate) bool, now time.Time) ([]candidate, []Weighed) {
-	at := slices.IndexFunc(cands, writes)
+func writerFirst(cands []candidate, order []Weighed, writes func(*candidate) bool, now time.Time) ([]candidate, []Weighed) {
+	at := indexOf(cands, writes)
 	if at <= 0 || at >= len(order) {
 		return cands, order
 	}
-	c := cands[at]
-	if _, resting := restingOf(c); resting || c.creditsLast(now) || lacksModel(c, now) {
+	if c := &cands[at]; c.rests() || c.creditsLast(now) || lacksModel(c, now) {
 		return cands, order
 	}
-	cands = slices.Concat([]candidate{c}, cands[:at], cands[at+1:])
-	order = slices.Concat([]Weighed{order[at]}, order[:at], order[at+1:])
-	return cands, order
+	return firstTo(cands, at), firstTo(order, at)
 }
 
 // poolRefused remembers, per pair, the ChatGPT account that refused as
@@ -534,14 +531,14 @@ func checkpointHeld(cp *checkpointWriter, held []Weighed, pl planned) []Weighed 
 // compactionCarriers keeps of cands those that can be asked Codex's own
 // compaction.
 func (s *Server) compactionCarriers(cands []candidate, pl planned) (_ []candidate, _ planned, left bool) {
-	return keepCandidates(cands, pl, func(c candidate) bool { return s.carriesCompaction(c.p, c.model) })
+	return keepCandidates(cands, pl, func(c *candidate) bool { return s.carriesCompaction(c.p, c.model) })
 }
 
-func keepCandidates(cands []candidate, pl planned, keep func(candidate) bool) ([]candidate, planned, bool) {
+func keepCandidates(cands []candidate, pl planned, keep func(*candidate) bool) ([]candidate, planned, bool) {
 	var kept []candidate
 	var order []Weighed
 	for i, c := range cands {
-		if keep(c) {
+		if keep(&c) {
 			kept = append(kept, c)
 			if i < len(pl.order) {
 				order = append(order, pl.order[i])
@@ -549,8 +546,8 @@ func keepCandidates(cands []candidate, pl planned, keep func(candidate) bool) ([
 		}
 	}
 	cands, pl.order = kept, order
-	pl.held = slices.DeleteFunc(slices.Clone(pl.held), func(c candidate) bool { return !keep(c) })
-	pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), func(c candidate) bool { return !keep(c) })
+	pl.held = lessThose(pl.held, func(c *candidate) bool { return !keep(c) })
+	pl.capped = lessThose(pl.capped, func(c *candidate) bool { return !keep(c) })
 	return cands, pl, len(cands) > 0 || len(pl.held) > 0 || len(pl.capped) > 0
 }
 
@@ -630,7 +627,7 @@ func checkpointGone(model, what string, cp checkpointWriter) (why, fix string) {
 	if served == "" {
 		served = model
 	}
-	if _, off := provider.ModelDisabled(*p, served); off {
+	if _, off := provider.ModelDisabled(p, served); off {
 		return fmt.Sprintf("%s/%s is disabled", p.ID, served), fmt.Sprintf("enable %s/%s again", p.ID, served)
 	}
 	if _, kid, isKey := strings.Cut(cp.Who, "#"); isKey {

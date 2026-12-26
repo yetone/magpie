@@ -32,7 +32,7 @@ func TestChatGPTOutOfCreditsRestsLong(t *testing.T) {
 	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	// nothing read: five hours, not thirty minutes
-	r := s.restAfter(acct, http.StatusPaymentRequired, http.Header{}, nil)
+	r := s.restAfter(&acct, http.StatusPaymentRequired, http.Header{}, nil)
 	if r.Why != failCredit || !near(time.Until(r.Until), chatgptCreditRest) {
 		t.Fatalf("unread: rests %v (%s, by %s), want %v", time.Until(r.Until).Round(time.Second), r.Why, r.By, chatgptCreditRest)
 	}
@@ -49,7 +49,7 @@ func TestChatGPTOutOfCreditsRestsLong(t *testing.T) {
 		{Used: 100, Resets: back, Span: 5 * time.Hour},
 		{Used: 40, Resets: time.Now().Add(4 * 24 * time.Hour), Span: 7 * 24 * time.Hour},
 	}
-	r = s.restAfter(acct, http.StatusPaymentRequired, http.Header{}, nil)
+	r = s.restAfter(&acct, http.StatusPaymentRequired, http.Header{}, nil)
 	if r.By != "window" || !near(time.Until(r.Until), 3*time.Hour) {
 		t.Fatalf("window full: rests %v by %s, want 3h by window", time.Until(r.Until).Round(time.Second), r.By)
 	}
@@ -64,11 +64,11 @@ func TestChatGPTOutOfCreditsRestsLong(t *testing.T) {
 
 	// a key out of credit, any other vendor's account: as before
 	key := candidate{p: provider.Provider{ID: "relay", Key: "k"}, model: "m", rest: "relay"}
-	if r := s.restAfter(key, http.StatusPaymentRequired, http.Header{}, nil); r.By != "credit" || !near(time.Until(r.Until), creditRest) {
+	if r := s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, nil); r.By != "credit" || !near(time.Until(r.Until), creditRest) {
 		t.Fatalf("key: rests %v by %s, want %v", time.Until(r.Until).Round(time.Second), r.By, creditRest)
 	}
 	other := candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "me@example.com"}}, model: "claude-x", rest: "claude@me@example.com"}
-	if r := s.restAfter(other, http.StatusPaymentRequired, http.Header{}, nil); r.By != "credit" || !near(time.Until(r.Until), creditRest) {
+	if r := s.restAfter(&other, http.StatusPaymentRequired, http.Header{}, nil); r.By != "credit" || !near(time.Until(r.Until), creditRest) {
 		t.Fatalf("claude account: rests %v by %s, want %v", time.Until(r.Until).Round(time.Second), r.By, creditRest)
 	}
 	renewed("claude", "me@example.com")

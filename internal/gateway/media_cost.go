@@ -19,7 +19,7 @@ import (
 // then its tokens are priced as before, and a call that counted none is
 // told unpriced in Usage rather than costed at 0.
 func mediaCost(p provider.Provider, model string, at time.Time, use catalog.MediaUse) *float64 {
-	c, ok := p.MediaCost(settings.Load(), model, at, use)
+	c, ok := p.MediaCost(settings.Ref(), model, at, use)
 	if !ok {
 		return nil
 	}

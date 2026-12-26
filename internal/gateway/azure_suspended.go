@@ -52,7 +52,7 @@ var lastServedFor = provider.LastServed
 // azureSuspended says c's 401 is a suspended subscription's: c is an Azure
 // key (no account), the reply is a 401, and the key answered a request
 // before, or is resting suspended already.
-func azureSuspended(c candidate, status int) bool {
+func azureSuspended(c *candidate, status int) bool {
 	if status != http.StatusUnauthorized || c.p.Account != nil || !c.p.IsAzure() {
 		return false
 	}
@@ -78,7 +78,7 @@ func azureSuspended(c candidate, status int) bool {
 // last answered (provider.NoteServed), and the end of a suspended rest it
 // had. A rest of any other kind a chat gave it stays: a side endpoint
 // answering says nothing of the key's rate or quota for chat.
-func servedSideKey(c candidate) {
+func servedSideKey(c *candidate) {
 	if c.p.Account != nil || c.p.Key == "" {
 		return
 	}
@@ -95,7 +95,7 @@ func servedSideKey(c candidate) {
 // restSuspendedSide rests c, an Azure key that answered before, when a
 // non-chat request on it is refused 401: suspended, as a chat's refusal
 // rests it (restAfter), asked in the background till it answers again.
-func (s *Server) restSuspendedSide(c candidate, code int, msg string) {
+func (s *Server) restSuspendedSide(c *candidate, code int, msg string) {
 	if c.off || !azureSuspended(c, code) {
 		return
 	}

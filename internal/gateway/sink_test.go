@@ -75,7 +75,7 @@ func TestRateLimitedSinksToTheBack(t *testing.T) {
 	}
 	rate := []byte(`{"error":{"message":"Too many requests","type":"rate_limit_error"}}`)
 	limit := func(i int) {
-		if r := s.restAfter(cs[i], 429, http.Header{}, rate); r.Why != failRate {
+		if r := s.restAfter(&cs[i], 429, http.Header{}, rate); r.Why != failRate {
 			t.Fatalf("%s: %s", cs[i].p.Account.User, r.Why)
 		}
 		rested(cs[i].restKey())
@@ -119,18 +119,18 @@ func TestRateLimitedSinksToTheBack(t *testing.T) {
 	// out of quota, or rate limited with its allowance used up, it doesn't
 	// sink: it rests until the quota comes back, and keeps its place
 	forgetSinks(t)
-	s.restAfter(cs[0], 429, http.Header{}, []byte(`{"error":{"message":"You have hit your usage limit"}}`))
+	s.restAfter(&cs[0], 429, http.Header{}, []byte(`{"error":{"message":"You have hit your usage limit"}}`))
 	rested(cs[0].restKey())
 	want(p, "a@x.com", "b@x.com", "c@x.com")
 	used["a@x.com"] = 100
-	s.restAfter(cs[0], 429, http.Header{}, rate)
+	s.restAfter(&cs[0], 429, http.Header{}, rate)
 	used["a@x.com"] = 10
 	rested(cs[0].restKey())
 	want(p, "a@x.com", "b@x.com", "c@x.com")
 
 	// a sunk one resting is still behind every one ready
 	limit(0)
-	s.restAfter(cs[1], 429, http.Header{}, rate) // b rests on
+	s.restAfter(&cs[1], 429, http.Header{}, rate) // b rests on
 	want(p, "c@x.com", "a@x.com", "b@x.com")
 }
 
@@ -153,7 +153,7 @@ func TestGroupRateLimitedSinks(t *testing.T) {
 	}
 	rate := []byte(`{"error":{"message":"Too many requests"}}`)
 	cs, _ := s.planGroup(provider.Group{ID: "g", Routing: provider.Ordered}, ms, provider.Chat)
-	rested(s.restAfter(cs[0], 429, http.Header{}, rate).Key) // limited, and its rest over
+	rested(s.restAfter(&cs[0], 429, http.Header{}, rate).Key) // limited, and its rest over
 	for _, routing := range []string{provider.Ordered, ""} {
 		g := provider.Group{ID: "g", Routing: routing, Sink: true}
 		out, pl := s.planGroup(g, ms, provider.Chat)
@@ -209,8 +209,8 @@ func TestNestedGroupSinksItsOwnOrder(t *testing.T) {
 		if cs[0].p.ID != "a" {
 			t.Fatalf("first: %v", ids(cs))
 		}
-		r := s.restAfter(cs[0], 429, http.Header{}, rate) // rate limited with quota left: it sank
-		rested(r.Key)                                     // and its minute is up
+		r := s.restAfter(&cs[0], 429, http.Header{}, rate) // rate limited with quota left: it sank
+		rested(r.Key)                                      // and its minute is up
 	}
 	for _, routing := range []string{provider.Ordered, "", provider.Weighted} {
 		t.Run("outer "+cmp.Or(routing, "smart"), func(t *testing.T) {

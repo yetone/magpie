@@ -69,7 +69,7 @@ func TestAntigravityPoolRoutesDiscoveredModels(t *testing.T) {
 			t.Errorf("%s: eligible=%d, aside=%d, not listed=%d; expected only %s", model, len(on), len(aside), len(left), user)
 		}
 		if model == "claude-opus-5-5" && len(on) == 1 {
-			if !takesEffort(on[0], "high") || takesEffort(on[0], "xhigh") {
+			if !takesEffort(&on[0], "high") || takesEffort(&on[0], "xhigh") {
 				t.Error("routing did not use the account's own reasoning levels")
 			}
 		}
@@ -86,7 +86,7 @@ func TestAntigravityPoolRoutesDiscoveredModels(t *testing.T) {
 	if len(on) != 1 || on[0].p.Account.User != "new@example.com" || len(left) != 1 {
 		t.Fatalf("my-opus: eligible=%d, not listed=%d; expected only new@example.com", len(on), len(left))
 	}
-	if !takesEffort(on[0], "high") || takesEffort(on[0], "xhigh") {
+	if !takesEffort(&on[0], "high") || takesEffort(&on[0], "xhigh") {
 		t.Error("my-opus: routing did not use the account's own reasoning levels")
 	}
 }

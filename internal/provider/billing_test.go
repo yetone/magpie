@@ -166,7 +166,7 @@ func TestBillingKindOfPluginWallet(t *testing.T) {
 // Volcengine at its Coding Plan with a pay-as-you-go key beside (yckonnnn
 // on X) is both; with only another plan's key, a plan still.
 func TestBillingKindMixedKeys(t *testing.T) {
-	if got := volcMixed().BillingKind(); got != BillingMixed {
+	if got := ptrTo(volcMixed()).BillingKind(); got != BillingMixed {
 		t.Fatalf("coding plan + pay-as-you-go key: %q, want mixed", got)
 	}
 	p := volcMixed()

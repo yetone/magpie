@@ -133,7 +133,7 @@ func doctorConfig(on []provider.Provider, entries []provider.Entry) Finding {
 		agents = DoctorAgentModels()
 	}
 	b, err := json.Marshal(map[string]any{"providers": ps, "groups": gs, "models": models, "agents": agents,
-		"gateway": map[string]any{"addr": Addr(), "lan": settings.Shared().LAN}})
+		"gateway": map[string]any{"addr": Addr(), "lan": settings.Ref().LAN}})
 	if err != nil {
 		return Finding{Check: "config", State: DoctorUnknown, Why: err.Error()}
 	}

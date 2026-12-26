@@ -255,7 +255,7 @@ func groupRatesKey() string {
 
 // KeyGroupRate is the group rate read from the relay for the key keyID,
 // and whether one is known, for a page to show; any provider's.
-func (p Provider) KeyGroupRate(keyID string) (float64, bool) {
+func (p *Provider) KeyGroupRate(keyID string) (float64, bool) {
 	return readKeyRate(p.ID, keyID)
 }
 

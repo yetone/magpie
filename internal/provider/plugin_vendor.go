@@ -45,7 +45,7 @@ var vendorPresets = sync.OnceValue(func() map[string]string {
 // PluginAPI is the base URL the plugin's provider says p's requests go to
 // (its `api`): https://api.mistral.ai/v1 behind a Mistral Vibe plugin. ""
 // for a provider that isn't a plugin's.
-func (p Provider) PluginAPI() string {
+func (p *Provider) PluginAPI() string {
 	if !p.IsPlugin() {
 		return ""
 	}
@@ -56,7 +56,7 @@ func (p Provider) PluginAPI() string {
 // provider says its requests go to; "" for any other provider, a moved
 // subscription (whose Host is the built-in's already), and a plugin whose
 // base is on no preset's host or on this computer or network.
-func (p Provider) pluginVendor() (preset, host string) {
+func (p *Provider) pluginVendor() (preset, host string) {
 	if !p.IsPlugin() || p.Account.moved {
 		return "", ""
 	}
@@ -88,7 +88,7 @@ func onThisNetwork(h string) bool {
 // preset for, that vendor's API host (api.mistral.ai), where Host() is
 // the plugin's id. The gateway's checks of whose API a request goes to
 // read this; Host() stays where calls are kept and shown.
-func (p Provider) VendorHost() string {
+func (p *Provider) VendorHost() string {
 	if _, h := p.pluginVendor(); h != "" {
 		return h
 	}
@@ -98,7 +98,7 @@ func (p Provider) VendorHost() string {
 // VendorPreset is the preset of the vendor p's requests are shaped for:
 // p.Preset, and for a plugin's provider in front of a vendor magpie has a
 // preset for, that preset (mistral).
-func (p Provider) VendorPreset() string {
+func (p *Provider) VendorPreset() string {
 	if p.Preset != "" {
 		return p.Preset
 	}
@@ -109,7 +109,7 @@ func (p Provider) VendorPreset() string {
 // DashScope reports whether p is Alibaba Cloud's Model Studio (DashScope,
 // Bailian, Qwen Cloud): Qwen's presets, or one of its hosts given as a
 // custom provider.
-func (p Provider) DashScope() bool {
+func (p *Provider) DashScope() bool {
 	switch p.VendorPreset() {
 	case "qwen", "qwen-cn", "qwen-token-plan", "bailian-token-plan", "alibaba-token-plan", "qwencloud", "qwencloud-token-plan":
 		return true

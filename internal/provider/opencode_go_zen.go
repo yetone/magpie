@@ -52,7 +52,7 @@ import (
 // is one models.dev lists at Zen and neither models.dev nor Go's own list
 // has at Go. A free model known nowhere is asked at Go, as before, and
 // at Zen when Go turns it away (RetryOpenCodeFreeOnZen).
-func (p Provider) ZenFreeOnGo(model string) bool {
+func (p *Provider) ZenFreeOnGo(model string) bool {
 	if !p.atOpenCodeGo() || !p.OpenCodeFree(model) {
 		return false
 	}
@@ -125,7 +125,7 @@ func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http
 // user picked on Go (weixinzhuyi on Discord: each was listed under both).
 // One left out is still asked at Zen's free tier when an agent or a group
 // names it on Go: ZenFreeOnGo doesn't read this list.
-func (p Provider) withZenFree(ms []catalog.Model) []catalog.Model {
+func (p *Provider) withZenFree(ms []catalog.Model) []catalog.Model {
 	if p.openCodeCatalog() != "opencode-go" || p.ListsOff() {
 		return ms
 	}
@@ -152,17 +152,17 @@ func (p Provider) withZenFree(ms []catalog.Model) []catalog.Model {
 // wantsFree says the user asked this provider for models by a rule its
 // free ones may fall under: Free only, or patterns (Match). What the rule
 // finds is the user's choice, a Zen provider or not.
-func (p Provider) wantsFree() bool { return p.FreeOnly || len(p.Match) > 0 }
+func (p *Provider) wantsFree() bool { return p.FreeOnly || len(p.Match) > 0 }
 
 // picksOwn says the user picked model, the vendor's id, on p.
-func (p Provider) picksOwn(model string) bool {
+func (p *Provider) picksOwn(model string) bool {
 	return slices.ContainsFunc(p.Models, func(id string) bool { return id == model || p.OwnModelID(id) == model })
 }
 
 // zenBeside says another of the user's providers is OpenCode Zen's, on and
 // listing its models. It reads the file's own providers (ownStored, parsed
 // once until the file changes), never All, whose build may read this list.
-func (p Provider) zenBeside() bool {
+func (p *Provider) zenBeside() bool {
 	now := offClock()
 	return slices.ContainsFunc(ownStored().own, func(q Provider) bool {
 		if q.ID == p.ID || q.openCodeCatalog() != "opencode" || q.ListsOff() || q.ServesNone() {

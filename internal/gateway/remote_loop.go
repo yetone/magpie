@@ -76,7 +76,7 @@ func goesBack(p provider.Provider, model string, named []string) bool {
 // saying the request came back to it (cameBack there, or the hop count
 // of a magpie from before): the way is closed for this request, which
 // says nothing of c.
-func loopedBack(c candidate, status int) bool {
+func loopedBack(c *candidate, status int) bool {
 	return status == http.StatusLoopDetected && c.p.IsRemoteMagpie()
 }
 
@@ -84,8 +84,8 @@ func loopedBack(c candidate, status int) bool {
 // request that came through selves back to one of them, and whether any
 // was left out.
 func notBack(cands []candidate, pl planned, selves []string) ([]candidate, planned, bool) {
-	back := func(c candidate) bool { return goesBack(c.p, c.model, selves) }
-	if !slices.ContainsFunc(cands, back) && !slices.ContainsFunc(pl.held, back) && !slices.ContainsFunc(pl.capped, back) && !slices.ContainsFunc(pl.unlisted, back) {
+	back := func(c *candidate) bool { return goesBack(c.p, c.model, selves) }
+	if !someOf(cands, back) && !someOf(pl.held, back) && !someOf(pl.capped, back) && !someOf(pl.unlisted, back) {
 		return cands, pl, false
 	}
 	cands, pl = candsWithout(cands, pl, back)

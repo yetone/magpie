@@ -220,14 +220,14 @@ func TestUnreachedIsAnAccounts(t *testing.T) {
 	eof := []byte(`ChatGPT: Post "https://chatgpt.com/backend-api/codex/responses": EOF`)
 	acct := candidate{p: provider.Provider{ID: "codex", Name: "ChatGPT", Account: &provider.Account{User: "a@example.com"}}, model: "gpt-6.2-astra"}
 	key := candidate{p: provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "https://relay.example/v1"}, model: "gpt-6.2-astra"}
-	if f := failureOf(acct, 502, eof); f != failUnreached {
+	if f := failureOf(&acct, 502, eof); f != failUnreached {
 		t.Fatalf("an account's EOF read as %q", f)
 	}
 	relay := []byte(`Relay: do request failed: Post "https://api.openai.com/v1/responses": EOF`)
-	if f := failureOf(key, 502, relay); f == failUnreached {
+	if f := failureOf(&key, 502, relay); f == failUnreached {
 		t.Fatalf("a key's EOF read as %q", f)
 	}
-	if f := failureOf(acct, 502, []byte(`ChatGPT: Post "https://chatgpt.com/backend-api/codex/responses": proxyconnect tcp: dial tcp 127.0.0.1:7890: connect: connection refused`)); f != failProxy {
+	if f := failureOf(&acct, 502, []byte(`ChatGPT: Post "https://chatgpt.com/backend-api/codex/responses": proxyconnect tcp: dial tcp 127.0.0.1:7890: connect: connection refused`)); f != failProxy {
 		t.Fatalf("a proxy down read as %q", f)
 	}
 	s := New()
@@ -257,14 +257,14 @@ func TestOffRoute(t *testing.T) {
 		{p: provider.Provider{ID: "codex", Key: "k"}, model: "m"},
 	}
 	var got []string
-	for _, c := range offRoute(left, wayOf(a)) {
+	for _, c := range offRoute(left, wayOf(&a)) {
 		got = append(got, c.p.ID+":"+c.who())
 	}
 	if len(got) != 3 || strings.Contains(strings.Join(got, ","), "b@example.com") {
 		t.Fatalf("left %v; want all but b", got)
 	}
 	w := []Weighed{{}, {}, {}, {}}
-	kept, keptW := offRouteWeighed(left, w, wayOf(a))
+	kept, keptW := offRouteWeighed(left, w, wayOf(&a))
 	if len(kept) != 3 || len(keptW) != 3 {
 		t.Fatalf("weighed: %d candidates, %d weights", len(kept), len(keptW))
 	}

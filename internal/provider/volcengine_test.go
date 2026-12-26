@@ -283,7 +283,7 @@ func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
 		sees   []string
 	}{{"coding", sees}, {"agent", append(slices.Clone(sees), "minimax-m4")}} {
 		ms := map[string]catalog.Model{}
-		for _, m := range arkPlanProvider(t, c.region).planModels(nil) {
+		for _, m := range ptrTo(arkPlanProvider(t, c.region)).planModels(nil) {
 			ms[m.ID] = m
 		}
 		for _, id := range c.sees {
@@ -318,7 +318,7 @@ func TestArkAgentPlanFlash1214Window(t *testing.T) {
 	t.Cleanup(catalog.Reset)
 	for _, region := range []string{"coding", "agent"} {
 		var got *catalog.Model
-		for _, m := range arkPlanProvider(t, region).planModels(nil) {
+		for _, m := range ptrTo(arkPlanProvider(t, region)).planModels(nil) {
 			if m.ID == "deepseek-v4.1-flash-1214" {
 				got = &m
 			}

@@ -333,7 +333,7 @@ func ScopeBrowser(id string) error {
 		return ErrNoKey
 	}
 	k := &keys[i]
-	if k.LAN || k.ID == settings.Shared().LANKeyID {
+	if k.LAN || k.ID == settings.Ref().LANKeyID {
 		return errors.New("The sharing key is given to magpie's own agents, so it can't be held to Magpie Browser")
 	}
 	if k.Browser && k.ReadOnly && !k.Issues {
@@ -369,7 +369,7 @@ func identityOf(k Key, keys []Key, now time.Time) (Identity, error) {
 	who := Identity{KeyID: k.ID, KeyName: k.Name, Limit: k.Limit, More: k.More, Models: HeldModels(k.Models, k.Accounts), Aliases: k.Aliases, AccountModels: len(k.Models) == 0 && picksAccounts(k.Accounts), Accounts: k.Accounts, MCP: k.MCP, Quotas: k.Quotas, ReadOnly: k.ReadOnly, Browser: k.Browser, Admin: adminOf(k), Memory: memoryOf(k), Library: libraryOf(k), Usage: usageOf(k), Kinds: k.Kinds, Expires: k.Expires, Issues: k.Issues && k.Issuer == "" && !k.Browser, MaxConcurrency: k.MaxConcurrency, NoQueue: k.NoQueue, MaxSessions: k.MaxSessions, SkydiveMinutes: k.SkydiveMinutes, ServiceTier: k.ServiceTier, Efforts: efforts, Redact: k.Redact, Routing: k.Routing}
 	// the default key as Default tells it: marked LAN, or the id the
 	// settings name (settings read only for an unmarked key)
-	who.Default = k.LAN || (k.ID != "" && settings.Shared().LANKeyID == k.ID)
+	who.Default = k.LAN || (k.ID != "" && settings.Ref().LANKeyID == k.ID)
 	if who.Default {
 		who.Admin, who.Memory, who.Library, who.Usage, who.Kinds = "", false, "", false, false
 	}

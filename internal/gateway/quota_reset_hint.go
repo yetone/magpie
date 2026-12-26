@@ -15,7 +15,7 @@ func quotaResetBack(now time.Time, pools ...[]candidate) time.Time {
 	var back time.Time
 	for _, cs := range pools {
 		for _, c := range cs {
-			r, ok := restingOf(c)
+			r, ok := c.resting()
 			if !ok || r.Why != failQuota && r.Why != failCredit || !quotaStatus(r.Status) || r.there || r.first || !r.askAt.IsZero() || !r.Until.After(now) {
 				return time.Time{}
 			}

@@ -100,7 +100,7 @@ func TestPlanRegionCatalogMetadata(t *testing.T) {
 			}
 			user := 7.0
 			s := settings.Settings{ModelPrices: map[string]settings.ModelPrice{p.ID + "/" + c.model: settings.StatedPrice(catalog.Price{Input: user, Output: user})}}
-			if price, ok := EffectivePriceIn(s, p.ID, c.model); !ok || price.Input != user {
+			if price, ok := EffectivePriceIn(&s, p.ID, c.model); !ok || price.Input != user {
 				t.Errorf("user price = %+v %v, want input 7", price, ok)
 			}
 		})
@@ -132,7 +132,7 @@ func TestPlanRegionCatalogBoundaries(t *testing.T) {
 		for _, r := range regions {
 			p := planRegionProvider(t, preset, r.ID, "unused")
 			p.Catalog = "openrouter"
-			if got := normalize(p).Catalogs(); !slices.Equal(got, []string{"openrouter"}) {
+			if got := ptrTo(normalize(p)).Catalogs(); !slices.Equal(got, []string{"openrouter"}) {
 				t.Errorf("%s/%s user catalog = %v", preset, r.ID, got)
 			}
 		}

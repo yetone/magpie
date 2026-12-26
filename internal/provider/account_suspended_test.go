@@ -69,7 +69,7 @@ func TestSuspendedBy(t *testing.T) {
 			t.Errorf("%s, told on: by %q, hint %q", c.what, by, c.p.RefusalHint(c.status, told))
 		}
 	}
-	if !sub("grok").TurnedAway(403, []byte(xaiDenies)) || sub("grok").RefusalHint(403, []byte(xaiDenies)) != XAIDeniedHint {
+	if !ptrTo(sub("grok")).TurnedAway(403, []byte(xaiDenies)) || ptrTo(sub("grok")).RefusalHint(403, []byte(xaiDenies)) != XAIDeniedHint {
 		t.Error("xAI's chat endpoint denied isn't the account's")
 	}
 	if relay.TurnedAway(403, []byte(xaiDenies)) {

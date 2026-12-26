@@ -69,7 +69,7 @@ func groupRefusal(k Key, defaultKey bool) string {
 // since) is left as it is, and gives its group nothing.
 func shareGroup(keys []Key, from int, now time.Time) {
 	src := keys[from]
-	lanID := settings.Shared().LANKeyID
+	lanID := settings.Ref().LANKeyID
 	if src.Group == "" || groupRefusal(src, src.LAN || src.ID == lanID) != "" {
 		return
 	}
@@ -117,7 +117,7 @@ func groupSource(keys []Key, g, except string) int {
 	if g == "" {
 		return -1
 	}
-	lanID := settings.Shared().LANKeyID
+	lanID := settings.Ref().LANKeyID
 	return slices.IndexFunc(keys, func(k Key) bool {
 		return k.ID != except && k.Group == g && groupRefusal(k, k.LAN || k.ID == lanID) == ""
 	})

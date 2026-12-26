@@ -141,7 +141,7 @@ func busyStatus(status int) bool {
 // said it may be asked, or its rest for an overload ends. One whose
 // provider or reply rules out another try isn't, nor
 // one whose status the user's retry rules leave out (#10287).
-func noteBusy(list []busyTry, c candidate, status int, header http.Header) []busyTry {
+func noteBusy(list []busyTry, c *candidate, status int, header http.Header) []busyTry {
 	if c.retryInPlaceOff() || rulesOf(c.p).leftOut(status) {
 		// never asked again: its failure is the agent's (#1421)
 		return list
@@ -151,14 +151,14 @@ func noteBusy(list []busyTry, c candidate, status int, header http.Header) []bus
 	}
 	now := time.Now()
 	ready := now.Add(retryAfter(header, now))
-	if r, ok := restingOf(c); ok && overloadRested(r) && r.Until.After(ready) {
+	if r, ok := c.resting(); ok && overloadRested(r) && r.Until.After(ready) {
 		// its vendor said it is overloaded: asked again once that rest is
 		// over, longer each time (restOverload), not at the round's pause
 		// (希莉綾 on Discord: a ChatGPT account answering 529 was asked
 		// again at every round of every request)
 		ready = r.Until
 	}
-	return append(list, busyTry{c: c, ready: ready})
+	return append(list, busyTry{c: *c, ready: ready})
 }
 
 // waitsOf is how long a member may be kept for replan: its own Patience
@@ -259,7 +259,7 @@ func replan(list []busyTry, round int, waitFrom time.Time, fallback time.Duratio
 // (restOverload). Asked before that rest is over, it would be held, the
 // agent answered the 529 as the last one left (overloadHeld).
 func restsOverloaded(b busyTry) bool {
-	r, ok := restingOf(b.c)
+	r, ok := b.c.resting()
 	return ok && overloadRested(r)
 }
 
@@ -271,10 +271,11 @@ func restsOverloaded(b busyTry) bool {
 // (#9367).
 func carriedOver(list []busyTry, next []candidate) []busyTry {
 	var keep []busyTry
-	for _, b := range list {
-		asked := slices.ContainsFunc(next, func(c candidate) bool { return c.restKey() == b.c.restKey() && c.effort == b.c.effort })
-		if !asked && restsOverloaded(b) {
-			keep = append(keep, b)
+	for i := range list {
+		b := &list[i]
+		asked := someOf(next, func(c *candidate) bool { return c.restKey() == b.c.restKey() && c.effort == b.c.effort })
+		if !asked && restsOverloaded(*b) {
+			keep = append(keep, list[i:i+1]...)
 		}
 	}
 	return keep
@@ -364,11 +365,11 @@ func editsOf(moved func() bool) <-chan struct{} {
 // while the request paused before asking it again (le13ure on X). nil
 // when none of cs is a Remote magpie, for a pause that never wakes early.
 func readdressedOf(cs []candidate) func() bool {
-	if !slices.ContainsFunc(cs, func(c candidate) bool { return c.p.IsRemoteMagpie() }) {
+	if !someOf(cs, func(c *candidate) bool { return c.p.IsRemoteMagpie() }) {
 		return nil
 	}
 	return func() bool {
-		return slices.ContainsFunc(cs, func(c candidate) bool {
+		return someOf(cs, func(c *candidate) bool {
 			_, ok := provider.Readdressed(c.p)
 			return ok
 		})

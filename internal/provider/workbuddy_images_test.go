@@ -32,7 +32,7 @@ func TestWorkBuddyAISavedGLMIsTextOnly(t *testing.T) {
 	}
 	for pid, w := range want {
 		seen := 0
-		for _, m := range (Provider{ID: pid}).Available() {
+		for _, m := range (&Provider{ID: pid}).Available() {
 			v, ok := w[m.ID]
 			if !ok {
 				continue

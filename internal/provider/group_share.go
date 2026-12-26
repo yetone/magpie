@@ -574,7 +574,7 @@ func sameHere(entries []Entry, m string) []string {
 	if !ok || pid+"/" == GroupPrefix {
 		return nil
 	}
-	same, sameAs := AutoGroupOf(pid, id), settings.Shared().ModelSameAs
+	same, sameAs := AutoGroupOf(pid, id), settings.Ref().ModelSameAs
 	var out []string
 	for _, e := range entries {
 		if e.Group == "" && entryGroupOf(e, sameAs) == same {
@@ -859,7 +859,7 @@ func memberHere(entries []Entry, all []Group, m string) string {
 	if _, err := Find(pid); err == nil || isModel(entries, model) {
 		return m
 	}
-	same, sameAs := AutoGroupOf(pid, id), settings.Shared().ModelSameAs
+	same, sameAs := AutoGroupOf(pid, id), settings.Ref().ModelSameAs
 	for _, e := range entries {
 		if e.Group == "" && entryGroupOf(e, sameAs) == same {
 			return WithMemberEffort(e.ID, effort)

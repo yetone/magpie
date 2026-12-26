@@ -249,7 +249,7 @@ func TestCorruptedSignatureNotTheAccount(t *testing.T) {
 	fresh(t)
 	s := New()
 	c := candidate{p: provider.Provider{ID: "google-aistudio-paid", Key: "k"}, model: "gemini-3.8-flash", rest: "google-aistudio-paid"}
-	if r := s.restAfter(c, http.StatusBadRequest, http.Header{}, []byte(studioCorrupted)); r.By != "off" || r.Until.After(time.Now()) {
+	if r := s.restAfter(&c, http.StatusBadRequest, http.Header{}, []byte(studioCorrupted)); r.By != "off" || r.Until.After(time.Now()) {
 		t.Errorf("a corrupted signature rests the account by %q until %v", r.By, r.Until)
 	}
 }

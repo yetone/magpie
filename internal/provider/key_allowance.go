@@ -98,7 +98,7 @@ func accountPlanOf(p Provider) string {
 		return ""
 	}
 	keyed := p.AccessKeyID != "" && p.SecretAccessKey != ""
-	if _, _, _, ok := volcPlanOf(p); ok {
+	if _, _, _, ok := volcPlanOf(&p); ok {
 		// the key's own account's access key, else the provider's
 		// (key_access_key.go)
 		if v := withKeyAccessKey(p); v.AccessKeyID != "" && v.SecretAccessKey != "" {
@@ -130,7 +130,7 @@ func accountPlanWindows(ctx context.Context, q Provider) (keyReading, error) {
 	var c SubscriptionQuota
 	switch accountPlanOf(q) {
 	case "volc":
-		action, plan, region, _ := volcPlanOf(q)
+		action, plan, region, _ := volcPlanOf(&q)
 		q = withKeyAccessKey(q) // the key's own account's, if it has one
 		c = volcPlanQuota(q.Via(ctx), q, action, plan, region)
 	case "tencent":
@@ -370,7 +370,7 @@ func keyCardTag(p Provider) string {
 		case "volc":
 			// the access key it is read with: its own account's, if it
 			// has one (key_access_key.go)
-			action, _, _, _ := volcPlanOf(p)
+			action, _, _, _ := volcPlanOf(&p)
 			return keyTag("volc "+action, withKeyAccessKey(p).AccessKeyID)
 		case "tencent":
 			return keyTag("tencent", p.AccessKeyID)
@@ -424,8 +424,8 @@ func keyAllowanceRead(p Provider, q SubscriptionQuota, now time.Time, keep bool)
 // up on the Routing page (Winnie7572 on X, #7496). The free models are
 // p's list's as it is now (costsNothing); ws as it is at any other
 // vendor, or with none free. A window still counts model "", the key.
-func (p Provider) paidOnly(ws []QuotaWindow) []QuotaWindow {
-	if len(ws) > 0 && clineKeyCard(p) {
+func (p *Provider) paidOnly(ws []QuotaWindow) []QuotaWindow {
+	if len(ws) > 0 && clineKeyCard(*p) {
 		return clinePassOnly(ws)
 	}
 	if len(ws) == 0 || !p.atOpenCodeGo() {

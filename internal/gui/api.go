@@ -543,7 +543,7 @@ func unlistedModels() []unlistedJSON {
 		if gs == nil {
 			gs = []string{}
 		}
-		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs, Grouped: len(left[e.ID]) > 0})
+		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(&set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs, Grouped: len(left[e.ID]) > 0})
 	}
 	return out
 }
@@ -564,7 +564,7 @@ func keptModels() []keptJSON {
 	var out []keptJSON
 	set := settings.Shared() // Model IDs as names, read once for the list
 	for _, e := range provider.KeptToAgent() {
-		out = append(out, keptJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), ProviderID: e.Provider.ID, Icon: e.Provider.Icon, Agent: e.Provider.KeptAgentName()})
+		out = append(out, keptJSON{ID: e.ID, Name: e.Shown(&set), Provider: e.Provider.Shown(), ProviderID: e.Provider.ID, Icon: e.Provider.Icon, Agent: e.Provider.KeptAgentName()})
 	}
 	return out
 }
@@ -1032,7 +1032,7 @@ type searchAuthJSON struct {
 func searchState(s *settingsJSON) {
 	names := map[string]string{}
 	for _, e := range provider.Served() {
-		names[e.ID] = cmp.Or(e.Shown(s.Settings), e.Model)
+		names[e.ID] = cmp.Or(e.Shown(&s.Settings), e.Model)
 	}
 	s.SearchAPIs, s.SearchVendors = []searchAPIJSON{}, []searchVendorJSON{}
 	listed := map[string]bool{} // the search APIs on the list, not switched off
@@ -1154,7 +1154,7 @@ func codexWindowUnder(st settings.Settings, model string) *codexRunWindow {
 	if !ok && strings.HasPrefix(model, provider.GroupPrefix) {
 		e, ok = provider.EntryOf(model)
 	}
-	if !ok || e.Context <= 0 || provider.CompactFor(st, e, provider.GroupFinder()) > 0 || codexcat.Working(st, e.ID, e.Context) < e.Context {
+	if !ok || e.Context <= 0 || provider.CompactFor(&st, e, provider.GroupFinder()) > 0 || codexcat.Working(st, e.ID, e.Context) < e.Context {
 		return nil
 	}
 	return &codexRunWindow{Model: model, Window: e.Context, Size: tokensSize(e.Context)}
@@ -1274,7 +1274,7 @@ func settingsState() settingsJSON {
 	s.MaskingSet, s.MaskingPrint = masking.ExportText(s.Settings), masking.Fingerprint(s.Settings)
 	s.TitleModels, s.MaskRouteModels = []modelRef{}, []modelRef{}
 	// only a provider or a group set to go unmasked can take one (most have none)
-	unmaskedAny := slices.ContainsFunc(provider.All(), provider.Provider.SkipsRedaction) ||
+	unmaskedAny := slices.ContainsFunc(provider.All(), func(p provider.Provider) bool { return p.SkipsRedaction() }) ||
 		slices.ContainsFunc(provider.Groups(), func(g provider.Group) bool { return g.Redact == provider.RedactOff })
 	s.UnmaskedProviders = []modelRef{}
 	for _, p := range provider.All() {

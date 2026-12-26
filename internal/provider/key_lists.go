@@ -123,11 +123,11 @@ type keyAsk struct {
 // askKeys asks each key for its list in one round (askRound), in keyOrder's
 // order, and gives each one's answer where it stands in keys: errKeyResting
 // for one held.
-func (p Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.Model, fresh map[string]bool) []chan keyAnswer {
+func (p *Provider) askKeys(ctx context.Context, keys []KeyAccount, old []catalog.Model, fresh map[string]bool) []chan keyAnswer {
 	order, held := p.keyOrder(keys, old, fresh)
 	asks := make([]keyAsk, len(order))
 	for n, i := range order {
-		asks[n] = keyAsk{p, keys[i]}
+		asks[n] = keyAsk{*p, keys[i]}
 	}
 	answers := make([]chan keyAnswer, len(keys))
 	for n, a := range askRound(ctx, asks) {
@@ -181,7 +181,7 @@ func askRound(ctx context.Context, asks []keyAsk) []chan keyAnswer {
 
 // askKey is the list of p's key k: errKeyLimited when its host said too
 // many requests to another (limited).
-func (p Provider) askKey(ctx context.Context, k KeyAccount, limited func(Provider) bool) (fetched, error) {
+func (p *Provider) askKey(ctx context.Context, k KeyAccount, limited func(Provider) bool) (fetched, error) {
 	q := p.WithKey(k)
 	if ms, ok := q.planOnly(); ok {
 		// a key at a plan with no list to ask (Volcengine's Agent
@@ -207,7 +207,7 @@ func (p Provider) askKey(ctx context.Context, k KeyAccount, limited func(Provide
 // no fixed order, so that when the time is over before the last key's turn
 // none is always the one left out. With every key held, the ones read
 // before are asked as a provider's only key is.
-func (p Provider) keyOrder(keys []KeyAccount, old []catalog.Model, fresh map[string]bool) (order, held []int) {
+func (p *Provider) keyOrder(keys []KeyAccount, old []catalog.Model, fresh map[string]bool) (order, held []int) {
 	read := map[string]bool{} // by keyID
 	for _, m := range old {
 		for _, id := range m.Keys {
@@ -235,7 +235,7 @@ func (p Provider) keyOrder(keys []KeyAccount, old []catalog.Model, fresh map[str
 	}
 	var free []int
 	for _, i := range order {
-		if _, unasked := p.WithKey(keys[i]).planOnly(); !unasked && KeyHeld(p, keys[i], now) {
+		if _, unasked := ptrTo(p.WithKey(keys[i])).planOnly(); !unasked && KeyHeld(*p, keys[i], now) {
 			held = append(held, i)
 		} else {
 			free = append(free, i)

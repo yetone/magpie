@@ -13,7 +13,7 @@ import (
 // Settings' Allowance card details take them off (CardHide "resets",
 // Yi_timeL on X), as the app's cards are. Only what is shown.
 func usageShown(qs []provider.SubscriptionQuota, s settings.Settings) []provider.SubscriptionQuota {
-	qs = provider.ShownQuotas(qs, s)
+	qs = provider.ShownQuotas(qs, &s)
 	if !slices.Contains(s.CardHide, "resets") {
 		return qs
 	}

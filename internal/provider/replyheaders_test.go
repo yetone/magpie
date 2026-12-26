@@ -33,7 +33,7 @@ func TestReplyHeadersList(t *testing.T) {
 	if out := p.PassedReplyHeaders(h); out.Get("Set-Cookie") != "" {
 		t.Errorf("passed %v", out)
 	}
-	if (Provider{}).PassedReplyHeaders(http.Header{"X-Other": {"o"}}) != nil {
+	if (&Provider{}).PassedReplyHeaders(http.Header{"X-Other": {"o"}}) != nil {
 		t.Error("passed headers nobody listed")
 	}
 }

@@ -180,7 +180,7 @@ func reachesNone(hosts []string) bool {
 // computer having no network: no connection was made, nothing answered
 // lately, and the network is down or reaches none of the other providers.
 // With no other provider to ask, and an interface up, it is c's.
-func (s *Server) offlineFailure(c candidate, status int, body []byte) bool {
+func (s *Server) offlineFailure(c *candidate, status int, body []byte) bool {
 	if status != http.StatusBadGateway || proxyDown.Match(body) || !connFailed.Match(body) {
 		return false
 	}

@@ -52,7 +52,7 @@ func SetAgentAccount(id, agent, ref string) error {
 
 // agentAccountRef is ref, an account's or key's id or name, as p's
 // AccountIDs give its id.
-func (p Provider) agentAccountRef(ref string) (string, bool) {
+func (p *Provider) agentAccountRef(ref string) (string, bool) {
 	ids := p.AccountIDs()
 	for _, a := range ids {
 		if strings.EqualFold(a.ID, ref) {
@@ -60,7 +60,7 @@ func (p Provider) agentAccountRef(ref string) (string, bool) {
 		}
 	}
 	for _, a := range ids {
-		if strings.EqualFold(a.User, ref) || strings.EqualFold(a.Shown(p), ref) {
+		if strings.EqualFold(a.User, ref) || strings.EqualFold(a.Shown(*p), ref) {
 			return a.ID, true
 		}
 	}
@@ -76,9 +76,20 @@ func AgentAccounts(agent string) []string {
 	if agent == "" || !agentAccountSaved(agent) {
 		return nil
 	}
+	return agentAccountsSaved(agent)
+}
+
+// agentAccountsSaved is AgentAccounts of an agent some saved provider sets.
+// Not inlined: the gateway asks for every request, and most agents have
+// none (agentAccountSaved).
+//
+//go:noinline
+func agentAccountsSaved(agent string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range sharedAll() {
+	all := sharedAll()
+	for i := range all {
+		p := &all[i]
 		ref := p.AgentAccounts[agent]
 		if ref == "" || seen[p.ID] {
 			continue
@@ -97,7 +108,7 @@ func AgentAccounts(agent string) []string {
 // among them, where building every provider (each sign-in read) would be
 // a second build for one list (TestCodexModelListBuildsProvidersOnce).
 func agentAccountSaved(agent string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		for k, v := range p.AgentAccounts {
 			if strings.TrimSpace(v) != "" && strings.EqualFold(strings.TrimSpace(k), agent) {
 				return true

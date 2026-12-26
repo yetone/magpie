@@ -21,12 +21,12 @@ import (
 
 // listBinds says the provider's account is offered only the picks its list
 // has, so an id typed by hand has to be told from them.
-func (p Provider) listBinds() bool {
+func (p *Provider) listBinds() bool {
 	return p.Account != nil && (p.Account.listedOnly || p.Account.unusable != nil)
 }
 
 // typedByHand says the user typed model in while the list lacked it.
-func (p Provider) typedByHand(model string) bool { return slices.Contains(p.ByHand, model) }
+func (p *Provider) typedByHand(model string) bool { return slices.Contains(p.ByHand, model) }
 
 // keptPick says a pick the account's list doesn't offer is offered all the
 // same: one the user typed in, or one ChatGPT's list still has but hides.
@@ -34,7 +34,7 @@ func (p Provider) typedByHand(model string) bool { return slices.Contains(p.ByHa
 // and still answers it: gpt-5.6-sol on 12-23, which sleepy_bin_cat had
 // typed before ByHand was kept. gpt-5.5 was gone from the list altogether
 // when the backend refused it (#4772), and such a pick stays out.
-func (p Provider) keptPick(model string) bool {
+func (p *Provider) keptPick(model string) bool {
 	return p.typedByHand(model) || p.Account.listedOnly && slices.Contains(catalog.LiveHidden(p.ID), p.OwnModelID(model))
 }
 
@@ -78,7 +78,7 @@ func byHandWith(p Provider, was *Provider) []string {
 // magpie doesn't know, or one the user added the model to (AccountAdded).
 // Nor for Copilot's accounts, which may each be let use a model or not by
 // the organization that pays for them.
-func (p Provider) RefusedAlike(q Provider, model string) bool {
+func (p *Provider) RefusedAlike(q *Provider, model string) bool {
 	a, b := p.Account, q.Account
 	if a == nil || b == nil || !a.listedOnly || !b.listedOnly || p.ID != q.ID || a.Plan == "" || !strings.EqualFold(a.Plan, b.Plan) {
 		return false

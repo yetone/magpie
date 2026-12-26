@@ -48,7 +48,7 @@ func refusedKeyOf(in http.Header, body []byte) string {
 }
 
 // noteConvRefused remembers that c refused the conversation key is.
-func noteConvRefused(key string, c candidate, anthropic bool) {
+func noteConvRefused(key string, c *candidate, anthropic bool) {
 	if key == "" {
 		return
 	}
@@ -98,12 +98,12 @@ func refusedIn(key string) []refusedBy {
 
 // refusedOne reports whether c is one of those that refused, or, after
 // a safeguards refusal, an Anthropic candidate.
-func refusedOne(c candidate, by []refusedBy, wires map[string]string) bool {
+func refusedOne(c *candidate, by []refusedBy, wires map[string]string) bool {
 	for _, b := range by {
 		if c.p.ID == b.provider && c.model == b.model {
 			return true
 		}
-		if b.anthropic && isAnthropicCandidate(c, candidate{p: provider.Provider{ID: b.provider}, model: b.model}, wires) {
+		if b.anthropic && isAnthropicCandidate(c, &candidate{p: provider.Provider{ID: b.provider}, model: b.model}, wires) {
 			return true
 		}
 	}
@@ -123,7 +123,7 @@ func passRefused(cs []candidate, pl planned, by []refusedBy, wires map[string]st
 	var keep, back []candidate
 	var keepW, backW []Weighed
 	for i, c := range cs {
-		if refusedOne(c, by, wires) {
+		if refusedOne(&c, by, wires) {
 			back = append(back, c)
 			if parallel {
 				w := pl.order[i]
@@ -141,7 +141,7 @@ func passRefused(cs []candidate, pl planned, by []refusedBy, wires map[string]st
 		// none refused, or every one did: the order stays
 		return cs, pl, false
 	}
-	moved = refusedOne(cs[0], by, wires)
+	moved = refusedOne(&cs[0], by, wires)
 	out := append(keep, back...)
 	if parallel {
 		pl.order = append(keepW, backW...)

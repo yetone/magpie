@@ -256,7 +256,7 @@ func TestMediaLeastUsedPutsAKnownAllowanceFirst(t *testing.T) {
 	}
 	cs := []candidate{acct("low"), key("a"), key("b"), acct("roomy")}
 	for _, n := range []int{1, 1, 1, 3, 3} { // a three requests, roomy two
-		servedMedia(cs[n])
+		servedMedia(&cs[n])
 	}
 	got, _ := weigh(provider.Provider{ID: "group/draw", Routing: provider.LeastUsed}, cs, "draw-1", provider.Chat)
 	var ids []string

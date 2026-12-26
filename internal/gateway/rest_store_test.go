@@ -44,7 +44,7 @@ func TestKeyCreditRestOutlivesRestart(t *testing.T) {
 	key := keyedOpenAI(t)
 	id := key.restKey()
 	refuse := func() Rest {
-		return s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
+		return s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
 	}
 	refuse() // 30m
 	expire(id)
@@ -78,7 +78,7 @@ func TestKeyCreditRestOutlivesRestart(t *testing.T) {
 	}
 
 	// an answer starts it over, after a restart too
-	servedCandidate(key, 1)
+	servedCandidate(&key, 1)
 	restartRests()
 	if r := refuse(); r.Failures != 1 {
 		t.Fatalf("after an answer and a restart: failures %d", r.Failures)
@@ -103,10 +103,10 @@ func TestKeyCreditRestFileForgets(t *testing.T) {
 	fresh(t)
 	s := New()
 	key := keyedOpenAI(t)
-	s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
+	s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
 	// a rate limit on another key is no ladder rest
 	other := candidate{p: provider.Provider{ID: "openai"}, model: "gpt-y", rest: "openai#other"}
-	s.restAfter(other, http.StatusTooManyRequests, http.Header{"Retry-After": {"600"}}, []byte(`{"error":{"message":"rate limited"}}`))
+	s.restAfter(&other, http.StatusTooManyRequests, http.Header{"Retry-After": {"600"}}, []byte(`{"error":{"message":"rate limited"}}`))
 	saveRests()
 	if err := provider.Delete("openai"); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestKeyCreditRestFileForgets(t *testing.T) {
 	}
 
 	key = keyedOpenAI(t)
-	s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
+	s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
 	restingUntil.Lock()
 	restingUntil.m[key.restKey()] = time.Now().Add(-restsKeep - time.Hour)
 	restingUntil.Unlock()
@@ -129,7 +129,7 @@ func TestKeyCreditRestFileForgets(t *testing.T) {
 	restsSaving.Unlock()
 	saveRests()
 	restartRests()
-	if r := s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone)); r.Failures != 1 {
+	if r := s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone)); r.Failures != 1 {
 		t.Fatalf("a rest ended over a month ago climbed on: failures %d", r.Failures)
 	}
 }
@@ -151,7 +151,7 @@ func TestKeyCreditRestFileCorrupt(t *testing.T) {
 		if n != 0 {
 			t.Fatalf("%q: %d rests read from a bad file", bad, n)
 		}
-		if r := s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone)); r.Failures != 1 {
+		if r := s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone)); r.Failures != 1 {
 			t.Fatalf("%q: failures %d after a bad file", bad, r.Failures)
 		}
 		restartRests()
@@ -167,7 +167,7 @@ func TestKeyCreditRestProvidersUnreadable(t *testing.T) {
 	fresh(t)
 	s := New()
 	key := keyedOpenAI(t)
-	s.restAfter(key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
+	s.restAfter(&key, http.StatusPaymentRequired, http.Header{}, []byte(openAICreditsGone))
 	// a folder where the file was: read, it fails
 	if err := os.Remove(provider.Path()); err != nil {
 		t.Fatal(err)

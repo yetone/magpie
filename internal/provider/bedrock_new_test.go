@@ -278,7 +278,7 @@ func TestBedrockFoundAreListedNotServed(t *testing.T) {
 	preset := Preset("bedrock").Models
 	served := func(when string) {
 		t.Helper()
-		if got := idsNamed(bedrockAgain(t, p.ID).Exposed()); !slices.Equal(got, preset) {
+		if got := idsNamed(ptrTo(bedrockAgain(t, p.ID)).Exposed()); !slices.Equal(got, preset) {
 			t.Errorf("%s: exposed %v, want the preset's", when, got)
 		}
 		var ids []string

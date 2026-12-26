@@ -25,14 +25,15 @@ func AccountDiscoveryOff() bool {
 		return s.NoAccountDiscovery, err
 	})
 	if err != nil {
-		return load().NoAccountDiscovery
+		s, _ := owned()
+		return s.NoAccountDiscovery
 	}
 	return off
 }
 
 // AccountDiscoveryOffIn is AccountDiscoveryOff with the settings already
 // read, for a caller asking it many times in one look.
-func AccountDiscoveryOffIn(s Settings) bool {
+func AccountDiscoveryOffIn(s *Settings) bool {
 	return noAccountsEnv() || s.NoAccountDiscovery
 }
 

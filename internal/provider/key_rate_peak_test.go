@@ -59,7 +59,7 @@ func TestKeyPeakHoursBilled(t *testing.T) {
 	utc := func(h, m, s int) time.Time { return time.Date(2026, 12, 9, h, m, s, 0, time.UTC).In(far) }
 	check := func(s settings.Settings, key, model string, at time.Time, want float64) {
 		t.Helper()
-		pr, ok, ws := BaseKeyPriceIn(s, "openai", keyID(key), model)
+		pr, ok, ws := BaseKeyPriceIn(&s, "openai", keyID(key), model)
 		if r := RateAt(ws, at); r > 0 && r != 1 {
 			pr = pr.Times(r)
 		}
@@ -69,7 +69,7 @@ func TestKeyPeakHoursBilled(t *testing.T) {
 		p, _ := Find("openai")
 		q := *p
 		q.Key = key
-		if pr, ok := q.PriceAt(s, model, at); !ok || !near(pr.Input, want) {
+		if pr, ok := q.PriceAt(&s, model, at); !ok || !near(pr.Input, want) {
 			t.Errorf("PriceAt, %s %s at %s: $%v, want $%v", key, model, at.UTC().Format("15:04:05Z"), pr.Input, want)
 		}
 	}

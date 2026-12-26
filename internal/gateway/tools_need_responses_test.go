@@ -83,7 +83,8 @@ func TestToolsThatNeedResponsesGoThere(t *testing.T) {
 		Chat: up.URL + "/v1", Responses: up.URL + "/v1"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := mustFind(t, "relay").Native("gpt-6.1-sol"); n != provider.Chat {
+	if p := mustFind(t, "relay"); p.Native("gpt-6.1-sol") != provider.Chat {
+		n := p.Native("gpt-6.1-sol")
 		t.Fatalf("Pi is wired on %q for the relay's model, the test assumes chat", n)
 	}
 	handler := New().Handler()

@@ -111,7 +111,7 @@ func reachedPrice(s settings.Settings, model string, tokens int64, now time.Time
 func modelPrice(s settings.Settings, pid string, ids []string, tokens int64, now time.Time) (float64, bool) {
 	most, found := 0.0, false
 	for _, id := range ids {
-		if pr, ok := provider.EffectivePriceAt(s, pid, id, now); ok {
+		if pr, ok := provider.EffectivePriceAt(&s, pid, id, now); ok {
 			most, found = max(most, inputAt(pr, tokens, now)), true
 		}
 	}

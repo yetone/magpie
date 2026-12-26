@@ -109,7 +109,7 @@ func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 			forgetRouting()
 			for i := range 8 {
 				over()
-				r := s.restAfter(c, x.status, http.Header{}, []byte(x.body))
+				r := s.restAfter(&c, x.status, http.Header{}, []byte(x.body))
 				step := min(overloadRest()<<i, 20*overloadRest())
 				lo, hi := time.Duration(float64(step)*0.8)-50*time.Millisecond, time.Duration(float64(step)*1.2)
 				if d := time.Until(r.Until); r.Why != failOther || r.Failures != i+1 || r.Key != c.restID() || r.By != "overloaded" || d < lo || d > hi {
@@ -117,14 +117,14 @@ func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 				}
 				// overloaded again while it still rests (another request
 				// that took it before the rest): the ladder stays where it is
-				if again := s.restAfter(c, x.status, http.Header{}, []byte(x.body)); again.Failures != i+1 {
+				if again := s.restAfter(&c, x.status, http.Header{}, []byte(x.body)); again.Failures != i+1 {
 					t.Fatalf("overload %d again while resting: %d in a row", i+1, again.Failures)
 				}
 			}
 			// an answer ends the spell: the next overload is the first step
 			over()
-			servedCandidate(c, 10)
-			if r := s.restAfter(c, x.status, http.Header{}, []byte(x.body)); r.Failures != 1 || time.Until(r.Until) > time.Duration(float64(overloadRest())*1.2) {
+			servedCandidate(&c, 10)
+			if r := s.restAfter(&c, x.status, http.Header{}, []byte(x.body)); r.Failures != 1 || time.Until(r.Until) > time.Duration(float64(overloadRest())*1.2) {
 				t.Fatalf("after an answer: %d in a row, %v", r.Failures, time.Until(r.Until))
 			}
 			// so does a long quiet
@@ -134,7 +134,7 @@ func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 			run.at = run.at.Add(-overloadForget)
 			routed.overloads[c.restID()] = run
 			routed.Unlock()
-			if r := s.restAfter(c, x.status, http.Header{}, []byte(x.body)); r.Failures != 1 {
+			if r := s.restAfter(&c, x.status, http.Header{}, []byte(x.body)); r.Failures != 1 {
 				t.Fatalf("after %v quiet: %d in a row", overloadForget, r.Failures)
 			}
 		})
@@ -143,22 +143,22 @@ func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 	h := http.Header{}
 	h.Set("Retry-After", "600")
 	over()
-	if r := s.restAfter(c, 529, h, []byte(chatgptOverloaded)); r.By != "overloaded" || time.Until(r.Until) < 599*time.Second || time.Until(r.Until) > overloadRestMost {
+	if r := s.restAfter(&c, 529, h, []byte(chatgptOverloaded)); r.By != "overloaded" || time.Until(r.Until) < 599*time.Second || time.Until(r.Until) > overloadRestMost {
 		t.Fatalf("Retry-After 600: rests %v by %s", time.Until(r.Until).Round(time.Second), r.By)
 	}
 
 	// a plain 5xx is the account's failure, as before: the first step,
 	// not one past the overloads
 	over()
-	if r := s.restAfter(c, 500, http.Header{}, []byte(`{"error":{"message":"An error occurred while processing your request.","type":"server_error"}}`)); r.Failures != 1 || r.By != "backoff" {
+	if r := s.restAfter(&c, 500, http.Header{}, []byte(`{"error":{"message":"An error occurred while processing your request.","type":"server_error"}}`)); r.Failures != 1 || r.By != "backoff" {
 		t.Fatalf("a 500 after the overloads: %d failures by %s", r.Failures, r.By)
 	}
 	over()
-	if r := s.restAfter(c, 401, http.Header{}, []byte(`{"error":{"message":"Your authentication token has expired.","code":"token_expired"}}`)); r.Key != c.restKey() || r.Failures != 2 {
+	if r := s.restAfter(&c, 401, http.Header{}, []byte(`{"error":{"message":"Your authentication token has expired.","code":"token_expired"}}`)); r.Key != c.restKey() || r.Failures != 2 {
 		t.Fatalf("a 401 rests %s, %d failures", r.Key, r.Failures)
 	}
 	over()
-	if r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`)); r.Why != failQuota {
+	if r := s.restAfter(&c, 429, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`)); r.Why != failQuota {
 		t.Fatalf("a usage limit rests as %s", r.Why)
 	}
 }

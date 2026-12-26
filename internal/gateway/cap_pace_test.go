@@ -185,10 +185,10 @@ func TestPaceTakesTurnsTogether(t *testing.T) {
 	}
 	p.Account = a
 	c := candidate{p: *p, model: "gpt-5.5"}
-	if userCapped(c) {
+	if userCapped(&c) {
 		t.Error("a pace alone taken for a limit of the user's")
 	}
-	if _, _, ok := capWatched(c); ok {
+	if _, _, ok := capWatched(&c); ok {
 		t.Error("a pace alone watched as a cap")
 	}
 	if err := provider.SetAccountCap("codex", "me@example.com", 90); err != nil {
@@ -199,7 +199,7 @@ func TestPaceTakesTurnsTogether(t *testing.T) {
 	}
 	p.Account = a
 	c.p = *p
-	if _, caps, ok := capWatched(c); !ok || caps.All != 90 || caps.Paces != nil || !userCapped(c) {
+	if _, caps, ok := capWatched(&c); !ok || caps.All != 90 || caps.Paces != nil || !userCapped(&c) {
 		t.Errorf("a share beside it: watched %v, %+v", ok, caps)
 	}
 }
@@ -222,7 +222,7 @@ func TestPacePassesTheKeyOver(t *testing.T) {
 		Key: "go-a", KeyName: "A", Keys: []provider.KeyAccount{{Name: "B", Key: "go-b"}},
 		AccountWindowPaces: map[string]map[string]bool{provider.KeyID("go-a"): {"5 hours": true}}}
 	plan := func() (on string, barred []candidate) {
-		out, _, _, bar := perKeyEvery(p, "m1", provider.Chat)
+		out, _, _, bar := perKeyEvery(&p, "m1", provider.Chat)
 		for _, c := range out {
 			on += c.p.KeyName + " "
 		}
@@ -327,7 +327,7 @@ func TestPaceLeavesTheAutoModeCheck(t *testing.T) {
 func TestPaceForgottenOnceLetPast(t *testing.T) {
 	back := time.Now()
 	w := Weighed{ID: "codex@a", NoCredits: true, Capped: 100, CapWindow: "weekly", CapOwn: true, CapPace: true, CapBack: &back}
-	order, left := unhold(nil, []Weighed{w}, candidate{rest: "codex@a"})
+	order, left := unhold(nil, []Weighed{w}, &candidate{rest: "codex@a"})
 	if len(order) != 1 || len(left) != 0 || order[0].CapPace || order[0].CapWindow != "" || order[0].Capped != 0 {
 		t.Fatalf("order %+v, left %+v", order, left)
 	}

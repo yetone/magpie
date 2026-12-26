@@ -13,7 +13,7 @@ import (
 
 // DashScopeRoot is the host's root DashScope's native API is under: the
 // base given with its compatible-mode, Anthropic or native path cut off.
-func (p Provider) DashScopeRoot() string {
+func (p *Provider) DashScopeRoot() string {
 	base := strings.TrimRight(p.Base(Chat), "/")
 	if base == "" {
 		base = strings.TrimRight(p.Base(Anthropic), "/")
@@ -37,7 +37,7 @@ const DashScopeEmbedPath = "/api/v1/services/embeddings/multimodal-embedding/mul
 // multimodal-embedding-v1). Its text models (text-embedding-v4,
 // qwen3.7-text-embedding) are OpenAI-compatible and asked there. A plugin
 // and another magpie put the request in its vendor's shape themselves.
-func (p Provider) DashScopeEmbeds(model string) bool {
+func (p *Provider) DashScopeEmbeds(model string) bool {
 	if !p.DashScope() || p.IsPlugin() || p.IsRemoteMagpie() || p.Account != nil {
 		return false
 	}
@@ -50,7 +50,7 @@ func (p Provider) DashScopeEmbeds(model string) bool {
 // and its OpenAI-compatible one, ms, leaves out (catalog.DashScopeEmbedders).
 // A Token Plan has no such list. One that can't be read says nothing about
 // what is served, so the embedding models it gave last time are kept.
-func (p Provider) withDashScopeEmbedders(ctx context.Context, ms []catalog.Model) []catalog.Model {
+func (p *Provider) withDashScopeEmbedders(ctx context.Context, ms []catalog.Model) []catalog.Model {
 	if !p.DashScope() || p.IsPlugin() || p.IsRemoteMagpie() || p.Account != nil || p.Key == "" ||
 		strings.HasSuffix(p.VendorPreset(), "token-plan") || strings.HasPrefix(p.VendorHost(), "token-plan.") {
 		return ms
@@ -77,6 +77,6 @@ func (p Provider) withDashScopeEmbedders(ctx context.Context, ms []catalog.Model
 
 // tinyDashScopeEmbed is the smallest request for a model of DashScope's
 // multimodal embedding API.
-func (p Provider) tinyDashScopeEmbed(model string) (url, body string) {
+func (p *Provider) tinyDashScopeEmbed(model string) (url, body string) {
 	return p.DashScopeRoot() + DashScopeEmbedPath, fmt.Sprintf(`{"model":%q,"input":{"contents":[{"text":"hi"}]}}`, model)
 }

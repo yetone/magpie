@@ -66,7 +66,7 @@ func (r Rest) refusal() bool {
 // nothing answered since, "" for none: what one request asks at a time. A
 // rest's note stays until an answer, or the user, takes it away. The caller
 // holds restingUntil.
-func backNote(c candidate, now time.Time) string {
+func backNote(c *candidate, now time.Time) string {
 	for _, id := range []string{c.restKey(), c.restID()} {
 		if r, ok := restingUntil.note[id]; ok && r.refusal() && !now.Before(restingUntil.m[id]) {
 			return id
@@ -76,8 +76,8 @@ func backNote(c candidate, now time.Time) string {
 }
 
 // refusalRests says c rests after a refusal (Rest.refusal) now.
-func refusalRests(c candidate) bool {
-	r, ok := restingOf(c)
+func refusalRests(c *candidate) bool {
+	r, ok := c.resting()
 	return ok && r.refusal()
 }
 
@@ -106,7 +106,7 @@ func (a *backAsker) othersLocked(id string, now time.Time) *backAsk {
 }
 
 // asked says another request is asking whether c is back.
-func (a *backAsker) asked(c candidate) bool {
+func (a *backAsker) asked(c *candidate) bool {
 	now := time.Now()
 	restingUntil.Lock()
 	defer restingUntil.Unlock()
@@ -121,7 +121,7 @@ func (a *backAsker) asked(c candidate) bool {
 // to ask c: c has no such rest, the ask is its own now, or it goes along
 // with one that began to answer or took too long. An ask it held of
 // something else is given back.
-func (a *backAsker) take(c candidate) (other *backAsk) {
+func (a *backAsker) take(c *candidate) (other *backAsk) {
 	now := time.Now()
 	restingUntil.Lock()
 	id := backNote(c, now)

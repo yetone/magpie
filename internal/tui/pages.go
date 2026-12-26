@@ -1129,10 +1129,10 @@ func localAddressAsk(pr provider.PresetDef, crumbs []string, now string, then fu
 }
 
 // listError is provider.Provider.ListError; tests stand in for it.
-var listError = provider.Provider.ListError
+var listError = func(p provider.Provider) string { return p.ListError() }
 
 // signedOut is Provider.SignedOut, for a test to stand in for.
-var signedOut = provider.Provider.SignedOut
+var signedOut = func(p provider.Provider) bool { return p.SignedOut() }
 
 func (m model) viewProviders() string {
 	var b strings.Builder

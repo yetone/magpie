@@ -121,7 +121,7 @@ func TestSetModelHeadersRefuses(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if h := (Provider{ID: "codex", Account: &Account{}}).headersFor("gpt-5.5"); h != nil {
+	if h := (&Provider{ID: "codex", Account: &Account{}}).headersFor("gpt-5.5"); h != nil {
 		t.Fatalf("an account's model headers: %v", h)
 	}
 }

@@ -75,8 +75,8 @@ func TestCodexAccountWeighedByItsListsMost(t *testing.T) {
 	if len(pl.order) != 2 || len(smallW) != 1 || smallW[0].Window != 500000 {
 		t.Fatalf("about 600K tokens: order %+v, left %+v", pl.order, smallW)
 	}
-	if !holds(codex, 600000) || holds(oth, 600000) {
-		t.Fatalf("holds 600K: Codex %v, other %v; want true, false", holds(codex, 600000), holds(oth, 600000))
+	if !holds(&codex, 600000) || holds(&oth, 600000) {
+		t.Fatalf("holds 600K: Codex %v, other %v; want true, false", holds(&codex, 600000), holds(&oth, 600000))
 	}
 
 	// about 900K tokens: past the Codex account's most too, which the
@@ -88,7 +88,7 @@ func TestCodexAccountWeighedByItsListsMost(t *testing.T) {
 	if len(smallW) != 2 || smallW[0].Window != 872000 || smallW[1].Window != 500000 {
 		t.Fatalf("about 900K tokens: left %+v, want the Codex account's 872000 and the other's 500000", smallW)
 	}
-	if holds(codex, 900000) {
+	if holds(&codex, 900000) {
 		t.Fatal("the Codex account holds 900K tokens, past its most")
 	}
 

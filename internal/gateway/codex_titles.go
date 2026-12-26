@@ -35,7 +35,7 @@ func codexTitlesTo(h http.Header, body []byte, ours bool, session func() string)
 	if !isTitleKind(requestCallKind(h, requestSessionMetadata(h, body))) {
 		return ""
 	}
-	if to := settings.Shared().CodexTitles; to != "" {
+	if to := settings.Ref().CodexTitles; to != "" {
 		return to
 	}
 	return codexSideTo(body, ours, session)
@@ -92,7 +92,7 @@ func codexDescriptionsTo(h http.Header, body []byte, ours bool, session func() s
 	if !isDescriptionKind(requestCallKind(h, requestSessionMetadata(h, body))) {
 		return ""
 	}
-	if to := settings.Shared().CodexDescriptions; to != "" {
+	if to := settings.Ref().CodexDescriptions; to != "" {
 		return to
 	}
 	// Codex on a magpie model gets no schema upstream (#743), so an empty
@@ -264,7 +264,7 @@ func codexPredictionsTo(h http.Header, body []byte, ours bool, session func() st
 	if !isPredictionKind(requestCallKind(h, requestSessionMetadata(h, body))) {
 		return ""
 	}
-	if to := settings.Shared().CodexPredictions; to != "" {
+	if to := settings.Ref().CodexPredictions; to != "" {
 		return to
 	}
 	// the app asks on the thread's model, but one of Codex's own when the
@@ -447,7 +447,7 @@ func (s *Server) codexTitle(w http.ResponseWriter, r *http.Request, body []byte,
 	ctx := context.WithValue(r.Context(), titleCheckKey{}, check)
 	ctx = context.WithValue(ctx, titleShapeKey{}, &shape)
 	ctx = withSideTools(ctx, codexTitleTool)
-	if to == settings.Shared().CodexTitles {
+	if to == settings.Ref().CodexTitles {
 		// the model picked for titles in magpie's settings, not by the
 		// caller's key (#882)
 		ctx = magpieChose(ctx)
@@ -594,7 +594,7 @@ func (s *Server) codexPrediction(w http.ResponseWriter, r *http.Request, body []
 		return ""
 	}
 	ctx := withSideTools(context.WithValue(r.Context(), titleCheckKey{}, check), "")
-	if to == settings.Shared().CodexPredictions {
+	if to == settings.Ref().CodexPredictions {
 		ctx = magpieChose(ctx)
 	}
 	ask := func(b []byte) (*recorder, compactResult, error) {

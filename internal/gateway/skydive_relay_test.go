@@ -357,12 +357,12 @@ func TestSkydiveDoors(t *testing.T) {
 	}
 	var s skydiveRelays
 	defer s.end()
-	if got, err := s.carry(at("127.0.0.1:5000", "127.0.0.1:3425", "X-Forwarded-For", "203.0.113.5"), candidate{p: p}, []byte(far.says)); err != nil || string(got) != far.says || len(s.on) != 0 {
+	if got, err := s.carry(at("127.0.0.1:5000", "127.0.0.1:3425", "X-Forwarded-For", "203.0.113.5"), &candidate{p: p}, []byte(far.says)); err != nil || string(got) != far.says || len(s.on) != 0 {
 		t.Errorf("behind a tunnel: %v %s", err, got)
 	}
 	// one elsewhere has OpenAI's addresses after the gateway's, which take
 	// nothing but its own packets
-	got, err := s.carry(at("192.0.2.9:5000", "127.0.0.1:3425"), candidate{p: p}, []byte(far.says))
+	got, err := s.carry(at("192.0.2.9:5000", "127.0.0.1:3425"), &candidate{p: p}, []byte(far.says))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestSkydiveOut(t *testing.T) {
 		var s skydiveRelays
 		far, p := skydiveFar(t), base
 		p.Proxy = choice
-		got, err := s.carry(r, candidate{p: p}, []byte(far.says))
+		got, err := s.carry(r, &candidate{p: p}, []byte(far.says))
 		if err != nil {
 			t.Fatal(err)
 		}

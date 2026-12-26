@@ -294,7 +294,7 @@ func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 	for _, e := range shown {
 		name := e.PlainName()
 		if set.IDNames {
-			name = e.Shown(set)
+			name = e.Shown(&set)
 		}
 		m := map[string]any{"id": e.ID, "object": "model", "display_name": name}
 		switch {

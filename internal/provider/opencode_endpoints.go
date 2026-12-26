@@ -179,7 +179,7 @@ func (p *Provider) openCodeEndpoints() {
 // at (Go's for Go, Zen's for Zen) alone, whatever catalog the provider was
 // saved with — the two serve one model on different APIs (MiniMax M2.7 on
 // Messages at Go, on chat at Zen) — or, at another path, its own.
-func (p Provider) openCodeCatalogs() []string {
+func (p *Provider) openCodeCatalogs() []string {
 	for _, u := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini} {
 		if _, id := openCodeRoot(u); id != "" {
 			return []string{id}
@@ -194,4 +194,4 @@ func (p Provider) openCodeCatalogs() []string {
 // OpenCode's models is served on one API family, its inference docs say).
 // The rest are asked on chat, Responses or Messages, as before it had a
 // Gemini URL (#2168).
-func (p Provider) NamedOnlyOn(proto Protocol) bool { return proto == Gemini && p.IsOpenCode() }
+func (p *Provider) NamedOnlyOn(proto Protocol) bool { return proto == Gemini && p.IsOpenCode() }

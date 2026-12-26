@@ -172,14 +172,14 @@ func TestCopilot402Climbs(t *testing.T) {
 	now := time.Now()
 	var got []time.Duration
 	for i := range len(copilotQuotaLadder) + 2 {
-		r := s.restAfter(c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal))
+		r := s.restAfter(&c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal))
 		if r.Why != failQuota || r.By != "quota" {
 			t.Fatalf("refusal %d rests %+v", i, r)
 		}
 		got = append(got, r.Until.Sub(now).Round(time.Minute))
 		if i == 0 {
 			// refused again while it rests: the same rung
-			if again := s.restAfter(c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal)); again.Failures != r.Failures {
+			if again := s.restAfter(&c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal)); again.Failures != r.Failures {
 				t.Fatalf("refused while resting: rung %d, then %d", r.Failures, again.Failures)
 			}
 		}
@@ -211,7 +211,7 @@ func TestOther402sStayTheirOwn(t *testing.T) {
 		{"Copilot's in JSON", provider.Provider{ID: "copilot", Account: &provider.Account{Agent: "copilot", User: "u"}}, `{"error":{"message":"You have exceeded your monthly quota","code":"quota_exceeded"}}`, failQuota},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := failureOf(candidate{p: tc.p, model: "m"}, http.StatusPaymentRequired, []byte(tc.body)); got != tc.want {
+			if got := failureOf(&candidate{p: tc.p, model: "m"}, http.StatusPaymentRequired, []byte(tc.body)); got != tc.want {
 				t.Fatalf("read as %s, want %s", got, tc.want)
 			}
 		})
@@ -220,7 +220,7 @@ func TestOther402sStayTheirOwn(t *testing.T) {
 	// refusal, as before (quotaHeld's first)
 	c := candidate{p: provider.Provider{ID: "relay", Key: "k"}, model: "m"}
 	fresh(t)
-	r := New().restAfter(c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal))
+	r := New().restAfter(&c, http.StatusPaymentRequired, http.Header{}, []byte(copilotRefusal))
 	if r.Why != failCredit || !r.first {
 		t.Fatalf("a key's 402 rests %+v", r)
 	}

@@ -162,7 +162,7 @@ const (
 func (g Group) Waits() time.Duration {
 	n := g.Patience
 	if n == 0 {
-		n = settings.Shared().GroupPatience
+		n = settings.Ref().GroupPatience
 	}
 	switch {
 	case n < 0:
@@ -190,7 +190,7 @@ func (g Group) FirstTokenOr() int {
 	if g.FirstToken != 0 {
 		return g.FirstToken
 	}
-	return settings.Shared().GroupFirstToken
+	return settings.Ref().GroupFirstToken
 }
 
 // Sinks is whether one of the group's accounts or keys rate limited with
@@ -198,7 +198,7 @@ func (g Group) FirstTokenOr() int {
 // NoSink, else the default for every group (settings' GroupSink). Whether
 // its routing can sink at all is the gateway's to say.
 func (g Group) Sinks() bool {
-	return g.Sink || !g.NoSink && settings.Shared().GroupSink
+	return g.Sink || !g.NoSink && settings.Ref().GroupSink
 }
 
 // ContextSmallest is a group's Context when agents are told the window of
@@ -1710,7 +1710,7 @@ func Fallbacks(p Provider) []string {
 	if p.alone {
 		return nil
 	}
-	every := settings.Shared().Fallback
+	every := settings.Ref().Fallback
 	if len(every) == 0 {
 		return p.Fallback
 	}
@@ -1740,24 +1740,42 @@ func (p Provider) Alone() Provider {
 func FallbackModels(p Provider) []Member {
 	var out []Member
 	seen := map[string]bool{}
-	add := func(m Member) {
-		if k := m.Provider.ID + "/" + m.Model; !seen[k] {
-			seen[k] = true
-			out = append(out, m)
-		}
-	}
 	for _, id := range Fallbacks(p) {
-		if _, ms, ok := FallbackGroup(id); ok {
-			for _, m := range ms {
-				add(m)
-			}
+		_, ms, ok := FallbackGroup(id)
+		if !ok {
+			out = withRouted(out, seen, id)
 			continue
 		}
-		if fp, fm, ok := ResolveRoute(id); ok {
-			add(Member{ID: id, Path: []string{id}, Provider: fp, Model: fm})
+		for i := range ms {
+			if firstMet(seen, &ms[i].Provider, ms[i].Model) {
+				out = append(out, ms[i:i+1]...)
+			}
 		}
 	}
 	return out
+}
+
+// firstMet notes model of p in seen, and says it wasn't there.
+func firstMet(seen map[string]bool, p *Provider, model string) bool {
+	k := p.ID + "/" + model
+	if seen[k] {
+		return false
+	}
+	seen[k] = true
+	return true
+}
+
+// withRouted is out with the model id reaches (ResolveRoute), unless it is
+// in seen already. Not inlined: a Member is 2 KB, and FallbackModels asks
+// it from the bottom of a request's stack, with fallbacks or none.
+//
+//go:noinline
+func withRouted(out []Member, seen map[string]bool, id string) []Member {
+	p, m, ok := ResolveRoute(id)
+	if !ok || !firstMet(seen, &p, m) {
+		return out
+	}
+	return append(out, Member{ID: id, Path: []string{id}, Provider: p, Model: m})
 }
 
 // GroupsAfter are the routing groups the user built that have id
@@ -2373,18 +2391,22 @@ func Unpicked(id string) (pid string, ok bool) {
 // (#2642); a decision model; and one of another kind than chat (an image,
 // video, embedding, speech or transcription model), whose picks are kept
 // apart from the chat models'.
-func Unticked(id string) (Provider, string, bool) {
+//
+// The provider is the one every request holds, only for reading: it is
+// asked for each request a provider with picks serves, and four copies of it
+// were 14 KB of that request's stack.
+func Unticked(id string) (*Provider, string, bool) {
 	id = ThroughSelf(strings.TrimSuffix(strings.TrimSpace(id), "[1m]"))
 	if id == "" || IsGroupRef(id) {
-		return Provider{}, "", false
+		return nil, "", false
 	}
 	if _, ok := GroupFor(id); ok {
-		return Provider{}, "", false
+		return nil, "", false
 	}
 	entries := providerEntries()
-	p, m, ok := resolveIn(entries, id)
+	p, m, _, ok := resolveInRef(entries, id)
 	if !ok || !p.picking() {
-		return Provider{}, "", false
+		return nil, "", false
 	}
 	find := func(pid, model string) int {
 		for i := range entries {
@@ -2394,19 +2416,19 @@ func Unticked(id string) (Provider, string, bool) {
 		}
 		return -1
 	}
-	if unpicked(find, p, m) {
+	if unpicked(find, *p, m) {
 		// by the id its box has: the vendor's own id of a model listed by
 		// one of the user's had no box, so it was served with that unticked
 		m = listedSpelling(entries, p.ID, p.spelledFor(p.listedFor(m)))
 	}
-	if !unpicked(find, p, m) {
-		return Provider{}, "", false
+	if !unpicked(find, *p, m) {
+		return nil, "", false
 	}
 	if !slices.ContainsFunc(p.Available(), func(l catalog.Model) bool { return strings.EqualFold(l.ID, m) }) {
-		return Provider{}, "", false // no box for it in the editor
+		return nil, "", false // no box for it in the editor
 	}
-	if p.ModelKind(m) != "" || MakesOnly(p, m, nil) != "" {
-		return Provider{}, "", false // picked apart from the chat models
+	if p.ModelKind(m) != "" || MakesOnly(*p, m, nil) != "" {
+		return nil, "", false // picked apart from the chat models
 	}
 	return p, m, true
 }

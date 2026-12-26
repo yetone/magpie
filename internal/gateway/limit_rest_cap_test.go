@@ -48,7 +48,7 @@ func TestLimitRestCapBoundsEveryLimitRest(t *testing.T) {
 			for n, v := range k.header {
 				h[n] = v
 			}
-			r := s.restAfter(c, k.status, h, []byte(k.body))
+			r := s.restAfter(&c, k.status, h, []byte(k.body))
 			d := time.Until(r.Until)
 			if !resting(c) {
 				t.Fatalf("cap %d, %s: not rested (%s by %s)", capped, k.name, r.Why, r.By)
@@ -62,7 +62,7 @@ func TestLimitRestCapBoundsEveryLimitRest(t *testing.T) {
 		}
 		// a key refused is no limit: it rests as it did, cap or none
 		clean()
-		r := s.restAfter(c, 401, http.Header{}, []byte(`{"error":{"message":"invalid api key"}}`))
+		r := s.restAfter(&c, 401, http.Header{}, []byte(`{"error":{"message":"invalid api key"}}`))
 		if r.By == "off" || !resting(c) {
 			t.Fatalf("cap %d: a refused key isn't rested: %s by %s", capped, r.Why, r.By)
 		}
@@ -77,7 +77,7 @@ func TestLimitRestCapBoundsADrawersRest(t *testing.T) {
 	for _, capped := range []int{0, 30} {
 		c := candidate{p: provider.Provider{ID: "codex", LimitRestCap: capped, Account: &provider.Account{Agent: "codex", User: "cap" + itoa(capped) + "@example.com"}}, model: codexDrawer}
 		t.Cleanup(func() { clearRest(c.restID()) })
-		restDrawer(c, http.StatusTooManyRequests, body)
+		restDrawer(&c, http.StatusTooManyRequests, body)
 		restingUntil.Lock()
 		until, ok := restingUntil.m[c.restID()]
 		restingUntil.Unlock()

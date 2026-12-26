@@ -269,7 +269,7 @@ func TestZCodeStartPlanBlockRestsRestricted(t *testing.T) {
 	c := candidate{p: p, model: "GLM-5.3-Flash", rest: p.ID + "#u1"}
 	body := []byte(`{"type":"error","error":{"type":"permission_error","message":"request has been blocked due to unusual activity. (405, code 3012) — ` + provider.ZCodeRestrictedHint + `"}}`)
 	now := time.Now()
-	rest := s.restAfter(c, 405, nil, body)
+	rest := s.restAfter(&c, 405, nil, body)
 	if rest.Why != failRestricted || rest.By != "restricted" || rest.Key != c.restKey() {
 		t.Fatalf("rests %+v", rest)
 	}
@@ -280,10 +280,10 @@ func TestZCodeStartPlanBlockRestsRestricted(t *testing.T) {
 		t.Fatal("its rest can't be lifted")
 	}
 	old := []byte(`{"type":"error","error":{"type":"permission_error","message":"405 Method Not Allowed — ZCode's Start Plan still turned this request away, though magpie sends it as the ZCode app does; it can be a network block of this IP, or ZCode checking for something new. Use an account with a GLM Coding Plan, or add another provider to this group"}}`)
-	if f := failureOf(c, 405, old); f == failRestricted {
+	if f := failureOf(&c, 405, old); f == failRestricted {
 		t.Fatal("0.1.26's words read as restricted")
 	}
-	if f := failureOf(c, 200, body); f == failRestricted {
+	if f := failureOf(&c, 200, body); f == failRestricted {
 		t.Fatal("a 200 read as restricted")
 	}
 }
@@ -386,7 +386,7 @@ func TestRestricted4xxFailsOver(t *testing.T) {
 		s := New()
 		p := provider.Provider{ID: "zcode", Name: "ZCode", Account: &provider.Account{Agent: "plugin", User: "u1"}}
 		c := candidate{p: p, model: "GLM-5.4", rest: p.ID + "#u1"}
-		why, rest := s.decideFailed(c, http.StatusMethodNotAllowed, nil, []byte(zcodeSuspended))
+		why, rest := s.decideFailed(&c, http.StatusMethodNotAllowed, nil, []byte(zcodeSuspended))
 		if why != failRestricted || rest == nil || rest.By != "restricted" || rest.Key != c.restKey() {
 			t.Fatalf("decideFailed = (%q, %+v), want failRestricted with rest", why, rest)
 		}

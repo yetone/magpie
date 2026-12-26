@@ -98,7 +98,7 @@ func claudeProxySaid(line, choice string) string {
 func ProxyNamed(choice string) string {
 	c := strings.TrimSpace(choice)
 	if c == "" {
-		c = strings.TrimSpace(settings.Shared().Proxy)
+		c = strings.TrimSpace(settings.Ref().Proxy)
 	}
 	switch {
 	case c == "direct":

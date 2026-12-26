@@ -115,9 +115,9 @@ func timeOr(t time.Time) *time.Time {
 // read once.
 type doctorLook struct {
 	now    time.Time
-	out    func(provider.Provider) bool // signed out (provider.SignedOut)
-	claude map[string]bool              // Claude's accounts signed out, which out leaves to Claude's own code
-	unread map[string]string            // by pin, why its usage couldn't be read last
+	out    *provider.SignInsGone // signed out (provider.SignedOut)
+	claude map[string]bool       // Claude's accounts signed out, which out leaves to Claude's own code
+	unread map[string]string     // by pin, why its usage couldn't be read last
 	groups func(id string) (provider.Group, []provider.Member, bool)
 	fell   map[string][]fellSeat
 }
@@ -149,9 +149,9 @@ func seatPinOf(p provider.Provider) string {
 // none: what the gateway would weigh of it before a try.
 func (d *doctorLook) seat(c candidate) seatState {
 	if c.capped != nil {
-		return d.left(barredOf([]candidate{c}, c.p, false, planFrom, nil)[0])
+		return d.left(barredOf([]candidate{c}, &c.p, false, planFrom, nil)[0])
 	}
-	if a := c.p.Account; d.out(c.p) || a != nil && a.Agent == "claude" && d.claude[strings.ToLower(a.User)] {
+	if a := c.p.Account; d.out.Out(&c.p) || a != nil && a.Agent == "claude" && d.claude[strings.ToLower(a.User)] {
 		return seatState{can: seatNo, why: "signed out: sign in to it again"}
 	}
 	ids := []string{c.restKey()}
@@ -170,7 +170,7 @@ func (d *doctorLook) seat(c candidate) seatState {
 			return s
 		}
 	}
-	if c.model != "" && lacksModel(c, d.now) {
+	if c.model != "" && lacksModel(&c, d.now) {
 		return seatState{can: seatNo, why: "it said lately that it has no such model"}
 	}
 	if c.usedUp(d.now) {
@@ -201,11 +201,11 @@ func (d *doctorLook) seats(p provider.Provider) []candidate {
 	if p.Account != nil {
 		cs := accountsOn(p, "")
 		for i := range cs {
-			cs[i].capped = capHeld(p, cs[i].p, "", d.now)
+			cs[i].capped = capHeld(&p, &cs[i].p, "", d.now)
 		}
 		return cs
 	}
-	if h := budgetHeld(p, d.now); h != nil {
+	if h := budgetHeld(&p, d.now); h != nil {
 		return []candidate{{p: p, rest: p.ID, capped: h}}
 	}
 	keys := p.KeysOn()
@@ -214,11 +214,11 @@ func (d *doctorLook) seats(p provider.Provider) []candidate {
 	}
 	var cs []candidate
 	for i, k := range keys {
-		h := spendHeld(p, k, d.now)
+		h := spendHeld(&p, k, d.now)
 		if h == nil {
-			h = keyCapHeld(p, k, "", d.now)
+			h = keyCapHeld(&p, k, "", d.now)
 		}
-		cs = append(cs, keyCandidate(p, provider.KeyOn{KeyAccount: k, Rank: i, Of: len(keys)}, "", h))
+		cs = withKeyOn(cs, &p, &provider.KeyOn{KeyAccount: k, Rank: i, Of: len(keys)}, "", h, false)
 	}
 	return cs
 }
@@ -291,7 +291,7 @@ func (d *doctorLook) fallback(id string) []fellSeat {
 		pl := planned{dry: true}
 		put(planFallbackGroup(g, ms, planFrom, &pl))
 	} else if p, model, ok := provider.ResolveRoute(id); ok {
-		on, aside, _, _ := perKeyEvery(p, model, planFrom)
+		on, aside, _, _ := perKeyEvery(&p, model, planFrom)
 		put(on)
 		put(aside)
 	}
@@ -302,7 +302,7 @@ func (d *doctorLook) fallback(id string) []fellSeat {
 // model is whether someone can serve a request for p's model: its own
 // accounts or keys, else its fallbacks (fell).
 func (d *doctorLook) model(p provider.Provider, model string) (best seatState, fell bool) {
-	on, aside, unlisted, barred := perKeyEvery(p, model, planFrom)
+	on, aside, unlisted, barred := perKeyEvery(&p, model, planFrom)
 	for _, c := range append(on, aside...) {
 		if best = best.or(d.seat(c)); best.can == seatYes {
 			return best, false
@@ -311,7 +311,7 @@ func (d *doctorLook) model(p provider.Provider, model string) (best seatState, f
 	atCap := false
 	for _, c := range barred {
 		atCap = atCap || c.capped != nil
-		best = best.or(d.left(barredOf([]candidate{c}, p, false, planFrom, nil)[0]))
+		best = best.or(d.left(barredOf([]candidate{c}, &p, false, planFrom, nil)[0]))
 	}
 	for _, c := range unlisted {
 		if d.seat(c).can == seatYes {
@@ -523,7 +523,7 @@ func memberGone(id string, known map[string]bool) bool {
 	if !p.On() || drawsModel(*p, model) || p.DecidesModel(model) {
 		return false
 	}
-	if _, off := provider.ModelDisabled(*p, model); off {
+	if _, off := provider.ModelDisabled(p, model); off {
 		return false
 	}
 	_, _, _, ok = MediaMember(of)
@@ -585,7 +585,7 @@ func (s *Server) doctorEfforts(entries []provider.Entry) []Finding {
 		var differ, refused []string
 		var accounts []candidate
 		if e.Provider.Account != nil {
-			accounts, _, _, _ = perKeyEvery(*e.Provider, e.Model, planFrom)
+			accounts, _, _, _ = perKeyEvery(e.Provider, e.Model, planFrom)
 		}
 		for _, l := range e.Efforts {
 			if offEffort(l) {
@@ -593,7 +593,7 @@ func (s *Server) doctorEfforts(entries []provider.Entry) []Finding {
 			}
 			if to := sent(*e.Provider, e.Model, l); to != l {
 				differ = append(differ, l+" as "+to)
-			} else if len(accounts) > 0 && !slices.ContainsFunc(accounts, func(c candidate) bool { return takesEffort(c, l) }) {
+			} else if len(accounts) > 0 && !someOf(accounts, func(c *candidate) bool { return takesEffort(c, l) }) {
 				refused = append(refused, l)
 			}
 		}

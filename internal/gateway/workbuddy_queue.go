@@ -46,7 +46,7 @@ func wbQueuedDraw(p provider.Provider, status int, err error) bool {
 // error WorkBuddy's own client reads the queue from names the account's
 // type beside its place, so one of each plan is asked before the pool is
 // given up on. That a plan has a queue of its own isn't proven.
-func sameQueue(a, b candidate) bool {
+func sameQueue(a, b *candidate) bool {
 	if a.p.ID != b.p.ID || a.model != b.model {
 		return false
 	}
@@ -56,7 +56,7 @@ func sameQueue(a, b candidate) bool {
 
 // planOf is the plan c's account was last read to be on, "" for one not
 // known.
-func planOf(c candidate) string {
+func planOf(c *candidate) string {
 	if c.p.Account == nil {
 		return ""
 	}

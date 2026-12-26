@@ -79,7 +79,7 @@ func ollamaWindow(b []byte) (window int, fromModelfile bool) {
 // runs with, asked of its /api/show. A model whose show fails is left as
 // the list had it. Nothing is written for one whose list already said a
 // window.
-func (p Provider) withOllamaWindows(ctx context.Context, base string, ms []catalog.Model) []catalog.Model {
+func (p *Provider) withOllamaWindows(ctx context.Context, base string, ms []catalog.Model) []catalog.Model {
 	if p.Preset != "ollama" || len(ms) == 0 || base == "" {
 		return ms
 	}
@@ -89,6 +89,7 @@ func (p Provider) withOllamaWindows(ctx context.Context, base string, ms []catal
 	out := append([]catalog.Model(nil), ms...)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, ollamaShowEach)
+	on := *p // the askers' own: p stays its caller's
 	for i := range out {
 		if out[i].Context > 0 {
 			continue
@@ -97,7 +98,7 @@ func (p Provider) withOllamaWindows(ctx context.Context, base string, ms []catal
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			n, set := p.ollamaShow(ctx, root, out[i].ID)
+			n, set := on.ollamaShow(ctx, root, out[i].ID)
 			// a name that says its window ("qwen-3.8-27b-128k") is heard over
 			// the architecture's maximum, which is only the fallback, but
 			// not over a num_ctx the Modelfile sets (maohy915 on X)
@@ -117,7 +118,7 @@ func (p Provider) withOllamaWindows(ctx context.Context, base string, ms []catal
 	return out
 }
 
-func (p Provider) ollamaShow(ctx context.Context, root, model string) (window int, fromModelfile bool) {
+func (p *Provider) ollamaShow(ctx context.Context, root, model string) (window int, fromModelfile bool) {
 	body, _ := json.Marshal(map[string]string{"model": model, "name": model})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+"/api/show", bytes.NewReader(body))
 	if err != nil {

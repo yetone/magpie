@@ -261,7 +261,7 @@ func TestNearCapHeldByTurnsNotRead(t *testing.T) {
 		srv.lanes.turns[who] = back
 		srv.lanes.mu.Unlock()
 		srv.lanes.readThrough(who, read)
-		_, ahead, near = srv.nearCapOf(c, time.Now())
+		_, ahead, near = srv.nearCapOf(&c, time.Now())
 		return ahead, near
 	}
 	at(40, 0, 0)
@@ -272,13 +272,13 @@ func TestNearCapHeldByTurnsNotRead(t *testing.T) {
 	if ahead, near := at(41, 30, 30); ahead > 1 || near {
 		t.Fatalf("29 turns read at 41%%: %v points ahead, near %v; want 1 at most, not near a 70%% cap", ahead, near)
 	}
-	if h := srv.nearCapHeld(c, time.Now()); h != nil {
+	if h := srv.nearCapHeld(&c, time.Now()); h != nil {
 		t.Fatalf("held at %v%% of a %v%% cap by %v points; want let in", h.used, h.cap, h.turn)
 	}
 	// read at 69%, and a turn back since that no reading has: its point
 	// and the next turn's would pass the cap
 	at(69, 32, 31)
-	h := srv.nearCapHeld(c, time.Now())
+	h := srv.nearCapHeld(&c, time.Now())
 	if h == nil || h.turn != 2 || h.ahead != 1 {
 		t.Fatalf("at 69%% of a 70%% cap: held %+v; want held by 2 points, 1 of them the turn no reading has", h)
 	}

@@ -30,7 +30,7 @@ func ProbeClaudeVia(f func(ctx context.Context, configDir, model string) error) 
 const claudeWait = time.Minute
 
 // testClaude is a Claude account's test of model, run by Claude Code.
-func (p Provider) testClaude(ctx context.Context, model string) Result {
+func (p *Provider) testClaude(ctx context.Context, model string) Result {
 	r := Result{Protocol: Anthropic, Model: model, Account: p.Account.User}
 	if model == "" {
 		r.Error = "no model to try: expose one, or refresh the model list"
@@ -68,4 +68,4 @@ func (p Provider) testClaude(ctx context.Context, model string) Result {
 }
 
 // isClaudeAccount is whether p is a Claude subscription account.
-func (p Provider) isClaudeAccount() bool { return p.Account != nil && p.Account.Agent == "claude" }
+func (p *Provider) isClaudeAccount() bool { return p.Account != nil && p.Account.Agent == "claude" }

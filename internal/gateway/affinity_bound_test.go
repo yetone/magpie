@@ -62,7 +62,7 @@ func TestAnsweredBoundsSticksInMemory(t *testing.T) {
 	sticks.Unlock()
 
 	// Renew the early conversation before crossing 2*sticksKept.
-	answered("a/m|renewed", c, 2, Usage{Input: 2048})
+	answered("a/m|renewed", &c, 2, Usage{Input: 2048})
 	sticks.Lock()
 	atCap := len(sticks.m)
 	sticks.Unlock()
@@ -72,7 +72,7 @@ func TestAnsweredBoundsSticksInMemory(t *testing.T) {
 
 	// One new conversation crosses 2*sticksKept: expired goes, and the oldest
 	// fresh entries are evicted back to sticksKept.
-	answered("a/m|newest", c, 1, Usage{Input: 1024})
+	answered("a/m|newest", &c, 1, Usage{Input: 1024})
 
 	sticks.Lock()
 	got := len(sticks.m)
@@ -151,7 +151,7 @@ func TestSiblingConversationMapsBoundedInMemory(t *testing.T) {
 		}
 		// Answering an earlier conversation renews its recency via tr.answered.
 		now = now.Add(time.Second)
-		ruleAnswered("group:g|active|open", Usage{Input: 2048}, cacheCold, c)
+		ruleAnswered("group:g|active|open", Usage{Input: 2048}, cacheCold, &c)
 
 		now = now.Add(time.Second)
 		ruleFor("group:g|newest|open", g, ms, req, "", nil, "")
@@ -224,7 +224,7 @@ func TestSiblingConversationMapsBoundedInMemory(t *testing.T) {
 		}
 		overflowLearned.Unlock()
 
-		noteOverflow("g|newest", c1, 1000)
+		noteOverflow("g|newest", &c1, 1000)
 
 		overflowLearned.Lock()
 		got := len(overflowLearned.m)

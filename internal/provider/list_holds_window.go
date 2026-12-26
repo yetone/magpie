@@ -43,7 +43,7 @@ const HeldListEvery = "6h"
 // the window p's own fetched list gives that model: a list fetched before
 // its vendor raised the window holds it down until it is fetched again.
 // Only a provider of the user's own keeps such a list (ownList).
-func (p Provider) ListHoldsWindow() bool {
+func (p *Provider) ListHoldsWindow() bool {
 	n := p.Contexts["*"]
 	if n <= 0 || !p.ownList() || !p.lists() {
 		return false

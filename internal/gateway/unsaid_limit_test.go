@@ -237,7 +237,7 @@ func TestWhatALimitRests(t *testing.T) {
 	} {
 		fresh(t)
 		c := candidate{p: x.p, model: "a", rest: x.p.ID}
-		r := (&Server{}).restAfter(c, x.status, http.Header{}, []byte(x.body))
+		r := (&Server{}).restAfter(&c, x.status, http.Header{}, []byte(x.body))
 		want, model := c.restKey(), ""
 		if x.alone {
 			want, model = c.restID(), "a"
@@ -256,7 +256,7 @@ func TestSecondModelLimitedRestsTheKey(t *testing.T) {
 	a := candidate{p: mine, model: "a", rest: "mine#1"}
 	b := candidate{p: mine, model: "b", rest: "mine#1"}
 	b2 := candidate{p: mine, model: "b", rest: "mine#2"}
-	refused := func(c candidate, body string) Rest { return s.restAfter(c, 429, http.Header{}, []byte(body)) }
+	refused := func(c candidate, body string) Rest { return s.restAfter(&c, 429, http.Header{}, []byte(body)) }
 	quota := `{"error":{"message":"You exceeded your current quota"}}`
 	thisOne := `{"error":{"message":"Your account has exceeded the rate limit for this model"}}`
 
@@ -311,12 +311,12 @@ func TestUnsaidLimitOutlivesRestart(t *testing.T) {
 	}
 	quota := []byte(`{"error":{"message":"quota exhausted","type":"insufficient_quota"}}`)
 	a, b := candidate{p: p, model: "a", rest: "mine"}, candidate{p: p, model: "b", rest: "mine"}
-	(&Server{}).restAfter(a, 429, http.Header{}, quota)
+	(&Server{}).restAfter(&a, 429, http.Header{}, quota)
 	restartRests()
 	if r, ok := restOf("mine/a"); !ok || r.Failures != 1 {
 		t.Fatalf("after a restart a rests %v: %+v", ok, r)
 	}
-	if r := (&Server{}).restAfter(b, 429, http.Header{}, quota); r.Key != "mine" {
+	if r := (&Server{}).restAfter(&b, 429, http.Header{}, quota); r.Key != "mine" {
 		t.Fatalf("b refused after a restart: %+v, want the key", r)
 	}
 
@@ -324,7 +324,7 @@ func TestUnsaidLimitOutlivesRestart(t *testing.T) {
 	// ladder by the id it rests under
 	fresh(t)
 	for i := 1; i <= 2; i++ {
-		if r := (&Server{}).restAfter(a, 429, http.Header{}, quota); r.Key != "mine/a" || r.Failures != i {
+		if r := (&Server{}).restAfter(&a, 429, http.Header{}, quota); r.Key != "mine/a" || r.Failures != i {
 			t.Fatalf("refusal #%d of a: %+v", i, r)
 		}
 		endRests()
@@ -338,7 +338,7 @@ func TestLimitWithAWindowReadFull(t *testing.T) {
 		fresh(t)
 		keyWindows(t, map[string]provider.Allowance{"k": week(used, time.Now().Add(time.Hour))})
 		c := candidate{p: provider.Provider{ID: "mine", Key: "k", Chat: "https://relay.example/v1"}, model: "a", rest: "mine"}
-		if r := (&Server{}).restAfter(c, 429, http.Header{}, []byte(limitUnsaid)); r.Key != want {
+		if r := (&Server{}).restAfter(&c, 429, http.Header{}, []byte(limitUnsaid)); r.Key != want {
 			t.Errorf("a window %v%% used: rests %q, want %q", used, r.Key, want)
 		}
 	}
@@ -353,11 +353,11 @@ func TestUnsaidLimitSinksTheModel(t *testing.T) {
 		t.Cleanup(func() { unsinkAll("mine") })
 		p := provider.Provider{ID: "mine", Key: "k", Chat: "https://relay.example/v1", RateRestOff: off}
 		a, b := candidate{p: p, model: "a", rest: "mine"}, candidate{p: p, model: "b", rest: "mine"}
-		(&Server{}).restAfter(a, 429, http.Header{}, []byte(limitUnsaid))
-		if _, ok := sunkAt(a); !ok {
+		(&Server{}).restAfter(&a, 429, http.Header{}, []byte(limitUnsaid))
+		if _, ok := sunkAt(&a); !ok {
 			t.Errorf("resting only when spent %v: a, limited, keeps its place", off)
 		}
-		if _, ok := sunkAt(b); ok {
+		if _, ok := sunkAt(&b); ok {
 			t.Errorf("resting only when spent %v: b, never refused, sank with a", off)
 		}
 	}
@@ -399,7 +399,7 @@ func TestLimitWords(t *testing.T) {
 		for _, said := range l {
 			fresh(t)
 			body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": said}})
-			if got := unsaidLimit(c, failRate, 429, http.Header{}, body, time.Now()); got != want {
+			if got := unsaidLimit(&c, failRate, 429, http.Header{}, body, time.Now()); got != want {
 				t.Errorf("%q: scope %d, want %d", said, got, want)
 			}
 		}

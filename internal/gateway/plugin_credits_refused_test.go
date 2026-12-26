@@ -59,7 +59,7 @@ func TestPluginCreditsRefusedAgainRestsTillTheWindow(t *testing.T) {
 		restingUntil.Unlock()
 	}
 	refuse := func(c candidate, body []byte) Rest {
-		return s.restAfter(c, http.StatusTooManyRequests, http.Header{}, body)
+		return s.restAfter(&c, http.StatusTooManyRequests, http.Header{}, body)
 	}
 	near := func(r Rest, by string, want time.Duration) bool {
 		return r.By == by && restNear(time.Until(r.Until), want, time.Minute)
@@ -79,7 +79,7 @@ func TestPluginCreditsRefusedAgainRestsTillTheWindow(t *testing.T) {
 		if !near(r, "credits", fallbackCooldown) || r.Key != plugin.restKey() {
 			t.Fatalf("first refusal: rests %v by %s under %s, want %v by credits", time.Until(r.Until).Round(time.Second), r.By, r.Key, fallbackCooldown)
 		}
-		if !creditsAgain(plugin, http.StatusTooManyRequests, out) {
+		if !creditsAgain(&plugin, http.StatusTooManyRequests, out) {
 			t.Fatal("first refusal: not asked again at once")
 		}
 		// asked again while the minute stands (creditsAgain, or the last
@@ -96,7 +96,7 @@ func TestPluginCreditsRefusedAgainRestsTillTheWindow(t *testing.T) {
 		if !near(r, "window", 3*time.Hour) || r.Key != plugin.restKey() {
 			t.Fatalf("refused again after the minute: rests %v by %s under %s, want 3h by window", time.Until(r.Until).Round(time.Second), r.By, r.Key)
 		}
-		if creditsAgain(plugin, http.StatusTooManyRequests, out) {
+		if creditsAgain(&plugin, http.StatusTooManyRequests, out) {
 			t.Fatal("held till its window renews, yet asked again at once")
 		}
 		renewed("plugin:mm", "me@example.com")
@@ -142,7 +142,7 @@ func TestPluginCreditsRefusedAgainRestsTillTheWindow(t *testing.T) {
 		if r := refuse(codex, out); !near(r, "credits", fallbackCooldown) {
 			t.Fatalf("a Codex account refused again: rests %v by %s, want the minute", time.Until(r.Until).Round(time.Second), r.By)
 		}
-		if !creditsAgain(codex, http.StatusTooManyRequests, out) {
+		if !creditsAgain(&codex, http.StatusTooManyRequests, out) {
 			t.Fatal("a Codex account is not asked again at once")
 		}
 	})

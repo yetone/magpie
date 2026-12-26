@@ -491,11 +491,11 @@ func modelPrice(args []string) error {
 		default:
 			from := "what its provider lists, else its maker's on models.dev"
 			st := settings.Load()
-			_, listed, _ := p.Pricer().Prices(st, model)
+			_, listed, _ := p.Pricer().Prices(&st, model)
 			_, made := provider.MakerPrice(model)
-			_, said := provider.SaidBeforeDated(st, p.ID, model)
-			if _, same := provider.SamePriceIn(st, p.ID, model); same && !listed && (!made || said) {
-				from = "the maker's price of " + provider.SameAsIn(st, p.ID, model) + " on models.dev, which you said it is the same as"
+			_, said := provider.SaidBeforeDated(&st, p.ID, model)
+			if _, same := provider.SamePriceIn(&st, p.ID, model); same && !listed && (!made || said) {
+				from = "the maker's price of " + provider.SameAsIn(&st, p.ID, model) + " on models.dev, which you said it is the same as"
 			} else if p.RemotePriced(model) {
 				from = "what the other magpie counts it at"
 			} else if c := p.EndpointCatalog(); c != "" {
@@ -633,7 +633,7 @@ func anyModelPrice(ref string, rest []string) error {
 			fmt.Println(faint.Render("  · what you said this model costs from any provider · --reset takes that away"))
 			return nil
 		}
-		if like := provider.PriceLikeIn(settings.Load(), model); like != "" {
+		if like := provider.PriceLikeIn(settings.Ref(), model); like != "" {
 			pr, _ := provider.MakerPrice(like)
 			fmt.Println(bold.Render(perMillion(pr)), muted.Render("· "+key))
 			fmt.Println(faint.Render("  · the price of " + like + ", which you said it is counted at · --reset takes that away"))
@@ -716,7 +716,7 @@ func resetModelPrice(ref string) error {
 	if strings.HasPrefix(key, settings.AnyProvider) {
 		// a link to another model's price goes with it, as the Set price
 		// sheet's Restore default takes both
-		if m := strings.TrimPrefix(key, settings.AnyProvider); provider.PriceLikeIn(s, m) != "" {
+		if m := strings.TrimPrefix(key, settings.AnyProvider); provider.PriceLikeIn(&s, m) != "" {
 			if err := provider.SetPriceLike(m, ""); err != nil {
 				return err
 			}

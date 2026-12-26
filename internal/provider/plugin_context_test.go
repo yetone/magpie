@@ -163,11 +163,11 @@ func TestPluginModelMaxContext(t *testing.T) {
 		t.Fatalf("tiny: maxContext %d, want 0", tiny.MaxContext)
 	}
 	p := Provider{ID: "minimax"}
-	if w := p.WindowIn(ds, settings.Settings{}); w != 400_000 {
+	if w := p.WindowIn(ds, &settings.Settings{}); w != 400_000 {
 		t.Fatalf("default window = %d, want 400000", w)
 	}
 	p.Contexts = map[string]int{"*": 1_000_000}
-	if w := p.WindowIn(ds, settings.Settings{}); w != 1_000_000 {
+	if w := p.WindowIn(ds, &settings.Settings{}); w != 1_000_000 {
 		t.Fatalf("with * = 1M: window = %d, want 1000000", w)
 	}
 	// Full window tells agents up to MaxContext too (withFullWindows)

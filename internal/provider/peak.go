@@ -57,7 +57,7 @@ var peakBills = []peakBill{
 // (treeman on Discord: its DeepSeek models showed no peak hours). Empty
 // for any other provider or model. A model listed by an id the user gave
 // it is billed as the provider's own id of it.
-func (p Provider) PeakOf(model string) catalog.Peak {
+func (p *Provider) PeakOf(model string) catalog.Peak {
 	m := strings.ToLower(strings.TrimSpace(p.OwnModelID(model)))
 	m = m[strings.LastIndexByte(m, '/')+1:]
 	// the model first: the Providers page asks this of every model of

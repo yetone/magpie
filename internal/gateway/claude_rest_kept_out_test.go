@@ -55,7 +55,7 @@ func TestClaudeAccountRestKeptOutForTheSwitch(t *testing.T) {
 	// the rate_limit_event's resetsAt
 	week := acct("week@example.com", "claude-opus-5-5")
 	h := http.Header{resetsHeader: {strconv.FormatInt(resets.Unix(), 10)}}
-	r := s.restAfter(week, http.StatusTooManyRequests, h, body("You've hit your weekly limit · resets Nov 12 at 2pm (Asia/Shanghai)"))
+	r := s.restAfter(&week, http.StatusTooManyRequests, h, body("You've hit your weekly limit · resets Nov 12 at 2pm (Asia/Shanghai)"))
 	if r.Key != week.restKey() {
 		t.Fatalf("rest %+v, want the account's", r)
 	}
@@ -69,7 +69,7 @@ func TestClaudeAccountRestKeptOutForTheSwitch(t *testing.T) {
 
 	// Fable's own limit: the model rests, the account is not out
 	fable := acct("fable@example.com", "claude-fable-5-1")
-	fr := s.restAfter(fable, http.StatusTooManyRequests, http.Header{}, body("Claude Code: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model."))
+	fr := s.restAfter(&fable, http.StatusTooManyRequests, http.Header{}, body("Claude Code: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model."))
 	if fr.Key != fable.restID() {
 		t.Fatalf("Fable's limit rested %+v, want the model", fr)
 	}
@@ -87,7 +87,7 @@ func TestClaudeAccountRestKeptOutForTheSwitch(t *testing.T) {
 
 	// a rate limit, with quota left, is a moment's
 	rate := acct("rate@example.com", "claude-opus-5-5")
-	s.restAfter(rate, http.StatusTooManyRequests, http.Header{"Retry-After": {"20"}}, body("Rate limited. Please try again later."))
+	s.restAfter(&rate, http.StatusTooManyRequests, http.Header{"Retry-After": {"20"}}, body("Rate limited. Please try again later."))
 	if _, _, ok := keptOut(t, "rate@example.com"); ok {
 		t.Fatal("a rate limit held the account out")
 	}
@@ -95,7 +95,7 @@ func TestClaudeAccountRestKeptOutForTheSwitch(t *testing.T) {
 	// a refusal naming no reset is held as long as the gateway rests it,
 	// and never cuts short what Anthropic said before
 	guess := acct("week@example.com", "claude-sonnet-5-5")
-	s.restAfter(guess, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
+	s.restAfter(&guess, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
 	if until, _, _ := keptOut(t, "week@example.com"); !until.Equal(resets) {
 		t.Fatalf("a guessed rest moved the kept reset to %v, from %v", until, resets)
 	}
@@ -103,12 +103,12 @@ func TestClaudeAccountRestKeptOutForTheSwitch(t *testing.T) {
 	// for its refusal) while the gateway had no rest of its own
 	heard := acct("heard@example.com", "claude-sonnet-5-5")
 	provider.NoteClaudeOut("heard@example.com", resets, "You've hit your weekly limit", true)
-	s.restAfter(heard, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
+	s.restAfter(&heard, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
 	if until, _, _ := keptOut(t, "heard@example.com"); !until.Equal(resets) {
 		t.Fatalf("a guessed rest moved the reset the switch heard to %v, from %v", until, resets)
 	}
 	none := acct("none@example.com", "claude-sonnet-5-5")
-	r = s.restAfter(none, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
+	r = s.restAfter(&none, http.StatusTooManyRequests, http.Header{}, body("You've hit your limit"))
 	if until, _, ok := keptOut(t, "none@example.com"); !ok || !until.Equal(r.Until) {
 		t.Fatalf("kept %v till %v, want till the rest's %v", ok, until, r.Until)
 	}
@@ -195,10 +195,10 @@ func TestClaudeFamilyOutFullForThatFamily(t *testing.T) {
 		return candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "F@example.com"}}, model: model, rest: "claude"}
 	}
 	now := time.Now()
-	if got := acct("claude-fable-5-1[1m]").full(now); !got.Equal(resets) {
+	if got := ptrTo(acct("claude-fable-5-1[1m]")).full(now); !got.Equal(resets) {
 		t.Fatalf("Fable full till %v, want %v", got, resets)
 	}
-	if got := acct("claude-opus-5-5").full(now); !got.IsZero() {
+	if got := ptrTo(acct("claude-opus-5-5")).full(now); !got.IsZero() {
 		t.Fatalf("Opus full till %v, want not full", got)
 	}
 	// another vendor's account of the same name is not Claude's

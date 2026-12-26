@@ -1378,7 +1378,7 @@ func withGeminiEffortFor(body []byte, model, effort string, efforts []string) []
 // ("provider/model:low+high") is bounded by those instead. They bound what the candidate is asked for
 // (withinLevels): the agent, a model's suffix or the turn's pick asking
 // for a level the group doesn't offer is sent the nearest it does (#671).
-func groupLevels(g provider.Group, ms []provider.Member, c candidate) []string {
+func groupLevels(g provider.Group, ms []provider.Member, c *candidate) []string {
 	if len(c.levels) > 0 {
 		// the member's own (Member.Levels): the agent picked among the
 		// group's, and this member is sent the nearest of those it was

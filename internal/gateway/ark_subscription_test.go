@@ -75,7 +75,7 @@ func TestArkAccountOutScoped(t *testing.T) {
 			t.Errorf("%s: arkAccountOut %v, want %v", c.name, got, c.want)
 		}
 		if c.want {
-			if f := failureOf(candidate{p: c.p}, c.status, []byte(c.body)); f != failCredit {
+			if f := failureOf(&candidate{p: c.p}, c.status, []byte(c.body)); f != failCredit {
 				t.Errorf("%s: failureOf %q, want credit", c.name, f)
 			}
 			if !retryableOn(c.p, c.status, []byte(c.body)) {
@@ -88,13 +88,13 @@ func TestArkAccountOutScoped(t *testing.T) {
 		if retryableOn(p, 400, []byte(arkNoPlan)) || retryable(400, []byte(arkNoPlan)) {
 			t.Errorf("%s: its 400 is asked of the next member", p.ID)
 		}
-		if f := failureOf(candidate{p: p}, 400, []byte(arkNoPlan)); f != failure(400, []byte(arkNoPlan)) || f == failCredit {
+		if f := failureOf(&candidate{p: p}, 400, []byte(arkNoPlan)); f != failure(400, []byte(arkNoPlan)) || f == failCredit {
 			t.Errorf("%s: failureOf %q, want it unchanged", p.ID, f)
 		}
 	}
 	// a refusal about the model or the request is the same on Ark as anywhere
 	for _, b := range notAccount {
-		if f, g := failureOf(candidate{p: coding}, 400, []byte(b)), failureOf(candidate{p: relay}, 400, []byte(b)); f != g {
+		if f, g := failureOf(&candidate{p: coding}, 400, []byte(b)), failureOf(&candidate{p: relay}, 400, []byte(b)); f != g {
 			t.Errorf("%.60s: %q on Ark, %q elsewhere", b, f, g)
 		}
 	}
@@ -108,13 +108,13 @@ func TestArkExpiredPlanRestsAsOutOfCredit(t *testing.T) {
 	key := candidate{p: provider.Provider{ID: "volcengine", Key: "k", Chat: "https://ark.cn-beijing.volces.com/api/coding/v3"}, model: "deepseek-v3.2", rest: "volcengine#k"}
 	id := key.restKey()
 	for i, want := range creditLadder[:3] {
-		r := s.restAfter(key, http.StatusBadRequest, http.Header{}, []byte(arkNoPlan))
+		r := s.restAfter(&key, http.StatusBadRequest, http.Header{}, []byte(arkNoPlan))
 		if r.Why != failCredit || r.Failures != i+1 || !restNear(time.Until(r.Until), want, time.Minute) {
 			t.Fatalf("refusal %d: rests %v (%s, failures %d), want %v", i+1, time.Until(r.Until).Round(time.Second), r.Why, r.Failures, want)
 		}
 		expire(id)
 	}
-	s.restAfter(key, http.StatusBadRequest, http.Header{}, []byte(arkNoPlan))
+	s.restAfter(&key, http.StatusBadRequest, http.Header{}, []byte(arkNoPlan))
 	if !s.Unrest(id) {
 		t.Fatal("Try now lifted nothing")
 	}

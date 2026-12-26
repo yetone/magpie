@@ -100,11 +100,11 @@ func TestLimitNamingNoModelRestsTheKey(t *testing.T) {
 	restingUntil.Unlock()
 	s := &Server{}
 	c := candidate{p: provider.Provider{ID: "relay", Key: "k-one"}, model: "gpt-4o", rest: "relay"}
-	r := s.restAfter(c, 429, http.Header{}, []byte(anthropicOrgRate))
+	r := s.restAfter(&c, 429, http.Header{}, []byte(anthropicOrgRate))
 	if r.Key != c.restKey() || r.Model != "" {
 		t.Fatalf("rests %q (model %q); want the key %q", r.Key, r.Model, c.restKey())
 	}
-	r = s.restAfter(c, 429, http.Header{}, []byte(openAIModelTPM))
+	r = s.restAfter(&c, 429, http.Header{}, []byte(openAIModelTPM))
 	if r.Key != c.restID() || r.Model != "gpt-4o" {
 		t.Fatalf("rests %q (model %q); want the model %q", r.Key, r.Model, c.restID())
 	}
@@ -128,7 +128,7 @@ func TestModelNamedReads(t *testing.T) {
 		{"gpt-4o", failRate, `{"error":{"message":"Rate limit reached for gpt-4o."}}`, true},
 		{"gpt-4o", failRate, `{"error":{"message":"Rate limit reached for models/gpt-4o: slow down"}}`, true},
 	} {
-		if got := modelNamed(c(tc.model), tc.why, []byte(tc.body)); got != tc.want {
+		if got := modelNamed(ptrTo(c(tc.model)), tc.why, []byte(tc.body)); got != tc.want {
 			t.Errorf("%s %s: got %v want %v (%.60s)", tc.model, tc.why, got, tc.want, tc.body)
 		}
 	}

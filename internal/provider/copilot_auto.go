@@ -348,7 +348,7 @@ func copilotAutoFallback(ctx context.Context, app copilotApp, why string) (copil
 // ResolveAuto turns a request for a model the account picks itself
 // (Copilot's Auto) into one for the model it picked: ctx then carries what
 // the request is signed with. Any other model comes back as it was.
-func (p Provider) ResolveAuto(ctx context.Context, model string) (context.Context, string, error) {
+func (p *Provider) ResolveAuto(ctx context.Context, model string) (context.Context, string, error) {
 	if p.Account == nil || p.Account.auto == nil || model != CopilotAuto {
 		return ctx, model, nil
 	}
@@ -362,7 +362,7 @@ func (p Provider) ResolveAuto(ctx context.Context, model string) (context.Contex
 // AutoNext is the model Copilot's Auto picks now for a request ctx resolved
 // for it (ResolveAuto), "" for any other: once Retry has said a refused
 // pick is worth sending again, the one it goes as.
-func (p Provider) AutoNext(ctx context.Context) string {
+func (p *Provider) AutoNext(ctx context.Context) string {
 	if _, ok := ctx.Value(copilotAutoKey{}).(copilotAutoSession); !ok || p.Account == nil || p.Account.auto == nil {
 		return ""
 	}
@@ -481,7 +481,7 @@ func (a *Account) CopilotInteractions(ctx context.Context, model string) bool {
 // known here; such a request then goes on chat completions, as any
 // Interactions request magpie translates does. A list kept before
 // Interactions was read from it says nothing until it is read again.
-func (p Provider) ServesInteractions(model string) bool {
+func (p *Provider) ServesInteractions(model string) bool {
 	if p.Account == nil || p.Account.Agent != "copilot" || p.IsPlugin() || len(p.ExtraBody) > 0 {
 		return false
 	}

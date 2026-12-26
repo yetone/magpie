@@ -110,7 +110,7 @@ func WithClientHeaders(ctx context.Context, id string, h http.Header) context.Co
 // passClientHeaders puts into h the headers of the agent's request ctx
 // carries that p lists, as sent, in place of any value h has under the
 // name in any case. It gives the names it put.
-func (p Provider) passClientHeaders(ctx context.Context, h http.Header) []string {
+func (p *Provider) passClientHeaders(ctx context.Context, h http.Header) []string {
 	if len(p.PassHeaders) == 0 {
 		return nil
 	}

@@ -53,7 +53,7 @@ func TestRenewalAsksAVendorTimedRestOnce(t *testing.T) {
 		reset.In(zhipuZone).Format("2006-01-02 15:04:05")))
 	refuse := func() {
 		t.Helper()
-		if r := s.restAfter(c, 429, http.Header{}, refusal); r.Why != failQuota || r.By != "resets" {
+		if r := s.restAfter(&c, 429, http.Header{}, refusal); r.Why != failQuota || r.By != "resets" {
 			t.Fatalf("refused till %s: rests by %s (%s)", reset.Format(time.TimeOnly), r.By, r.Why)
 		}
 	}

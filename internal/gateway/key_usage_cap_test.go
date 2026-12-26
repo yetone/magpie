@@ -29,7 +29,7 @@ func TestKeyUsageCapPassesTheKeyOver(t *testing.T) {
 		Key: "go-a", KeyName: "A", Keys: []provider.KeyAccount{{Name: "B", Key: "go-b"}},
 		AccountCaps: map[string]int{provider.KeyID("go-a"): 99}}
 	rests := func() (on, barred string, held *capHold) {
-		out, _, _, bar := perKeyEvery(p, "m1", provider.Chat)
+		out, _, _, bar := perKeyEvery(&p, "m1", provider.Chat)
 		for _, c := range out {
 			on += c.p.KeyName + " "
 		}

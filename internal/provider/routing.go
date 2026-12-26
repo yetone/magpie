@@ -263,7 +263,7 @@ func SetSwitchOnly(id string, on bool) error {
 // Code configurations saved before the choice existed (#8542; Claude's,
 // xiaoyumuxi on Discord) had none, and keep #1907's automatic switch.
 // agy keeps its off-by-default choice (#1908).
-func (p Provider) AutoSwitchOn() bool {
+func (p *Provider) AutoSwitchOn() bool {
 	if slices.Contains(switchedAgents, p.ID) {
 		return !p.AutoSwitchSet || p.AutoSwitch
 	}
@@ -275,7 +275,7 @@ func (p Provider) AutoSwitchOn() bool {
 // the user turn it off here; outside it the switch is KeepLogin, and the
 // ordinary failover and sign-in rules are unchanged.
 func autoSwitchOn(agent string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == agent {
 			return !p.SwitchOnly || p.AutoSwitchOn()
 		}

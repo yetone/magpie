@@ -265,14 +265,14 @@ var cnyPerUSD = func() (float64, bool) {
 
 // KeyOwnBalance is the balance typed for p's key keyID, and whether it
 // has one.
-func (p Provider) KeyOwnBalance(keyID string) (OwnBalance, bool) {
+func (p *Provider) KeyOwnBalance(keyID string) (OwnBalance, bool) {
 	b, ok := p.KeyOwnBalances[strings.ToLower(keyID)]
 	return b, ok
 }
 
 // OwnBalanceEstimate is what is left of the balance typed for p's key
 // keyID, and whether it has one.
-func (p Provider) OwnBalanceEstimate(keyID string) (BalanceEstimate, bool) {
+func (p *Provider) OwnBalanceEstimate(keyID string) (BalanceEstimate, bool) {
 	b, ok := p.KeyOwnBalance(keyID)
 	if !ok {
 		return BalanceEstimate{}, false

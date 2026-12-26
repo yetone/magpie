@@ -36,13 +36,13 @@ func TestKeyRateFactorTimesReadRate(t *testing.T) {
 		{free, 0},               // a free group stays free
 		{"", 2 * 0.9},           // unknown key: the provider's
 	} {
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol")
+		pr, ok, _ := BaseKeyPriceIn(&s, "openai", c.key, "sol")
 		if !ok || !near(pr.Input, c.want) {
 			t.Errorf("key %q: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
 		}
 	}
 	p, _ := Find("openai")
-	if pr, ok := p.PriceAt(s, "sol", time.Time{}); !ok || !near(pr.Input, 0.35) {
+	if pr, ok := p.PriceAt(&s, "sol", time.Time{}); !ok || !near(pr.Input, 0.35) {
 		t.Fatalf("PriceAt with Cheap: %+v %v", pr, ok)
 	}
 	if r, own := p.KeyPriceRate(cheap); own || !near(r, 0.175) {

@@ -23,7 +23,7 @@ var rateEndpoints = []Protocol{Chat, Responses, Anthropic, Gemini}
 
 // RateEndpoints are the APIs p has of those an API's own price rate is
 // set for: one line each in its editor, when it has two or more.
-func (p Provider) RateEndpoints() []Protocol {
+func (p *Provider) RateEndpoints() []Protocol {
 	var out []Protocol
 	for _, pr := range rateEndpoints {
 		if p.Base(pr) != "" {
@@ -62,7 +62,7 @@ func EndpointCalled(path string) Protocol {
 
 // EndpointPriceRate is the price rate the user gave calls on the API
 // endpoint, when they gave it one.
-func (p Provider) EndpointPriceRate(endpoint Protocol) (float64, bool) {
+func (p *Provider) EndpointPriceRate(endpoint Protocol) (float64, bool) {
 	if endpoint == "" {
 		return 0, false
 	}
@@ -203,7 +203,7 @@ func normalEndpointPriceRates(p Provider) map[string]float64 {
 // made, when its client's isn't known (PriceAt): the one it is best asked
 // on there (Native), else the first of the four the provider speaks, a
 // provider with Google's Gemini API alone among them.
-func (p Provider) pricedEndpoint(model string) Protocol {
+func (p *Provider) pricedEndpoint(model string) Protocol {
 	if n := p.Native(model); n != "" {
 		return n
 	}

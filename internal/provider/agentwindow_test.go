@@ -77,7 +77,7 @@ func TestAgentOwnContextWindow(t *testing.T) {
 	s := settings.Load()
 	for _, e := range shown {
 		if e.ID == "relay/m1" {
-			if got := CompactFor(s, e, GroupFinder()); got != 64000 {
+			if got := CompactFor(&s, e, GroupFinder()); got != 64000 {
 				t.Errorf("compacts at %d; want the whole window, 64000", got)
 			}
 		}
@@ -201,7 +201,7 @@ func TestAgentWindowPastTheModelsIsTyped(t *testing.T) {
 		return Entry{}
 	}
 	s := settings.Load()
-	if e := entry("codex", "relay/gpt"); e.WindowSet || CompactFor(s, e, GroupFinder()) != 0 {
+	if e := entry("codex", "relay/gpt"); e.WindowSet || CompactFor(&s, e, GroupFinder()) != 0 {
 		t.Fatalf("nothing set: %+v", e)
 	}
 	if err := SetAgentContexts("codex", map[string]int{"*": 1000000}); err != nil {
@@ -218,8 +218,8 @@ func TestAgentWindowPastTheModelsIsTyped(t *testing.T) {
 		{"relay/odd", 0, false, 0},           // unknown stays unknown
 	} {
 		e := entry("codex", c.id)
-		if e.Context != c.n || e.WindowSet != c.set || CompactFor(s, e, GroupFinder()) != c.compact {
-			t.Errorf("%s: %d %v compacts %d; want %d %v %d", c.id, e.Context, e.WindowSet, CompactFor(s, e, GroupFinder()), c.n, c.set, c.compact)
+		if e.Context != c.n || e.WindowSet != c.set || CompactFor(&s, e, GroupFinder()) != c.compact {
+			t.Errorf("%s: %d %v compacts %d; want %d %v %d", c.id, e.Context, e.WindowSet, CompactFor(&s, e, GroupFinder()), c.n, c.set, c.compact)
 		}
 	}
 	if !WindowTypedFor("codex", "relay/gpt") || WindowTypedFor("pi", "relay/gpt") || WindowTypedFor("codex", "relay/odd") {

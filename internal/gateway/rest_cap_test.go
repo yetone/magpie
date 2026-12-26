@@ -19,7 +19,7 @@ func TestOwnRestCap(t *testing.T) {
 		t.Helper()
 		c := candidate{p: provider.Provider{ID: "capped-" + name, Key: "k", RestCap: capMin}, model: "m", rest: "capped-" + name + "#k"}
 		for i, w := range want {
-			r := s.restAfter(c, status, http.Header{}, []byte(body))
+			r := s.restAfter(&c, status, http.Header{}, []byte(body))
 			if !near(time.Until(r.Until), w) {
 				t.Fatalf("%s #%d: rests %v by %s (%s), want %v", name, i+1, time.Until(r.Until), r.By, r.Why, w)
 			}
@@ -58,24 +58,24 @@ func TestMissingScopeRestsNoKey(t *testing.T) {
 		{403, `{"error":{"message":"Missing scopes: api.responses.write"}}`},
 	} {
 		for i := 0; i < 8; i++ {
-			if r := s.restAfter(c, x.status, http.Header{}, []byte(x.body)); r.By != "off" || time.Until(r.Until) > 0 {
+			if r := s.restAfter(&c, x.status, http.Header{}, []byte(x.body)); r.By != "off" || time.Until(r.Until) > 0 {
 				t.Fatalf("%d missing scope #%d rests the key %v by %s (%s)", x.status, i+1, time.Until(r.Until).Round(time.Second), r.By, r.Why)
 			}
 		}
 	}
-	if r := s.restAfter(c, 401, http.Header{}, []byte(`{"error":{"message":"Incorrect API key provided"}}`)); r.By != "backoff" || time.Until(r.Until) < 30*time.Second {
+	if r := s.restAfter(&c, 401, http.Header{}, []byte(`{"error":{"message":"Incorrect API key provided"}}`)); r.By != "backoff" || time.Until(r.Until) < 30*time.Second {
 		t.Fatalf("a bad key's 401 rests %v by %s", time.Until(r.Until).Round(time.Second), r.By)
 	}
 }
 
 func TestRestCapOr(t *testing.T) {
-	if d := (provider.Provider{RestCap: 90}).RestCapOr(time.Minute); d != 90*time.Minute {
+	if d := (&provider.Provider{RestCap: 90}).RestCapOr(time.Minute); d != 90*time.Minute {
 		t.Error(d)
 	}
-	if d := (provider.Provider{}).RestCapOr(time.Minute); d != time.Minute {
+	if d := (&provider.Provider{}).RestCapOr(time.Minute); d != time.Minute {
 		t.Error(d)
 	}
-	if d := (provider.Provider{RestCap: 99999999}).RestCapOr(time.Minute); d != provider.MaxQuotaRest*time.Minute {
+	if d := (&provider.Provider{RestCap: 99999999}).RestCapOr(time.Minute); d != provider.MaxQuotaRest*time.Minute {
 		t.Error(d)
 	}
 }
@@ -100,7 +100,7 @@ func TestRestCapOff(t *testing.T) {
 	})
 	fail := `{"error":{"message":"upstream connect error","type":"api_error"}}`
 	for i, status := range []int{500, 502, 503, 504, 520} {
-		r := s.restAfter(c, status, http.Header{}, []byte(fail))
+		r := s.restAfter(&c, status, http.Header{}, []byte(fail))
 		if r.Why != failOther || r.By != "off" || r.Until.After(time.Now()) {
 			t.Fatalf("#%d %d: rests %v by %s (%s), want no rest", i+1, status, time.Until(r.Until), r.By, r.Why)
 		}
@@ -129,7 +129,7 @@ func TestRestCapOff(t *testing.T) {
 	} {
 		clearRest(id)
 		clearRest(c.restID())
-		r := s.restAfter(c, k.status, http.Header{}, []byte(k.body))
+		r := s.restAfter(&c, k.status, http.Header{}, []byte(k.body))
 		if r.Why != k.why || r.By == "off" || !r.Until.After(time.Now()) || !resting(c) {
 			t.Fatalf("%d %s: rests %v by %s (%s), want a rest as %s", k.status, k.body, time.Until(r.Until), r.By, r.Why, k.why)
 		}

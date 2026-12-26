@@ -14,7 +14,6 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // A MaxSessions (gakiclin1 on X: a key's or an account's conversations
@@ -225,7 +224,7 @@ func (s *Server) convoBusy(cands []candidate, i int, convo string) (here bool, a
 		if m.p.ID != c.p.ID || m.who() == c.who() || m.reserve > 0 || m.p.SessionLimit() <= 0 {
 			continue
 		}
-		if _, resting := restedUntil(m); resting || signedOut(m.p) {
+		if _, resting := restedUntil(&m); resting || signedOut.Out(&m.p) {
 			continue
 		}
 		if s.acctSessions.busyOn(m.who(), convo) {
@@ -333,8 +332,7 @@ func (s *Server) keySessions(mux *routeMux, next http.Handler) http.Handler {
 			// go on here
 			w.Header().Set("X-Should-Retry", "false")
 			writeError(w, protoOfPath(r.URL.Path), http.StatusTooManyRequests, msg)
-			appendUsage(r, usage.Record{Time: now, Agent: c.agent, Via: c.via, Status: http.StatusTooManyRequests, Rejected: true,
-				Error: msg, ErrType: "gateway_key_sessions", Endpoint: r.URL.Path, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header)})
+			keyTurnedAway(r, now, "", http.StatusTooManyRequests, "gateway_key_sessions", msg)
 			return
 		}
 		// a socket's id is never used again: it is a conversation while
@@ -373,7 +371,7 @@ func waitSaid(d time.Duration) string {
 // log and the Routing page: before, the account stood first in the order
 // with nothing to say why the next one answered (FarSignalX on X). A new
 // slice, as the plan's own is shared.
-func saidSessionsFull(order []Weighed, c candidate, max int, freeAt time.Time) []Weighed {
+func saidSessionsFull(order []Weighed, c *candidate, max int, freeAt time.Time) []Weighed {
 	order = slices.Clone(order)
 	for i, w := range order {
 		if w.ID != c.rest || w.Model != c.model {

@@ -41,12 +41,12 @@ func TestPoolSpentIsTheModelsQuota(t *testing.T) {
 			t.Errorf("%d reads as %q, want %q", status, got, failQuota)
 		}
 	}
-	r := s.restAfter(key("gpt-6.2-sol"), 503, http.Header{}, []byte(poolSpentBody()))
-	if r.Why != failQuota || r.Key != key("gpt-6.2-sol").restID() {
+	r := s.restAfter(ptrTo(key("gpt-6.2-sol")), 503, http.Header{}, []byte(poolSpentBody()))
+	if r.Why != failQuota || r.Key != ptrTo(key("gpt-6.2-sol")).restID() {
 		t.Fatalf("rested %+v, want the model alone, out of quota", r)
 	}
 	t.Logf("rests %v", time.Until(r.Until).Round(time.Second))
-	if _, ok := restOf(key("gpt-6.1-terra").restKey()); ok {
+	if _, ok := restOf(ptrTo(key("gpt-6.1-terra")).restKey()); ok {
 		t.Fatal("the whole key rests")
 	}
 	// an outage in like words is still an outage

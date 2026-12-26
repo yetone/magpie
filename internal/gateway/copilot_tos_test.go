@@ -105,10 +105,10 @@ func TestCopilotToSHintRestsAsRestricted(t *testing.T) {
 		t.Fatal("asked again in place")
 	}
 	c := candidate{p: provider.Provider{ID: "copilot"}}
-	if why := failureOf(c, 502, body); why != failRestricted {
+	if why := failureOf(&c, 502, body); why != failRestricted {
 		t.Fatalf("failed as %q", why)
 	}
-	if riskRefused(c, 502, nil, body) {
+	if riskRefused(&c, 502, nil, body) {
 		t.Fatal("the provider's other accounts walled off")
 	}
 	if _, ok := passing(502, nil, []byte(`{"error":{"message":"upstream busy"}}`), 0); !ok {

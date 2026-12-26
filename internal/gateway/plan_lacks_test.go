@@ -38,7 +38,7 @@ func TestPlanLacksRestsLongerEachTime(t *testing.T) {
 			fresh(t)
 			s := New()
 			c := planCand(x.plug, "a@example.com", x.model)
-			refuse := func() Rest { return s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(x.body)) }
+			refuse := func() Rest { return s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(x.body)) }
 			for i, want := range planLadder {
 				r := refuse()
 				if r.Why != failOther || r.By != byPlan || r.Failures != i+1 || !near(time.Until(r.Until), want) {
@@ -67,7 +67,7 @@ func TestPlanLacksRestsLongerEachTime(t *testing.T) {
 			}
 			expire(c.restID())
 			refuse()
-			servedCandidate(c, 1)
+			servedCandidate(&c, 1)
 			if r := refuse(); r.Failures != 1 || !near(time.Until(r.Until), planLadder[0]) {
 				t.Fatalf("after an answer: %v, failures %d", time.Until(r.Until).Round(time.Second), r.Failures)
 			}
@@ -107,7 +107,7 @@ func TestPlanLacksOnlyWhenThePlanIsSaid(t *testing.T) {
 				h = http.Header{}
 			}
 			for i := range 6 {
-				r := s.restAfter(x.c, x.status, h, []byte(x.body))
+				r := s.restAfter(&x.c, x.status, h, []byte(x.body))
 				if d := time.Until(r.Until); r.By == byPlan || d > longestRetry+wallSlack {
 					t.Fatalf("refusal %d: rests %v by %s", i+1, d.Round(time.Second), r.By)
 				}
@@ -125,7 +125,7 @@ func TestPlanLacksKeepsTheUsersLongestRest(t *testing.T) {
 	c := planCand("minimax-code", "a@example.com", "MiniMax-M3.1-Flash")
 	c.p.RestCap = 5
 	for i := range 3 {
-		if r := s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(unpaid1008)); !restNear(time.Until(r.Until), 5*time.Minute, time.Minute) {
+		if r := s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(unpaid1008)); !restNear(time.Until(r.Until), 5*time.Minute, time.Minute) {
 			t.Fatalf("refusal %d rests %v; the user said 5 minutes", i+1, time.Until(r.Until).Round(time.Second))
 		}
 		expire(c.restID())
@@ -158,11 +158,11 @@ func TestPlanLacksEndsWithAChangedPlan(t *testing.T) {
 			s := New()
 			a, b := planCand("minimax-code", "a@example.com", model), planCand("minimax-code", "b@example.com", model)
 			refuse := func(c candidate) Rest {
-				return s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(unpaid1008))
+				return s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(unpaid1008))
 			}
 			// a sibling model rested for something else stays held
 			busy := planCand("minimax-code", "a@example.com", "MiniMax-M3.1")
-			s.restAfter(busy, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"model MiniMax-M3.1 is not available"}}`))
+			s.restAfter(&busy, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"model MiniMax-M3.1 is not available"}}`))
 			for _, c := range []candidate{a, b} {
 				refuse(c)
 				expire(c.restID())
@@ -192,7 +192,7 @@ func TestPlanLacksOutlivesRestart(t *testing.T) {
 	s := New()
 	c := planCand("minimax-code", "a@example.com", "MiniMax-M3.1-Flash")
 	refuse := func() Rest {
-		return s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(unpaid1008))
+		return s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(unpaid1008))
 	}
 	refuse()
 	expire(c.restID())

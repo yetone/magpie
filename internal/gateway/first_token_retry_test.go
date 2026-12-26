@@ -345,7 +345,7 @@ func TestGroupSlowLastWithNobodyBriefIsAskedAgain(t *testing.T) {
 				cs, _ := s.planGroup(g.Live(), ms, provider.Chat)
 				for _, c := range cs {
 					if c.p.ID == "b" {
-						noteAskedResting(c)
+						noteAskedResting(&c)
 					}
 				}
 			}

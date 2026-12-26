@@ -64,7 +64,7 @@ func ParseVision(v string) (*bool, error) {
 // off. Levels are the model's own when its list gives them, else any of
 // Levels, and Persistent where p can say it (HandLevels); a range runs from
 // one to the other in that order, both included.
-func (p Provider) ParseLevels(model, v string) (levels []string, off bool, err error) {
+func (p *Provider) ParseLevels(model, v string) (levels []string, off bool, err error) {
 	return p.parseLevels(p.Known(model), model, v)
 }
 

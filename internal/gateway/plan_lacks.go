@@ -47,7 +47,7 @@ var (
 // planLacks says c's vendor refused the model because the account's plan
 // doesn't have it, for good until the plan changes. Not a refusal that
 // names a time, or says to try again soon: that one passes by itself.
-func planLacks(c candidate, status int, header http.Header, body []byte, now time.Time) bool {
+func planLacks(c *candidate, status int, header http.Header, body []byte, now time.Time) bool {
 	a := c.p.Account
 	if a == nil || c.model == "" || status != http.StatusForbidden {
 		return false
@@ -63,7 +63,7 @@ func planLacks(c candidate, status int, header http.Header, body []byte, now tim
 // planRest is how long id rests for a model its plan doesn't have, and the
 // rung: the same one while the last rest still runs, one up once it has
 // ended. now is the refusal's.
-func planRest(c candidate, id string, now time.Time) (time.Duration, int) {
+func planRest(c *candidate, id string, now time.Time) (time.Duration, int) {
 	n := 1
 	restingUntil.Lock()
 	if prev, ok := restingUntil.note[id]; ok && prev.By == byPlan {

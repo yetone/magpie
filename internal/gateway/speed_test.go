@@ -24,27 +24,27 @@ func TestSpeedLatelyDecaysAndGoesStale(t *testing.T) {
 	t.Cleanup(forgetSpeeds)
 	c := candidate{p: provider.Provider{ID: "v"}, rest: "v", model: "m"}
 	t0 := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
-	noteSpeed(c, 1000, 0, 0, t0)
-	if ttft, tps := speedOf(c, t0); ttft != 1000 || tps != 0 {
+	noteSpeed(&c, 1000, 0, 0, t0)
+	if ttft, tps := speedOf(&c, t0); ttft != 1000 || tps != 0 {
 		t.Fatalf("one sample without a pace: %v %v", ttft, tps)
 	}
 	// a sample a half-life later counts double the first: (1000*0.5 + 4000)/1.5
-	noteSpeed(c, 4000, 100, 1000, t0.Add(speedHalfLife))
-	ttft, tps := speedOf(c, t0.Add(speedHalfLife))
+	noteSpeed(&c, 4000, 100, 1000, t0.Add(speedHalfLife))
+	ttft, tps := speedOf(&c, t0.Add(speedHalfLife))
 	if math.Abs(ttft-3000) > 0.01 || tps != 100 {
 		t.Fatalf("after a half-life: ttft %v tps %v, want 3000 and 100", ttft, tps)
 	}
 	// a reply that wasn't streamed tells nothing
-	noteSpeed(c, 0, 50, 1000, t0.Add(speedHalfLife))
-	if again, _ := speedOf(c, t0.Add(speedHalfLife)); again != ttft {
+	noteSpeed(&c, 0, 50, 1000, t0.Add(speedHalfLife))
+	if again, _ := speedOf(&c, t0.Add(speedHalfLife)); again != ttft {
 		t.Fatalf("an unstreamed reply moved the average: %v", again)
 	}
 	// stale: not measured lately
-	if ttft, tps := speedOf(c, t0.Add(speedHalfLife+speedStale+time.Second)); ttft != 0 || tps != 0 {
+	if ttft, tps := speedOf(&c, t0.Add(speedHalfLife+speedStale+time.Second)); ttft != 0 || tps != 0 {
 		t.Fatalf("an hour and more on, still measured: %v %v", ttft, tps)
 	}
 	// another model of the same key is its own
-	if ttft, _ := speedOf(candidate{p: c.p, rest: "v", model: "n"}, t0); ttft != 0 {
+	if ttft, _ := speedOf(&candidate{p: c.p, rest: "v", model: "n"}, t0); ttft != 0 {
 		t.Fatalf("another model shares the speed: %v", ttft)
 	}
 }

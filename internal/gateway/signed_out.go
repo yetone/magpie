@@ -35,7 +35,7 @@ func signedOutBehind(order []Weighed, i int) bool {
 
 // signedOutNow is whether c's account is marked signed out as this is read,
 // not as the request's plan found it.
-func signedOutNow(c candidate) bool { return provider.SignedOut()(c.p) }
+func signedOutNow(c *candidate) bool { return provider.SignedOut().Out(&c.p) }
 
 // signedOutLast is cands with cands[i], about to be asked, behind all those
 // after it, when its account was signed out since the request was planned
@@ -52,7 +52,7 @@ func signedOutLast(cands []candidate, i int, behind map[string]bool) ([]candidat
 	c := cands[i]
 	seat := c.laneSeat() + "|" + c.model
 	signedOut := provider.SignedOut()
-	if behind[seat] || !signedOut(c.p) || !slices.ContainsFunc(cands[i+1:], func(m candidate) bool { return !signedOut(m.p) }) {
+	if behind[seat] || !signedOut.Out(&c.p) || !someOf(cands[i+1:], func(m *candidate) bool { return !signedOut.Out(&m.p) }) {
 		return cands, false
 	}
 	behind[seat] = true
@@ -62,7 +62,7 @@ func signedOutLast(cands []candidate, i int, behind map[string]bool) ([]candidat
 // saidSignedOut is a route's order with c's rows marked signed out, for the
 // log and the Routing page to say why it was passed over (signedOutLast). A
 // new slice, as the plan's own is shared.
-func saidSignedOut(order []Weighed, c candidate) []Weighed {
+func saidSignedOut(order []Weighed, c *candidate) []Weighed {
 	order = slices.Clone(order)
 	for i, w := range order {
 		if w.ID == c.rest && w.Model == c.model {
@@ -78,14 +78,14 @@ func saidSignedOut(order []Weighed, c candidate) []Weighed {
 // signedOutReply's local 401), or a plugin's 502 that marked it, the
 // host's answer to a renewal its plugin says was refused
 // (X-Magpie-Sign-In: expired).
-func signedOutRefused(c candidate, status int) bool {
+func signedOutRefused(c *candidate, status int) bool {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 	case status == http.StatusBadGateway && c.p.IsPlugin():
 	default:
 		return false
 	}
-	return provider.SignedOut()(c.p)
+	return provider.SignedOut().Out(&c.p)
 }
 
 // signedOutReply is the 401 a request is answered with when its account

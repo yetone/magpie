@@ -188,11 +188,11 @@ func TestBudgetRenews(t *testing.T) {
 	if code, body, _ := postBody(t, h, chatReq); code != 429 {
 		t.Fatalf("today's spend let in: %d %s", code, body)
 	}
-	if h := budgetHeld(*p, time.Now()); h == nil || !h.back.Equal(reset) {
+	if h := budgetHeld(p, time.Now()); h == nil || !h.back.Equal(reset) {
 		t.Fatalf("held until %v, want %v", h, reset)
 	}
 	// the next day it is asked again, by itself
-	if h := budgetHeld(*p, reset.Add(time.Minute)); h != nil {
+	if h := budgetHeld(p, reset.Add(time.Minute)); h != nil {
 		t.Fatalf("still held the next day, until %v", h.back)
 	}
 }
@@ -386,10 +386,10 @@ func TestTokenBudgetHoldsLocalCallsWithNoKey(t *testing.T) {
 		}
 	}
 	_, reset := tb.Window(time.Now())
-	if h := budgetHeld(*p, time.Now()); h == nil || !h.back.Equal(reset) {
+	if h := budgetHeld(p, time.Now()); h == nil || !h.back.Equal(reset) {
 		t.Fatalf("held until %v, want %v", h, reset)
 	}
-	if h := budgetHeld(*p, reset.Add(time.Minute)); h != nil {
+	if h := budgetHeld(p, reset.Add(time.Minute)); h != nil {
 		t.Fatalf("still held the next day, until %v", h.back)
 	}
 }

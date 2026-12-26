@@ -66,35 +66,35 @@ func TestListedWindowRoutingAndCaps(t *testing.T) {
 			}
 			capped := p
 			capped.AccountCaps = map[string]int{"spent": 80}
-			if h := capHeld(capped, spent.p, model, now); h == nil || h.cap != 80 || h.used != 100 {
+			if h := capHeld(&capped, &spent.p, model, now); h == nil || h.cap != 80 || h.used != 100 {
 				t.Errorf("capHeld = %+v, want cap 80 used 100", h)
 			}
 			near := cand("near", model)
 			near.p.AccountCaps = map[string]int{"near": 80}
-			if used, ok := nearCapOf(near, now, 5); !ok || used != 78 {
+			if used, ok := nearCapOf(&near, now, 5); !ok || used != 78 {
 				t.Errorf("nearCapOf = %v %v, want 78 true", used, ok)
 			}
 			srv := New()
-			if used, _, ok := srv.nearCapOf(near, now); !ok || used != 78 {
+			if used, _, ok := srv.nearCapOf(&near, now); !ok || used != 78 {
 				t.Errorf("server nearCapOf = %v %v, want 78 true", used, ok)
 			}
 			srv.turnSpend.m = map[string]turnSpend{near.who(): {used: 78, per: 5, learned: true}}
-			if h := srv.nearCapHeld(near, now); h == nil || h.cap != 80 {
+			if h := srv.nearCapHeld(&near, now); h == nil || h.cap != 80 {
 				t.Errorf("next turn crosses 80%%: %+v, want held", h)
 			}
-			if !cand("pooled", model).pooled(now) {
+			if !ptrTo(cand("pooled", model)).pooled(now) {
 				t.Error("spent scoped week with room in five hours was not pooled")
 			}
-			if got := spendsOn(spent); got != "Week" {
+			if got := spendsOn(&spent); got != "Week" {
 				t.Errorf("spendsOn = %q, want Week", got)
 			}
-			if !cand("credits", model).pastWindows(now) {
+			if !ptrTo(cand("credits", model)).pastWindows(now) {
 				t.Error("account past its week was not spending credits")
 			}
 		})
 	}
 	for _, model := range []string{"my-free", "openrouter-free"} {
-		if got := cand("paid", model).full(now); !got.IsZero() {
+		if got := ptrTo(cand("paid", model)).full(now); !got.IsZero() {
 			t.Errorf("excluded %s held until %v", model, got)
 		}
 		// an allowance whose every window excludes model (notModels) says
@@ -112,7 +112,8 @@ func TestListedWindowRoutingAndCaps(t *testing.T) {
 	if w := weighed(paidOther, p, wgPaid, false, provider.Chat); !w.Known || w.Used != 100 {
 		t.Errorf("paid model traced as known=%v used=%v, want true 100", w.Known, w.Used)
 	}
-	if h := capHeld(provider.Provider{ID: "relay", AccountCaps: map[string]int{"spent": 80}}, cand("spent", "openrouter-mini").p, "openrouter-mini", now); h != nil {
+	spent := cand("spent", "openrouter-mini")
+	if h := capHeld(&provider.Provider{ID: "relay", AccountCaps: map[string]int{"spent": 80}}, &spent.p, "openrouter-mini", now); h != nil {
 		t.Errorf("model outside the week's scope held: %+v", h)
 	}
 	reads := standInReads(t)
@@ -120,7 +121,7 @@ func TestListedWindowRoutingAndCaps(t *testing.T) {
 	careful := cand("near", "claude-opus-5.5").p
 	careful.CapCareful = true
 	careful.AccountCaps = map[string]int{"near": 80}
-	if h := capHeld(careful, careful, "claude-opus-5.5", now); h == nil || h.unread == "" || h.used != 78 {
+	if h := capHeld(&careful, &careful, "claude-opus-5.5", now); h == nil || h.unread == "" || h.used != 78 {
 		t.Errorf("careful near-cap account = %+v, want unread at 78%%", h)
 	}
 	readCareful(t.Context(), []provider.Provider{careful}, []string{"claude-opus-5.5"})

@@ -20,7 +20,7 @@ const ollamaLatest = ":latest"
 // the model they said of the one they see. One p lists itself is a model of
 // its own, which the caller asks (listsItself). The nearest comes first:
 // models/x:latest is x:latest where a list has it beside x.
-func (p Provider) otherSpellings(model string) []string {
+func (p *Provider) otherSpellings(model string) []string {
 	base := bareSpelling(model)
 	if p.IsVertex() {
 		if b, ok := cutPrefixFold(base, "google/"); ok {
@@ -86,7 +86,7 @@ func cutPrefixFold(s, prefix string) (string, bool) {
 }
 
 // spellings is model and its otherSpellings.
-func (p Provider) spellings(model string) []string {
+func (p *Provider) spellings(model string) []string {
 	return append([]string{model}, p.otherSpellings(model)...)
 }
 
@@ -112,12 +112,12 @@ func listedAs(list []catalog.Model, ids ...string) string {
 }
 
 // listsItself is whether p lists a model by the id model, in any case.
-func (p Provider) listsItself(model string) bool { return listedAs(p.Available(), model) != "" }
+func (p *Provider) listsItself(model string) bool { return listedAs(p.Available(), model) != "" }
 
 // spelledFor is the id p lists the model by that a request names as model,
 // where model is another spelling of it (otherSpellings); model itself for
 // one p lists, and for one none of whose spellings it does.
-func (p Provider) spelledFor(model string) string {
+func (p *Provider) spelledFor(model string) string {
 	all := p.Available()
 	if listedAs(all, model) != "" {
 		return model
@@ -139,7 +139,7 @@ func (p Provider) spelledFor(model string) string {
 // a thinking level, one a plugin listed a model by before (its fetch is to
 // see that very id) and OpenRouter's variants (unrouted), which say more
 // than the model does.
-func (p Provider) askedFor(model string) string {
+func (p *Provider) askedFor(model string) string {
 	all := p.keptAvailable()
 	has := func(id string) string {
 		if l := listedAs(all, id); l != "" {
@@ -170,7 +170,7 @@ var routingVariants = []string{"nitro", "floor", "exacto", "online"}
 // unrouted is the model a request names with OpenRouter's routing variants
 // after it, "" for an id that has none, for one p lists itself, and at any
 // other provider.
-func (p Provider) unrouted(model string) string {
+func (p *Provider) unrouted(model string) string {
 	if !strings.Contains(model, ":") || p.VendorPreset() != "openrouter" && !p.PicksUpstream() {
 		return ""
 	}
@@ -216,7 +216,7 @@ func CountedAs(pid, model string) CountedNames {
 // (otherSpellings), and the model an OpenRouter variant is of (unrouted).
 // A limit was asked of the id as written alone, and any other way to write
 // it was neither counted nor refused.
-func (p Provider) CountedAs(model string) CountedNames {
+func (p *Provider) CountedAs(model string) CountedNames {
 	var n CountedNames
 	add := func(to *[]string, id string) {
 		if id = p.ID + "/" + id; !slices.Contains(n.IDs, id) && !slices.Contains(n.Spelled, id) {

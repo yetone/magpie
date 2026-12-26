@@ -21,7 +21,7 @@ func TestNarrowingTakesItsReadersWhenMade(t *testing.T) {
 	allowances = func(string) map[string]provider.Allowance { return nil }
 	awaitAllowance = func(context.Context, string, string) bool { return false }
 	c := candidate{p: provider.Provider{ID: "factory", Account: &provider.Account{Agent: "factory", User: "a@x.com"}}, model: "claude-opus-5-5", rest: "factory"}
-	if r := (&Server{}).restAfter(c, 402, http.Header{}, []byte(factoryStandardOut)); r.Key != c.restKey() {
+	if r := (&Server{}).restAfter(&c, 402, http.Header{}, []byte(factoryStandardOut)); r.Key != c.restKey() {
 		t.Fatalf("windows unread rests %+v, want the account", r)
 	}
 	// the next test's swap, with the goroutine not waited on

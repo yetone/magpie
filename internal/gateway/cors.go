@@ -227,7 +227,7 @@ func appOrigin(origin string) bool {
 
 // corsAllowed: origin is one the user listed.
 func corsAllowed(origin string) bool {
-	saved := settings.Shared().CORSOrigins
+	saved := settings.Ref().CORSOrigins
 	if len(saved) == 0 {
 		return false
 	}

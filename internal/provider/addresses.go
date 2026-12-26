@@ -8,7 +8,7 @@ import "slices"
 // where it sends), nor does one with no http(s) base of its own. Its other
 // addresses (Addresses) aren't among them: a request goes to those in the
 // place of these, as Via tells netproxy.
-func (p Provider) SendsTo() []string {
+func (p *Provider) SendsTo() []string {
 	var out []string
 	add := func(u string) {
 		o := OriginOf(u)

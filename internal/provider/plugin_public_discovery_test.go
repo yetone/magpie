@@ -59,7 +59,7 @@ func TestPublicPluginListedWithAccountsOff(t *testing.T) {
 		return out
 	}
 	// on, both are listed, as ever
-	if got := listed(); !got["opencode-zen-free"].IsPlugin() || !got["acme"].IsPlugin() {
+	if got := listed(); !ptrTo(got["opencode-zen-free"]).IsPlugin() || !ptrTo(got["acme"]).IsPlugin() {
 		t.Fatalf("with accounts on: %v", got)
 	}
 

@@ -22,7 +22,7 @@ var AskerElsewhere func(ctx context.Context) bool
 // LocalFolder is whether the provider works in a folder on the computer
 // magpie runs on, as a vendor's CLI its plugin runs does
 // (plugin.LocalFolder): it serves no agent on another computer.
-func (p Provider) LocalFolder() bool {
+func (p *Provider) LocalFolder() bool {
 	return p.IsPlugin() && plugin.LocalFolder(p.Account.plugin.Spec, p.Account.plugin.ID)
 }
 

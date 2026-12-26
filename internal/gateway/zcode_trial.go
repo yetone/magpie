@@ -30,7 +30,7 @@ var (
 // it). Any other
 // refusal of a ZCode account, an account-wide 429 or 1113 among them,
 // rests the account as before.
-func zcodeTrialRefused(c candidate, status int, body []byte) bool {
+func zcodeTrialRefused(c *candidate, status int, body []byte) bool {
 	if c.p.PluginProvider() != "zcode" || !strings.HasSuffix(strings.ToLower(c.model), "-trial") {
 		return false
 	}
@@ -60,7 +60,7 @@ func zcodeTrialRefused(c candidate, status int, body []byte) bool {
 // and the plain one was never asked). ZCode's risk control blocking the
 // account (code 3012, failRestricted) is read before, and rests as
 // zcodeTrialRestricted says.
-func zcodeTrialBlocked(c candidate, status int, body []byte) bool {
+func zcodeTrialBlocked(c *candidate, status int, body []byte) bool {
 	if status < 400 || c.p.PluginProvider() != "zcode" || !strings.HasSuffix(strings.ToLower(c.model), "-trial") {
 		return false
 	}
@@ -76,6 +76,6 @@ func zcodeTrialBlocked(c candidate, status int, body []byte) bool {
 // and the account rested whole for two hours). On a gift-only account the
 // plain model goes to zcode.z.ai too, gets its own 3012, and that rests
 // the account, as zcodeTrialBlocked's block page does.
-func zcodeTrialRestricted(c candidate, why string) bool {
+func zcodeTrialRestricted(c *candidate, why string) bool {
 	return why == failRestricted && c.p.PluginProvider() == "zcode" && strings.HasSuffix(strings.ToLower(c.model), "-trial")
 }

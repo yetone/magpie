@@ -35,7 +35,7 @@ func TestPoolRefusalRestsTheModelOnly(t *testing.T) {
 	refused := []byte(`{"error":{"message":"usage limit reached for this model"}}`)
 
 	opus, sonnet := acct("me@x.com", "claude-opus-4-7"), acct("me@x.com", "claude-sonnet-4-6")
-	r := s.restAfter(opus, 429, http.Header{}, refused)
+	r := s.restAfter(&opus, 429, http.Header{}, refused)
 	if r.Why != failQuota || r.Key != opus.restID() || r.By != "window" {
 		t.Fatalf("Opus out of its week rests %+v", r)
 	}
@@ -57,10 +57,10 @@ func TestPoolRefusalRestsTheModelOnly(t *testing.T) {
 	}
 
 	whole := acct("out@x.com", "claude-sonnet-4-6")
-	if r := s.restAfter(whole, 429, http.Header{}, refused); r.Key != whole.restKey() || r.Model != "" {
+	if r := s.restAfter(&whole, 429, http.Header{}, refused); r.Key != whole.restKey() || r.Model != "" {
 		t.Fatalf("the account's week used up rests %s (model %q), not the account", r.Key, r.Model)
 	}
-	if _, ok := restOf(acct("out@x.com", "claude-opus-4-7").restKey()); !ok {
+	if _, ok := restOf(ptrTo(acct("out@x.com", "claude-opus-4-7")).restKey()); !ok {
 		t.Fatal("the account's week used up leaves its other models in")
 	}
 }

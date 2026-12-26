@@ -35,3 +35,18 @@ func TestAccountDiscoveryOffParsedOnce(t *testing.T) {
 		t.Fatal("saved on, still read off")
 	}
 }
+
+// A settings.json that reads with an error says what its settings say:
+// the accounts stay off when one setting beside theirs can't be read.
+func TestAccountDiscoveryOffOfABrokenFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_NO_ACCOUNTS", "")
+	writeRaw(t, `{"noAccountDiscovery":true,"proxy":5}`)
+	want, err := LoadChecked()
+	if err == nil || !want.NoAccountDiscovery {
+		t.Fatalf("a proxy that is a number: %v, accounts off %v", err, want.NoAccountDiscovery)
+	}
+	if !AccountDiscoveryOff() {
+		t.Error("read on beside a setting that can't be read")
+	}
+}

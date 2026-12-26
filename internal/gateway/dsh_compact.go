@@ -168,7 +168,7 @@ func (s *Server) compactOut(p provider.Provider, model string, from provider.Pro
 	cs := s.candidates(p, model, from)
 	now := time.Now()
 	for _, c := range cs {
-		rest, ok := restingOf(c)
+		rest, ok := c.resting()
 		if !ok || rest.there || rest.Why != failQuota && rest.Why != failCredit && rest.Why != failRate || !now.Before(rest.Until) {
 			return false
 		}

@@ -27,7 +27,7 @@ func TestShownName(t *testing.T) {
 		{on, "copilot", "Copilot", "Copilot"}, // a provider, not a model
 		{settings.Settings{}, "deepseek/deepseek-v4.1-flash", "Deepseek-V4.1-Flash", "Deepseek-V4.1-Flash"},
 	} {
-		if got := ShownName(c.s, c.ref, c.name); got != c.want {
+		if got := ShownName(&c.s, c.ref, c.name); got != c.want {
 			t.Errorf("ShownName(%v, %q, %q) = %q, want %q", c.s.IDNames, c.ref, c.name, got, c.want)
 		}
 	}
@@ -40,10 +40,10 @@ func TestShownName(t *testing.T) {
 		{Entry{ID: "codex/gpt-5.5", Name: "Five", Default: "GPT-5.5", Provider: p}, "Five"},
 		{Entry{ID: "group/fast", Name: "Fast", Group: "fast", Provider: p}, "Fast"},
 	} {
-		if got := c.e.Shown(on); got != c.want {
+		if got := c.e.Shown(&on); got != c.want {
 			t.Errorf("%s shown %q, want %q", c.e.ID, got, c.want)
 		}
-		if got := c.e.Shown(settings.Settings{}); got != c.e.Name {
+		if got := c.e.Shown(&settings.Settings{}); got != c.e.Name {
 			t.Errorf("%s shown %q with the switch off, want %q", c.e.ID, got, c.e.Name)
 		}
 	}

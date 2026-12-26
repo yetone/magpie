@@ -88,7 +88,7 @@ func TestVercelDecisionsSavedPreset(t *testing.T) {
 	}
 	// a /v1 the user set for Jev stays at the TypeSafe API, as before
 	p.Decide = "https://ai-gateway.vercel.sh/v1"
-	if got, err := normalize(p).DecideURL(context.Background()); err != nil || got != "https://ai-gateway.vercel.sh/typesafe/v1/systemone" || p.DecideVia() != ViaVercel {
+	if got, err := ptrTo(normalize(p)).DecideURL(context.Background()); err != nil || got != "https://ai-gateway.vercel.sh/typesafe/v1/systemone" || p.DecideVia() != ViaVercel {
 		t.Errorf("user's /v1: %q %q %v", p.DecideVia(), got, err)
 	}
 	p.Decide = "https://decisions.example/v1"

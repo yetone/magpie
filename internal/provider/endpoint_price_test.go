@@ -84,7 +84,7 @@ func TestEndpointCatalogPrices(t *testing.T) {
 	user := catalog.Price{Input: 0.3, Output: 1.2, CacheRead: 0.05, CacheWrite: 0.2}
 	s := settings.Settings{ModelPrices: map[string]settings.ModelPrice{
 		"002/Qwen3.8-27B": {Input: &user.Input, Output: &user.Output, CacheRead: &user.CacheRead, CacheWrite: &user.CacheWrite}}}
-	if pr, ok := EffectivePriceIn(s, "002", "Qwen3.8-27B"); !ok || !pr.Same(user) {
+	if pr, ok := EffectivePriceIn(&s, "002", "Qwen3.8-27B"); !ok || !pr.Same(user) {
 		t.Errorf("with the user's price: %+v %v, want %+v", pr, ok, user)
 	}
 }

@@ -399,13 +399,13 @@ func shownRefs(s settings.Settings, rs []modelRef) {
 		return
 	}
 	for i := range rs {
-		rs[i].Name = provider.ShownName(s, rs[i].ID, rs[i].Name)
+		rs[i].Name = provider.ShownName(&s, rs[i].ID, rs[i].Name)
 	}
 }
 
 // servedRef is a served model as the Routing page lists it
 func servedRef(e provider.Entry, s settings.Settings) modelRef {
-	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), FastExtra: provider.FastExtra(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(&s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), FastExtra: provider.FastExtra(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
 }
 
 type poolJSON struct {
@@ -468,7 +468,7 @@ func keyPools(p provider.Provider) []poolJSON {
 	var out []poolJSON
 	at := map[provider.Protocol]int{}
 	for _, k := range p.KeysOn() {
-		if len(p.WithKey(k).Speaks()) == 0 {
+		if on := p.WithKey(k); len(on.Speaks()) == 0 {
 			continue // made for a protocol this provider has no endpoint for
 		}
 		i, ok := at[k.Protocol]

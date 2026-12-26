@@ -1879,7 +1879,7 @@ func claudeMachineWhy(binary claudeCLI) (code, why string) {
 		{!claudeTUIRuns, "no-shim", "no shim"},
 		{runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "windows", "os", runtime.GOOS},
 		{binary.wsl == nil && binary.path == "", "missing", "no Claude Code path"},
-		{settings.Shared().ClaudePrintMode, "off", "the interactive mode is turned off"},
+		{settings.Ref().ClaudePrintMode, "off", "the interactive mode is turned off"},
 	} {
 		if c.is {
 			return c.code, c.why
@@ -2192,7 +2192,7 @@ func (c claudeCLI) tuiEnv(env []string, configDir string) []string {
 // Claude Code's interactive mode, and never as -p: the user hasn't turned
 // it off (ClaudePrintMode), and magpie has its shim (claudeTUIRuns).
 func claudeTUIOn() bool {
-	return claudeTUIRuns && !settings.Shared().ClaudePrintMode
+	return claudeTUIRuns && !settings.Ref().ClaudePrintMode
 }
 
 // wantTUI is whether req's run is to be the interactive mode: it is on,
@@ -8417,7 +8417,7 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ownFetch {
-		if fetch == nil || !settings.Shared().SearchFetch {
+		if fetch == nil || !settings.Ref().SearchFetch {
 			writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": "web_fetch isn't available for this turn."}}, IsError: true})
 			return
 		}
@@ -9294,7 +9294,7 @@ var ratelimitWindows = map[string]string{
 // on them.
 func (s *Server) serveSubscription(w http.ResponseWriter, r *http.Request, from provider.Protocol, name, model, owner string, body []byte, usage *Usage,
 	start func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error)) (int, string) {
-	return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, askedAgain{}, !searching(r.Context()) && settings.Shared().SearchAll && canSearch())
+	return s.serveSubscriptionAs(w, r, from, name, model, owner, body, usage, start, askedAgain{}, !searching(r.Context()) && settings.Ref().SearchAll && canSearch())
 }
 
 // bridgeRequest is the request a Claude subscription's run is told, as
@@ -9394,7 +9394,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	// client Claude Code's instructions are Claude Code's prompt already,
 	// which the run's own would only repeat (sendsClaudeCodePrompt)
 	req.leanPrompt = name == "Claude Code" && req.clientCache == nil &&
-		(settings.Shared().ClaudeLeanPrompt || sendsClaudeCodePrompt(r, req.System))
+		(settings.Ref().ClaudeLeanPrompt || sendsClaudeCodePrompt(r, req.System))
 	// the tools of a caller on another computer run there, not where
 	// Claude Code runs (envUnknownNote), and the folder it names is there
 	// too (clientWorkDir)
@@ -9516,7 +9516,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	// magpie's guarded web_fetch (answered in the gateway) unless this is
 	// magpie's own searcher sub-request or the client offers a fetch tool.
 	var fetch Tool
-	if name == "Claude Code" && askedWebSearch && !searching(r.Context()) && settings.Shared().SearchFetch && !clientOffersFetch(req, from, body) {
+	if name == "Claude Code" && askedWebSearch && !searching(r.Context()) && settings.Ref().SearchFetch && !clientOffersFetch(req, from, body) {
 		fetch = bridgeFetchTool(req.Tools)
 		req.Tools = append(slices.Clone(req.Tools), fetch)
 	}

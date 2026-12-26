@@ -42,7 +42,7 @@ const OpenCodeListEvery = "6h"
 
 // openCodeCatalog is the models.dev catalog of the OpenCode gateway p is
 // at, opencode-go or opencode; "" for any other provider.
-func (p Provider) openCodeCatalog() string {
+func (p *Provider) openCodeCatalog() string {
 	if p.Account != nil || p.IsPlugin() || !p.IsOpenCode() {
 		return ""
 	}
@@ -57,7 +57,7 @@ func (p Provider) openCodeCatalog() string {
 // withoutOpenCodeDeprecated is ms less the models models.dev marks
 // deprecated at p's OpenCode gateway; ms itself for any other provider, or
 // when none is.
-func (p Provider) withoutOpenCodeDeprecated(ms []catalog.Model) []catalog.Model {
+func (p *Provider) withoutOpenCodeDeprecated(ms []catalog.Model) []catalog.Model {
 	cat := p.openCodeCatalog()
 	if cat == "" || !slices.ContainsFunc(ms, func(m catalog.Model) bool { return catalog.Deprecated(cat, m.ID) }) {
 		return ms

@@ -370,7 +370,7 @@ func TestClaudeModelNotFoundSaysWhyNotPassedOn(t *testing.T) {
 	t.Cleanup(s.subscription.abortAll)
 	claudeAsk(t, s, "claude-mythos-5-2")
 	// B is taken for one that lacks it too, and rests longer than A
-	noteLacks(candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "b@example.com"}}, model: "claude-mythos-5-2"}, time.Now())
+	noteLacks(&candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "b@example.com"}}, model: "claude-mythos-5-2"}, time.Now())
 	restAccount("b@example.com", time.Now().Add(30*time.Minute))
 	logs := keepLog(t)
 	if code, _ := claudeAsk(t, s, "claude-mythos-5-2"); code != 404 {

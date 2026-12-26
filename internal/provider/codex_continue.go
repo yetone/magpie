@@ -127,7 +127,7 @@ func codexContinueDone(w codexContinueWait) {
 // CodexContinueOf is the word magpie sends to go on with a Codex task the
 // used-up account stopped, "" when it doesn't (Provider.CodexContinue).
 func CodexContinueOf() string {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "codex" {
 			return strings.TrimSpace(p.CodexContinue)
 		}
@@ -139,7 +139,7 @@ func CodexContinueOf() string {
 // option is off, or Only switch Codex's sign-in is, and Codex's requests
 // don't go straight to OpenAI on the account it is signed in to.
 func codexContinueOn() string {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "codex" && p.SwitchOnly {
 			return strings.TrimSpace(p.CodexContinue)
 		}

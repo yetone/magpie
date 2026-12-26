@@ -249,13 +249,13 @@ type familiesFrom struct {
 // foldsEfforts is whether p's list is read for effort families: a
 // provider the user added by its address, OpenAI-compatible or Anthropic's,
 // and not an Azure, Bedrock or Vertex one (whose names are their own).
-func (p Provider) foldsEfforts() bool {
+func (p *Provider) foldsEfforts() bool {
 	return p.AddedByAddress() && !p.IsAzure() && !p.IsBedrock() && !p.IsVertex() && !p.IsRemoteMagpie()
 }
 
 // relayFamilies are the effort families of p's fetched list, nil for a
 // provider that folds none.
-func (p Provider) relayFamilies() *relayFamilies {
+func (p *Provider) relayFamilies() *relayFamilies {
 	if !p.foldsEfforts() || !p.lists() {
 		return nil
 	}
@@ -283,7 +283,7 @@ func familiesOf(pid string) *relayFamilies {
 
 // family is the family model is the id of, folded on p: not one the user
 // named a member of or gave model as the id of another (SetModelID).
-func (p Provider) family(model string) (*relayFamily, bool) {
+func (p *Provider) family(model string) (*relayFamily, bool) {
 	x := p.relayFamilies()
 	if x == nil || x.by[model] == nil {
 		return nil, false
@@ -312,7 +312,7 @@ func familyFolds(f *relayFamily, ids localIDs) bool {
 
 // foldEffortVariants is ms, p's listed models as Decorate left them, with
 // each effort family one model, in the place its first member had.
-func (p Provider) foldEffortVariants(ms []catalog.Model) []catalog.Model {
+func (p *Provider) foldEffortVariants(ms []catalog.Model) []catalog.Model {
 	x := p.relayFamilies()
 	if x == nil || len(x.by) == 0 {
 		return ms
@@ -353,7 +353,7 @@ func (p Provider) foldEffortVariants(ms []catalog.Model) []catalog.Model {
 // withFamilyIDs is set, ids of p's fetched list, with each folded family's
 // own id: a pick of the family follows the list as a pick of one listed id
 // does (dropGonePicks).
-func (p Provider) withFamilyIDs(set map[string]bool) map[string]bool {
+func (p *Provider) withFamilyIDs(set map[string]bool) map[string]bool {
 	x := p.relayFamilies()
 	if x == nil || len(x.by) == 0 || len(set) == 0 {
 		return set
@@ -374,7 +374,7 @@ func (p Provider) withFamilyIDs(set map[string]bool) map[string]bool {
 // medium); any other id as it is, an id of one of the family's members too,
 // at whatever effort, as it went before the family was one model. The
 // user's name for the model upstream (UpstreamNameAs) is put on after.
-func (p Provider) SentIDAt(model, effort string) string {
+func (p *Provider) SentIDAt(model, effort string) string {
 	if f, ok := p.family(model); ok {
 		return f.at(effort)
 	}
@@ -399,7 +399,7 @@ func SentIDOf(pid, model, effort string) string {
 // liveFamily are the entries of the default id of the family model is, with
 // model's id: what a look at one model by id (liveByID) reads for a family,
 // whose own id the relay may not list.
-func (p Provider) liveFamily(model string) []catalog.Model {
+func (p *Provider) liveFamily(model string) []catalog.Model {
 	f, ok := p.family(model)
 	if !ok || f.bare {
 		return nil

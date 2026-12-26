@@ -39,11 +39,11 @@ func OpenCodeHasPrompt(system string) bool {
 // the user's. The model is named as models.dev's opencode names it, or
 // opencode-go's when p asks it at Go (OpenCodeProviderID), by its id when
 // neither lists it; the date is as JavaScript's toDateString writes it.
-func (p Provider) OpenCodePrompt(model, dir string, now time.Time) string {
+func (p *Provider) OpenCodePrompt(model, dir string, now time.Time) string {
 	return p.openCodePrompt(model, OpenCodeEnvironment(dir), now)
 }
 
-func (p Provider) openCodePrompt(model, env string, now time.Time) string {
+func (p *Provider) openCodePrompt(model, env string, now time.Time) string {
 	pid := p.OpenCodeProviderID(model)
 	name := model
 	if m, ok := openCodeModel(pid, model); ok && m.Name != "" {
@@ -62,7 +62,7 @@ func (p Provider) openCodePrompt(model, env string, now time.Time) string {
 // opencode-go at OpenCode Go's gateway for a model Go serves, opencode
 // (Zen) for the rest, one of Zen's free models a Go key lists among them
 // (ZenFreeOnGo), which OpenCode asks at Zen.
-func (p Provider) OpenCodeProviderID(model string) string {
+func (p *Provider) OpenCodeProviderID(model string) string {
 	if p.atOpenCodeGo() && !p.ZenFreeOnGo(model) {
 		return "opencode-go"
 	}
@@ -73,7 +73,7 @@ func (p Provider) OpenCodeProviderID(model string) string {
 // on p for when the client named none (packages/core/src/session/
 // model-request.ts outputLimit): the model's output limit in models.dev,
 // 32000 when it gives none, never over 256000.
-func (p Provider) OpenCodeOutput(model string) int {
+func (p *Provider) OpenCodeOutput(model string) int {
 	out := 32000
 	if m, ok := openCodeModel(p.OpenCodeProviderID(model), model); ok && m.Output > 0 {
 		out = m.Output
@@ -96,7 +96,7 @@ func openCodeModel(pid, model string) (catalog.Model, bool) {
 // models.dev's opencode-go prices at nothing (openCodeGoFree), and not
 // one of Zen's free models Go doesn't serve (ZenFreeOnGo). OpenCode asks
 // them at Go with the Go key, shaped as it shapes Zen's free ones.
-func (p Provider) OpenCodeGoOwnFree(model string) bool {
+func (p *Provider) OpenCodeGoOwnFree(model string) bool {
 	if !p.atOpenCodeGo() || p.ZenFreeOnGo(model) {
 		return false
 	}
@@ -115,6 +115,6 @@ func (p Provider) OpenCodeGoOwnFree(model string) bool {
 // sends it, body and all: one of Zen's free models (OpenCodeFree), or
 // one of Go's own (OpenCodeGoOwnFree). Go's paid models get OpenCode's
 // headers and sessions only (OpenCodeClient).
-func (p Provider) OpenCodeShaped(model string) bool {
+func (p *Provider) OpenCodeShaped(model string) bool {
 	return p.IsOpenCode() && (p.OpenCodeFree(model) || p.OpenCodeGoOwnFree(model))
 }

@@ -204,10 +204,10 @@ func TestClaudeAccountOffScoped(t *testing.T) {
 		if got := claudeAccountOff(c.p, c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%s %d %.80s: %v, want %v", c.p.ID, c.status, c.body, got, c.want)
 		}
-		if got := failureOf(candidate{p: c.p}, c.status, []byte(c.body)) == failRestricted; got != c.want {
+		if got := failureOf(&candidate{p: c.p}, c.status, []byte(c.body)) == failRestricted; got != c.want {
 			t.Errorf("%s %d %.80s: restricted %v, want %v", c.p.ID, c.status, c.body, got, c.want)
 		}
-		if c.want && riskRefused(candidate{p: c.p}, c.status, nil, []byte(c.body)) {
+		if c.want && riskRefused(&candidate{p: c.p}, c.status, nil, []byte(c.body)) {
 			t.Errorf("%s %d: the provider's other accounts are left out", c.p.ID, c.status)
 		}
 	}

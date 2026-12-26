@@ -32,7 +32,7 @@ func CommandCodeURL(u string) bool {
 // targeting Command Code's Provider API (preset "commandcode" or host
 // api.commandcode.ai). Subscription plugins manage their own session
 // headers and return false.
-func (p Provider) IsCommandCodeAPI() bool {
+func (p *Provider) IsCommandCodeAPI() bool {
 	if p.Account != nil || p.IsPlugin() {
 		return false
 	}

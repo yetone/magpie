@@ -85,7 +85,7 @@ func TestEndpointPriceRates(t *testing.T) {
 			t.Errorf("key %q on %q: $%v in, want $%v (%v)", c.key, c.endpoint, pr.Input, c.want, ok)
 		}
 	}
-	if pr, ok, _ := BaseKeyPriceIn(s, "openai", plain, "sol"); !ok || !near(pr.Input, 1.6) {
+	if pr, ok, _ := BaseKeyPriceIn(&s, "openai", plain, "sol"); !ok || !near(pr.Input, 1.6) {
 		t.Fatalf("BaseKeyPriceIn: %+v %v", pr, ok)
 	}
 
@@ -133,7 +133,7 @@ func TestPriceAtTakesTheEndpointRate(t *testing.T) {
 	if ep := p.pricedEndpoint("sol"); ep != Gemini {
 		t.Fatalf("pricedEndpoint: %q", ep)
 	}
-	if pr, ok := p.PriceAt(settings.Load(), "sol", time.Time{}); !ok || !near(pr.Input, 1) {
+	if pr, ok := p.PriceAt(settings.Ref(), "sol", time.Time{}); !ok || !near(pr.Input, 1) {
 		t.Fatalf("PriceAt: %+v %v, want $1 in", pr, ok)
 	}
 }

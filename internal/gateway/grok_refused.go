@@ -141,7 +141,7 @@ func xaiRefusal(p provider.Provider, status int, body []byte) xaiSaid {
 	w := wordsOf(body)
 	content := xaiContent.Match(w)
 	if !content && (p.Account == nil || !xaiNoPermission.Match(w) || saysElse(w) ||
-		modelRefused(status, body) || failureOf(candidate{p: p}, status, body) != failOther) {
+		modelRefused(status, body) || failureOf(&candidate{p: p}, status, body) != failOther) {
 		return xaiSaid{}
 	}
 	said := xaiSaid{content: content, code: "permission-denied"}
@@ -346,7 +346,7 @@ func anyXAIRefused() bool {
 // of xAI for a sentence about its content, or one another of its accounts
 // gave too, and otherwise from c's account alone. c's account rests when
 // it is its third in a row. all says no other xAI account is to be asked.
-func noteXAIRefused(conv string, c candidate, status int, said xaiSaid, now time.Time) (rest Rest, rested, all bool) {
+func noteXAIRefused(conv string, c *candidate, status int, said xaiSaid, now time.Time) (rest Rest, rested, all bool) {
 	key := c.restKey()
 	xaiRefusals.Lock()
 	row := xaiRefusals.rows[key]
@@ -411,7 +411,7 @@ func markXAIConv(conv, key string, a xaiAccount, now time.Time) (all bool) {
 
 // xaiHeld is the hold c's conversation is under, when c is one of xAI's
 // and it stands: from all of xAI, or from c's account.
-func xaiHeld(conv string, c candidate, now time.Time) (m xaiMark, all, ok bool) {
+func xaiHeld(conv string, c *candidate, now time.Time) (m xaiMark, all, ok bool) {
 	if conv == "" || !c.p.XAI() {
 		return m, false, false
 	}
@@ -458,7 +458,7 @@ func refusedByXAI(conv string, now time.Time) bool {
 func notHeldByXAI(cs []candidate, conv string, now time.Time) []candidate {
 	var out []candidate
 	for _, c := range cs {
-		if _, _, held := xaiHeld(conv, c, now); !held {
+		if _, _, held := xaiHeld(conv, &c, now); !held {
 			out = append(out, c)
 		}
 	}
@@ -478,7 +478,7 @@ func otherThanXAI(cs []candidate) []candidate {
 
 // leftOut says c's account isn't asked while its rest lasts: suspended or
 // disabled by its vendor until it is checked again, or turned away by xAI.
-func leftOut(c candidate) bool {
+func leftOut(c *candidate) bool {
 	r, ok := restrictedHeld(c)
 	return ok && (r.By == byTurnedAway || r.By == "disabled" || r.By == "ineligible")
 }
@@ -496,7 +496,7 @@ func passXAIHeld(cs []candidate, pl planned, conv string, now time.Time) (_ []ca
 	var keep []candidate
 	var order, left []Weighed
 	for i, c := range cs {
-		_, _, held := xaiHeld(conv, c, now)
+		_, _, held := xaiHeld(conv, &c, now)
 		if !held {
 			keep = append(keep, c)
 		}
@@ -510,7 +510,7 @@ func passXAIHeld(cs []candidate, pl planned, conv string, now time.Time) (_ []ca
 			order = append(order, w)
 		}
 	}
-	if len(keep) == len(cs) || !slices.ContainsFunc(keep, func(c candidate) bool { return !leftOut(c) }) {
+	if len(keep) == len(cs) || !someOf(keep, func(c *candidate) bool { return !leftOut(c) }) {
 		return cs, pl, false
 	}
 	if parallel {
@@ -524,7 +524,7 @@ func passXAIHeld(cs []candidate, pl planned, conv string, now time.Time) (_ []ca
 // and a sentence that doesn't say why, were turned away themselves, and
 // rest; its holds go. A try already under way when the conversation was
 // refused, its title's, say, tells nothing of the refusal.
-func xaiAnswered(conv string, c candidate, began, now time.Time) {
+func xaiAnswered(conv string, c *candidate, began, now time.Time) {
 	if conv == "" || !c.p.XAI() {
 		return
 	}
@@ -595,7 +595,7 @@ func restTurnedAway(key string, a xaiAccount, d time.Duration, n int, now time.T
 // restDenied is how long c rests after xAI denied it its chat endpoint, on
 // the ladder of its refusals in a row, from the first, and how many those
 // are.
-func restDenied(c candidate, now time.Time) (time.Duration, int) {
+func restDenied(c *candidate, now time.Time) (time.Duration, int) {
 	xaiRefusals.Lock()
 	defer xaiRefusals.Unlock()
 	row := xaiRefusals.rows[c.restKey()]
@@ -630,7 +630,7 @@ func xaiHeldNote(m xaiMark, all bool, now time.Time) string {
 // xaiHeldError answers a request of a refused conversation in xAI's place,
 // c being the last there is to ask: xAI's words, and magpie's line, which
 // another magpie reads as a refusal too (xaiConvLine).
-func xaiHeldError(c candidate, m xaiMark, all bool, now time.Time) string {
+func xaiHeldError(c *candidate, m xaiMark, all bool, now time.Time) string {
 	line := c.p.Name + ": " + cmp.Or(m.said.words, m.said.code)
 	if m.said.words != "" && !strings.Contains(m.said.words, m.said.code) {
 		line += " (" + m.said.code + ")"

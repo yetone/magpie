@@ -74,7 +74,7 @@ func clientProto(client string, speaks []Protocol) Protocol {
 }
 
 // TestsAs says why p can't be tested as client asks ("" when it can).
-func (p Provider) TestsAs(client string) string {
+func (p *Provider) TestsAs(client string) string {
 	switch client {
 	case "":
 		return ""
@@ -624,7 +624,7 @@ const errNotSeen = "no Claude Code request has come through magpie yet: run Clau
 // TestClients is the clients p's models can be tested as, each with why
 // it can't be yet ("" when it can): those whose API p has, of a provider
 // reached with a key; Claude Code only of a relay.
-func (p Provider) TestClients() map[string]string {
+func (p *Provider) TestClients() map[string]string {
 	if p.ModelTest() != "" {
 		return nil
 	}

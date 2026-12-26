@@ -210,10 +210,12 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
 		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
-			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+			at := candidateOf(p, call.Model)
+			s.restSuspendedSide(&at, res.StatusCode, call.Error)
 		}
 	} else {
-		servedSideKey(candidateOf(p, call.Model))
+		at := candidateOf(p, call.Model)
+		servedSideKey(&at)
 	}
 	s.record(*call)
 	appendUsage(r, usage.Record{Operation: "native", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: call.Model, Requested: call.Model, ProviderAccount: accountOf(p),
@@ -566,10 +568,12 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
 		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
-			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+			at := candidateOf(p, call.Model)
+			s.restSuspendedSide(&at, res.StatusCode, call.Error)
 		}
 	} else {
-		servedSideKey(candidateOf(p, call.Model))
+		at := candidateOf(p, call.Model)
+		servedSideKey(&at)
 	}
 	var u Usage
 	if sn != nil && res.StatusCode < 400 {

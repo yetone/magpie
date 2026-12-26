@@ -95,7 +95,7 @@ func TestSignInGoesThroughItsProxy(t *testing.T) {
 	stored := func() Provider {
 		t.Helper()
 		p, _ := storedPicks("codex")
-		return p
+		return *p
 	}
 
 	// the first account, through a proxy picked for it: the subscription's

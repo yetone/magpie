@@ -42,7 +42,7 @@ func TestDeepSeekConversationStaysPastFiveMinutes(t *testing.T) {
 		cs := []candidate{c.next, c.last}
 		pl := planned{order: []Weighed{{}, {}}}
 		_, _, _, key := affine("t", "", false, false, false, false, h, provider.Anthropic, first, first, cs, pl)
-		answered(key, c.last, 1, Usage{Input: 300, CacheRead: 13696})
+		answered(key, &c.last, 1, Usage{Input: 300, CacheRead: 13696})
 		t.Cleanup(func() { sticks.Lock(); delete(sticks.m, key); sticks.Unlock() })
 		sticks.Lock()
 		st := sticks.m[key]
@@ -67,19 +67,19 @@ func TestDeepSeekConversationStaysPastFiveMinutes(t *testing.T) {
 // pause (keepsEffort): the window comes from coldAfter.
 func TestDeepSeekColdAfter(t *testing.T) {
 	ds := provider.Provider{ID: "deepseek", Anthropic: "https://api.deepseek.com/anthropic"}
-	if got := coldAfter(ds); got != deepseekCold {
+	if got := coldAfter(&ds); got != deepseekCold {
 		t.Fatalf("DeepSeek's cold is %v, want %v", got, deepseekCold)
 	}
 	for _, p := range []provider.Provider{
 		{ID: "ant", Anthropic: "https://api.anthropic.com"},
 		{ID: "relay", Chat: "https://relay.example.com/v1"},
 	} {
-		if got := coldAfter(p); got != cacheCold {
+		if got := coldAfter(&p); got != cacheCold {
 			t.Fatalf("%s's cold is %v, want %v", p.ID, got, cacheCold)
 		}
 	}
 	at := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	tr := turnRule{effort: "high", at: at, answered: at, size: 40_000, cold: coldAfter(ds)}
+	tr := turnRule{effort: "high", at: at, answered: at, size: 40_000, cold: coldAfter(&ds)}
 	if !keepsEffort(tr, "low", 41_000, at.Add(26*time.Minute)) {
 		t.Fatal("a DeepSeek conversation 26 minutes on dropped its effort")
 	}

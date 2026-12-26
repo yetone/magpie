@@ -18,7 +18,7 @@ import (
 // and its own providers' switches before anything reaches a vendor
 // (CrazyMouse_TT on X: a model of the user's own behind that magpie);
 // left off, it is sent the request masked here, as before.
-func (p Provider) SkipsRedaction() bool {
+func (p *Provider) SkipsRedaction() bool {
 	if !p.Unredacted {
 		return false
 	}

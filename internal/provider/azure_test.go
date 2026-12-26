@@ -52,7 +52,7 @@ func TestAzureBase(t *testing.T) {
 			t.Errorf("%q taken for a resource: %q", in, got)
 		}
 	}
-	if !(Provider{Chat: "https://x.openai.azure.com/openai/v1"}).IsAzure() || (Provider{Chat: "https://api.openai.com/v1"}).IsAzure() {
+	if !(&Provider{Chat: "https://x.openai.azure.com/openai/v1"}).IsAzure() || (&Provider{Chat: "https://api.openai.com/v1"}).IsAzure() {
 		t.Error("IsAzure by host")
 	}
 }

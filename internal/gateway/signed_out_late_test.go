@@ -440,7 +440,7 @@ func TestSignedOutChosenByNone(t *testing.T) {
 	for range 2 {
 		postAs(t, s, "", `{"model":"fakeco/fake-1","stream":true,"messages":[{"role":"user","content":"finds both out"}]}`)
 	}
-	if !signedOutNow(cs[0]) || !signedOutNow(cs[1]) {
+	if !signedOutNow(&cs[0]) || !signedOutNow(&cs[1]) {
 		t.Fatal("not both marked signed out")
 	}
 	if _, at := s.convoBusy(cs, 0, "convo"); at != -1 {
@@ -471,7 +471,7 @@ func TestSignedOutChosenByNone(t *testing.T) {
 
 	restFor(t, s, "w", map[string]time.Time{"other": time.Now().Add(time.Hour), "fakeco": time.Now().Add(time.Minute)})
 	all, _ := s.planGroup(g.Live(), ms, provider.Chat)
-	if got := probeOne(all); !slices.ContainsFunc(got, func(c candidate) bool { return c.p.ID == "other" }) || slices.ContainsFunc(got, func(c candidate) bool { return c.p.ID == "fakeco" }) {
+	if got := probeOne(all); !someOf(got, func(c *candidate) bool { return c.p.ID == "other" }) || someOf(got, func(c *candidate) bool { return c.p.ID == "fakeco" }) {
 		t.Errorf("of those resting, the signed-out one is asked as back soonest: %+v", got)
 	}
 }
@@ -490,7 +490,7 @@ func TestRefusedOnceIsNotSignedOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cs, _ := s.plan(*p, "fake-1", provider.Chat); len(cs) != 1 || signedOutNow(cs[0]) {
+	if cs, _ := s.plan(*p, "fake-1", provider.Chat); len(cs) != 1 || signedOutNow(&cs[0]) {
 		t.Fatalf("one plain 401 has the account signed out")
 	}
 	restingUntil.Lock()

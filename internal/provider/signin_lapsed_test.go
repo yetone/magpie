@@ -23,7 +23,7 @@ func TestSignedOutGoesByTheAccountsOwnMark(t *testing.T) {
 	}
 	out := SignedOut()
 	of := func(agent, user string) bool {
-		return out(Provider{ID: agent, Account: &Account{Agent: agent, User: user}})
+		return out.Out(&Provider{ID: agent, Account: &Account{Agent: agent, User: user}})
 	}
 	for _, c := range []struct {
 		agent, user string
@@ -41,7 +41,7 @@ func TestSignedOutGoesByTheAccountsOwnMark(t *testing.T) {
 			t.Errorf("%s %s: signed out %v, want %v", c.agent, c.user, got, c.want)
 		}
 	}
-	if out(Provider{ID: "key"}) {
+	if out.Out(&Provider{ID: "key"}) {
 		t.Error("a key is never signed out")
 	}
 

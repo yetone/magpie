@@ -64,7 +64,7 @@ func TestHyFreeAndPreviewPrice(t *testing.T) {
 	// a provider with no list of its own, as a session file's call is
 	// counted, prices the preview as hy4 too, and a relay that lists the
 	// preview keeps its own price
-	if pr, ok := (Provider{ID: "some-relay"}).ListPrice("hy4-preview"); !ok || pr.Input != 0.834 {
+	if pr, ok := (&Provider{ID: "some-relay"}).ListPrice("hy4-preview"); !ok || pr.Input != 0.834 {
 		t.Errorf("relay ListPrice(hy4-preview) = %+v, %v; want hy4's $0.834", pr, ok)
 	}
 	aihubmix := Provider{ID: "aihubmix", Name: "AiHubMix", Catalog: "aihubmix"}

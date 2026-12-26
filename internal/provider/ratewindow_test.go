@@ -159,16 +159,16 @@ func TestRateWindowsPrice(t *testing.T) {
 	off := atLocal(2026, 10, 20, 15, 0)
 	// the list price is 2 in, 10 out; PriceRate 2 makes 4 and 20, the
 	// peak window's 3 makes 12 and, outside, 20 again
-	pr, ok := EffectivePriceAt(settings.Load(), "relay", "sol", peak)
+	pr, ok := EffectivePriceAt(settings.Ref(), "relay", "sol", peak)
 	if !ok || pr.Input != 12 || pr.Output != 60 {
 		t.Fatalf("at the peak of a 2× relay: %+v %v", pr, ok)
 	}
-	pr, ok = EffectivePriceAt(settings.Load(), "relay", "sol", off)
+	pr, ok = EffectivePriceAt(settings.Ref(), "relay", "sol", off)
 	if !ok || pr.Input != 4 || pr.Output != 20 {
 		t.Fatalf("off peak: %+v %v", pr, ok)
 	}
 	// EffectivePriceIn prices a call now, whatever that is: one of the two
-	now, ok := EffectivePriceIn(settings.Load(), "relay", "sol")
+	now, ok := EffectivePriceIn(settings.Ref(), "relay", "sol")
 	if !ok {
 		t.Fatal("a price now is known")
 	}
@@ -176,7 +176,7 @@ func TestRateWindowsPrice(t *testing.T) {
 		t.Fatalf("a price now is one of the window's: %+v", now)
 	}
 	// the base price and the windows apart, as the ledger's Pricer holds them
-	base, ok, ws := BasePriceIn(settings.Load(), "relay", "sol")
+	base, ok, ws := BasePriceIn(settings.Ref(), "relay", "sol")
 	if !ok || base.Input != 4 || len(ws) != 1 || ws[0].Rate != 3 {
 		t.Fatalf("the base price and the windows: %+v %v %+v", base, ok, ws)
 	}
@@ -187,7 +187,7 @@ func TestRateWindowsPrice(t *testing.T) {
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", peak); pr.Input != 4 {
+	if pr, _ := EffectivePriceAt(settings.Ref(), "relay", "sol", peak); pr.Input != 4 {
 		t.Fatalf("a rate of 1: %+v", pr)
 	}
 	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"relay/sol": statePrice(3)}}); err != nil {
@@ -197,10 +197,10 @@ func TestRateWindowsPrice(t *testing.T) {
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", peak); pr.Input != 9 {
+	if pr, _ := EffectivePriceAt(settings.Ref(), "relay", "sol", peak); pr.Input != 9 {
 		t.Fatalf("a price the user set is scaled by the window too: %+v", pr)
 	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", off); pr.Input != 3 {
+	if pr, _ := EffectivePriceAt(settings.Ref(), "relay", "sol", off); pr.Input != 3 {
 		t.Fatalf("a price the user set off peak: %+v", pr)
 	}
 }
@@ -230,7 +230,7 @@ func TestRateWindowModelFilterLeavesFlatSiblingUnscaled(t *testing.T) {
 		model string
 		want  float64
 	}{{"deepseek", 6}, {"claude", 2}} {
-		got, ok := EffectivePriceAt(settings.Load(), "relay", tc.model, peak)
+		got, ok := EffectivePriceAt(settings.Ref(), "relay", tc.model, peak)
 		if !ok || got.Input != tc.want {
 			t.Errorf("%s peak price = %+v, %v; want input %v", tc.model, got, ok, tc.want)
 		}
@@ -239,11 +239,11 @@ func TestRateWindowModelFilterLeavesFlatSiblingUnscaled(t *testing.T) {
 		model string
 		want  int
 	}{{"deepseek", 1}, {"claude", 0}} {
-		_, _, windows := BasePriceIn(settings.Load(), "relay", tc.model)
+		_, _, windows := BasePriceIn(settings.Ref(), "relay", tc.model)
 		if len(windows) != tc.want {
 			t.Errorf("%s ledger rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
 		}
-		_, _, windows = UserBasePriceIn(settings.Load(), "relay", tc.model)
+		_, _, windows = UserBasePriceIn(*settings.Ref(), "relay", tc.model)
 		if len(windows) != tc.want {
 			t.Errorf("%s user-set price rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
 		}

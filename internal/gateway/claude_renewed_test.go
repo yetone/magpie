@@ -77,7 +77,7 @@ func TestClaudeAccountBackOnceItsWindowRenews(t *testing.T) {
 	h := http.Header{}
 	h.Set(resetsHeader, strconv.FormatInt(window.Add(time.Hour).Unix(), 10))
 	for _, c := range []candidate{ca, cb} {
-		if r := s.restAfter(c, 429, h, []byte(`{"error":{"type":"rate_limit_error","message":"You've hit your limit"}}`)); r.Why != failQuota || r.By != "resets" {
+		if r := s.restAfter(&c, 429, h, []byte(`{"error":{"type":"rate_limit_error","message":"You've hit your limit"}}`)); r.Why != failQuota || r.By != "resets" {
 			t.Fatalf("%s out of its five hours: rests by %s (%s)", c.p.Account.User, r.By, r.Why)
 		}
 	}

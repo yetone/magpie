@@ -58,7 +58,7 @@ func TestOpenAIDecider(t *testing.T) {
 		"https://generativelanguage.googleapis.com/v1beta":          ViaGoogle,
 		"https://openai.example/v1":                                 ViaSystemOne,
 	} {
-		if got := (Provider{ID: "g", Decide: decide}).DecideVia(); got != via {
+		if got := (&Provider{ID: "g", Decide: decide}).DecideVia(); got != via {
 			t.Errorf("%s: %s, want %s", decide, got, via)
 		}
 	}

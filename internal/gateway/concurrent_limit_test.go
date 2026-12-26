@@ -131,7 +131,7 @@ func TestConcurrentLimit403RestsAsRateNotQuota(t *testing.T) {
 		model: "kimi-k3.1-pro",
 		rest:  "kimi-a",
 	}
-	r := s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(kimiConcurrent403))
+	r := s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(kimiConcurrent403))
 	if r.Why != failRate {
 		t.Fatalf("rest Why = %q, want %q (by=%s until=%v)", r.Why, failRate, r.By, time.Until(r.Until))
 	}

@@ -183,7 +183,7 @@ func OnNetwork() bool {
 // this computer in (TestRemoteKeyedOnlyThroughKeyedFrom); this bare one
 // is for what isn't about one request (the page port's own answers, the
 // tool text naming magpie web's address).
-func remoteKeyed() bool { return settings.Shared().LAN || OnNetwork() }
+func remoteKeyed() bool { return settings.Ref().LAN || OnNetwork() }
 
 // keyedFrom: r, from another machine, is answered with an enabled gateway
 // key — while the gateway is shared or listens on the network
@@ -202,7 +202,7 @@ func keyedFrom(r *http.Request) bool { return remoteKeyed() || tunnelKeyed(r) }
 // network, and what it passes on carries X-Forwarded-For whoever sent
 // it, so a peer on the LAN would come in as a tunnel.
 func tunnelKeyed(r *http.Request) bool {
-	if !settings.Shared().Tunnels || viaPagePort(r) || !proxied(r) {
+	if !settings.Ref().Tunnels || viaPagePort(r) || !proxied(r) {
 		return false
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -212,7 +212,7 @@ func tunnelKeyed(r *http.Request) bool {
 
 // tunnelsOn: settings take a tunnel on this computer in (tunnelKeyed),
 // for what asks it of no one request.
-func tunnelsOn() bool { return settings.Shared().Tunnels }
+func tunnelsOn() bool { return settings.Ref().Tunnels }
 
 // PublicHost is PublicURL's host, "" when it isn't set.
 func PublicHost() string {

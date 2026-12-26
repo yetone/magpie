@@ -52,7 +52,7 @@ func KindGroup(kind, ref string, serves func(p Provider, model string) bool) (Gr
 		if !p.On() || p.DecideOnly() || p.ServesNone() || !serves(p, model) {
 			continue
 		}
-		if _, off := ModelDisabled(p, model); off {
+		if _, off := ModelDisabled(&p, model); off {
 			continue
 		}
 		id := p.ID + "/" + model

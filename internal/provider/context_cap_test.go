@@ -46,7 +46,7 @@ func TestContextCapHoldsEveryModelButTheOnesTheUserSet(t *testing.T) {
 			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
 		}
 		// the catalog's entry says what the page does
-		if got := entryFor(tc.p, tc.m, settings.Load()).Context; got != tc.want {
+		if got := entryFor(tc.p, tc.m, settings.Ref()).Context; got != tc.want {
 			t.Errorf("%s: entry %d, want %d", tc.name, got, tc.want)
 		}
 	}
@@ -86,7 +86,7 @@ func TestContextCapAllHoldsTheUsersOwnWindowsToo(t *testing.T) {
 			if got := p.WindowOf(long); got != want[i] {
 				t.Errorf("%s, provider %d: %d, want %d", mode, i, got, want[i])
 			}
-			if got := entryFor(p, long, settings.Load()).Context; got != want[i] {
+			if got := entryFor(p, long, settings.Ref()).Context; got != want[i] {
 				t.Errorf("%s, provider %d: entry %d, want %d", mode, i, got, want[i])
 			}
 		}

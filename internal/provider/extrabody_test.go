@@ -146,7 +146,7 @@ func TestWithExtraBody(t *testing.T) {
 		t.Errorf("account body %s", got)
 	}
 	// none set: the body's bytes as they were
-	if got := string((Provider{}).WithExtraBody([]byte(`{"b":1, "a":2}`), Conversation{Session: "S"})); got != `{"b":1, "a":2}` {
+	if got := string((&Provider{}).WithExtraBody([]byte(`{"b":1, "a":2}`), Conversation{Session: "S"})); got != `{"b":1, "a":2}` {
 		t.Errorf("unchanged body %s", got)
 	}
 }

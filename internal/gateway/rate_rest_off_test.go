@@ -89,7 +89,7 @@ func TestRateRestOffRestsOnlyForQuotaUsedUp(t *testing.T) {
 			if x.header != "" {
 				head.Set("Retry-After", x.header)
 			}
-			r := s.restAfter(c, x.status, head, []byte(x.body))
+			r := s.restAfter(&c, x.status, head, []byte(x.body))
 			if x.by != "" && r.By != x.by || x.why != "" && r.Why != x.why {
 				t.Fatalf("%s by %s, want %s by %s", r.Why, r.By, x.why, x.by)
 			}
@@ -145,7 +145,7 @@ func TestRateRestOffOnCreditsIsPassing(t *testing.T) {
 			t.Fatalf("read %+v", a)
 		}
 		c := candidate{p: p, model: "m", rest: p.ID + "@" + p.Account.User}
-		r := s.restAfter(c, 429, http.Header{}, []byte(bareRate))
+		r := s.restAfter(&c, 429, http.Header{}, []byte(bareRate))
 		if resting(c) != rests || !rests && r.By != "rate-off" || rests && r.By != "window" {
 			t.Fatalf("%s, credits %v: rests %v by %s (%s)", name, credits, time.Until(r.Until), r.By, r.Why)
 		}
@@ -177,10 +177,10 @@ func TestRateRestOffModelsOwnWindow(t *testing.T) {
 		{ID: "acct", RateRestOff: true, Account: &provider.Account{Agent: "workbuddy", User: "u"}},
 	} {
 		of := func(model string) candidate { return candidate{p: p, model: model, rest: p.ID + "#u"} }
-		if r := s.restAfter(of("small"), 429, http.Header{}, []byte(bareRate)); r.By != "rate-off" {
+		if r := s.restAfter(ptrTo(of("small")), 429, http.Header{}, []byte(bareRate)); r.By != "rate-off" {
 			t.Fatalf("%s: small rests by %s", p.ID, r.By)
 		}
-		r := s.restAfter(of("big"), 429, http.Header{}, []byte(bareRate))
+		r := s.restAfter(ptrTo(of("big")), 429, http.Header{}, []byte(bareRate))
 		if r.By != "window" || !restNear(time.Until(r.Until), 72*time.Hour, time.Minute) || !resting(of("big")) {
 			t.Fatalf("%s: big rests %v by %s", p.ID, time.Until(r.Until), r.By)
 		}
@@ -226,7 +226,7 @@ func TestRateRestOffStillSinks(t *testing.T) {
 			}
 			return keys
 		}
-		r := s.restAfter(cs[0], 429, http.Header{}, []byte(bareRate))
+		r := s.restAfter(&cs[0], 429, http.Header{}, []byte(bareRate))
 		if got := order(); !slices.Equal(got, x.now) {
 			t.Errorf("%s, sink %v: %v right after, want %v", x.rests, x.sink, got, x.now)
 		}
@@ -248,7 +248,7 @@ func TestRateRestOffReadsUsageAgain(t *testing.T) {
 	s := &Server{}
 	c := candidate{p: provider.Provider{ID: "lim", Key: "k", RateRestOff: true}, model: "m", rest: "lim#k"}
 	for range 5 {
-		s.restAfter(c, 429, http.Header{}, []byte(bareRate))
+		s.restAfter(&c, 429, http.Header{}, []byte(bareRate))
 	}
 	if len(*staled) != 1 {
 		t.Fatalf("read again %d times for 5 refusals at once", len(*staled))
@@ -256,7 +256,7 @@ func TestRateRestOffReadsUsageAgain(t *testing.T) {
 	rateReread.Lock()
 	rateReread.m[c.rest] = time.Now().Add(-fallbackCooldown)
 	rateReread.Unlock()
-	s.restAfter(c, 429, http.Header{}, []byte(bareRate))
+	s.restAfter(&c, 429, http.Header{}, []byte(bareRate))
 	if len(*staled) != 2 {
 		t.Fatalf("read again %d times, a minute on", len(*staled))
 	}
@@ -510,11 +510,11 @@ func TestRateRestOffCodexHold(t *testing.T) {
 func TestRateRestOffDrawing(t *testing.T) {
 	c := candidate{p: provider.Provider{ID: "acct", RateRestOff: true, Account: &provider.Account{Agent: "workbuddy", User: "u"}}, model: "img", rest: "acct@u"}
 	forgetRated(t)
-	restDrawer(c, 429, bareRate)
+	restDrawer(&c, 429, bareRate)
 	if resting(c) {
 		t.Fatal("rests for a passing 429")
 	}
-	restDrawer(c, 429, quotaGone)
+	restDrawer(&c, 429, quotaGone)
 	if !resting(c) {
 		t.Fatal("doesn't rest out of its quota")
 	}
@@ -532,13 +532,13 @@ func TestRateRestOffOverARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := candidate{p: p, model: "m", rest: "agg"}
-	s.restAfter(c, 429, http.Header{}, []byte(bareRate))
+	s.restAfter(&c, 429, http.Header{}, []byte(bareRate))
 	saveRests()
 	restartRests()
 	if resting(c) {
 		t.Fatal("a passing 429 rests it after a restart")
 	}
-	r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`))
+	r := s.restAfter(&c, 429, http.Header{}, []byte(`{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`))
 	saveRests()
 	restartRests()
 	if got, ok := restOf(r.Key); !ok || !got.Until.Equal(r.Until) {

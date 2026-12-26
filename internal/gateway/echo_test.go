@@ -75,7 +75,7 @@ func TestBridgeEchoedHistoryIsNoCredit(t *testing.T) {
 			if f := failure(500, body); f != failOther {
 				t.Errorf("%s %q: failure = %q", name, msg, f)
 			}
-			if f := failureOf(c, 500, body); f != failOther {
+			if f := failureOf(&c, 500, body); f != failOther {
 				t.Errorf("%s %q: failureOf = %q", name, msg, f)
 			}
 			if busy(500, body) {
@@ -106,13 +106,13 @@ func TestEchoedRequestReadsAsTheRefusal(t *testing.T) {
 		{503, "Service temporarily unavailable"},
 	} {
 		short := mustJSON(map[string]any{"error": map[string]any{"message": tc.said}})
-		want, wantOf := failure(tc.status, short), failureOf(c, tc.status, short)
+		want, wantOf := failure(tc.status, short), failureOf(&c, tc.status, short)
 		for _, sep := range []string{"; request payload: ", " | Request Body: ", " (request_body=", "\nREQUEST PAYLOAD:\n"} {
 			body := mustJSON(map[string]any{"error": map[string]any{"message": tc.said + sep + string(req)}})
 			if f := failure(tc.status, body); f != want {
 				t.Errorf("%d %q%q: failure = %q, want %q", tc.status, tc.said, sep, f, want)
 			}
-			if f := failureOf(c, tc.status, body); f != wantOf {
+			if f := failureOf(&c, tc.status, body); f != wantOf {
 				t.Errorf("%d %q%q: failureOf = %q, want %q", tc.status, tc.said, sep, f, wantOf)
 			}
 		}

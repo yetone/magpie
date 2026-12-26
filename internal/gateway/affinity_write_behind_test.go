@@ -24,7 +24,7 @@ func TestSticksWrittenBehind(t *testing.T) {
 	os.Remove(sticksPath())
 	c := candidate{p: provider.Provider{ID: "a", Key: "k"}, model: "m", rest: "a"}
 	for i := range 200 {
-		answered(fmt.Sprintf("conv-%d", i), c, 1, Usage{})
+		answered(fmt.Sprintf("conv-%d", i), &c, 1, Usage{})
 	}
 	if _, err := os.Stat(sticksPath()); err == nil {
 		t.Fatal("affinity.json written on a request answered")
@@ -48,7 +48,7 @@ func TestSticksWrittenBehind(t *testing.T) {
 	// and by itself, a moment later
 	sticksFlushAfter = 10 * time.Millisecond
 	os.Remove(sticksPath())
-	answered("conv-late", c, 1, Usage{})
+	answered("conv-late", &c, 1, Usage{})
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if b, err := os.ReadFile(sticksPath()); err == nil && json.Unmarshal(b, &saved) == nil && saved["conv-late"].Who != "" {
 			break
@@ -82,7 +82,7 @@ func BenchmarkAnswered(b *testing.B) {
 	c := candidate{p: provider.Provider{ID: "a", Key: "k"}, model: "m", rest: "a"}
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
-		answered(fmt.Sprintf("conv-%d", i%sticksKept), c, 3, Usage{Input: 100})
+		answered(fmt.Sprintf("conv-%d", i%sticksKept), &c, 3, Usage{Input: 100})
 	}
 	b.StopTimer()
 	flushSticks()

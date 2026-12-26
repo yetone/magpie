@@ -1173,7 +1173,7 @@ func gatewayMedia(p provider.Provider, info providerJSON) []gwMediaJSON {
 			if slices.Contains(hidden, id) || kind == catalog.ServesEmbedding && !embeds(id) {
 				continue
 			}
-			if _, off := provider.ModelDisabled(p, id); off {
+			if _, off := provider.ModelDisabled(&p, id); off {
 				continue
 			}
 			out = append(out, gwMediaJSON{Kind: kind, ID: p.ID + "/" + id, Name: names[id], Provider: p.ID, Path: gateway.MediaPaths[kind]})
@@ -1459,7 +1459,7 @@ func groupsOnce(find func(string) (provider.Group, []provider.Member, bool)) fun
 // vendor's own (provider.OwnClient): OpenCode's, Cline's, Kilo's, another
 // magpie.
 func presetOwnClient(pr provider.PresetDef) bool {
-	return provider.Provider{Preset: pr.ID, Chat: pr.Chat, Responses: pr.Responses, Anthropic: pr.Anthropic}.OwnClient()
+	return (&provider.Provider{Preset: pr.ID, Chat: pr.Chat, Responses: pr.Responses, Anthropic: pr.Anthropic}).OwnClient()
 }
 
 // desktopNumbers are the numbers Claude Desktop's menu says beside the
@@ -1935,19 +1935,19 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			images = *m.ImageInput
 		}
 		own := images
-		said, imageSet := provider.ImageOverrideIn(set, p.ID, m.ID)
+		said, imageSet := provider.ImageOverrideIn(&set, p.ID, m.ID)
 		if imageSet {
 			images = said
 		}
-		window, listedWindow := p.WindowsIn(m, set)
-		output, listedOutput := p.ReplyLimitsIn(m, set)
+		window, listedWindow := p.WindowsIn(m, &set)
+		output, listedOutput := p.ReplyLimitsIn(m, &set)
 		j := modelJSON{ID: m.ID, Name: m.Name, Efforts: p.ListedEfforts(m), On: on, Context: window, Output: provider.OutputWithin(window, output), Listed: listedWindow, ListedOutput: provider.OutputWithin(listedWindow, listedOutput), Max: m.MaxContext, Free: m.Free, Rate: m.Rate, RateWas: m.RateWas, Tag: m.Tag, Images: images, ImageSet: imageSet, Own: own, Best: newest[m.ID], Inputs: mediaInputs(provider.InputsOf(m))}
 		j.Maker, j.Released = modelMaker(m.ID, m.Name), cmp.Or(m.Released, catalog.ReleasedOf(m.ID))
 		if levels := p.Sayable(m.ID, held.ModelEffortOverrides[ref]); len(levels) > 0 {
 			j.ListedEfforts, j.Efforts, j.Override = j.Efforts, slices.Clone(levels), true
 		}
 		j.FastOffered, j.Offers = held.ModelFastOffered[ref], offers
-		list, listed, free := pricer.Prices(set, m.ID)
+		list, listed, free := pricer.Prices(&set, m.ID)
 		j.Zero = !m.Free && free
 		if j.Keys, j.KeyCount = keysApart(m.Keys, onKeys, keyAt); j.KeyCount == len(j.Keys) {
 			j.KeyCount = 0
@@ -2053,7 +2053,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		if listed {
 			price := list
 			j.List, j.RemoteList = &price, p.RemotePriced(m.ID)
-		} else if _, said := provider.SaidBeforeDated(held, p.ID, m.ID); !said {
+		} else if _, said := provider.SaidBeforeDated(&held, p.ID, m.ID); !said {
 			if pr, ok := provider.MakerPrice(m.ID); ok {
 				price := pr
 				j.List = &price
@@ -2064,7 +2064,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			if k := p.PeakOf(m.ID); k != "" {
 				j.List.Peak = k
 			}
-		} else if pr, ok := provider.SamePriceIn(held, p.ID, m.ID); ok {
+		} else if pr, ok := provider.SamePriceIn(&held, p.ID, m.ID); ok {
 			price := pr
 			j.List = &price // the model it is the same as, beside it (#2344)
 		}
@@ -2239,7 +2239,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		out.DrawIDs = append(out.DrawIDs, m.ID)
 		if held.IDNames {
 			// by its id too, as the chat models above (#8645)
-			m.Name = provider.ShownName(held, p.ID+"/"+m.ID, m.Name)
+			m.Name = provider.ShownName(&held, p.ID+"/"+m.ID, m.Name)
 		}
 		if m.Name != "" && m.Name != m.ID {
 			if out.DrawNames == nil {
@@ -2260,7 +2260,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	for _, m := range gateway.VideomakersOf(p, func() []catalog.Model { return ls.Available }) {
 		out.FilmIDs = append(out.FilmIDs, m.ID)
 		if held.IDNames {
-			m.Name = provider.ShownName(held, p.ID+"/"+m.ID, m.Name)
+			m.Name = provider.ShownName(&held, p.ID+"/"+m.ID, m.Name)
 		}
 		if m.Name != "" && m.Name != m.ID {
 			if out.FilmNames == nil {

@@ -25,7 +25,7 @@ func leftAlone(id string) bool {
 	if id == "" {
 		return false
 	}
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == id && (p.Off || p.Hidden) {
 			return true
 		}

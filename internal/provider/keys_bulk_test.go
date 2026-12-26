@@ -56,7 +56,7 @@ func TestAddKeys(t *testing.T) {
 		t.Fatal("no keys: no error")
 	}
 	// the rest key the gateway gives each: the id alone with one key on
-	if k := (Provider{ID: "x", Key: "a"}).KeyList()[0]; (Provider{ID: "x", Key: "a"}).RestKey(k) != "x" {
+	if k := (&Provider{ID: "x", Key: "a"}).KeyList()[0]; (&Provider{ID: "x", Key: "a"}).RestKey(k) != "x" {
 		t.Fatal("one key rests as the provider")
 	}
 	if k := p.KeyList()[1]; p.RestKey(k) != "bulk#"+KeyID("k2") {

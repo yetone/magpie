@@ -136,7 +136,7 @@ func (c SpendCap) Window(now time.Time) (start, reset time.Time) {
 // limit with its own reset (access.Limit.Monthly) counts in it too.
 func (r SpendMonthlyReset) Window(now time.Time) (start, reset time.Time) {
 	home := now.Location()
-	loc := settings.Shared().Location()
+	loc := settings.Ref().Location()
 	if named, ok := zoneOf(r.Zone); ok && r.Zone != "" {
 		loc = named
 	}
@@ -176,7 +176,7 @@ func (r SpendMonthlyReset) Check(what string) error {
 }
 
 // KeySpendCap is the spend cap of p's key keyID, and whether it has one.
-func (p Provider) KeySpendCap(keyID string) (SpendCap, bool) {
+func (p *Provider) KeySpendCap(keyID string) (SpendCap, bool) {
 	c, ok := p.KeySpendCaps[strings.ToLower(keyID)]
 	return c, ok && c.USD > 0
 }

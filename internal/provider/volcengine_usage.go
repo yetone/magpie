@@ -46,7 +46,9 @@ const (
 
 // TakesVolcAccessKey says p is on Volcengine Ark (ark.<region>.volces.com),
 // whose editor then asks for the account's AccessKey ID and Secret.
-func TakesVolcAccessKey(p Provider) bool {
+func TakesVolcAccessKey(p Provider) bool { return arkHosted(&p) }
+
+func arkHosted(p *Provider) bool {
 	if p.Account != nil {
 		return false
 	}
@@ -61,8 +63,8 @@ func TakesVolcAccessKey(p Provider) bool {
 // volcPlanOf is the plan p's endpoint is on: the action that tells its
 // windows, the plan's name and the region it is in; ok false for
 // pay-as-you-go or another vendor.
-func volcPlanOf(p Provider) (action, plan, region string, ok bool) {
-	if !TakesVolcAccessKey(p) {
+func volcPlanOf(p *Provider) (action, plan, region string, ok bool) {
+	if !arkHosted(p) {
 		return "", "", "", false
 	}
 	for _, base := range []string{p.Chat, p.Anthropic, p.Responses} {
@@ -119,7 +121,7 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		if p.Hidden || p.Off {
 			continue
 		}
-		action, plan, region, ok := volcPlanOf(p)
+		action, plan, region, ok := volcPlanOf(&p)
 		if !ok {
 			continue
 		}

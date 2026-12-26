@@ -2009,7 +2009,7 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 			}
 			rt.Home = at + id + "/"
 			rt.Origin = viewerOrigin(r)
-			rt.Theme = settings.Shared().Theme
+			rt.Theme = settings.Ref().Theme
 			if signedInViewer(r) != nil {
 				rt.Blobs = artifactAssetAt(r)
 				// the desktop is this computer's, not the one they view from
@@ -2073,8 +2073,8 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 		Version: shown,
 		Pinned:  n > 0,
 		Origin:  viewerOrigin(r),
-		Lang:    settings.Shared().Lang,
-		Theme:   settings.Shared().Theme,
+		Lang:    settings.Ref().Lang,
+		Theme:   settings.Ref().Theme,
 		Base:    at,
 		App:     app,
 	})
@@ -2115,7 +2115,7 @@ func (s *Server) artifactApp(w http.ResponseWriter, r *http.Request, id, name st
 		h.Set("Content-Type", "application/manifest+json")
 		h.Set("Cache-Control", "no-cache")
 	case name == artifact.AppWorker:
-		body = artifact.AppWorkerJS(settings.Shared().Lang)
+		body = artifact.AppWorkerJS(settings.Ref().Lang)
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		h.Set("Cache-Control", "no-cache")
 		// its scope is the page's folder, above _api where it is

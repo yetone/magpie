@@ -96,7 +96,7 @@ func boundMaps() []boundMap {
 			put: func(i int, at time.Time) {
 				inSticks(func() { sticks.m[stickAt(i)] = stick{rest: "a", who: c.who(), model: "m", turn: 1, at: at} })
 			},
-			add:   func(i int) { answered(stickAt(i), c, 1, Usage{Input: 1024}) },
+			add:   func(i int) { answered(stickAt(i), &c, 1, Usage{Input: 1024}) },
 			has:   func(i int) (ok bool) { inSticks(func() { _, ok = sticks.m[stickAt(i)] }); return },
 			size:  func() (n int) { inSticks(func() { n = len(sticks.m) }); return },
 			bound: func() *mapBound { return &sticks.bound },
@@ -146,7 +146,7 @@ func boundMaps() []boundMap {
 			put: func(i int, at time.Time) {
 				inOverflow(func() { overflowLearned.m[stickAt(i)] = map[string]refusedLong{"a\x00m": {at: at, bytes: 1000}} })
 			},
-			add:   func(i int) { noteOverflow(stickAt(i), c, 1000) },
+			add:   func(i int) { noteOverflow(stickAt(i), &c, 1000) },
 			has:   func(i int) (ok bool) { inOverflow(func() { _, ok = overflowLearned.m[stickAt(i)] }); return },
 			size:  func() (n int) { inOverflow(func() { n = len(overflowLearned.m) }); return },
 			bound: func() *mapBound { return &overflowLearned.bound },
@@ -347,7 +347,7 @@ func TestTrimLeavesSkydiveTurns(t *testing.T) {
 		m.add(i)
 	}
 	sticks.Lock()
-	_, ok := sticks.m[skydiveTurnKey(a)]
+	_, ok := sticks.m[skydiveTurnKey(&a)]
 	sticks.Unlock()
 	if !ok || m.has(0) {
 		t.Fatalf("Skydive's turn kept %v, the oldest conversation %v", ok, m.has(0))

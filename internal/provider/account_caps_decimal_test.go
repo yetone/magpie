@@ -50,7 +50,7 @@ func TestDecimalCapHeldAtItsShare(t *testing.T) {
 	if p, _ := Find("codex"); p.AccountCap("ME@example.com") != 99.9 {
 		t.Fatalf("AccountCap: %v", p.AccountCap("me@example.com"))
 	}
-	all, wins := mustFind(t).CapShares()
+	all, wins := ptrTo(mustFind(t)).CapShares()
 	if all["me@example.com"] != 99.9 || wins["me@example.com"]["5 hours"] != 99.5 {
 		t.Fatalf("CapShares: %v %v", all, wins)
 	}
@@ -188,7 +188,7 @@ func TestDecimalCapStaleTenthsIgnored(t *testing.T) {
 	if got := capFrom(80, 999); got != 80 {
 		t.Fatalf("stale tenths read as %v", got)
 	}
-	if c := capsOfKey(p, "me@example.com"); c.All != 80 || c.Window("weekly") != 30 {
+	if c := capsOfKey(&p, "me@example.com"); c.All != 80 || c.Window("weekly") != 30 {
 		t.Fatalf("stale tenths won: %+v", c)
 	}
 	if err := Save(p); err != nil {

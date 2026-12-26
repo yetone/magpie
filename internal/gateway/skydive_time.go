@@ -102,7 +102,7 @@ const skydiveMasked = "masking was turned on in magpie after this session began,
 // time used up, as ChatGPT's own is. steps says each of its model's steps
 // is a request of the caller's own, held to what the key is by itself.
 func skydiveMay(r *http.Request, steps bool) (code, why string) {
-	if !settings.Shared().Skydive {
+	if !settings.Ref().Skydive {
 		return "session_ended", "Skydive was turned off in magpie"
 	}
 	who := access.Caller(r.Context())

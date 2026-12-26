@@ -35,11 +35,11 @@ type effortRefusal struct {
 	at      time.Time
 }
 
-func effortKey(c candidate) string { return c.who() + "|" + c.model }
+func effortKey(c *candidate) string { return c.who() + "|" + c.model }
 
 // noteEffortRefused remembers c turning e away, with the levels it said
 // it takes.
-func noteEffortRefused(c candidate, e string, takes []string) {
+func noteEffortRefused(c *candidate, e string, takes []string) {
 	effortRefusals.Lock()
 	defer effortRefusals.Unlock()
 	k := effortKey(c)
@@ -60,7 +60,7 @@ func noteEffortRefused(c candidate, e string, takes []string) {
 // takesEffort says whether c's account may be asked for reasoning e on its
 // model, as far as magpie knows: not when it turned e away within the hour,
 // or its own model list gives the model levels without e.
-func takesEffort(c candidate, e string) bool {
+func takesEffort(c *candidate, e string) bool {
 	if e == "" || c.p.Account == nil {
 		return true
 	}
@@ -85,8 +85,8 @@ func takesEffort(c candidate, e string) bool {
 
 // effortMate is the first of left that is another account of c's member —
 // its provider and model, at its fixed effort — that may take e, or -1.
-func effortMate(left []candidate, c candidate, e string) int {
-	return slices.IndexFunc(left, func(x candidate) bool {
+func effortMate(left []candidate, c *candidate, e string) int {
+	return indexOf(left, func(x *candidate) bool {
 		return x.p.Account != nil && x.p.ID == c.p.ID && x.model == c.model && x.effort == c.effort &&
 			x.who() != c.who() && takesEffort(x, e)
 	})
@@ -155,14 +155,14 @@ func effortRefused(body []byte, sent string) (takes []string, ok bool) {
 // modelTakes says whether c's model is known to have level e, or its
 // levels aren't known: a level the model has, turned away, is the
 // account's plan, not the request.
-func modelTakes(c candidate, e string) bool {
+func modelTakes(c *candidate, e string) bool {
 	levels := c.p.Efforts(c.model)
 	return len(levels) == 0 || slices.Contains(levels, e)
 }
 
 // effortError is what the agent is told when the account left turned the
 // level away and none that takes it could answer.
-func effortError(c candidate, e string, takes []string, vendor string) string {
+func effortError(c *candidate, e string, takes []string, vendor string) string {
 	msg := fmt.Sprintf("%s doesn't take reasoning effort %q on %s", c.label(), e, c.model)
 	if len(takes) > 0 {
 		msg += " (it takes " + strings.Join(takes, ", ") + ")"
@@ -186,7 +186,7 @@ func askedTier(body []byte) string {
 // takesTier says whether c's account may be asked for service tier t on
 // its model: not when its own model list says which tiers the model has
 // and t isn't one.
-func takesTier(c candidate, t string) bool {
+func takesTier(c *candidate, t string) bool {
 	if c.p.Account == nil {
 		return true
 	}
@@ -199,8 +199,8 @@ func takesTier(c candidate, t string) bool {
 // by the vendor's id, as takesTier asks it: a member listed by an id the
 // user gave it (SetModelID) found no mate, and went as priority on an
 // account without Ultrafast while another of its accounts had it.
-func tierMate(left []candidate, c candidate, t string) int {
-	return slices.IndexFunc(left, func(x candidate) bool {
+func tierMate(left []candidate, c *candidate, t string) int {
+	return indexOf(left, func(x *candidate) bool {
 		if x.p.Account == nil || x.p.ID != c.p.ID || x.model != c.model || x.effort != c.effort || x.who() == c.who() {
 			return false
 		}

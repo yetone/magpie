@@ -9,7 +9,7 @@ const DeepSeekHost = "api.deepseek.com"
 // through DeepSeek's Files API and be named by file id (gateway's
 // deepseek_files.go, #5407). ImageFilesOff turns that off; this says only
 // where it can apply.
-func (p Provider) ImageFilesAt(to Protocol) bool {
+func (p *Provider) ImageFilesAt(to Protocol) bool {
 	if p.Account != nil || p.IsPlugin() {
 		return false
 	}
@@ -22,7 +22,7 @@ func (p Provider) ImageFilesAt(to Protocol) bool {
 // TakesImageFiles says whether ImageFilesOff has any effect on p: one of
 // its Chat, Responses or Anthropic URLs is DeepSeek's own API. The
 // editor offers image-files only then.
-func (p Provider) TakesImageFiles() bool {
+func (p *Provider) TakesImageFiles() bool {
 	for _, to := range []Protocol{Chat, Responses, Anthropic} {
 		if p.ImageFilesAt(to) {
 			return true

@@ -92,15 +92,15 @@ func TestRemoteMagpieRestsTheModel(t *testing.T) {
 func TestRemoteMagpieKeyLimitRestsTheKey(t *testing.T) {
 	c := candidate{p: provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Key: "k"}, model: "cc/claude-opus-5-5", rest: "office"}
 	h := http.Header{}
-	if !remoteModelRest(c, failQuota, h) {
+	if !remoteModelRest(&c, failQuota, h) {
 		t.Error("a quota refusal from the other magpie rests the key, not the model")
 	}
 	h.Set(remoteKeyLimitHeader, "2026-10-15T00:00:00Z")
-	if remoteModelRest(c, failQuota, h) || remoteModelRest(c, failRate, h) {
+	if remoteModelRest(&c, failQuota, h) || remoteModelRest(&c, failRate, h) {
 		t.Error("the key's own limit there rests only the model, not the key")
 	}
 	c.p.Preset = ""
-	if remoteModelRest(c, failQuota, http.Header{}) {
+	if remoteModelRest(&c, failQuota, http.Header{}) {
 		t.Error("a provider that isn't a remote magpie rests the model on a quota refusal")
 	}
 }

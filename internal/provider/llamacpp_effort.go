@@ -15,13 +15,13 @@ import (
 
 // A custom Chat provider on this machine or the LAN can be llama-server
 // too. Its list must name llama.cpp as the owner before we ask for /props.
-func (p Provider) localChat() bool {
+func (p *Provider) localChat() bool {
 	return p.Preset == "" && p.Account == nil && local(strings.ToLower(hostnameOf(p.Chat)))
 }
 
 // llamaCppEfforts reads the loaded template once alongside the Chat list.
 // /props describes one model, never the whole of a router's list.
-func (p Provider) llamaCppEfforts(ctx context.Context, list string, ms []catalog.Model) {
+func (p *Provider) llamaCppEfforts(ctx context.Context, list string, ms []catalog.Model) {
 	preset := p.Preset == LlamaCppPreset
 	if len(ms) == 0 || !preset && (!p.localChat() || !slices.ContainsFunc(ms, func(m catalog.Model) bool { return m.LlamaCpp })) {
 		return
@@ -97,7 +97,7 @@ var llamaCppOff = lazyre.New(`\{%-?\s*set\s+effort\s*=\s*["']off["']\s*-?%\}`)
 
 // LlamaCppTemplate says whether this model takes effort in template kwargs
 // and whether its word for none is off. No network call on a turn.
-func (p Provider) LlamaCppTemplate(ctx context.Context) (effort, off bool) {
+func (p *Provider) LlamaCppTemplate(ctx context.Context) (effort, off bool) {
 	if p.Preset != LlamaCppPreset && !p.localChat() {
 		return false, false
 	}

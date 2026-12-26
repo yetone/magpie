@@ -17,7 +17,7 @@ import (
 // Bedrock API key (#7687): an account whose policy allows no API keys
 // still has an IAM user's or role's. A Bedrock API key, when p has one,
 // is what is sent; the access key then goes unused.
-func (p Provider) SignsWithAccessKey() bool {
+func (p *Provider) SignsWithAccessKey() bool {
 	return p.Account == nil && p.Key == "" && p.AccessKeyID != "" && p.SecretAccessKey != "" && p.IsBedrock()
 }
 
@@ -32,7 +32,7 @@ var awsNow = time.Now
 // the request will send: read again through GetBody, the caller's body
 // when there is none, or read from the request, which is then left to
 // send it whole.
-func (p Provider) signAWS(req *http.Request, body []byte) error {
+func (p *Provider) signAWS(req *http.Request, body []byte) error {
 	h := sha256.New()
 	switch {
 	case req.Body == nil || req.Body == http.NoBody:
@@ -67,7 +67,7 @@ func (p Provider) signAWS(req *http.Request, body []byte) error {
 // read from Bedrock's own host, or, for one in front of it (a proxy, a
 // test's server), from the provider's addresses; us-east-1 when none
 // names one. The service is Mantle's at a Mantle host or for its preset.
-func (p Provider) awsScope(host string) (region, service string) {
+func (p *Provider) awsScope(host string) (region, service string) {
 	region, service = bedrockHostScope(host)
 	if region != "" {
 		return region, service

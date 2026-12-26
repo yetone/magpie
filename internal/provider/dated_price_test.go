@@ -68,7 +68,7 @@ func TestDatedDeepSeekPricedAsItsModel(t *testing.T) {
 				if got := [3]float64{pr.Input, pr.Output, pr.CacheRead}; !ok || got != c.want {
 					t.Errorf("%s %s: %v, %v; want %v", c.p.ID, c.model, got, ok, c.want)
 				}
-				if c.p.PricedFree(settings.Load(), c.model) {
+				if c.p.PricedFree(settings.Ref(), c.model) {
 					t.Errorf("%s %s: free", c.p.ID, c.model)
 				}
 			}
@@ -175,25 +175,25 @@ func TestDatedDeepSeekPricedLast(t *testing.T) {
 		if !known {
 			p = Provider{ID: "gone"}
 		}
-		pr, ok = tariffOf(s, p, known, m)
+		pr, ok = tariffOf(&s, p, known, m)
 		is(p.ID+": the model the user said it is the same as", pr, ok, 0.66)
-		pr, ok = SaidBeforeDated(s, p.ID, m)
+		pr, ok = SaidBeforeDated(&s, p.ID, m)
 		is(p.ID+": SaidBeforeDated", pr, ok, 0.66)
-		pr, ok = tariffOf(s, Provider{ID: "another"}, known, m)
+		pr, ok = tariffOf(&s, Provider{ID: "another"}, known, m)
 		is("another provider's, of which the user said nothing", pr, ok, 0.15)
 	}
-	if _, listed, _ := relay.Pricer().Prices(s, m); listed {
+	if _, listed, _ := relay.Pricer().Prices(&s, m); listed {
 		t.Error("the Providers page shows the undated name's price over the model the user said it is")
 	}
 	// what the user said is no reason to pass over a price a list has
 	s.ModelSameAs["relay/deepseek-v4.1-flash-1201"] = "deepseek-v4-pro"
-	pr, ok = tariffOf(s, relay, true, "deepseek-v4.1-flash-1201")
+	pr, ok = tariffOf(&s, relay, true, "deepseek-v4.1-flash-1201")
 	is("a listed snapshot said to be another", pr, ok, 0.2)
-	if pr, ok := SaidBeforeDated(s, "relay", "deepseek-v4.1-flash-1201"); ok {
+	if pr, ok := SaidBeforeDated(&s, "relay", "deepseek-v4.1-flash-1201"); ok {
 		t.Errorf("SaidBeforeDated of a listed snapshot: %+v", pr)
 	}
 	nine := 9.0
 	s.ModelPrices = map[string]settings.ModelPrice{"relay/" + m: {Input: &nine, Output: &nine, CacheRead: &nine, CacheWrite: &nine}}
-	pr, ok = tariffOf(s, relay, true, m)
+	pr, ok = tariffOf(&s, relay, true, m)
 	is("a price the user typed", pr, ok, 9)
 }

@@ -70,7 +70,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		SkydiveRecord.Add("gateway: an offer is turned away, HTTP %d", code) // msg may name an account or a key
 		refuse(code, msg)
 	}
-	if !settings.Shared().Skydive {
+	if !settings.Ref().Skydive {
 		turnAway(http.StatusForbidden, "Skydive is off in magpie: turn it on in magpie's Skydive page")
 		return
 	}
@@ -131,7 +131,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		_, keyHeld := keyHolds(r)
 		tries, _, code, msg = pinTo(pin, tries, pl, provider.Chat, !keyHeld && !accHeld, pinScopeOf(r))
 	} else if code == 0 && accHeld {
-		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
+		tries = lessThose(tries, func(c *candidate) bool { return !accountAllowed(keyWho, c) })
 		if len(tries) == 0 {
 			code, msg = http.StatusForbidden, keyAccountsError(keyWho, asked)
 		}
@@ -174,11 +174,11 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		skydiveTried(i+1, len(tries), ans.status, time.Since(start), err)
 		if err != nil && i < len(tries)-1 && r.Context().Err() == nil && skydiveNext(ans.status) {
 			skipped = append(skipped, c.label()+": "+err.Error())
-			skydiveMoved(tries[i+1], tries[:i+1])
+			skydiveMoved(&tries[i+1], tries[:i+1])
 			continue
 		}
 		if err == nil {
-			servedSideKey(c)
+			servedSideKey(&c)
 			if ans.body, err = sess.answer(ans.body); err != nil {
 				ans.status = http.StatusBadGateway
 			} else if sess.bridge != nil {
@@ -301,7 +301,7 @@ func skydiveOrder(cs []candidate, seats map[string]skydiveSeat, turns bool) []ca
 	last := map[string]time.Time{}
 	if turns {
 		for _, c := range cs {
-			if st, ok := stickOf(skydiveTurnKey(c)); ok {
+			if st, ok := stickOf(skydiveTurnKey(&c)); ok {
 				last[c.who()] = st.at
 			}
 		}
@@ -325,9 +325,9 @@ func skydiveOrder(cs []candidate, seats map[string]skydiveSeat, turns bool) []ca
 // skydiveMoved notes that an offer refused by the accounts asked goes on
 // to next. The refused have had their turn after it: one ChatGPT keeps
 // refusing would otherwise be first in line every time.
-func skydiveMoved(next candidate, refused []candidate) {
+func skydiveMoved(next *candidate, refused []candidate) {
 	sticks.Lock()
-	skydiveTook(append([]candidate{next}, refused...)...)
+	skydiveTook(append([]candidate{*next}, refused...)...)
 	sticks.Unlock()
 	noteSticks()
 }
@@ -343,7 +343,7 @@ func skydiveTook(cs ...candidate) {
 		}
 	}
 	for i, c := range cs {
-		keepStick(skydiveTurnKey(c), stick{rest: c.rest, who: c.who(), model: c.model, at: at.Add(time.Duration(i)), pin: pinOf(c.p)}, at)
+		keepStick(skydiveTurnKey(&c), stick{rest: c.rest, who: c.who(), model: c.model, at: at.Add(time.Duration(i)), pin: pinOf(c.p)}, at)
 	}
 }
 
@@ -351,7 +351,7 @@ func skydiveTook(cs ...candidate) {
 // both models take from one allowance.
 const skydiveTurnScope = "codex/skydive|"
 
-func skydiveTurnKey(c candidate) string { return skydiveTurnScope + c.who() }
+func skydiveTurnKey(c *candidate) string { return skydiveTurnScope + c.who() }
 
 // skydiveTakesTurns says whether, routed so, accounts alike take turns at
 // a session: those routings that spread conversations (spreadsSessions),

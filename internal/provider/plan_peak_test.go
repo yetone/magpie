@@ -120,10 +120,10 @@ func TestCreditPeakOf(t *testing.T) {
 	if got := wbAI.CreditPeakOf("deepseek-v4.1-flash"); got != "" {
 		t.Fatalf("workbuddy-ai flash: %q, want empty", got)
 	}
-	if got := (Provider{ID: "workbuddy", Chat: "https://relay.example/v1"}).CreditPeakOf("deepseek-v4.1-flash"); got != "" {
+	if got := (&Provider{ID: "workbuddy", Chat: "https://relay.example/v1"}).CreditPeakOf("deepseek-v4.1-flash"); got != "" {
 		t.Fatalf("relay named workbuddy: %q, want empty", got)
 	}
-	if got := (Provider{ID: "workbuddy", Chat: "https://copilot.tencent.com/v2"}).CreditPeakOf("deepseek-v4.1-flash"); got != catalog.PeakWeekdays {
+	if got := (&Provider{ID: "workbuddy", Chat: "https://copilot.tencent.com/v2"}).CreditPeakOf("deepseek-v4.1-flash"); got != catalog.PeakWeekdays {
 		t.Fatalf("workbuddy direct url: %q, want %q", got, catalog.PeakWeekdays)
 	}
 	// Providers page polls ask this of every model of every provider, under

@@ -120,7 +120,7 @@ const AwayListEvery = "30m"
 // window its user set (HeldListEvery, list_holds_window.go) or any other
 // whose list was fetched (KeptListEvery). "off" as its user set it, and
 // "" with no list fetched yet to keep, are fetched only when asked.
-func (p Provider) RefreshSchedule() string {
+func (p *Provider) RefreshSchedule() string {
 	if !p.ownList() {
 		return ""
 	}
@@ -148,7 +148,7 @@ func (p Provider) RefreshSchedule() string {
 // on a schedule (RefreshInterval). A pick it sets aside there is still
 // held by an editor opened before, whose Save or Fetch models must not
 // pick it again (goneKeptAside).
-func (p Provider) ListFollowed() bool {
+func (p *Provider) ListFollowed() bool {
 	return p.IsRemoteMagpie() || p.IsPlugin() || p.RefreshInterval() > 0
 }
 
@@ -156,7 +156,7 @@ func (p Provider) ListFollowed() bool {
 // set aside wait for it to list them again: there is a list to keep
 // fresh. One never fetched (its models typed by hand, its list off, a
 // preset that lists nothing) is asked only when told.
-func (p Provider) hasList() bool {
+func (p *Provider) hasList() bool {
 	if len(p.Delisted) > 0 && p.lists() {
 		return true
 	}
@@ -166,7 +166,7 @@ func (p Provider) hasList() bool {
 
 // followsByRule says the models p serves are the vendor's list narrowed
 // by a rule, Free only or Best in family, with none picked.
-func (p Provider) followsByRule() bool {
+func (p *Provider) followsByRule() bool {
 	return !p.picking() && !p.NoModels && (p.FreeOnly || p.BestInFamily)
 }
 
@@ -174,7 +174,7 @@ func (p Provider) followsByRule() bool {
 // itself: 0 for only when asked, and for one RefreshEvery can't be read.
 // A Remote magpie with none set is fetched every RemoteMagpieEvery, one
 // under Free only or Best in family every LiveFilterEvery.
-func (p Provider) RefreshInterval() time.Duration {
+func (p *Provider) RefreshInterval() time.Duration {
 	if !p.ownList() {
 		return 0
 	}
@@ -187,7 +187,7 @@ func (p Provider) RefreshInterval() time.Duration {
 
 // ownList reports whether the provider's list is the user's own provider's
 // to keep: not an account's, a plugin's or a decision-only provider's.
-func (p Provider) ownList() bool {
+func (p *Provider) ownList() bool {
 	return p.Account == nil && !p.IsPlugin() && !p.DecideOnly()
 }
 

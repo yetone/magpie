@@ -59,7 +59,7 @@ func TestVolcPlanOf(t *testing.T) {
 		{Provider{Chat: "https://relay.example.com/api/coding/v3"}, "", "", ""},
 		{Provider{Chat: "https://ark.cn-beijing.volces.com/api/coding/v3", Account: &Account{}}, "", "", ""},
 	} {
-		action, plan, region, ok := volcPlanOf(c.p)
+		action, plan, region, ok := volcPlanOf(&c.p)
 		if action != c.action || plan != c.plan || region != c.region || ok != (c.action != "") {
 			t.Errorf("%+v: %s %s %s %v", c.p, action, plan, region, ok)
 		}

@@ -102,8 +102,8 @@ type nestedStays struct {
 	written []byte // the request as its agent wrote it
 	hold    func(key string)
 
-	left   []candidate          // the others of a Strict one's, asked as strictLeft
-	strict func(candidate) bool // whether one is of the Strict group that keeps it, nil for none
+	left   []candidate           // the others of a Strict one's, asked as strictLeft
+	strict func(*candidate) bool // whether one is of the Strict group that keeps it, nil for none
 }
 
 // strictly reports whether c is asked as one the conversation stays
@@ -111,7 +111,7 @@ type nestedStays struct {
 // that of the group in it c is of. The members after such a group are
 // asked as any others.
 func (n *nestedStays) strictly(aff *Affinity, c candidate) bool {
-	return aff.Why == "strict" && (n == nil || n.strict == nil || n.strict(c))
+	return aff.Why == "strict" && (n == nil || n.strict == nil || n.strict(&c))
 }
 
 // staysPut reports whether g keeps a conversation where it is past its
@@ -147,8 +147,8 @@ func isNestedStick(key string) bool {
 
 // reached is whether a candidate is a model of the group path leads to
 // among ms.
-func reached(ms []provider.Member, path []string) func(candidate) bool {
-	return func(c candidate) bool {
+func reached(ms []provider.Member, path []string) func(*candidate) bool {
+	return func(c *candidate) bool {
 		return slices.ContainsFunc(ms, func(m provider.Member) bool {
 			o, ok := m.Homed(path)
 			return ok && ofMember(c, o)
@@ -161,7 +161,7 @@ func reached(ms []provider.Member, path []string) func(candidate) bool {
 // for Session, without the others of sub for Strict. One the group asked
 // for keeps itself stays where that has it. aff says who keeps it, and
 // why, once sub does.
-func (n *nestedStays) keep(sub provider.Group, of func(candidate) bool, cs []candidate, pl planned, aff *Affinity) ([]candidate, planned) {
+func (n *nestedStays) keep(sub provider.Group, of func(*candidate) bool, cs []candidate, pl planned, aff *Affinity) ([]candidate, planned) {
 	if n == nil || !staysPut(sub) || len(pl.order) < len(cs) || aff.Why == "lead" {
 		return cs, pl
 	}
@@ -175,12 +175,12 @@ func (n *nestedStays) keep(sub provider.Group, of func(candidate) bool, cs []can
 	inPl := pl
 	inPl.order, inPl.capped = nil, nil
 	for i, c := range cs {
-		if of(c) {
+		if of(&c) {
 			in, inPl.order = append(in, c), append(inPl.order, pl.order[i])
 		}
 	}
 	for _, c := range pl.capped {
-		if of(c) {
+		if of(&c) {
 			inPl.capped = append(inPl.capped, c)
 		}
 	}
@@ -192,7 +192,7 @@ func (n *nestedStays) keep(sub provider.Group, of func(candidate) bool, cs []can
 	st, had := stickOf(key)
 	had = had && now.Sub(st.at) <= stickKeep
 	if out, ok := stickOf(n.outer); ok && now.Sub(out.at) <= stickKeep && (!had || out.at.After(st.at)) &&
-		(slices.ContainsFunc(in, out.on) || slices.ContainsFunc(inPl.capped, out.on)) {
+		(someOf(in, out.on) || someOf(inPl.capped, out.on)) {
 		// answered before sub was set to keep it
 		keepStick(key, out, now)
 		had = true
@@ -228,7 +228,7 @@ func (n *nestedStays) keep(sub provider.Group, of func(candidate) bool, cs []can
 	out, order, next := []candidate{got[0]}, []Weighed{gotPl.order[0]}, 1
 	for i, c := range cs {
 		switch {
-		case !of(c):
+		case !of(&c):
 			out, order = append(out, c), append(order, pl.order[i])
 		case next < len(got):
 			out, order = append(out, got[next]), append(order, gotPl.order[next])
@@ -246,7 +246,7 @@ func (n *nestedStays) keep(sub provider.Group, of func(candidate) bool, cs []can
 
 // unanswered forgets that c answered the conversation, as the group asked
 // for does, where a group in the group doesn't keep it strictly.
-func (n *nestedStays) unanswered(c candidate, ms []provider.Member) {
+func (n *nestedStays) unanswered(c *candidate, ms []provider.Member) {
 	if n == nil {
 		return
 	}
@@ -262,18 +262,18 @@ func (n *nestedStays) unanswered(c candidate, ms []provider.Member) {
 // false leaves the turn where it went.
 func nextOver(ms []provider.Member, st stick, cs []candidate, pl planned) ([]candidate, planned, bool) {
 	pl.order = slices.Clone(pl.order) // after marks whose turn it is
-	at := st.among(cs, func(candidate) bool { return true })
+	at := st.among(cs, func(*candidate) bool { return true })
 	if at < 0 || len(pl.order) < len(cs) {
 		return nil, planned{}, false
 	}
-	i := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cs[at], m) && slices.ContainsFunc(m.Via, staysPut) })
+	i := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(&cs[at], m) && slices.ContainsFunc(m.Via, staysPut) })
 	if i < 0 {
 		return nil, planned{}, false
 	}
 	of := reached(ms, ms[i].Path[:slices.IndexFunc(ms[i].Via, staysPut)+1])
 	for d := 1; d < len(cs); d++ {
 		j := (at + d) % len(cs)
-		if of(cs[j]) {
+		if of(&cs[j]) {
 			continue
 		}
 		if next, nextPl := after(cs, pl, (j+len(cs)-1)%len(cs)); next[0].who() == cs[j].who() && next[0].model == cs[j].model {
@@ -285,7 +285,7 @@ func nextOver(ms []provider.Member, st stick, cs []candidate, pl planned) ([]can
 
 // keys are the sticks of the groups in the group, of those whose Stays is
 // one of stays, that c is a model of by way of ms.
-func (n *nestedStays) keys(c candidate, ms []provider.Member, stays ...string) []string {
+func (n *nestedStays) keys(c *candidate, ms []provider.Member, stays ...string) []string {
 	if n == nil {
 		return nil
 	}

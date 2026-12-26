@@ -17,7 +17,7 @@ import (
 // that is a model it does list at one of that model's levels, written any
 // way the vendor takes it (otherSpellings). Both are "" for any other id,
 // gpt-5.1-codex-max among them.
-func (p Provider) LevelInID(id string) (base, level string) {
+func (p *Provider) LevelInID(id string) (base, level string) {
 	ids := p.spellings(id)
 	if x := p.relayFamilies(); x != nil {
 		if own := x.member(ids...); own != "" && x.of[own] != own {
@@ -66,7 +66,7 @@ func (p Provider) LevelInID(id string) (base, level string) {
 
 // splitLevel is id without the level at its end, and that level; "" and ""
 // when it ends in none.
-func (p Provider) splitLevel(id string) (base, level string) {
+func (p *Provider) splitLevel(id string) (base, level string) {
 	switch p.ID {
 	case "devin":
 		base, level = DevinModelEffort(id)
@@ -112,7 +112,7 @@ func (x *relayFamilies) member(ids ...string) string {
 // and the ones its model has: another of a relay's ids, or the model itself
 // (LevelInID's base), which goes at the level its request names. An id that
 // names no level, and one whose level fit leaves, is itself.
-func (p Provider) LevelMember(id string, fit func(level string, levels []string) string) string {
+func (p *Provider) LevelMember(id string, fit func(level string, levels []string) string) string {
 	base, level := p.LevelInID(id)
 	if level == "" || p.ID == "antigravity" { // the effort picks its variant (AntigravitySentID)
 		return id
@@ -131,7 +131,7 @@ func (p Provider) LevelMember(id string, fit func(level string, levels []string)
 // go at, where the model is a family of ids each at one: a relay's
 // (relayFamily.def) or Antigravity's; "" for any other, and for one whose
 // own id is listed beside them.
-func (p Provider) FamilyDefaultLevel(model string) string {
+func (p *Provider) FamilyDefaultLevel(model string) string {
 	if p.ID == "antigravity" {
 		vs, _ := AntigravityVariants(model)
 		for _, l := range Levels {

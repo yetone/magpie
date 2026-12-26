@@ -135,13 +135,13 @@ func refreshList(ctx context.Context, p Provider) Listed {
 // listHosts are the hosts a fetch of p's list may ask: its own endpoints',
 // its keys' plans' among them, and its models URL's. A plugin's is the
 // plugin, which alone knows whom it asks.
-func (p Provider) listHosts() []string {
+func (p *Provider) listHosts() []string {
 	if p.IsPlugin() {
 		return []string{"plugin:" + p.Account.plugin.Spec}
 	}
 	urls := append(p.UncheckedHosts(), p.ModelsURL, p.Base(CodeAssist), p.Base(Gemini))
 	for _, k := range p.KeysOn() {
-		urls = append(urls, p.WithKey(k).UncheckedHosts()...)
+		urls = append(urls, ptrTo(p.WithKey(k)).UncheckedHosts()...)
 	}
 	var out []string
 	for _, u := range urls {

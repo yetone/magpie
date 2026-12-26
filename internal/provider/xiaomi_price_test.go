@@ -126,7 +126,7 @@ func TestXiaomiRegionCatalogs(t *testing.T) {
 		// a new provider, the old default saved before this, and one
 		// moved from another region in the editor
 		for _, from := range []string{pr.Catalog, "xiaomi", "xiaomi-token-plan-sgp, xiaomi"} {
-			if got := xiaomiAt(t, region, from).Catalogs(); !slices.Equal(got, cats) {
+			if got := ptrTo(xiaomiAt(t, region, from)).Catalogs(); !slices.Equal(got, cats) {
 				t.Errorf("%s saved with %q: catalogs %v, want %v", region, from, got, cats)
 			}
 		}

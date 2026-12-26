@@ -46,7 +46,7 @@ var mistralAsking struct {
 // and stays. Any other key, provider, path or body goes as it came, and
 // so does a key whose kind whoami hasn't told: which budget a key spends
 // is the key's, and a Studio key's request isn't made Vibe's on a guess.
-func (p Provider) VibeAttributed(ctx context.Context, url string, body []byte) []byte {
+func (p *Provider) VibeAttributed(ctx context.Context, url string, body []byte) []byte {
 	if p.Account != nil || p.IsPlugin() || p.Key == "" || !(p.Preset == "mistral" || p.Host() == "api.mistral.ai") {
 		return body
 	}

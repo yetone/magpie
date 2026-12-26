@@ -3,6 +3,7 @@ package gateway
 import (
 	"net/http"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -43,14 +44,26 @@ func desktopSubagentPick(r *http.Request, agent, named, resolved string, body []
 	}
 	// a key held to some models (#882) reads as Desktop only with
 	// Desktop's own client; its Code tab with a named key is Claude Code
-	if who, held := keyHolds(r); held || withGatewayKey(r) {
-		g, ms, isGroup := provider.FindGroup(to)
-		p, model, ok := provider.Resolve(to)
-		if isGroup && !groupGiven(r, who, held, g, ms) || held && !isGroup && (!ok || !modelAllowed(who, p, model)) {
-			pick.Kept = "the gateway key may not use it"
-		}
+	if who, held := keyHolds(r); (held || withGatewayKey(r)) && !keyGiven(r, who, held, to) {
+		pick.Kept = "the gateway key may not use it"
 	}
 	return pick
+}
+
+// keyGiven says the request's key may use the model or group id names.
+// Not inlined: a provider by value twice, 5 KB, was on the stack of every
+// request that asked for a pick, with one set or not.
+//
+//go:noinline
+func keyGiven(r *http.Request, who access.Identity, held bool, id string) bool {
+	if g, ms, isGroup := provider.FindGroup(id); isGroup {
+		return groupGiven(r, who, held, g, ms)
+	}
+	if !held {
+		return true
+	}
+	p, model, ok := provider.Resolve(id)
+	return ok && modelAllowed(who, p, model)
 }
 
 // desktopSubagentEffort is independent of a model replacement: effort-only

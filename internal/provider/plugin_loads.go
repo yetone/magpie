@@ -114,7 +114,7 @@ func accountLoads(pp plugin.Provider, accounts []pluginLogin, own string, now ti
 // lists by another is read by that (axelburks on Discord). nil for a
 // provider not a plugin's, or one with no load reported at all, whose
 // accounts are then never read.
-func (p Provider) ModelLoadSpans(now time.Time) func(model string) (LoadSpan, bool) {
+func (p *Provider) ModelLoadSpans(now time.Time) func(model string) (LoadSpan, bool) {
 	if !p.IsPlugin() {
 		return nil
 	}
@@ -126,8 +126,9 @@ func (p Provider) ModelLoadSpans(now time.Time) func(model string) (LoadSpan, bo
 		pp = cur
 	}
 	accounts := loadAccounts(pp)
+	on := *p // the answer's own: p stays its caller's
 	return func(model string) (LoadSpan, bool) {
-		return spanOf(accountLoads(pp, accounts, p.OwnModelID(model), now))
+		return spanOf(accountLoads(pp, accounts, on.OwnModelID(model), now))
 	}
 }
 
@@ -199,7 +200,7 @@ func ModelLoads(now time.Time) map[string]any {
 		put(out, id, r, r.accounts)
 	}
 	held := map[string]map[string]map[string]any{}
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		r, ok := readers[p.ID]
 		if !ok || len(p.AgentAccounts) == 0 {
 			continue
@@ -254,7 +255,7 @@ func modelTags() map[string]string {
 // PluginTag is the tag p's plugin gave model since it listed it
 // (magpie.tag), by the id the user lists it by or its own, "" for none;
 // ok is false when it gave none, or p isn't a plugin's.
-func (p Provider) PluginTag(model string) (string, bool) {
+func (p *Provider) PluginTag(model string) (string, bool) {
 	if !p.IsPlugin() {
 		return "", false
 	}

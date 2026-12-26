@@ -1133,7 +1133,7 @@ func shownLabels(opts []Option) []Option {
 		if o.Ref == "" {
 			continue
 		}
-		if l := provider.ShownName(s, o.Ref, o.Label); l != o.Label {
+		if l := provider.ShownName(&s, o.Ref, o.Label); l != o.Label {
 			if out == nil {
 				out = slices.Clone(opts)
 			}

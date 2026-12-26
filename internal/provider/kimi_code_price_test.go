@@ -92,7 +92,7 @@ func TestKimiCodeListPrice(t *testing.T) {
 	if pr, ok := zen.ListPrice("qwen3.6-plus-free"); !ok || !pr.Same(catalog.Price{}) {
 		t.Errorf("opencode free model: %+v %v", pr, ok)
 	}
-	if pr, ok := (Provider{ID: "codex"}).ListPrice("gpt-6-luna"); !ok || pr.Input != 0.1 || pr.Output != 0.5 {
+	if pr, ok := (&Provider{ID: "codex"}).ListPrice("gpt-6-luna"); !ok || pr.Input != 0.1 || pr.Output != 0.5 {
 		t.Errorf("codex gpt-6-luna: %+v %v", pr, ok)
 	}
 	// with the provider gone, a bare k3 has no maker price: no $0 either

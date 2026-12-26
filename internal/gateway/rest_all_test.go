@@ -158,7 +158,7 @@ func TestOwnQuotaRest(t *testing.T) {
 	p, _ := provider.Find("mockdead")
 	c := candidate{p: *p, model: "glm-5.3-flash", rest: "mockdead#x"}
 	h := http.Header{"Retry-After": {"120"}}
-	if r := srv.restAfter(c, 429, h, []byte(`{"error":{"message":"you have reached your weekly usage limit"}}`)); r.By != "retry-after" || time.Until(r.Until) > 3*time.Minute {
+	if r := srv.restAfter(&c, 429, h, []byte(`{"error":{"message":"you have reached your weekly usage limit"}}`)); r.By != "retry-after" || time.Until(r.Until) > 3*time.Minute {
 		t.Errorf("a vendor's Retry-After lost to the provider's own rest: %+v", r)
 	}
 }
@@ -171,21 +171,21 @@ func TestQuotaHeldOnlyForKeysOutOfAllowance(t *testing.T) {
 	srv := New()
 	body := []byte(`{"error":{"message":"you have reached your weekly usage limit"}}`)
 	key := candidate{p: provider.Provider{ID: "k1"}, rest: "k1"}
-	srv.restAfter(key, 429, nil, body)
+	srv.restAfter(&key, 429, nil, body)
 	if _, _, ok := quotaHeld([]candidate{key}); ok {
 		t.Error("a key refused once is held: its retry isn't asked")
 	}
-	srv.restAfter(key, 429, nil, body)
+	srv.restAfter(&key, 429, nil, body)
 	if _, _, ok := quotaHeld([]candidate{key}); !ok {
 		t.Error("a key out of its allowance twice in a row isn't held")
 	}
 	forbidden := candidate{p: provider.Provider{ID: "k2"}, rest: "k2"}
-	srv.restAfter(forbidden, 403, nil, []byte(`{"error":{"message":"quota exceeded for this region"}}`))
+	srv.restAfter(&forbidden, 403, nil, []byte(`{"error":{"message":"quota exceeded for this region"}}`))
 	if _, _, ok := quotaHeld([]candidate{key, forbidden}); ok {
 		t.Error("a 403 held")
 	}
 	acct := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "a@b"}}, rest: "codex"}
-	srv.restAfter(acct, 429, nil, body)
+	srv.restAfter(&acct, 429, nil, body)
 	if _, _, ok := quotaHeld([]candidate{acct}); ok {
 		t.Error("an account held")
 	}

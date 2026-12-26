@@ -65,7 +65,7 @@ func regionBilling(r *Region) string {
 
 // BillingKind is how p bills: the user's word, else what magpie reads of
 // it (BillingPlan, BillingPAYG, BillingMixed), "" when it can't say.
-func (p Provider) BillingKind() string {
+func (p *Provider) BillingKind() string {
 	if p.Billing != "" {
 		return p.Billing
 	}
@@ -97,7 +97,7 @@ func (p Provider) BillingKind() string {
 	}
 	// keys on another plan than the provider's (KeyAccount.Plan)
 	if p.plansMixed() {
-		for _, plan := range append([]string{p.KeyPlan}, keyPlans(p)...) {
+		for _, plan := range append([]string{p.KeyPlan}, keyPlans(*p)...) {
 			if _, r, _ := p.keyRegion(plan); r != nil {
 				if b := regionBilling(r); b != "" && b != own {
 					return BillingMixed
@@ -125,7 +125,7 @@ func keyPlans(p Provider) []string {
 // it is with no plugin between (chen on Discord: two relays' plugins read
 // "Plan"). The community's plugins serve subscriptions, some of them by a
 // key, and so does one in a retired built-in's place.
-func (p Provider) keyedPlugin() bool {
+func (p *Provider) keyedPlugin() bool {
 	if !p.othersPlugin() {
 		return false
 	}
@@ -143,7 +143,7 @@ func (p Provider) keyedPlugin() bool {
 
 // othersPlugin is whether p's account is one of a plugin that isn't the
 // community's, nor in a retired built-in's place.
-func (p Provider) othersPlugin() bool {
+func (p *Provider) othersPlugin() bool {
 	return p.IsPlugin() && !plugin.Official(plugin.Name(p.Account.plugin.Spec)) && !PluginServes(p.Account.plugin.ID)
 }
 
@@ -152,7 +152,7 @@ func (p Provider) othersPlugin() bool {
 // tells: money left, and no plan's window beside it (chen on Discord:
 // OmniAi's plugin signs in by the browser, says "余额 12.34 USD", and read
 // "Plan"). It asks nothing: an account not read yet is what it was.
-func (p Provider) walletPlugin() bool {
+func (p *Provider) walletPlugin() bool {
 	if !p.othersPlugin() {
 		return false
 	}

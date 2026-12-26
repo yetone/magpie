@@ -110,8 +110,8 @@ func TestWeightedGroup(t *testing.T) {
 		if i%8 != 0 || cs[0].p.ID == "wb" {
 			return cs[0]
 		}
-		at := slices.IndexFunc(cs, func(c candidate) bool { return c.p.ID == "wb" })
-		weightedKept(cs[0], cs[at])
+		at := indexOf(cs, func(c *candidate) bool { return c.p.ID == "wb" })
+		weightedKept(&cs[0], &cs[at])
 		return cs[at]
 	})
 	if got["a"] != 30 || got["b"] != 10 || got["sub"] != 40 {

@@ -24,10 +24,11 @@ var autoResetTimeout = 20 * time.Second
 // credits (planned.held): they sit out, and are out of their allowance as
 // c is, so one of them may spend one after cands'. It says which account it
 // was and what spending did.
-func (s *Server) autoReset(ctx context.Context, cands []candidate, c candidate, held []candidate) (candidate, provider.ResetOutcome, bool) {
+func (s *Server) autoReset(ctx context.Context, cands []candidate, c *candidate, held []candidate) (*candidate, provider.ResetOutcome) {
 	// spent before a route is begun: a wait magpie knows of (unrouted.go)
 	defer noteWait(ctx, "Codex reset")()
-	for _, x := range cands {
+	for i := range cands {
+		x := &cands[i]
 		if x.restKey() == c.restKey() {
 			continue
 		}
@@ -36,11 +37,17 @@ func (s *Server) autoReset(ctx context.Context, cands []candidate, c candidate, 
 			_, resting = restOf(x.restID())
 		}
 		if !resting {
-			return candidate{}, provider.ResetOutcome{}, false
+			return nil, provider.ResetOutcome{}
 		}
 	}
 	seen := map[string]bool{}
-	for _, x := range append(append([]candidate{c}, cands...), held...) {
+	for i := range 1 + len(cands) + len(held) {
+		x := c // c first, then cands', then held's
+		if n := i - 1; n >= len(cands) {
+			x = &held[n-len(cands)]
+		} else if n >= 0 {
+			x = &cands[n]
+		}
 		a := x.p.Account
 		if a == nil || a.User == "" || seen[x.restKey()] || !provider.AutoResetsWeek(a.Agent, a.User) {
 			continue
@@ -48,12 +55,13 @@ func (s *Server) autoReset(ctx context.Context, cands []candidate, c candidate, 
 		seen[x.restKey()] = true
 		if out, ok := autoResetOf(ctx, a.Agent, a.User); ok {
 			s.Unrest(x.restKey())
-			x.capped = nil // its windows started again: held no more
-			x.letPast = true
-			return x, out, true
+			found := *x
+			found.capped = nil // its windows started again: held no more
+			found.letPast = true
+			return &found, out
 		}
 	}
-	return candidate{}, provider.ResetOutcome{}, false
+	return nil, provider.ResetOutcome{}
 }
 
 // autoResetSignedIn is autoReset for a request relayed with Codex's own
@@ -94,7 +102,7 @@ func autoResetOf(ctx context.Context, agent, user string) (provider.ResetOutcome
 // unhold moves the account c of a plan's left, held as it won't spend its
 // credits, to its order: a reset started its windows again, and it is
 // tried.
-func unhold(order, left []Weighed, c candidate) ([]Weighed, []Weighed) {
+func unhold(order, left []Weighed, c *candidate) ([]Weighed, []Weighed) {
 	i := slices.IndexFunc(left, func(w Weighed) bool { return w.ID == c.rest && w.NoCredits })
 	if i < 0 {
 		return order, left
@@ -116,12 +124,12 @@ func unhold(order, left []Weighed, c candidate) ([]Weighed, []Weighed) {
 // so the reset goes first; once none is held, or the week's one is spent,
 // the credits go on as before. AutoUseCodexReset reads the week again
 // before spending, one a week at most.
-func (s *Server) resetBeforeCredits(ctx context.Context, c candidate) (provider.ResetOutcome, bool) {
+func (s *Server) resetBeforeCredits(ctx context.Context, c *candidate) (provider.ResetOutcome, bool) {
 	a := c.p.Account
 	if a == nil || a.User == "" || !provider.AutoResetsWeek(a.Agent, a.User) {
 		return provider.ResetOutcome{}, false
 	}
-	if al, ok := c.allowance(); !ok || !spendsCredits(c.p, al) || !al.WeekUsedUp(time.Now()) {
+	if al, ok := c.allowance(); !ok || !spendsCredits(&c.p, al) || !al.WeekUsedUp(time.Now()) {
 		return provider.ResetOutcome{}, false
 	}
 	out, ok := autoResetOf(ctx, a.Agent, a.User)
@@ -138,7 +146,7 @@ func (s *Server) resetBeforeCreditsOn(ctx context.Context, on *provider.Provider
 		if on.Account == nil {
 			return "", provider.ResetOutcome{}, false
 		}
-		out, ok = s.resetBeforeCredits(ctx, candidate{p: *on, rest: on.ID})
+		out, ok = s.resetBeforeCredits(ctx, &candidate{p: *on, rest: on.ID})
 		return on.Account.User, out, ok
 	}
 	who, signed := provider.CodexSignedIn()

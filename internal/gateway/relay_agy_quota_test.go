@@ -86,7 +86,7 @@ func TestRelayQuotaInOtherWordsRestsTheKey(t *testing.T) {
 		fresh(t)
 		for i, want := range []string{first, "relay"} {
 			c := candidate{p: p, model: p.Models[i], rest: "relay"}
-			r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+said+`","type":"rate_limit_error"}}`))
+			r := (&Server{}).restAfter(&c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+said+`","type":"rate_limit_error"}}`))
 			if r.Key != want {
 				t.Fatalf("%q for %s rested %+v, want %s", said, c.model, r, want)
 			}
@@ -95,13 +95,13 @@ func TestRelayQuotaInOtherWordsRestsTheKey(t *testing.T) {
 	// Code Assist's words name the model themselves, through any route
 	fresh(t)
 	c := candidate{p: p, model: "claude-opus-4-6", rest: "relay"}
-	if r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"You have exhausted your capacity on this model. Your quota will reset after 1h18m40s.","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
+	if r := (&Server{}).restAfter(&c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"You have exhausted your capacity on this model. Your quota will reset after 1h18m40s.","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
 		t.Fatalf("Code Assist's refusal through a relay rested %+v, want the model", r)
 	}
 	// and the agy-tui plugin's own framing of the same notice
 	// (plugins#2093), as a relay serving an agy-tui account passes it on
 	fresh(t)
-	if r := (&Server{}).restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+agyTUIThirdParty+`","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
+	if r := (&Server{}).restAfter(&c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"`+agyTUIThirdParty+`","type":"rate_limit_error"}}`)); r.Key != c.restID() || r.Model != c.model {
 		t.Fatalf("agy-tui's refusal through a relay rested %+v, want the model", r)
 	}
 }

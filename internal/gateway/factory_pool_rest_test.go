@@ -69,7 +69,7 @@ func TestFactoryStandardOutLeavesCore(t *testing.T) {
 			// both accounts' Opus refused for Standard, as in the report
 			for _, u := range []string{"a@x.com", "b@x.com"} {
 				opus := acct(u, "claude-opus-5-5")
-				r := s.restAfter(opus, 402, http.Header{}, []byte(factoryStandardOut))
+				r := s.restAfter(&opus, 402, http.Header{}, []byte(factoryStandardOut))
 				if r.Why != failQuota || r.Key != opus.restID() {
 					t.Fatalf("%s: Standard used up rests %+v, want Opus alone out of quota", u, r)
 				}
@@ -109,7 +109,7 @@ func TestFactoryStandardOutLeavesCore(t *testing.T) {
 			fresh(t)
 			al = map[string]provider.Allowance{"a@x.com": way.of(10, 100)}
 			glm := acct("a@x.com", "glm-5.3")
-			r := s.restAfter(glm, 402, http.Header{}, []byte(`{"error":{"message":"Factory: You've reached your weekly Droid Core usage limit (resets in 3d 4h)."}}`))
+			r := s.restAfter(&glm, 402, http.Header{}, []byte(`{"error":{"message":"Factory: You've reached your weekly Droid Core usage limit (resets in 3d 4h)."}}`))
 			if r.Why != failQuota || r.Key != glm.restID() {
 				t.Fatalf("Core used up rests %+v, want GLM alone", r)
 			}
@@ -121,7 +121,7 @@ func TestFactoryStandardOutLeavesCore(t *testing.T) {
 			fresh(t)
 			al = map[string]provider.Allowance{"a@x.com": way.of(100, 1)}
 			opus := acct("a@x.com", "claude-opus-5-5")
-			r = s.restAfter(opus, 402, http.Header{}, []byte(`{"error":{"message":"Payment required: your subscription payment failed"}}`))
+			r = s.restAfter(&opus, 402, http.Header{}, []byte(`{"error":{"message":"Payment required: your subscription payment failed"}}`))
 			if r.Why != failCredit || r.Key != opus.restKey() {
 				t.Fatalf("a payment 402 rests %+v, want the account out of credit", r)
 			}
@@ -154,7 +154,7 @@ func TestFactoryStandardOutLeavesCore(t *testing.T) {
 				return true
 			}
 			opus = acct("a@x.com", "claude-opus-5-5")
-			r = s.restAfter(opus, 402, http.Header{}, []byte(factoryStandardOut))
+			r = s.restAfter(&opus, 402, http.Header{}, []byte(factoryStandardOut))
 			if r.Why != failQuota || r.Key != opus.restKey() {
 				t.Fatalf("Standard used up, windows unread, rests %+v, want the account", r)
 			}
@@ -223,7 +223,7 @@ func TestResetsInWords(t *testing.T) {
 	// and no reading lands: the account's rest stands (#2036)
 	awaitAllowance = func(context.Context, string, string) bool { return false }
 	c := candidate{p: provider.Provider{ID: "factory", Account: &provider.Account{Agent: "factory", User: "a@x.com"}}, model: "claude-opus-5-5", rest: "factory"}
-	r := (&Server{}).restAfter(c, 402, http.Header{}, []byte(factoryStandardOut))
+	r := (&Server{}).restAfter(&c, 402, http.Header{}, []byte(factoryStandardOut))
 	if d := time.Until(r.Until); r.Why != failQuota || r.By != "resets" || d < 18*time.Minute || d > 19*time.Minute {
 		t.Fatalf("Standard used up, windows unknown, rests %v: %+v", d, r)
 	}

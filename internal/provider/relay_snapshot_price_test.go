@@ -122,7 +122,7 @@ func TestOpenDesignEcoListedAsFlashPriced(t *testing.T) {
 			t.Errorf("opendesign %s: %+v %v; want V4.1 Flash's $0.15/$0.6/$0.003", m, pr, ok)
 		}
 		// as the Providers page prices it
-		if pr, listed, _ := od.Pricer().Prices(s, m); !listed || pr.Input != 0.15 || pr.Output != 0.6 {
+		if pr, listed, _ := od.Pricer().Prices(&s, m); !listed || pr.Input != 0.15 || pr.Output != 0.6 {
 			t.Errorf("Providers page: opendesign %s: %+v %v; want V4.1 Flash's $0.15/$0.6", m, pr, listed)
 		}
 	}

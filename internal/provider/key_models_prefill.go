@@ -48,7 +48,7 @@ func KeysHeld(ids ...string) map[string]map[string]bool {
 // newKeys are those of keys, p's keys on, by keyID, that p didn't have
 // before (KeysHeld's set of it) and that have no models of their own yet;
 // none for a provider of one key, whose list is the provider's.
-func (p Provider) newKeys(keys []KeyAccount, before map[string]bool) map[string]bool {
+func (p *Provider) newKeys(keys []KeyAccount, before map[string]bool) map[string]bool {
 	if len(keys) < 2 {
 		return nil
 	}
@@ -88,7 +88,7 @@ func PrefillNewKeys(ctx context.Context, before map[string]map[string]bool, ids 
 		keys := p.KeysOn()
 		fresh := p.newKeys(keys, before[p.ID])
 		for _, k := range keys {
-			if fresh[keyID(k.Key)] && p.WithKey(k).listsOwn() && (KeyHeld == nil || !KeyHeld(p, k, now)) {
+			if fresh[keyID(k.Key)] && ptrTo(p.WithKey(k)).listsOwn() && (KeyHeld == nil || !KeyHeld(p, k, now)) {
 				asks = append(asks, keyAsk{p, k})
 			}
 		}
@@ -131,7 +131,7 @@ type keysBefore struct {
 // side by side, sixteen keys at once and each new key asked twice, and the
 // one went on after the other was told 429 (#9997). With before nil it is
 // Fetch.
-func (p Provider) FetchNewKeys(ctx context.Context, before map[string]map[string]bool) ([]catalog.Model, error) {
+func (p *Provider) FetchNewKeys(ctx context.Context, before map[string]map[string]bool) ([]catalog.Model, error) {
 	if before != nil {
 		ctx = context.WithValue(ctx, keysBeforeKey{}, keysBefore{p.ID, before[p.ID]})
 	}
@@ -140,7 +140,7 @@ func (p Provider) FetchNewKeys(ctx context.Context, before map[string]map[string
 
 // freshKeys are the newKeys of a FetchNewKeys made with ctx; none in any
 // other fetch.
-func (p Provider) freshKeys(ctx context.Context, keys []KeyAccount) map[string]bool {
+func (p *Provider) freshKeys(ctx context.Context, keys []KeyAccount) map[string]bool {
 	if b, ok := ctx.Value(keysBeforeKey{}).(keysBefore); ok && b.id == p.ID {
 		return p.newKeys(keys, b.had)
 	}
@@ -151,7 +151,7 @@ func (p Provider) freshKeys(ctx context.Context, keys []KeyAccount) map[string]b
 // as its models, where that leaves out a model of p's saved list or of
 // another's in own, and answers how many were given one. A key with none
 // (keyAnswer.own) is unknown and keeps every model, as before.
-func (p Provider) giveOwnLists(own map[string][]string) int {
+func (p *Provider) giveOwnLists(own map[string][]string) int {
 	// what the provider's keys list between them
 	every := map[string]bool{}
 	for _, ms := range own {
@@ -206,7 +206,7 @@ func (p Provider) giveOwnLists(own map[string][]string) int {
 // listsOwn is whether the vendor can be asked what q, a provider seen with
 // one of its keys, serves with that key alone: not one with no list to ask,
 // nor one whose list is a feed of its own, not a key's /models.
-func (q Provider) listsOwn() bool {
+func (q *Provider) listsOwn() bool {
 	if !q.ListAsks() || q.IsCline() || q.IsKilo() {
 		return false
 	}

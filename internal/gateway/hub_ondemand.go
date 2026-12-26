@@ -140,7 +140,7 @@ func hubOnDemand(agent string, n int, asked bool) bool {
 	if hubSearchesItself[hubKindOf(agent)] && !hubSearchOff(HubAgentOf(agent)) {
 		return false
 	}
-	return !settings.Shared().RouterAllTools
+	return !settings.Ref().RouterAllTools
 }
 
 // HubSearchOff says whether an agent that searches its MCP tools itself

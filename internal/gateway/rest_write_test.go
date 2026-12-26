@@ -37,14 +37,14 @@ func TestShorterRestDoesNotReplaceLongerOne(t *testing.T) {
 	s := &Server{}
 	s.Unrest(acct.restKey())
 
-	credit := s.restAfter(acct, http.StatusPaymentRequired, http.Header{}, []byte(`{"error":{"message":"insufficient_balance"}}`))
+	credit := s.restAfter(&acct, http.StatusPaymentRequired, http.Header{}, []byte(`{"error":{"message":"insufficient_balance"}}`))
 	if credit.Why != failCredit || credit.By != "credit" {
 		t.Fatalf("a 402 insufficient_balance rests by %q (%s), not credit", credit.By, credit.Why)
 	}
 
 	h := http.Header{}
 	h.Set("Retry-After", "1")
-	rate := s.restAfter(acct, http.StatusTooManyRequests, h, []byte(`{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}`))
+	rate := s.restAfter(&acct, http.StatusTooManyRequests, h, []byte(`{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}`))
 	if rate.Why != failRate {
 		t.Fatalf("the 429 rests as %s, not rate", rate.Why)
 	}
@@ -61,7 +61,7 @@ func TestShorterRestDoesNotReplaceLongerOne(t *testing.T) {
 	}
 
 	// a longer rest still replaces a shorter one
-	quota := s.restAfter(acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":691200}}`))
+	quota := s.restAfter(&acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":691200}}`))
 	if quota.Why != failQuota || quota.By != "resets" {
 		t.Fatalf("the 8-day refusal rests by %q (%s), not resets", quota.By, quota.Why)
 	}
@@ -92,7 +92,7 @@ func TestNamedQuotaTimeReplacesAGuess(t *testing.T) {
 	s.Unrest(acct.restKey())
 	t.Cleanup(func() { s.Unrest(acct.restKey()) })
 
-	guess := s.restAfter(acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","message":"You have hit your usage limit"}}`))
+	guess := s.restAfter(&acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","message":"You have hit your usage limit"}}`))
 	if guess.Why != failQuota || guess.By != "quota" || guess.askAt.IsZero() {
 		t.Fatalf("the refusal naming no time rests by %q (%s), askAt %v: not a guess", guess.By, guess.Why, guess.askAt)
 	}
@@ -100,14 +100,14 @@ func TestNamedQuotaTimeReplacesAGuess(t *testing.T) {
 	// a rate limit's minute doesn't shorten the guess
 	h := http.Header{}
 	h.Set("Retry-After", "1")
-	if rate := s.restAfter(acct, http.StatusTooManyRequests, h, []byte(`{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}`)); rate.Why != failRate {
+	if rate := s.restAfter(&acct, http.StatusTooManyRequests, h, []byte(`{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}`)); rate.Why != failRate {
 		t.Fatalf("the 429 rests as %s, not rate", rate.Why)
 	}
 	if r, ok := restOf(acct.restKey()); !ok || r.Why != failQuota || r.By != "quota" {
 		t.Fatalf("a rate limit's minute replaced the quota guess: %v %q (%s)", ok, r.By, r.Why)
 	}
 
-	named := s.restAfter(acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":120}}`))
+	named := s.restAfter(&acct, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":120}}`))
 	if named.Why != failQuota || named.By != "resets" {
 		t.Fatalf("the refusal naming 2 minutes rests by %q (%s), not resets", named.By, named.Why)
 	}

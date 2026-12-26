@@ -10,7 +10,7 @@ import (
 )
 
 // chatGPT is whether c is one of the user's own ChatGPT accounts.
-func (c candidate) chatGPT() bool { return c.p.Account != nil && c.p.Account.Agent == "codex" }
+func (c *candidate) chatGPT() bool { return c.p.Account != nil && c.p.Account.Agent == "codex" }
 
 // stayCompacted keeps a conversation that goes on from a plain summary (a
 // compaction its agent made itself, or magpie made for Codex:
@@ -49,7 +49,7 @@ func stayCompacted(scope, key string, kin []string, a *Affinity, cs []candidate,
 	case "strict", "gone", "resting", "reserve", "credits":
 		return cs, pl
 	}
-	lead := slices.IndexFunc(cs, candidate.chatGPT)
+	lead := indexOf(cs, func(c *candidate) bool { return c.chatGPT() })
 	if lead < 0 {
 		return cs, pl
 	}
@@ -58,23 +58,21 @@ func stayCompacted(scope, key string, kin []string, a *Affinity, cs []candidate,
 		return cs, pl
 	}
 	at := -1
-	for _, same := range []func(candidate) bool{
-		func(c candidate) bool { return c.model == cs[lead].model && c.effort == cs[lead].effort },
-		func(c candidate) bool { return c.model == st.model },
-		func(candidate) bool { return true },
+	for _, same := range []func(*candidate) bool{
+		func(c *candidate) bool { return c.model == cs[lead].model && c.effort == cs[lead].effort },
+		func(c *candidate) bool { return c.model == st.model },
+		func(*candidate) bool { return true },
 	} {
 		if at < 0 {
-			at = slices.IndexFunc(cs, func(c candidate) bool { return c.chatGPT() && c.who() == st.who && same(c) })
+			at = indexOf(cs, func(c *candidate) bool { return c.chatGPT() && c.who() == st.who && same(c) })
 		}
 	}
 	if at < 0 || pl.order[at].Rest != nil || pl.order[at].Reserve > 0 || lastBehind(pl.order, at) {
 		return cs, pl
 	}
 	if at != lead {
-		weightedKept(cs[lead], cs[at])
-		c, w := cs[at], pl.order[at]
-		cs = slices.Insert(slices.Delete(slices.Clone(cs), at, at+1), lead, c)
-		pl.order = slices.Insert(slices.Delete(slices.Clone(pl.order), at, at+1), lead, w)
+		weightedKept(&cs[lead], &cs[at])
+		cs, pl.order = movedOne(cs, at, lead), movedOne(pl.order, at, lead)
 	}
 	if lead > 0 {
 		return cs, pl // another vendor's goes first, as routed
@@ -107,7 +105,7 @@ func stayCompacted(scope, key string, kin []string, a *Affinity, cs []candidate,
 // the group of, is on none: their order counts (affineAt).
 func compactedOn(scope, key string, kin []string, a *Affinity, cs []candidate) (stick, bool) {
 	on := func(st stick) bool {
-		return time.Since(st.at) <= stickKeep && slices.ContainsFunc(cs, func(c candidate) bool { return c.chatGPT() && c.who() == st.who })
+		return time.Since(st.at) <= stickKeep && someOf(cs, func(c *candidate) bool { return c.chatGPT() && c.who() == st.who })
 	}
 	sticks.Lock()
 	defer sticks.Unlock()

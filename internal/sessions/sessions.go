@@ -3375,7 +3375,7 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 		// model, not by time, so the window of the hour it is read in
 		// would price all of them at it, and the same session read 3× at
 		// the peak and 1× off it
-		if pr, ok, _ := provider.BasePriceIn(s, pid, rest); ok {
+		if pr, ok, _ := provider.BasePriceIn(&s, pid, rest); ok {
 			return pr, true
 		}
 	}
@@ -3391,7 +3391,7 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 	}
 	// the model the user said it is priced like goes before a price only its
 	// name without a snapshot's date has, as in the ledger
-	if pr, ok := provider.SaidBeforeDated(s, "", bare); ok {
+	if pr, ok := provider.SaidBeforeDated(&s, "", bare); ok {
 		return pr, true
 	}
 	// a Grok id at an effort (grok-4.7-high) at its model's price, and a
@@ -3422,7 +3422,7 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 	}
 	// the model the user said it is priced like from any provider (Usage's
 	// Set price…, Kelen_Yc on X), last, as the ledger reads it
-	if like := provider.PriceLikeIn(s, bare); like != "" {
+	if like := provider.PriceLikeIn(&s, bare); like != "" {
 		return provider.MakerPrice(like)
 	}
 	return catalog.Price{}, false

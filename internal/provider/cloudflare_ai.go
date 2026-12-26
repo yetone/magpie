@@ -34,7 +34,7 @@ func cloudflareChat(api string) string { return api + "/accounts/{account_id}/ai
 // IsCloudflareAI reports whether p is Cloudflare Workers AI with a key
 // (rigentei on X), made from its preset. A provider the user added by the
 // same address keeps what they gave it.
-func (p Provider) IsCloudflareAI() bool {
+func (p *Provider) IsCloudflareAI() bool {
 	return p.Preset == CloudflarePreset && p.Account == nil && !p.IsPlugin()
 }
 
@@ -64,7 +64,7 @@ func (p *Provider) cloudflareSaved() {
 // decidesAlone reports whether p is Workers AI serving nothing but
 // decision models, as one saved before its chat models were offered does:
 // it is tested as it was then, on its key, with no question paid for.
-func (p Provider) decidesAlone() bool {
+func (p *Provider) decidesAlone() bool {
 	return p.IsCloudflareAI() && p.DecideVia() == ViaCloudflare &&
 		!slices.ContainsFunc(p.Exposed(), func(m catalog.Model) bool { return !p.OnlyDecides(m.ID) })
 }
@@ -80,7 +80,7 @@ func noAccountNamed(s string) bool {
 // the placeholder in its address: the account p's endpoints name, else the
 // one its token works in (cloudflareAccount). An address that names one is
 // left alone.
-func (p Provider) cloudflareAt(ctx context.Context, req *http.Request) error {
+func (p *Provider) cloudflareAt(ctx context.Context, req *http.Request) error {
 	before, after, ok := strings.Cut(req.URL.Path, "/accounts/")
 	if !ok {
 		return nil
@@ -129,7 +129,7 @@ type cloudflareRow struct {
 // decision models after them. Jev isn't in it (Cloudflare serves it from
 // TypeSafe) and is always there. A page that can't be read fails the list,
 // which leaves the one read before in place.
-func (p Provider) cloudflareModels(ctx context.Context) ([]catalog.Model, string, error) {
+func (p *Provider) cloudflareModels(ctx context.Context) ([]catalog.Model, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	api, acct := p.cloudflareBase()
@@ -176,7 +176,7 @@ func (p Provider) cloudflareModels(ctx context.Context) ([]catalog.Model, string
 
 // cloudflarePage asks one page of the list, and says how many models a
 // full page has.
-func (p Provider) cloudflarePage(ctx context.Context, u string) ([]cloudflareRow, int, error) {
+func (p *Provider) cloudflarePage(ctx context.Context, u string) ([]cloudflareRow, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, 0, err
@@ -325,7 +325,7 @@ func cloudflarePrice(raw json.RawMessage) *catalog.Price {
 }
 
 // cloudflareListPrice is what Workers AI's own list says own costs.
-func (p Provider) cloudflareListPrice(own string) (catalog.Price, bool) {
+func (p *Provider) cloudflareListPrice(own string) (catalog.Price, bool) {
 	if !p.IsCloudflareAI() {
 		return catalog.Price{}, false
 	}
@@ -362,7 +362,7 @@ var cloudflareShort = map[string]bool{
 
 // CloudflareShort reports whether p is Workers AI and cuts a reply of
 // model that names no limit after a few hundred tokens.
-func (p Provider) CloudflareShort(model string) bool {
+func (p *Provider) CloudflareShort(model string) bool {
 	return p.IsCloudflareAI() && cloudflareShort[model]
 }
 

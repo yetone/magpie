@@ -42,7 +42,7 @@ func AzureHost(host string) bool {
 
 // IsAzure reports whether the provider is Azure OpenAI: made from its
 // preset, or at a resource's host.
-func (p Provider) IsAzure() bool {
+func (p *Provider) IsAzure() bool {
 	if p.Preset == AzurePreset {
 		return true
 	}

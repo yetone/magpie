@@ -50,7 +50,7 @@ func TestWorkBuddyRestrictedRestsHours(t *testing.T) {
 	} {
 		fresh(t)
 		now := time.Now()
-		rest := s.restAfter(c, 403, nil, body)
+		rest := s.restAfter(&c, 403, nil, body)
 		if rest.Why != failRestricted || rest.By != "restricted" {
 			t.Fatalf("%s: rests %+v", name, rest)
 		}
@@ -84,10 +84,10 @@ func TestOnlyWorkBuddyRestrictedRestsAsRestricted(t *testing.T) {
 		`{"error":{"code":11140,"message":"forbidden"}}`,
 		`{"error":{"message":"Acme: request illegal","type":"permission_error"},"type":"error"}`,
 	} {
-		if f := failureOf(other, 403, []byte(body)); f == failRestricted {
+		if f := failureOf(&other, 403, []byte(body)); f == failRestricted {
 			t.Fatalf("another vendor's %s read as restricted", body)
 		}
-		rest := s.restAfter(other, 403, nil, []byte(body))
+		rest := s.restAfter(&other, 403, nil, []byte(body))
 		if rest.Why != failOther || rest.By == "restricted" || restedFor(rest, time.Now()) > longestRetry {
 			t.Fatalf("another vendor's %s rests %+v", body, rest)
 		}

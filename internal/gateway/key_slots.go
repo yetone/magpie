@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // A gateway key's MaxConcurrency (young02036 on Discord: providers have
@@ -139,9 +138,7 @@ func (s *Server) keySlots(mux *routeMux, next http.Handler) http.Handler {
 					msg := full.Error()
 					w.Header().Set("Retry-After", "1")
 					writeError(w, protoOfPath(r.URL.Path), http.StatusTooManyRequests, msg)
-					c := callerOf(r)
-					appendUsage(r, usage.Record{Time: time.Now(), Agent: c.agent, Via: c.via, Status: http.StatusTooManyRequests, Rejected: true,
-						Error: msg, ErrType: "gateway_key_concurrency", Endpoint: r.URL.Path, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header)})
+					keyTurnedAway(r, time.Now(), "", http.StatusTooManyRequests, "gateway_key_concurrency", msg)
 				}
 				return // or its agent went away while it waited: nothing was sent
 			}

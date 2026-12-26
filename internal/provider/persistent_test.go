@@ -42,14 +42,14 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 	withUltra := append(slices.Clone(levels), "ultra")
 	s := settings.Load()
 	openai := Provider{ID: "openai", Responses: "https://api.openai.com/v1", Chat: "https://api.openai.com/v1"}
-	if e := entryFor(openai, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, s); !slices.Equal(e.Efforts, append(slices.Clone(withUltra), "persistent")) {
+	if e := entryFor(openai, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, &s); !slices.Equal(e.Efforts, append(slices.Clone(withUltra), "persistent")) {
 		t.Fatalf("openai/gpt-6.3-astra: %v", e.Efforts)
 	}
 	// the reporter's: a relay asked on Responses and Anthropic's Messages,
 	// with Auto as its API; and one on Responses alone
 	relay := Provider{ID: "relay", Responses: "https://relay.example/v1", Anthropic: "https://relay.example"}
 	for _, p := range []Provider{relay, {ID: "custom", Responses: "https://llm.example.com/v1"}} {
-		if e := entryFor(p, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, s); !slices.Equal(e.Efforts, append(slices.Clone(withUltra), "persistent")) {
+		if e := entryFor(p, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, &s); !slices.Equal(e.Efforts, append(slices.Clone(withUltra), "persistent")) {
 			t.Errorf("%s/gpt-6.3-astra: %v", p.ID, e.Efforts)
 		}
 		// the levels the provider editor offers to keep, and the
@@ -73,7 +73,7 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 		{Provider{ID: "bedrock", Preset: "bedrock-mantle", Responses: "https://bedrock-mantle.us-east-1.api.aws/v1"}, "gpt-6.3-astra"},
 		{Provider{ID: "vertex", Preset: VertexPreset, Chat: "https://aiplatform.googleapis.com/v1"}, "gpt-6.3-astra"},
 	} {
-		if e := entryFor(c.p, catalog.Model{ID: c.id, Efforts: levels}, s); !slices.Equal(e.Efforts, withUltra) {
+		if e := entryFor(c.p, catalog.Model{ID: c.id, Efforts: levels}, &s); !slices.Equal(e.Efforts, withUltra) {
 			t.Errorf("%s/%s: %v", c.p.ID, c.id, e.Efforts)
 		}
 	}
@@ -84,16 +84,16 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 	if err := settings.Save(set); err != nil {
 		t.Fatal(err)
 	}
-	if e := entryFor(relay, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, set); !slices.Equal(e.Efforts, withUltra) {
+	if e := entryFor(relay, catalog.Model{ID: "gpt-6.3-astra", Efforts: levels}, &set); !slices.Equal(e.Efforts, withUltra) {
 		t.Errorf("relay/gpt-6.3-astra on Messages: %v", e.Efforts)
 	}
-	if e := entryFor(openai, catalog.Model{ID: "gpt-6.3-astra"}, s); len(e.Efforts) != 0 {
+	if e := entryFor(openai, catalog.Model{ID: "gpt-6.3-astra"}, &s); len(e.Efforts) != 0 {
 		t.Errorf("openai/gpt-6.3-astra with no levels: %v", e.Efforts)
 	}
 	// a ChatGPT account's: as the backend lists it, once
 	codex := Provider{ID: "codex", Account: &Account{Agent: "codex"}}
 	own := append(slices.Clone(withUltra), "persistent")
-	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: own}, s); !slices.Equal(e.Efforts, own) {
+	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: own}, &s); !slices.Equal(e.Efforts, own) {
 		t.Fatalf("codex/gpt-6.3-astra: %v", e.Efforts)
 	}
 }
@@ -188,7 +188,7 @@ func TestPersistentGivenByHand(t *testing.T) {
 		if got := p.Known(model); !slices.Equal(got, given) {
 			t.Errorf("%s: Known %v", ref, got)
 		}
-		if e := entryFor(p, catalog.Model{ID: model, Efforts: levels}, settings.Load()); !slices.Equal(e.Efforts, given) {
+		if e := entryFor(p, catalog.Model{ID: model, Efforts: levels}, settings.Ref()); !slices.Equal(e.Efforts, given) {
 			t.Errorf("%s in the agents' lists: %v", ref, e.Efforts)
 		}
 	}
@@ -235,7 +235,7 @@ func TestPersistentGivenByHand(t *testing.T) {
 	}
 	s := settings.Load()
 	s.ModelEfforts = map[string][]string{"codex/gpt-6.3-astra": {"high", "persistent"}}
-	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: given}, s); !slices.Equal(e.Efforts, []string{"high", "persistent"}) {
+	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: given}, &s); !slices.Equal(e.Efforts, []string{"high", "persistent"}) {
 		t.Errorf("a ChatGPT account's Astra kept at high and Persistent: %v", e.Efforts)
 	}
 }

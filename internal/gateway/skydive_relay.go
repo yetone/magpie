@@ -173,16 +173,16 @@ func (s *skydiveRelays) end() {
 // account, describes, sealed, and gives the body for r's client. It is body as it
 // came where nothing can be carried: a client a tunnel stands before, which
 // no packet reaches, or an answer that names no address.
-func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte, error) {
+func (s *skydiveRelays) carry(r *http.Request, c *candidate, body []byte) ([]byte, error) {
 	o, ok := skydiveDoors(r)
 	if !ok {
 		log.Printf("skydive: a session on %s isn't carried by the gateway: its client came through a tunnel or a proxy, which carries no WebRTC", c.label())
 		return body, nil
 	}
 	var proxied bool
-	o.NoUDP, proxied, o.Dial = skydiveGoesOut(r, c)
+	o.NoUDP, proxied, o.Dial = skydiveGoesOut(r, *c)
 	o.Look = skydiveLook
-	o.Live = skydiveLive(r, c)
+	o.Live = skydiveLive(r, *c)
 	o.Ended = func(st skyrelay.Stats) { s.carried(r, c, proxied, st) }
 	carried, err := skydiveAnswered(body, func(sdp string) (string, error) { return s.open(sdp, skydiveWhose(r), o) })
 	if errors.Is(err, skyrelay.ErrNoAddress) {
@@ -196,7 +196,7 @@ func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte
 }
 
 // carried is told once a session carried sealed is over.
-func (s *skydiveRelays) carried(r *http.Request, c candidate, proxied bool, st skyrelay.Stats) {
+func (s *skydiveRelays) carried(r *http.Request, c *candidate, proxied bool, st skyrelay.Stats) {
 	if st.Out > 0 {
 		s.heard(skydiveClient(r), true) // so its next is one the gateway reads
 	}

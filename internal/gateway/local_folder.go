@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"slices"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -19,7 +18,7 @@ func notElsewhere(ctx context.Context, cands []candidate, pl planned) ([]candida
 	}
 	// a provider's package.json is read once, however many accounts it has
 	stays := map[string]bool{}
-	here := func(c candidate) bool {
+	here := func(c *candidate) bool {
 		yes, ok := stays[c.p.ID]
 		if !ok {
 			yes = provider.StaysHere(ctx, c.p)
@@ -29,13 +28,13 @@ func notElsewhere(ctx context.Context, cands []candidate, pl planned) ([]candida
 	}
 	var out []candidate
 	for _, cs := range [][]candidate{cands, pl.held, pl.capped} {
-		for _, c := range cs {
-			if here(c) {
-				out = append(out, c)
+		for i := range cs {
+			if here(&cs[i]) {
+				out = append(out, cs[i:i+1]...)
 			}
 		}
 	}
-	if len(out) == 0 && !slices.ContainsFunc(pl.unlisted, here) {
+	if len(out) == 0 && !someOf(pl.unlisted, here) {
 		return cands, pl, nil
 	}
 	cands, pl = candsWithout(cands, pl, here)

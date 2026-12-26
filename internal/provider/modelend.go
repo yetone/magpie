@@ -80,11 +80,11 @@ func EndClockForTest(now func() time.Time) (restore func()) {
 func EndToday() string { return endClock().UTC().Format(time.DateOnly) }
 
 // OpenAIs is whether p is asked at OpenAI's own API.
-func (p Provider) OpenAIs() bool { return OpenAIHost(HostOf(p.OpenAIBase())) }
+func (p *Provider) OpenAIs() bool { return OpenAIHost(HostOf(p.OpenAIBase())) }
 
 // ModelEnds is the day (2006-01-02, UTC) p's vendor stops serving model,
 // "" when none is known.
-func (p Provider) ModelEnds(model string) string {
+func (p *Provider) ModelEnds(model string) string {
 	if !p.OpenAIs() {
 		return ""
 	}
@@ -96,7 +96,7 @@ func (p Provider) ModelEnds(model string) string {
 
 // ModelNext is p's model that may take model's place before its last day
 // (modelEnd.next), "" for none.
-func (p Provider) ModelNext(model string) string {
+func (p *Provider) ModelNext(model string) string {
 	if !p.OpenAIs() {
 		return ""
 	}
@@ -108,7 +108,7 @@ func (p Provider) ModelNext(model string) string {
 // model is retired (Retire) and hasn't listed it since. A list read after
 // the answer that still has the model takes it back, unlike Retired's,
 // which a chat model stays out of the lists by.
-func (p Provider) ModelEndedBy(model, day string) bool {
+func (p *Provider) ModelEndedBy(model, day string) bool {
 	if on := p.ModelEnds(model); on != "" && on <= day {
 		return true
 	}
@@ -117,4 +117,4 @@ func (p Provider) ModelEndedBy(model, day string) bool {
 }
 
 // ModelEnded is ModelEndedBy today.
-func (p Provider) ModelEnded(model string) bool { return p.ModelEndedBy(model, EndToday()) }
+func (p *Provider) ModelEnded(model string) bool { return p.ModelEndedBy(model, EndToday()) }

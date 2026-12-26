@@ -11,11 +11,11 @@ import (
 // (SenseNova's, on X) is better asked again than rested. A preset
 // vendor's and a signed-in subscription's limits are the vendor's own,
 // and they keep resting for them.
-func (p Provider) TakesLimitRestOff() bool {
+func (p *Provider) TakesLimitRestOff() bool {
 	if p.IsPlugin() {
 		return true
 	}
-	return p.Account == nil && p.Preset == "" && hasEndpoint(p) && !subscriptionID(p.ID)
+	return p.Account == nil && p.Preset == "" && hasEndpoint(*p) && !subscriptionID(p.ID)
 }
 
 // What a provider's keys and accounts rest for, as its editor, the TUI
@@ -28,7 +28,7 @@ const (
 )
 
 // LimitRests is which of the three p is set to.
-func (p Provider) LimitRests() string {
+func (p *Provider) LimitRests() string {
 	switch {
 	case p.LimitRestOff:
 		return LimitRestNever
@@ -40,7 +40,7 @@ func (p Provider) LimitRests() string {
 
 // RestsOnlySpent says p's keys and accounts rest for a limit only once a
 // quota is used up: a 429 with quota left sets none aside.
-func (p Provider) RestsOnlySpent() bool { return p.LimitRests() == LimitRestQuota }
+func (p *Provider) RestsOnlySpent() bool { return p.LimitRests() == LimitRestQuota }
 
 // WithLimitRests is p set to one of the three.
 func (p Provider) WithLimitRests(to string) (Provider, error) {
@@ -73,7 +73,7 @@ func SetLimitRests(id, to string) error {
 // LimitRestMost is the most one of p's keys or accounts sits out for a
 // limit (LimitRestCap), 0 for no cap of the user's: the vendor's time and
 // magpie's own guesses stand.
-func (p Provider) LimitRestMost() time.Duration {
+func (p *Provider) LimitRestMost() time.Duration {
 	if c := min(max(p.LimitRestCap, 0), MaxQuotaRest); c > 0 {
 		return time.Duration(c) * time.Minute
 	}

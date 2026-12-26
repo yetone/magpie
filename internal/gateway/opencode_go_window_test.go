@@ -198,10 +198,10 @@ func TestOpenCodeGoKeyCapLeavesFreeModels(t *testing.T) {
 	if !ok {
 		t.Fatal("no key")
 	}
-	if h := keyCapHeld(*q, k, "glm-5.3", time.Now()); h == nil {
+	if h := keyCapHeld(q, k, "glm-5.3", time.Now()); h == nil {
 		t.Fatal("glm-5.3 not held at the key's cap")
 	}
-	if h := keyCapHeld(*q, k, "hy4-flash-free", time.Now()); h != nil {
+	if h := keyCapHeld(q, k, "hy4-flash-free", time.Now()); h != nil {
 		t.Fatalf("hy4-flash-free held at the key's cap: %+v", h)
 	}
 	if rec := askGo(s, "glm-5.3"); rec.Code != 429 {

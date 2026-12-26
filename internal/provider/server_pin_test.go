@@ -186,10 +186,10 @@ func TestServerPinNoVendorHost(t *testing.T) {
 			}
 		}
 	}
-	if (Provider{Preset: "openai", Chat: "http://box.lan/v1"}).TakesServerPin() {
+	if (&Provider{Preset: "openai", Chat: "http://box.lan/v1"}).TakesServerPin() {
 		t.Error("an http:// address has no certificate to pin")
 	}
-	if !(Provider{Preset: "openai", Chat: "https://box.lan/v1"}).TakesServerPin() {
+	if !(&Provider{Preset: "openai", Chat: "https://box.lan/v1"}).TakesServerPin() {
 		t.Error("a preset at the user's own https host takes no pin")
 	}
 }

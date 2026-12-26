@@ -185,7 +185,7 @@ func TestAutoIncludeRefusesWhatIsNoRule(t *testing.T) {
 	if got, err := CleanAutoInclude([]string{"", "*", "re:a|b"}); err != nil || !slices.Equal(got, []string{"*", "re:a|b"}) {
 		t.Errorf("CleanAutoInclude: %v %v", got, err)
 	}
-	if (Provider{ID: "codex", Account: &Account{}}).ownList() {
+	if (&Provider{ID: "codex", Account: &Account{}}).ownList() {
 		t.Error("an account's provider is its own list's to keep")
 	}
 }

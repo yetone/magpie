@@ -640,7 +640,7 @@ func trayShown(cards []provider.SubscriptionQuota, ids []string, now time.Time, 
 	if len(s.UsageCardsHidden)+len(s.UsageWindowsHidden) == 0 {
 		return trayPick(cards, ids, now)
 	}
-	shown := provider.ShownQuotas(cards, s)
+	shown := provider.ShownQuotas(cards, &s)
 	var out []provider.SubscriptionQuota
 	for _, id := range ids {
 		if !strings.HasSuffix(id, trayInUse) {
@@ -648,8 +648,8 @@ func trayShown(cards []provider.SubscriptionQuota, ids []string, now time.Time, 
 			continue
 		}
 		for _, q := range trayPick(cards, []string{id}, now) {
-			if !provider.QuotaCardHidden(q, s) {
-				out = append(out, provider.QuotaRowsShown(q, s))
+			if !provider.QuotaCardHidden(q, &s) {
+				out = append(out, provider.QuotaRowsShown(q, &s))
 			}
 		}
 	}

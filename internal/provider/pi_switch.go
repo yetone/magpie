@@ -32,7 +32,7 @@ import (
 // PiAutoSwitchOn reports whether magpie automatically rotates Pi's own
 // ChatGPT login when the account Pi uses runs out of allowance.
 func PiAutoSwitchOn() bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "codex" {
 			return p.PiAutoSwitch
 		}
@@ -43,7 +43,7 @@ func PiAutoSwitchOn() bool {
 // PiPool returns the ChatGPT accounts designated as Pi's candidate rotation
 // pool, or nil when all eligible enabled ChatGPT accounts are candidates.
 func PiPool() []string {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "codex" {
 			return slices.Clone(p.PiPool)
 		}
@@ -120,7 +120,7 @@ func piEligible(l Login, pool []string) bool {
 // sign-in directly against OpenAI, so it stays on the switched-to account
 // until spent unless the user chose Ordered routing.
 func piReturnsToFirst() bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "codex" {
 			return p.Routing == Ordered
 		}

@@ -122,7 +122,7 @@ func TestPriceOfPeak(t *testing.T) {
 	}
 	at := func(s settings.Settings, p Provider, model string, tm time.Time) float64 {
 		t.Helper()
-		pr, ok := priceOf(s, p, true, model, time.Time{})
+		pr, ok := priceOf(&s, p, true, model, time.Time{})
 		if !ok {
 			t.Fatalf("%s %s: unpriced", p.ID, model)
 		}
@@ -170,7 +170,7 @@ func TestPriceOfPeak(t *testing.T) {
 		}
 	}
 	// a provider gone since, priced at its maker's
-	if pr, ok := priceOf(none, Provider{ID: "deepseek"}, false, "deepseek-flash", time.Time{}); !ok || pr.In(peak).Input != 0.3 {
+	if pr, ok := priceOf(&none, Provider{ID: "deepseek"}, false, "deepseek-flash", time.Time{}); !ok || pr.In(peak).Input != 0.3 {
 		t.Errorf("removed deepseek: %+v %v", pr, ok)
 	}
 }
@@ -221,7 +221,7 @@ func TestOllamaCloudOffPeakPrice(t *testing.T) {
 	none := settings.Settings{}
 	price := func(p Provider, model string, tm time.Time) catalog.Price {
 		t.Helper()
-		pr, ok := p.PriceAt(none, model, tm)
+		pr, ok := p.PriceAt(&none, model, tm)
 		if !ok {
 			t.Fatalf("%s %s: unpriced", p.ID, model)
 		}
@@ -324,7 +324,7 @@ func TestCommandCodePlanPrice(t *testing.T) {
 	off := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC)
 	price := func(s settings.Settings, model string) catalog.Price {
 		t.Helper()
-		pr, ok := priceOf(s, ccPlugin, true, model, time.Time{})
+		pr, ok := priceOf(&s, ccPlugin, true, model, time.Time{})
 		if !ok {
 			t.Fatalf("%s: unpriced", model)
 		}
@@ -353,7 +353,7 @@ func TestCommandCodePlanPrice(t *testing.T) {
 	// another provider's id says nothing of Command Code's catalog: a relay
 	// has its maker's price, DeepSeek's deepseek-flash, whose dated
 	// canonical id (deepseek-v4.1-flash-1017) is this model's snapshot
-	if pr, ok := (Provider{ID: "relay", Chat: "https://relay.example/v1"}).ListPrice("deepseek/deepseek-v4.1-flash"); !ok || pr.Input != 0.15 || pr.Output != 0.6 || pr.CacheRead != 0.003 {
+	if pr, ok := (&Provider{ID: "relay", Chat: "https://relay.example/v1"}).ListPrice("deepseek/deepseek-v4.1-flash"); !ok || pr.Input != 0.15 || pr.Output != 0.6 || pr.CacheRead != 0.003 {
 		t.Errorf("a relay's price: %+v %v; want DeepSeek's 0.15/0.6/0.003", pr, ok)
 	}
 }
@@ -383,7 +383,7 @@ func TestUnknownProviderAtMakersPeak(t *testing.T) {
 	} {
 		for _, id := range []string{SessionFileProvider, "a-relay-removed-since", "workbuddy"} {
 			for _, model := range []string{"deepseek-flash", "deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash"} {
-				pr, ok := priceOf(none, Provider{ID: id}, false, model, time.Time{})
+				pr, ok := priceOf(&none, Provider{ID: id}, false, model, time.Time{})
 				if !ok {
 					t.Fatalf("%s %s: unpriced", id, model)
 				}
@@ -397,7 +397,7 @@ func TestUnknownProviderAtMakersPeak(t *testing.T) {
 					}
 				}
 			}
-			pr, ok := priceOf(none, Provider{ID: id}, false, "gpt-6-astra", time.Time{})
+			pr, ok := priceOf(&none, Provider{ID: id}, false, "gpt-6-astra", time.Time{})
 			if !ok || pr.Peak != "" || pr.In(c.at).Input != 2 {
 				t.Errorf("%s gpt-6-astra at %v: %+v %v, want 2 at every hour", id, c.at, pr, ok)
 			}

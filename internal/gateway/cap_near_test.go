@@ -540,7 +540,7 @@ func TestReadToldWaitsForACheck(t *testing.T) {
 		srv.nearCap.check.Lock()
 		defer srv.nearCap.check.Unlock()
 		armed.Store(true)
-		srv.nearCapOf(c, now)
+		srv.nearCapOf(&c, now)
 	}()
 	<-inCheck
 	told := make(chan struct{})

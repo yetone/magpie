@@ -90,7 +90,7 @@ func TestNIMContentSafetyScreeningRestsNobody(t *testing.T) {
 	s := &Server{}
 	p := provider.Provider{ID: "nim", Name: "NVIDIA NIM", Preset: "nvidia", Chat: "https://integrate.api.nvidia.com/v1", Key: "k"}
 	c := candidate{p: p, model: "thinkingmachines/finkling-2-small", rest: p.ID}
-	if r := s.restAfter(c, 422, http.Header{}, []byte(nimScreenedBody)); r.Why != failRefused || r.By != "off" {
+	if r := s.restAfter(&c, 422, http.Header{}, []byte(nimScreenedBody)); r.Why != failRefused || r.By != "off" {
 		t.Errorf("rests as %s by %s, want %s by off", r.Why, r.By, failRefused)
 	}
 }

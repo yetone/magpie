@@ -1194,6 +1194,9 @@ type file struct {
 	// stamps is how store sets each provider's Edited (edited.go): the
 	// user's change unless the writer says otherwise. Never stored.
 	stamps stampMode
+	// inPlace are Providers as storedProviders gives them, set where the
+	// file is parsed to be shared. Never stored.
+	inPlace []*Provider
 }
 
 // Path is the file the user's providers live in.
@@ -1214,19 +1217,52 @@ func load() file {
 // background look, each a parse of the whole file, 3.6 GB of a live
 // magpie's 33 GB in 53 minutes. What it returns is shared: the caller
 // must not change it, nor a list or map in it.
-func storedFile() file {
-	f, err := filememo.Read("providers", Path(), parseProviders)
+func storedFile() *file {
+	f, err := filememo.Read("providers", Path(), parseStored)
 	if err != nil {
-		// missing, or a file that doesn't decode: read's own way, its
-		// last good generation
-		return load()
+		return loadedFile()
 	}
 	return f
+}
+
+// loadedFile is storedFile when the file is missing, or doesn't decode:
+// read's own way, its last good generation.
+//
+//go:noinline
+func loadedFile() *file { return ptrTo(load()) }
+
+func parseStored(b []byte) (*file, error) {
+	f, err := parseProviders(b)
+	return &f, err
+}
+
+// storedProviders are storedFile's providers in place: a Provider is 2 KB,
+// and a loop by value copies each to look at its id, a few dozen times a
+// request. Read only, as storedFile is.
+func storedProviders() []*Provider {
+	f := storedFile()
+	if f.inPlace == nil {
+		return inPlace(f.Providers) // load's, which nobody shares
+	}
+	return f.inPlace
+}
+
+// ptrTo is v where a pointer is wanted: a call's result has no address of
+// its own.
+func ptrTo[T any](v T) *T { return &v }
+
+func inPlace(ps []Provider) []*Provider {
+	out := make([]*Provider, len(ps))
+	for i := range ps {
+		out[i] = &ps[i]
+	}
+	return out
 }
 
 func parseProviders(b []byte) (file, error) {
 	var f file
 	err := json.Unmarshal(bytes.TrimPrefix(b, utf8BOM), &f)
+	f.inPlace = inPlace(f.Providers)
 	return f, err
 }
 
@@ -1293,7 +1329,7 @@ var utf8BOM = []byte("\xef\xbb\xbf")
 func FileError() error {
 	// a file that parses, parsed once until it changes (storedFile): each
 	// Providers page parsed the whole of it again only to see it does
-	if _, err := filememo.Read("providers", Path(), parseProviders); err == nil {
+	if _, err := filememo.Read("providers", Path(), parseStored); err == nil {
 		return nil
 	}
 	_, err := read()
@@ -1385,8 +1421,9 @@ func store(f file) error {
 func All() []Provider {
 	shared := sharedAll()
 	out := make([]Provider, len(shared))
-	for i, p := range shared {
-		out[i] = p.clone() // callers change theirs, Keys[i] and Headers included
+	for i := range shared {
+		out[i] = shared[i]
+		out[i].unshare() // callers change theirs, Keys[i] and Headers included
 	}
 	return out
 }
@@ -1402,13 +1439,13 @@ func sharedAll() []Provider {
 	// each account, settings.json was parsed for every account of every
 	// model's price (agent.magpieModels, the GUI's drift every 15s and dsh's
 	// round every 30s), most of an idle magpie's CPU (xsw on Discord)
-	off := lazy.Value(func() bool { return settings.AccountDiscoveryOffIn(*heldSettings()) })
-	for i, p := range held {
-		if p.Account != nil && off() && !p.publicAccount() {
+	off := lazy.Value(func() bool { return settings.AccountDiscoveryOffIn(heldSettings()) })
+	for i := range held {
+		if p := &held[i]; p.Account != nil && off() && !p.publicAccount() {
 			out := held[:i:i] // the first append copies
-			for _, p := range held[i+1:] {
-				if p.Account == nil || p.publicAccount() {
-					out = append(out, p)
+			for j := i + 1; j < len(held); j++ {
+				if p := &held[j]; p.Account == nil || p.publicAccount() {
+					out = append(out, held[j:j+1]...)
 				}
 			}
 			return out
@@ -1417,8 +1454,15 @@ func sharedAll() []Provider {
 	return held
 }
 
-// clone is p with its settings unshared: slices, maps and pointers copied.
+// clone is p with its settings unshared (unshare).
 func (p Provider) clone() Provider {
+	p.unshare()
+	return p
+}
+
+// unshare gives p settings of its own: slices, maps and pointers copied.
+// Account, the sign-in's runtime, stays shared.
+func (p *Provider) unshare() {
 	p.Was = slices.Clone(p.Was)
 	p.Gave = slices.Clone(p.Gave)
 	p.Keys = slices.Clone(p.Keys)
@@ -1448,6 +1492,7 @@ func (p Provider) clone() Provider {
 	p.QuotaGroups = cloneQuotaGroups(p.QuotaGroups)
 	p.AgentAccounts = maps.Clone(p.AgentAccounts)
 	p.OnlyAgents = slices.Clone(p.OnlyAgents)
+	p.PiPool = slices.Clone(p.PiPool)
 	if p.AccountWindowCaps != nil {
 		p.AccountWindowCaps = cloneNested(p.AccountWindowCaps)
 	}
@@ -1527,7 +1572,6 @@ func (p Provider) clone() Provider {
 		v := *p.Vertex
 		p.Vertex = &v
 	}
-	return p // Account, the sign-in's runtime, stays shared
 }
 
 // AllBuilt counts the times All built the list anew, for tests.
@@ -2472,7 +2516,7 @@ func freeName(name string) string {
 var accountIDs = []string{"antigravity", "claude", "codex", CommandCodePlanID, "copilot", "cursor", "devin", "factory", "gemini", "grok", "kiro", MiMoID, ChatGPTAPIID, "qoder", QoderCNID, "workbuddy", WorkBuddyAIID, "zcode", "zed"}
 
 func stored(id string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == id {
 			return true
 		}
@@ -2481,7 +2525,7 @@ func stored(id string) bool {
 }
 
 func hiddenAccount(id string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == id {
 			return p.Hidden
 		}
@@ -2490,7 +2534,7 @@ func hiddenAccount(id string) bool {
 }
 
 func quietAccount(id string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == id {
 			return p.Quiet
 		}
@@ -2499,7 +2543,7 @@ func quietAccount(id string) bool {
 }
 
 func tuckedAccount(id string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == id {
 			return p.Tucked
 		}
@@ -3064,7 +3108,7 @@ func normalize(p Provider) Provider {
 // Catalogs are the models.dev ids the provider's models are looked up in,
 // first match wins: a gateway that resells several vendors names them all
 // ("openai, deepseek").
-func (p Provider) Catalogs() []string {
+func (p *Provider) Catalogs() []string {
 	return cleanList(strings.FieldsFunc(strings.ToLower(p.Catalog), func(r rune) bool { return r == ',' || r == ' ' }))
 }
 
@@ -3159,7 +3203,7 @@ func contains(xs []string, x string) bool {
 
 // baseOf is the URL saved for one of the editor's Base URL APIs (BaseAPI),
 // "" for an API it doesn't know.
-func (p Provider) baseOf(api string) string {
+func (p *Provider) baseOf(api string) string {
 	switch api {
 	case "chat":
 		return p.Chat
@@ -3181,7 +3225,7 @@ func (p Provider) baseOf(api string) string {
 // (a Test, a Detect, a list): an endpoint pasted whole is cut to its base
 // (openAIBase, anthropicBase), so every request, probe and list that joins
 // its path to Base asks it once.
-func (p Provider) Base(proto Protocol) string {
+func (p *Provider) Base(proto Protocol) string {
 	switch proto {
 	case Chat:
 		// Vertex AI's partner models, on Google's OpenAI-compatible chat
@@ -3240,7 +3284,7 @@ func (p Provider) Base(proto Protocol) string {
 var speaksLooked atomic.Int64
 
 // Speaks lists the protocols the vendor serves natively, preferred first.
-func (p Provider) Speaks() []Protocol {
+func (p *Provider) Speaks() []Protocol {
 	// into a buffer as long as the most a provider speaks, then copied
 	// once: appended one at a time onto nothing, three protocols were
 	// three allocations (room for 1, 2, then 4), on every look of every
@@ -3255,7 +3299,7 @@ func (p Provider) Speaks() []Protocol {
 
 // speaksTo is Speaks appended to dst, for a caller that keeps none of it
 // past the call and passes a buffer of its own.
-func (p Provider) speaksTo(dst []Protocol) []Protocol {
+func (p *Provider) speaksTo(dst []Protocol) []Protocol {
 	speaksLooked.Add(1)
 	// ranged over here, not handed to slices.AppendSeq: called through a
 	// func value there, speaking's yield went to the heap, and the
@@ -3269,7 +3313,7 @@ func (p Provider) speaksTo(dst []Protocol) []Protocol {
 // speaking is Speaks one protocol at a time, for a look that wants only
 // the first (Host): a list built for it was 8 MB of what twenty polls of
 // the Providers page allocated with real accounts.
-func (p Provider) speaking(yield func(Protocol) bool) {
+func (p *Provider) speaking(yield func(Protocol) bool) {
 	// a Google sign-in speaks Code Assist, and only that
 	if p.Account != nil && p.Account.codeAssist != "" && !p.IsPlugin() {
 		yield(CodeAssist)
@@ -3303,13 +3347,13 @@ func (p Provider) speaking(yield func(Protocol) bool) {
 // FactoryGemini is Factory's sign-in, whose Gemini models are asked on its
 // own generate route (…/generate, the model in the body), not at
 // models/{model}:streamGenerateContent as Google's Gemini API asks them.
-func (p Provider) FactoryGemini() bool { return p.ID == "factory" && p.Account != nil }
+func (p *Provider) FactoryGemini() bool { return p.ID == "factory" && p.Account != nil }
 
 // ResponsesFirst: an OpenAI model on OpenAI's API, Copilot's, PipeLLM's or Bedrock's,
 // which is best asked on the Responses API though Chat serves it too; and
 // every model where only the Responses API tells what the vendor's cache
 // answered (ResponsesTellsCache).
-func (p Provider) ResponsesFirst(model string) bool {
+func (p *Provider) ResponsesFirst(model string) bool {
 	if p.ResponsesTellsCache() {
 		return true
 	}
@@ -3336,7 +3380,7 @@ func (p Provider) ResponsesFirst(model string) bool {
 // its cache (Groq, Volcengine Ark), their Claude-format requests go to
 // their Anthropic URL as they are, or nothing is known of their Responses
 // API (a relay the user added).
-func (p Provider) ResponsesTellsCache() bool {
+func (p *Provider) ResponsesTellsCache() bool {
 	if p.Responses == "" || p.Chat == "" {
 		return false
 	}
@@ -3355,7 +3399,7 @@ func IsModelScopeHost(h string) bool {
 // it too — a relay that serves both drops cache_control on Chat, so every
 // turn was billed uncached (#997; ReturnTrue on Discord: 0% cache hits
 // until the relay's OpenAI URL was left empty), and thinking with it.
-func (p Provider) MessagesFirst(model string) bool {
+func (p *Provider) MessagesFirst(model string) bool {
 	return p.Anthropic != "" && claudeModel(model)
 }
 
@@ -3364,7 +3408,7 @@ func (p Provider) MessagesFirst(model string) bool {
 // user set the API it is asked on, or the vendor's list names the APIs it
 // serves it on (Copilot's Claude on Chat and Messages), where a request is
 // relayed on the client's own API as before.
-func (p Provider) OnMessages(model string) bool {
+func (p *Provider) OnMessages(model string) bool {
 	if !p.MessagesFirst(model) {
 		return false
 	}
@@ -3402,7 +3446,7 @@ func openAIModel(model string) bool {
 // (BaseAPI); Chat where that is served. "" when every
 // request is translated anyway: a sign-in served through its agent's own
 // API (Claude Code's binary, Devin, Code Assist).
-func (p Provider) Native(model string) Protocol {
+func (p *Provider) Native(model string) Protocol {
 	if p.Account != nil {
 		switch p.Account.Agent {
 		case "claude", "devin":
@@ -3446,7 +3490,7 @@ func (p Provider) Native(model string) Protocol {
 }
 
 // Host is the vendor's API host, for display.
-func (p Provider) Host() string {
+func (p *Provider) Host() string {
 	if p.Account != nil && p.Account.moved {
 		return p.Account.wasHost // not plugin://<id>
 	}
@@ -3483,7 +3527,7 @@ func (p Provider) Host() string {
 // the saved URL and may add /v1beta, five allocations a look (#6479).
 // Neither the version nor the trimming changes the host, so the saved
 // URL's host is the asked one's.
-func (p Provider) baseHost(pr Protocol) (string, bool) {
+func (p *Provider) baseHost(pr Protocol) (string, bool) {
 	if pr == Gemini && !p.FactoryGemini() && !p.IsVertex() {
 		// a URL with its scheme and a host: what GeminiAsked trims or adds
 		// is after the host; anything else is left to Base
@@ -3501,7 +3545,7 @@ func (p Provider) baseHost(pr Protocol) (string, bool) {
 // Where is what the provider's calls go to, as usage keeps it: the API's
 // host, and for a subscription who is signed in there too. The id alone
 // can't tell: it can be given to another vendor or account later.
-func (p Provider) Where() string {
+func (p *Provider) Where() string {
 	h := p.Host()
 	if p.Account != nil && p.Account.User != "" {
 		if h == "" {
@@ -3515,7 +3559,7 @@ func (p Provider) Where() string {
 // IsOpenCode reports whether the provider is OpenCode's gateway (Zen or Go),
 // which routes and caches by conversation and turns away requests that do
 // not name one in x-opencode-session.
-func (p Provider) IsOpenCode() bool { return openCodeAt(p.Host()) }
+func (p *Provider) IsOpenCode() bool { return openCodeAt(p.Host()) }
 
 // openCodeAt is OpenCodeURL for a host as Host gives it, its port and
 // any user aside, read without parsing a URL: the providers' page asks
@@ -3543,7 +3587,7 @@ func openCodeAt(h string) bool {
 // chat completions, Claude on Messages and OpenAI's GPT models on
 // Responses first. What only the runtime does (no list of models) is the
 // preset's; what only Mantle does is IsBedrockMantle's.
-func (p Provider) IsBedrock() bool {
+func (p *Provider) IsBedrock() bool {
 	if p.Preset == "bedrock" || p.Preset == "bedrock-mantle" {
 		return true
 	}
@@ -3557,7 +3601,7 @@ func (p Provider) IsBedrock() bool {
 // IsBedrockMantle reports whether the provider is Amazon Bedrock's Mantle
 // endpoint (@marktoown on X): made from its preset, or added by its
 // address at bedrock-mantle.{region}.api.aws.
-func (p Provider) IsBedrockMantle() bool {
+func (p *Provider) IsBedrockMantle() bool {
 	return p.Preset == "bedrock-mantle" || mantleHost(p.Host())
 }
 
@@ -3661,7 +3705,7 @@ func HostOf(u string) string {
 // protocols go to different hosts (the try's protocol isn't chosen yet
 // when onProvider runs), for a plugin, whose transport is its own, and
 // when a base isn't an http(s) URL.
-func (p Provider) UpstreamOrigin() string {
+func (p *Provider) UpstreamOrigin() string {
 	if p.IsPlugin() {
 		return ""
 	}
@@ -3698,7 +3742,7 @@ func urlOrigin(u string) string {
 }
 
 // MaskError hides the key a vendor repeated in its explanation of a failure.
-func (p Provider) MaskError(msg string) string {
+func (p *Provider) MaskError(msg string) string {
 	if p.Key == "" || !strings.Contains(msg, p.Key) {
 		return msg
 	}
@@ -3722,18 +3766,18 @@ func Mask(s string) string {
 // Ready reports whether the provider can be used: it has a key, needs
 // none, is a signed-in agent, or is Vertex AI at a project (whose
 // credentials are read when a request is signed).
-func (p Provider) Ready() bool {
+func (p *Provider) Ready() bool {
 	if p.IsVertex() {
 		// signed with a Google token, at the address its project makes
 		return p.vertexBase() != ""
 	}
-	return p.Account != nil || p.Key != "" || keyOptional(p)
+	return p.Account != nil || p.Key != "" || keyOptional(*p)
 }
 
 // On is whether the provider takes requests: ready, not switched off,
 // not kept to its agent's own sign-in (KeptToAgent) and not a Remote
 // magpie that is this magpie (SelfLeftOut).
-func (p Provider) On() bool { return p.Ready() && !p.Off && !p.KeptToAgent() && !p.SelfLeftOut() }
+func (p *Provider) On() bool { return p.Ready() && !p.Off && !p.KeptToAgent() && !p.SelfLeftOut() }
 
 // KeptToAgent is whether the provider is Claude's subscription with
 // SwitchOnly on: its accounts are Claude Code's own sign-in alone, which
@@ -3744,7 +3788,7 @@ func (p Provider) On() bool { return p.Ready() && !p.Off && !p.KeptToAgent() && 
 // accounts are agy's own sign-in, which magpie switches in the keyring
 // (agy_switch.go). Codex's SwitchOnly only keeps failover out of its
 // config.
-func (p Provider) KeptToAgent() bool {
+func (p *Provider) KeptToAgent() bool {
 	if !p.SwitchOnly || p.Account == nil {
 		return false
 	}
@@ -3753,7 +3797,7 @@ func (p Provider) KeptToAgent() bool {
 
 // KeptAgentName is the agent whose own sign-in a provider KeptToAgent is
 // kept to, as a message names it.
-func (p Provider) KeptAgentName() string {
+func (p *Provider) KeptAgentName() string {
 	if p.ID == agyCLIID {
 		return "agy"
 	}

@@ -29,17 +29,17 @@ func TestKimiKeyOnItsBoosterIsNotRestedToTheMonth(t *testing.T) {
 	s := &Server{}
 	refused := []byte(`{"error":{"message":"You've reached your usage limit","type":"rate_limit_error"}}`)
 
-	if !key("sk-left").full(now).IsZero() {
+	if !ptrTo(key("sk-left")).full(now).IsZero() {
 		t.Fatal("a key on its booster counts as full at the month's 98%")
 	}
-	if r := s.restAfter(key("sk-left"), 429, http.Header{}, refused); r.By == "window" || !r.Until.Before(now.Add(24*time.Hour)) {
+	if r := s.restAfter(ptrTo(key("sk-left")), 429, http.Header{}, refused); r.By == "window" || !r.Until.Before(now.Add(24*time.Hour)) {
 		t.Fatalf("a key on its booster rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
 
-	if !key("sk-spent").full(now).Equal(month) {
+	if !ptrTo(key("sk-spent")).full(now).Equal(month) {
 		t.Fatal("a key with its booster used up isn't full at the month's 98%")
 	}
-	if r := s.restAfter(key("sk-spent"), 429, http.Header{}, refused); r.Why != failQuota || r.By != "window" || r.Until.Before(now.Add(7*24*time.Hour)) {
+	if r := s.restAfter(ptrTo(key("sk-spent")), 429, http.Header{}, refused); r.Why != failQuota || r.By != "window" || r.Until.Before(now.Add(7*24*time.Hour)) {
 		t.Fatalf("a key with its booster used up rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
 }

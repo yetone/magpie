@@ -57,7 +57,7 @@ func normalAccountNames(m map[string]string) map[string]string {
 // AccountName is the name the user gave the account user of p, "" when
 // none. As with AccountCap, an account made afresh beside the agent's own
 // reads it from providers.json.
-func (p Provider) AccountName(user string) string {
+func (p *Provider) AccountName(user string) string {
 	names := p.AccountNames
 	if names == nil {
 		if s, ok := storedPicks(p.ID); ok {
@@ -118,7 +118,7 @@ func AccountNameOf(id, user string) string {
 // so a rename reaches what came before it too
 // (magpie-community/plugins#310: a renamed Kiro account read by its old
 // name on the requests after).
-func (p Provider) AccountShown(user string) string {
+func (p *Provider) AccountShown(user string) string {
 	if n := p.AccountName(user); n != "" {
 		return n
 	}
@@ -127,7 +127,7 @@ func (p Provider) AccountShown(user string) string {
 
 // PluginUser is PluginUserOf the account user of p, "" for a provider no
 // plugin gives.
-func (p Provider) PluginUser(user string) string {
+func (p *Provider) PluginUser(user string) string {
 	if !p.IsPlugin() {
 		return ""
 	}

@@ -472,7 +472,7 @@ var biliModelGone = func(model string) bool {
 	if p == nil || p.Off || p.KeptToAgent() {
 		return true
 	}
-	if _, off := provider.ModelDisabled(*p, m); off {
+	if _, off := provider.ModelDisabled(p, m); off {
 		return true
 	}
 	if !p.Ready() {

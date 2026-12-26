@@ -254,7 +254,7 @@ func moreSpawnModels(t map[string]json.RawMessage, choices []spawnChoice) bool {
 			}
 		}
 		note := heading + " When multi_agent_v1__spawn_agent is available, its model argument also accepts these catalog IDs. Include them when listing choices: " + string(rawJSON(ids))
-		if settings.Shared().CodexSubagentModel != "" {
+		if settings.Ref().CodexSubagentModel != "" {
 			note += ". A fixed subagent model is configured and takes precedence over the requested model."
 		}
 		t["description"] = rawJSON(desc + "\n\n" + note)

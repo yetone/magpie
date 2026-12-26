@@ -73,7 +73,7 @@ func TestJumpFirstLeadsTheGroup(t *testing.T) {
 	// again
 	g := provider.Group{ID: "g", Routing: provider.Ordered, First: c}
 	out, _ := s.planGroup(g, ms, provider.Chat)
-	limited := s.restAfter(out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	limited := s.restAfter(&out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
 	if out, _ := s.planGroup(g, ms, provider.Chat); !slices.Equal(ids(out), []string{"a", "b", "c"}) {
 		t.Fatalf("c put first and resting: %v", ids(out))
 	}
@@ -144,7 +144,7 @@ func TestJumpFirstMemberGroup(t *testing.T) {
 	// resting b's first key stays inside b's other ready keys before a or c
 	g.First = provider.FirstMemberPrefix + "b/m"
 	out, _ = s.planGroup(g, ms, provider.Chat)
-	s.restAfter(out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	s.restAfter(&out[0], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
 	t.Cleanup(func() { rested(out[0].restKey()) })
 	afterOne, _ := s.planGroup(g, ms, provider.Chat)
 	if got := keys(afterOne)[:3]; !slices.Equal(got, []string{"b/k-b2", "b/k-b3", "a/k-a1"}) {
@@ -152,8 +152,8 @@ func TestJumpFirstMemberGroup(t *testing.T) {
 	}
 
 	// resting all three keys of b falls back to a/m
-	s.restAfter(out[1], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
-	s.restAfter(out[2], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	s.restAfter(&out[1], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	s.restAfter(&out[2], 429, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
 	t.Cleanup(func() { rested(out[1].restKey()); rested(out[2].restKey()) })
 	afterAll, _ := s.planGroup(g, ms, provider.Chat)
 	if got := keys(afterAll)[0]; got != "a/k-a1" {

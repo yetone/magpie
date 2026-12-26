@@ -20,7 +20,7 @@ func TestModelReasonless(t *testing.T) {
 	if !Reasonless("a", "m") || Reasonless("a", "n") {
 		t.Fatal("reasonless not kept for a/m alone")
 	}
-	if got := (Provider{ID: "a"}).ModelEfforts()["m"]; got != nil {
+	if got := (&Provider{ID: "a"}).ModelEfforts()["m"]; got != nil {
 		t.Fatalf("its kept levels stayed: %v", got)
 	}
 	if err := SetModelEfforts("a/m", []string{"low", "high"}); err != nil {

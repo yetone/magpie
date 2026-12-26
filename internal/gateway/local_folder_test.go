@@ -286,10 +286,10 @@ func TestLocalFolderRefusalRestsNothing(t *testing.T) {
 	body := said.Body.Bytes()
 	s := New()
 	c := candidate{p: *p, model: "m", rest: "remote"}
-	if r := s.restAfter(c, http.StatusForbidden, http.Header{}, body); r.By != "off" {
+	if r := s.restAfter(&c, http.StatusForbidden, http.Header{}, body); r.By != "off" {
 		t.Errorf("the refusal rests the provider: %+v", r)
 	}
-	if r := s.restAfter(c, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"Forbidden"}}`)); r.By == "off" {
+	if r := s.restAfter(&c, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"Forbidden"}}`)); r.By == "off" {
 		t.Error("any 403 rests nothing: the test says nothing")
 	}
 	// a magpie from before this, passing the request on, doesn't know the
@@ -300,7 +300,7 @@ func TestLocalFolderRefusalRestsNothing(t *testing.T) {
 		t.Fatal("still known by its words: the test says nothing of a magpie from before")
 	}
 	older := candidate{p: *p, model: "m", rest: "older"}
-	if r := s.restAfter(older, http.StatusForbidden, http.Header{}, before); r.By == "off" || r.Model != "m" {
+	if r := s.restAfter(&older, http.StatusForbidden, http.Header{}, before); r.By == "off" || r.Model != "m" {
 		t.Errorf("on a magpie from before this: %+v, want its model alone at rest", r)
 	}
 	other := older

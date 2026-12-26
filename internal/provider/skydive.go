@@ -19,14 +19,14 @@ func SkydiveModel(id string) bool {
 
 // skydives says p is a ChatGPT account and model one of its desktop
 // models, which no list of its can name (servesUnlisted).
-func (p Provider) skydives(model string) bool {
+func (p *Provider) skydives(model string) bool {
 	return p.SkydiveURL() != "" && SkydiveModel(p.OwnModelID(model))
 }
 
 // SkydiveURL is where p's ChatGPT account takes a Skydive session's offer:
 // /realtime/sd at the origin of its backend, beside /backend-api. "" for a
 // provider that isn't a ChatGPT account.
-func (p Provider) SkydiveURL() string {
+func (p *Provider) SkydiveURL() string {
 	if p.Account == nil || p.Account.Agent != "codex" {
 		return ""
 	}

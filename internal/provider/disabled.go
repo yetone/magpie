@@ -50,7 +50,7 @@ type disabledRead struct {
 
 // readDisabled is disabledList read from settings.json now.
 func readDisabled() (list []string, unknown bool) {
-	s, err := settings.SharedChecked()
+	s, err := settings.RefChecked()
 	lastDisabled.Lock()
 	defer lastDisabled.Unlock()
 	if err == nil {
@@ -233,7 +233,7 @@ func namesInto(buf *[3]string, pid, model string) []string {
 // itself; then only by a spelling typed in full that p doesn't list. A list
 // nobody knows (DisabledUnknown) disables none here: the gateway asks
 // DisabledUnknown itself.
-func ModelDisabled(p Provider, model string) (string, bool) {
+func ModelDisabled(p *Provider, model string) (string, bool) {
 	list, _ := disabledList()
 	if len(list) == 0 {
 		return "", false
@@ -275,7 +275,7 @@ func typedInFull(list []string) []string {
 // a model p lists by another way to write it that p doesn't list:
 // ollama/foo is foo:latest where that is what Ollama lists. A glob isn't
 // asked of a spelling nobody sees: *latest* would be every model's.
-func spelledOff(ids []string, p Provider, model string) (string, bool) {
+func spelledOff(ids []string, p *Provider, model string) (string, bool) {
 	if len(ids) == 0 {
 		return "", false
 	}
@@ -305,7 +305,7 @@ func lastSpelled(id string) string {
 // offAsListed is whether a model of p's that no entry has by the id m a
 // group names it by is off by the one p lists it by (ModelDisabled).
 func offAsListed(p Provider, m string) bool {
-	_, off := ModelDisabled(p, m)
+	_, off := ModelDisabled(&p, m)
 	return off
 }
 
@@ -331,7 +331,7 @@ func DisabledPattern() func(pid, model string) string {
 			return pat
 		}
 		if p := lookIn(sharedAll(), pid); p != nil {
-			pat, _ = spelledOff(ids, *p, model)
+			pat, _ = spelledOff(ids, p, model)
 		}
 		return pat
 	}

@@ -393,7 +393,7 @@ func keyColumn(p provider.Provider) string {
 }
 
 // signedOut is Provider.SignedOut, for a test to stand in for.
-var signedOut = provider.Provider.SignedOut
+var signedOut = func(p provider.Provider) bool { return p.SignedOut() }
 
 // providers: `magpie providers`
 func providers() error {

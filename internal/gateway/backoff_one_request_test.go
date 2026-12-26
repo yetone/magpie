@@ -67,7 +67,7 @@ func TestOneRequestDoesNotClimbTheBackoff(t *testing.T) {
 			}
 			restingUntil.Unlock()
 			c := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}}, model: "gpt-6-astra", rest: "codex@me@example.com"}
-			r := s.restAfter(c, http.StatusInternalServerError, http.Header{}, []byte(`{"error":{"message":"An error occurred while processing your request.","type":"server_error"}}`))
+			r := s.restAfter(&c, http.StatusInternalServerError, http.Header{}, []byte(`{"error":{"message":"An error occurred while processing your request.","type":"server_error"}}`))
 			if r.Failures != 2 || r.By != "backoff" || time.Until(r.Until) <= fallbackCooldown {
 				t.Fatalf("failing again after its rest: %d failures, rests %v by %s", r.Failures, time.Until(r.Until).Round(time.Second), r.By)
 			}

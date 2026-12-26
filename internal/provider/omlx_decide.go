@@ -20,7 +20,7 @@ const OMLXPreset = "omlx"
 // the folder's name needn't say it), beside the id and its alias. That list
 // is the provider's decision models, as OpenRouter's is (listsDecisions),
 // and a model it doesn't name stays a chat model.
-func (p Provider) omlxDecides() bool {
+func (p *Provider) omlxDecides() bool {
 	return p.Preset == OMLXPreset && p.Decide != "" && !p.DecideOnly()
 }
 

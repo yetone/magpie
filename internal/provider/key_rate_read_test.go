@@ -134,7 +134,7 @@ func TestKeyGroupRateTimesTopUpRate(t *testing.T) {
 		{"", 2 * 0.9},                 // a call whose key isn't known: the provider's
 		{"0000000000", 2 * 0.9},
 	} {
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol")
+		pr, ok, _ := BaseKeyPriceIn(&s, "openai", c.key, "sol")
 		if !ok || !near(pr.Input, c.want) {
 			t.Errorf("key %q: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
 		}
@@ -142,7 +142,7 @@ func TestKeyGroupRateTimesTopUpRate(t *testing.T) {
 	p, _ := Find("openai")
 	q := *p
 	q.Key = "sk-pro"
-	if pr, ok := q.PriceAt(s, "sol", time.Time{}); !ok || !near(pr.Input, 0.35) {
+	if pr, ok := q.PriceAt(&s, "sol", time.Time{}); !ok || !near(pr.Input, 0.35) {
 		t.Fatalf("PriceAt with Pro: %+v %v", pr, ok)
 	}
 	if r, own := p.KeyPriceRate(keyID("sk-pro")); own || !near(r, 0.175) {
@@ -180,7 +180,7 @@ func TestKeyGroupRateFailedReadIsUnknown(t *testing.T) {
 	s := settings.Load()
 	price := func(k string) float64 {
 		t.Helper()
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", keyID(k), "sol")
+		pr, ok, _ := BaseKeyPriceIn(&s, "openai", keyID(k), "sol")
 		if !ok {
 			t.Fatalf("%s: no price", k)
 		}
@@ -224,12 +224,12 @@ func TestKeyGroupRateZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	readKeyRatesDue(t.Context())
-	pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-free"), "sol")
+	pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-free"), "sol")
 	if !ok || pr.Input != 0 {
 		t.Fatalf("a free group: %+v %v", pr, ok)
 	}
 	p, _ := Find("openai")
-	if pr, ok := p.PriceAt(settings.Load(), "sol", time.Time{}); !ok || pr.Input != 0 {
+	if pr, ok := p.PriceAt(settings.Ref(), "sol", time.Time{}); !ok || pr.Input != 0 {
 		t.Fatalf("PriceAt: %+v %v", pr, ok)
 	}
 }
@@ -257,7 +257,7 @@ func TestKeyGroupRateOnlyWhenAsked(t *testing.T) {
 	if n := f.count(); n != 0 {
 		t.Fatalf("a relay on loopback asked %d times", n)
 	}
-	if pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-a"), "sol"); !ok || !near(pr.Input, 1) {
+	if pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-a"), "sol"); !ok || !near(pr.Input, 1) {
 		t.Fatalf("not read: %+v %v", pr, ok)
 	}
 }

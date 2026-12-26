@@ -12,7 +12,7 @@ import (
 // user's MaxConcurrency when they set one, else what the plugin giving the
 // provider says it takes (its auth hook's maxConcurrency, or its
 // package.json's magpie.maxConcurrency), else none.
-func (p Provider) Concurrency() int {
+func (p *Provider) Concurrency() int {
 	if p.MaxConcurrency != nil {
 		return max(*p.MaxConcurrency, 0)
 	}
@@ -22,7 +22,7 @@ func (p Provider) Concurrency() int {
 // PluginConcurrency is what the plugin giving the provider says it takes
 // at once, as it lists it now; 0 for none, or for a provider no plugin
 // gives.
-func (p Provider) PluginConcurrency() int {
+func (p *Provider) PluginConcurrency() int {
 	if !p.IsPlugin() {
 		return 0
 	}
@@ -38,7 +38,7 @@ func (p Provider) PluginConcurrency() int {
 // maxAccounts, or its package.json's magpie.maxAccounts), else none. An
 // account not had from All or AlsoOn carries none of the provider's
 // settings: they are read from providers.json then.
-func (p Provider) AtOnce() int {
+func (p *Provider) AtOnce() int {
 	n := p.MaxAccounts
 	if n == nil && p.Account != nil {
 		if s, ok := storedPicks(p.ID); ok {
@@ -54,7 +54,7 @@ func (p Provider) AtOnce() int {
 // PluginAtOnce is how many of its accounts the plugin giving the provider
 // says may take requests at the same time, as it lists it now; 0 for none,
 // or for a provider no plugin gives.
-func (p Provider) PluginAtOnce() int {
+func (p *Provider) PluginAtOnce() int {
 	if !p.IsPlugin() {
 		return 0
 	}
@@ -97,7 +97,7 @@ const (
 // provider's (Concurrency). An account not had from All or AlsoOn (made
 // afresh by its sign-in) carries none of the provider's settings: they are
 // read from providers.json then.
-func (p Provider) LaneLimit() int {
+func (p *Provider) LaneLimit() int {
 	ref := ""
 	switch {
 	case p.Account != nil:
@@ -122,14 +122,14 @@ func (p Provider) LaneLimit() int {
 
 // AccountConcurrencyOf is the account's or key's own limit, and whether it
 // has one (else it takes the provider's).
-func (p Provider) AccountConcurrencyOf(ref string) (int, bool) {
+func (p *Provider) AccountConcurrencyOf(ref string) (int, bool) {
 	n, ok := p.AccountConcurrency[accountKey(ref)]
 	return n, ok
 }
 
 // AccountRefOf is the account or key of p that ref names, as its limit is
 // kept: an account's name, a key's KeyID (by its id or name).
-func (p Provider) AccountRefOf(ref string) (string, bool) {
+func (p *Provider) AccountRefOf(ref string) (string, bool) {
 	return p.accountRef(ref)
 }
 
@@ -289,7 +289,7 @@ func NormalImageSide(n int) int {
 // ImageCapOf is the most images one request to model may carry, as the
 // user set it on p: the model's own, else the one for all its models, 0
 // for none.
-func (p Provider) ImageCapOf(model string) int {
+func (p *Provider) ImageCapOf(model string) int {
 	if n := p.MaxImages[model]; n > 0 {
 		return n
 	}
@@ -300,7 +300,7 @@ func (p Provider) ImageCapOf(model string) int {
 // send the vendor, 0 for no limit: the provider's MaxRPM. An account not
 // had from All or AlsoOn (made afresh by its sign-in) carries none of the
 // provider's settings: it is read from providers.json then.
-func (p Provider) RPMLimit() int {
+func (p *Provider) RPMLimit() int {
 	n := p.MaxRPM
 	if n == 0 && p.Account != nil {
 		if s, ok := storedPicks(p.ID); ok {
@@ -316,7 +316,7 @@ const MaxSessionsLimit = 1000
 // SessionLimit is how many conversations each of its keys or accounts
 // serves at once, 0 for no limit: the provider's MaxSessions, read from
 // providers.json for an account made afresh, as RPMLimit reads its.
-func (p Provider) SessionLimit() int {
+func (p *Provider) SessionLimit() int {
 	n := p.MaxSessions
 	if n == 0 && p.Account != nil {
 		if s, ok := storedPicks(p.ID); ok {
@@ -350,7 +350,7 @@ const MaxQuotaRest = 8 * 24 * 60
 
 // QuotaRestFor is how long one of p's keys sits out of quota when the
 // vendor doesn't say when it is back, 0 for the gateway's own.
-func (p Provider) QuotaRestFor() time.Duration {
+func (p *Provider) QuotaRestFor() time.Duration {
 	return time.Duration(min(max(p.QuotaRest, 0), MaxQuotaRest)) * time.Minute
 }
 
@@ -374,7 +374,7 @@ func SetQuotaRest(id string, minutes int) error {
 // OwnQuotaRest is how long, from now, one of p's keys sits out of quota
 // when the vendor doesn't say when it is back: until the next QuotaResetAt
 // when one is set, else QuotaRest; 0 for the gateway's own.
-func (p Provider) OwnQuotaRest(now time.Time) time.Duration {
+func (p *Provider) OwnQuotaRest(now time.Time) time.Duration {
 	if t, ok := NextResetAt(p.QuotaResetAt, now); ok {
 		return t.Sub(now)
 	}
@@ -471,12 +471,12 @@ const RestCapOff = -1
 
 // NoFailRest says p's keys and accounts don't rest after an unknown
 // failure (RestCapOff).
-func (p Provider) NoFailRest() bool { return p.RestCap == RestCapOff }
+func (p *Provider) NoFailRest() bool { return p.RestCap == RestCapOff }
 
 // RestCapOr is the most one of p's keys or accounts sits out while it keeps
 // failing: the user's RestCap, else the gateway's own def (RestCapOff
 // included: it says nothing of a rate limit's rest).
-func (p Provider) RestCapOr(def time.Duration) time.Duration {
+func (p *Provider) RestCapOr(def time.Duration) time.Duration {
 	if c := min(max(p.RestCap, 0), MaxQuotaRest); c > 0 {
 		return time.Duration(c) * time.Minute
 	}

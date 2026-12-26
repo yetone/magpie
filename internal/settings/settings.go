@@ -3071,6 +3071,14 @@ func defaultsRef() *Settings {
 	if s := lastDefaults.Load(); s != nil && s.TextSize == DefaultTextSize() {
 		return s
 	}
+	return newDefaults()
+}
+
+// newDefaults is not inlined: its Settings by value, 4 KB, were on the
+// stack of every read.
+//
+//go:noinline
+func newDefaults() *Settings {
 	s := defaultSettings()
 	lastDefaults.Store(&s)
 	return &s
@@ -3104,12 +3112,22 @@ func Ref() *Settings {
 		if os.IsNotExist(err) {
 			return defaultsRef()
 		}
-		s := load()
-		return &s
+		s, _ := owned()
+		return s
 	}
 	if s := sharedFor(b); s != nil {
 		return s
 	}
+	return refParsed(b)
+}
+
+// refParsed is Ref of b, which isn't parsed yet, and owned a copy of
+// loadChecked's. Each has a frame of its own, for the Settings by value on
+// the way: 4 KB each, on the stack of every reader otherwise, a gateway
+// request's among them, though it finds them parsed.
+//
+//go:noinline
+func refParsed(b []byte) *Settings {
 	s, err := parse(b)
 	if err == nil {
 		if s := sharedFor(b); s != nil {
@@ -3117,6 +3135,12 @@ func Ref() *Settings {
 		}
 	}
 	return &s
+}
+
+//go:noinline
+func owned() (*Settings, error) {
+	s, err := loadChecked()
+	return &s, err
 }
 
 // SharedChecked is Shared with LoadChecked's error: the settings without
@@ -3143,8 +3167,7 @@ func RefChecked() (*Settings, error) {
 			return defaultsRef(), nil
 		}
 	}
-	s, err := loadChecked()
-	return &s, err
+	return owned()
 }
 
 // SharedModelIDs is Shared().ModelIDs, read for each model a list is

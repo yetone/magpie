@@ -56,7 +56,7 @@ func searchCount(ctx context.Context) int {
 	if n, ok := ctx.Value(searchCountKey{}).(int); ok {
 		return n
 	}
-	return settings.Shared().SearchPages()
+	return settings.Ref().SearchPages()
 }
 
 // pageText is the most of a page's text a hit carries.

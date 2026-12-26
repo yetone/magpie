@@ -64,7 +64,7 @@ func TestKeyOutOfCreditRestsLongerEachTime(t *testing.T) {
 			s := New()
 			key := candidate{p: provider.Provider{ID: "openai", Key: "sk-x"}, model: "gpt-x", rest: "openai#k"}
 			id := key.restKey()
-			refuse := func() Rest { return s.restAfter(key, tc.status, http.Header{}, []byte(tc.body)) }
+			refuse := func() Rest { return s.restAfter(&key, tc.status, http.Header{}, []byte(tc.body)) }
 			for i, want := range creditLadder {
 				r := refuse()
 				if r.Why != failCredit || r.By != "credit" || r.Failures != i+1 || !near(time.Until(r.Until), want) {
@@ -94,7 +94,7 @@ func TestKeyOutOfCreditRestsLongerEachTime(t *testing.T) {
 			expire(id)
 			refuse() // 2h
 			// an answer clears the count
-			servedCandidate(key, 1)
+			servedCandidate(&key, 1)
 			if r := refuse(); r.Failures != 1 || !near(time.Until(r.Until), creditRest) {
 				t.Fatalf("after an answer: %v, failures %d", time.Until(r.Until).Round(time.Second), r.Failures)
 			}
@@ -122,7 +122,7 @@ func TestKeyCreditSoonDoesNotClimb(t *testing.T) {
 			s := New()
 			key := candidate{p: provider.Provider{ID: "or", Key: "k"}, model: "m", rest: "or#k"}
 			for i := range 4 {
-				r := s.restAfter(key, tc.status, tc.header, []byte(tc.body))
+				r := s.restAfter(&key, tc.status, tc.header, []byte(tc.body))
 				// creditRest, or the shorter time it names (resetsAt
 				// reads "try again in 30 seconds"): never a rung
 				if r.Why != failCredit || r.Failures != 0 || time.Until(r.Until) > creditRest {
@@ -139,7 +139,7 @@ func TestKeyCreditSoonDoesNotClimb(t *testing.T) {
 	key := candidate{p: provider.Provider{ID: "k", Key: "k"}, model: "m", rest: "k#k"}
 	at := time.Now().Add(10 * 24 * time.Hour).Unix()
 	body := `{"error":{"type":"insufficient_quota","code":"project_spend_limit_exceeded","message":"x","resets_at":` + strconv.FormatInt(at, 10) + `}}`
-	if r := s.restAfter(key, http.StatusTooManyRequests, http.Header{}, []byte(body)); r.By != "resets" || !near(time.Until(r.Until), 10*24*time.Hour) {
+	if r := s.restAfter(&key, http.StatusTooManyRequests, http.Header{}, []byte(body)); r.By != "resets" || !near(time.Until(r.Until), 10*24*time.Hour) {
 		t.Fatalf("named reset: %v by %s", time.Until(r.Until).Round(time.Second), r.By)
 	}
 }
@@ -154,7 +154,7 @@ func TestCreditLadderLeavesRemoteMagpie(t *testing.T) {
 	s := New()
 	other := candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "me@example.com"}}, model: "claude-x", rest: "claude@me@example.com"}
 	for i := range 3 {
-		if r := s.restAfter(other, http.StatusPaymentRequired, http.Header{}, nil); r.Failures != i+1 || !near(time.Until(r.Until), creditLadder[i]) {
+		if r := s.restAfter(&other, http.StatusPaymentRequired, http.Header{}, nil); r.Failures != i+1 || !near(time.Until(r.Until), creditLadder[i]) {
 			t.Fatalf("account, refusal %d: %v failures %d", i+1, time.Until(r.Until).Round(time.Second), r.Failures)
 		}
 		expire(other.restKey())
@@ -162,7 +162,7 @@ func TestCreditLadderLeavesRemoteMagpie(t *testing.T) {
 	h := http.Header{answeredThereHeader: {"openai"}}
 	remote := candidate{p: provider.Provider{ID: "lan", Key: "k"}, model: "m", rest: "lan#k"}
 	for range 3 {
-		r := s.restAfter(remote, http.StatusPaymentRequired, h, []byte(deepSeekNoBalance))
+		r := s.restAfter(&remote, http.StatusPaymentRequired, h, []byte(deepSeekNoBalance))
 		if r.Failures != 0 || !near(time.Until(r.Until), creditRest) {
 			t.Fatalf("remote magpie: %v failures %d", time.Until(r.Until).Round(time.Second), r.Failures)
 		}
@@ -191,7 +191,7 @@ func TestAnthropicKeyNoCreditRestSaysWhere(t *testing.T) {
 			fresh(t)
 			s := New()
 			key := candidate{p: provider.Provider{ID: tc.name, Anthropic: tc.base, Key: "sk-ant-api03-x"}, model: "claude-sonnet-4-5", rest: tc.name + "#k"}
-			r := s.restAfter(key, http.StatusBadRequest, http.Header{}, []byte(anthropicTooLow))
+			r := s.restAfter(&key, http.StatusBadRequest, http.Header{}, []byte(anthropicTooLow))
 			if r.Why != failCredit {
 				t.Fatalf("rests %s, want credit", r.Why)
 			}

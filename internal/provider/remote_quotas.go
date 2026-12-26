@@ -566,7 +566,7 @@ func askRemote(ctx context.Context, p Provider, method, path string, wait time.D
 // ${sessionId} and ${threadId} are an id of its own (conversation.go).
 // The key goes as Authorization: Bearer, which a user's Authorization
 // replaces (a proxy's own scheme), and always as x-api-key (remoteKey).
-func (p Provider) signRemote(req *http.Request, key string) {
+func (p *Provider) signRemote(req *http.Request, key string) {
 	req.Header.Set("Authorization", "Bearer "+key)
 	for k, v := range p.SentHeaders(context.Background()) {
 		catalog.PutUserHeader(req.Header, k, v)

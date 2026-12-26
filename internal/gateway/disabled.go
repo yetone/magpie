@@ -40,7 +40,7 @@ func modelOff(p provider.Provider, model, id string) (string, bool) {
 	if provider.DisabledUnknown() {
 		return unknownDisabledError(id), true
 	}
-	if pat, off := provider.ModelDisabled(p, model); off {
+	if pat, off := provider.ModelDisabled(&p, model); off {
 		return disabledError(id, pat), true
 	}
 	return "", false
@@ -48,8 +48,8 @@ func modelOff(p provider.Provider, model, id string) (string, bool) {
 
 // untickedError is what a request for a model the user left unticked in
 // its provider's model list is told.
-func untickedError(id string, p provider.Provider, model string) string {
-	return fmt.Sprintf("model %s is not one of the models ticked for %s in magpie, so magpie doesn't send it there; tick %s in that provider's models to use it, or ask for one that is ticked", id, p.Name, model)
+func untickedError(id, name, model string) string {
+	return fmt.Sprintf("model %s is not one of the models ticked for %s in magpie, so magpie doesn't send it there; tick %s in that provider's models to use it, or ask for one that is ticked", id, name, model)
 }
 
 // untickedOff is the refusal for a model id as asked that names a model
@@ -68,7 +68,7 @@ func untickedOff(id string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return untickedError(strings.TrimSpace(id), p, model), true
+	return untickedError(strings.TrimSpace(id), p.Name, model), true
 }
 
 // idOff is the refusal for a model id as asked, resolved or not: a group's
@@ -165,7 +165,7 @@ func codexNativeOff(model string) (string, bool) {
 	if p, err := provider.Find(codex.ID); err == nil {
 		codex = *p
 	}
-	if pat, off := provider.ModelDisabled(codex, model); off {
+	if pat, off := provider.ModelDisabled(&codex, model); off {
 		return disabledError(model, pat), true
 	}
 	return "", false

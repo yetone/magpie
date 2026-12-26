@@ -337,7 +337,7 @@ func TestClaudeThinkingStreamsOnceTrusted(t *testing.T) {
 	scriptedOn(t, "b", provider.Anthropic, b)
 	refusalGroup(t, "a/claude-opus-5-5", "b/m")
 	s := New()
-	if !s.holdsThinking(candidate{p: *pa, model: "claude-opus-5-5"}, true) {
+	if !s.holdsThinking(&candidate{p: *pa, model: "claude-opus-5-5"}, true) {
 		t.Fatal("an untried Claude member's reasoning isn't held")
 	}
 	for i := 0; i < thoughtCleanMost; i++ {
@@ -347,10 +347,10 @@ func TestClaudeThinkingStreamsOnceTrusted(t *testing.T) {
 	}
 	// trusted only where a refusal can still be handed over: where it
 	// can't, it would reach the agent and end the turn with nothing said
-	if s.holdsThinking(candidate{p: *pa, model: "claude-opus-5-5"}, true) {
+	if s.holdsThinking(&candidate{p: *pa, model: "claude-opus-5-5"}, true) {
 		t.Fatal("a trusted Claude member's reasoning is still held")
 	}
-	if !s.holdsThinking(candidate{p: *pa, model: "claude-opus-5-5"}, false) {
+	if !s.holdsThinking(&candidate{p: *pa, model: "claude-opus-5-5"}, false) {
 		t.Fatal("a trusted Claude member's reasoning goes through with no handover behind it")
 	}
 	// trusted, the refused reply's reasoning went through as it came, and
@@ -685,7 +685,7 @@ func TestGeminiThinkingStreamsOnceTrusted(t *testing.T) {
 	saveGeminiProvider(t, "b", []string{"m"}, &scripted{replies: []reply{{200, "text/event-stream", geminiBackupAnswer}}})
 	refusalGroup(t, "a/gemini-4-neon", "b/m")
 	s := New()
-	if !s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+	if !s.holdsThinking(&candidate{p: pa, model: "gemini-4-neon"}, false) {
 		t.Fatal("an untried Gemini member's reasoning isn't held")
 	}
 	const geminiPath = "/v1beta/models/group/g:streamGenerateContent?alt=sse"
@@ -694,7 +694,7 @@ func TestGeminiThinkingStreamsOnceTrusted(t *testing.T) {
 			t.Fatalf("warm-up %d: %d %s (a %d)", i+1, code, body, a.n)
 		}
 	}
-	if s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+	if s.holdsThinking(&candidate{p: pa, model: "gemini-4-neon"}, false) {
 		t.Fatal("a trusted Gemini member's reasoning is still held without handover")
 	}
 
@@ -776,7 +776,7 @@ func TestGeminiRefusalHoldsATrustedMemberAgain(t *testing.T) {
 	if code, body := sendTo(s, geminiPath, geminiStreamAsk); code != 200 || !strings.Contains(body, "The user is asking") || !strings.Contains(body, "SAFETY") || a.n != thoughtCleanMost+1 || b.n != 0 {
 		t.Fatalf("trusted refusal: %d %s (a %d, b %d)", code, body, a.n, b.n)
 	}
-	if !s.holdsThinking(candidate{p: pa, model: "gemini-4-neon"}, false) {
+	if !s.holdsThinking(&candidate{p: pa, model: "gemini-4-neon"}, false) {
 		t.Fatal("refusal did not reset trust on the Gemini member")
 	}
 	// held again: the next SAFETY refusal fails over to b with none of a's thinking shown
@@ -821,7 +821,7 @@ func TestGeminiTranslatedThinkingStreamsOnceTrusted(t *testing.T) {
 	scriptedOn(t, "b", provider.Chat, &scripted{replies: []reply{{200, "text/event-stream", chatBackup}}})
 	refusalGroup(t, "a/gemini-4-neon", "b/m")
 	s := New()
-	if !s.holdsThinking(candidate{p: *pa, model: "gemini-4-neon"}, false) {
+	if !s.holdsThinking(&candidate{p: *pa, model: "gemini-4-neon"}, false) {
 		t.Fatal("an untried translated Gemini member's reasoning isn't held")
 	}
 	const geminiPath = "/v1beta/models/group/g:streamGenerateContent?alt=sse"
@@ -830,7 +830,7 @@ func TestGeminiTranslatedThinkingStreamsOnceTrusted(t *testing.T) {
 			t.Fatalf("warm-up %d: %d %s (a %d)", i+1, code, body, a.n)
 		}
 	}
-	if s.holdsThinking(candidate{p: *pa, model: "gemini-4-neon"}, false) {
+	if s.holdsThinking(&candidate{p: *pa, model: "gemini-4-neon"}, false) {
 		t.Fatal("a trusted translated Gemini member's reasoning is still held without handover")
 	}
 

@@ -91,10 +91,10 @@ func TestListOffAsksNoListAndServesTheIDsAdded(t *testing.T) {
 // A signed-in account and a plugin's provider list their models as their
 // sign-in does: ListOff is a key's provider's alone.
 func TestListOffIsAKeysProvidersAlone(t *testing.T) {
-	if (Provider{ListOff: true, Account: &Account{}}).ListsOff() {
+	if (&Provider{ListOff: true, Account: &Account{}}).ListsOff() {
 		t.Fatal("an account's list went off")
 	}
-	if !(Provider{ListOff: true, Chat: "https://x/v1"}).ListsOff() {
+	if !(&Provider{ListOff: true, Chat: "https://x/v1"}).ListsOff() {
 		t.Fatal("a key's provider's list stayed on")
 	}
 }

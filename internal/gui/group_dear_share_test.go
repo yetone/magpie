@@ -137,7 +137,7 @@ func TestDearMembersAsPricedAlone(t *testing.T) {
 		_, ms, _ := provider.FindGroup(g.Ref())
 		priced, best := 0, dear{}
 		for _, m := range ms {
-			pr, ok := m.Provider.PriceAt(set, m.Model, now)
+			pr, ok := m.Provider.PriceAt(&set, m.Model, now)
 			if !ok || pr.Input == 0 && pr.Output == 0 {
 				continue
 			}

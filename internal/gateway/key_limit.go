@@ -108,14 +108,23 @@ func keyLimited(next http.Handler) http.Handler {
 			// the Anthropic and OpenAI SDKs would otherwise retry a 429 or 503
 			w.Header().Set("X-Should-Retry", "false")
 			writeError(w, protoOfPath(r.URL.Path), status, err.Error())
-			c := callerOf(r)
-			appendUsage(r, usage.Record{Time: now, Agent: c.agent, Via: c.via, Requested: model, Status: status, Rejected: true,
-				Error: err.Error(), ErrType: errType, Endpoint: r.URL.Path, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header)})
+			keyTurnedAway(r, now, model, status, errType, err.Error())
 			return
 		}
 		defer release()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// keyTurnedAway writes the usage row of a request its key's limit turned
+// away. Not inlined, for its row's 1 KB not to be on the stack of every
+// request that passes.
+//
+//go:noinline
+func keyTurnedAway(r *http.Request, at time.Time, model string, status int, errType, msg string) {
+	c := callerOf(r)
+	appendUsage(r, usage.Record{Time: at, Agent: c.agent, Via: c.via, Requested: model, Status: status, Rejected: true,
+		Error: msg, ErrType: errType, Endpoint: r.URL.Path, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header)})
 }
 
 // withSpent is r with its caller's spent limits of some models on it

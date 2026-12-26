@@ -109,12 +109,12 @@ func TestDecideURLGivenAsEndpoint(t *testing.T) {
 		"https://api.perplexity.ai/v1/decisions":  "https://api.perplexity.ai/v1/decisions",
 		"https://integrate.api.nvidia.com/v1":     "https://integrate.api.nvidia.com/v1/decisions",
 	} {
-		got, err := Provider{Decide: base}.DecideURL(context.Background())
+		got, err := (&Provider{Decide: base}).DecideURL(context.Background())
 		if err != nil || got != want {
 			t.Errorf("%s: asked at %q (%v), want %q", base, got, err, want)
 		}
 	}
-	if got := (Provider{Decide: "https://relay.example.com/v1/decisions"}).decideRoot(); got != "https://relay.example.com/v1" {
+	if got := (&Provider{Decide: "https://relay.example.com/v1/decisions"}).decideRoot(); got != "https://relay.example.com/v1" {
 		t.Errorf("list under %q", got)
 	}
 }

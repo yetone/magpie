@@ -135,7 +135,7 @@ func TestSetThisDeviceOnLoopback(t *testing.T) {
 		}
 		return *p
 	}
-	if !get().OnThisDevice() {
+	if !ptrTo(get()).OnThisDevice() {
 		t.Fatal("a loopback provider isn't kept here")
 	}
 	if err := SetThisDevice("ollama", false); err != nil {

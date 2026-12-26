@@ -20,16 +20,16 @@ import (
 // of their own. A subscription's or a plugin's account, a preset's (whose
 // vendor serves a certificate that checks) and a built-in's never do,
 // whatever providers.json says.
-func (p Provider) TakesInsecureTLS() bool {
-	return p.Account == nil && p.Preset == "" && !p.IsVertex() && hasEndpoint(p) && !subscriptionID(p.ID)
+func (p *Provider) TakesInsecureTLS() bool {
+	return p.Account == nil && p.Preset == "" && !p.IsVertex() && hasEndpoint(*p) && !subscriptionID(p.ID)
 }
 
 // TakesClientCert is whether the provider may show a client certificate
 // of its own, or trust a server CA of its own (ClientCert, #5596): one the
 // user added with a base URL of its own, as TakesInsecureTLS, and Remote
 // magpie, whose other magpie may ask for one (`magpie mtls`).
-func (p Provider) TakesClientCert() bool {
-	return p.Account == nil && (p.Preset == "" || p.IsRemoteMagpie()) && !p.IsVertex() && hasEndpoint(p) && !subscriptionID(p.ID)
+func (p *Provider) TakesClientCert() bool {
+	return p.Account == nil && (p.Preset == "" || p.IsRemoteMagpie()) && !p.IsVertex() && hasEndpoint(*p) && !subscriptionID(p.ID)
 }
 
 // TakesResolve is whether the provider may have its hosts connected to
@@ -39,7 +39,7 @@ func (p Provider) TakesClientCert() bool {
 // stand in for a company's relay. A subscription's or a plugin's account
 // never does: a plugin's requests are made by its host, which has no way
 // to be told where to connect.
-func (p Provider) TakesResolve() bool {
+func (p *Provider) TakesResolve() bool {
 	return p.TakesInsecureTLS() || p.TakesClientCert() || len(p.PinHosts()) > 0
 }
 
@@ -49,7 +49,7 @@ func (p Provider) TakesResolve() bool {
 // gave it at a host of their own (Ollama on another computer, an Azure
 // resource), never the vendor's own hosts (Zhangzhangi on X). None for a
 // subscription's or a plugin's account.
-func (p Provider) PinHosts() []string {
+func (p *Provider) PinHosts() []string {
 	if p.TakesClientCert() {
 		return p.UncheckedHosts()
 	}
@@ -80,7 +80,7 @@ func (p Provider) PinHosts() []string {
 
 // TakesServerPin is whether the provider may trust a server certificate
 // of its own by fingerprint (ServerPin): it has an address PinHosts takes.
-func (p Provider) TakesServerPin() bool { return len(p.PinHosts()) > 0 }
+func (p *Provider) TakesServerPin() bool { return len(p.PinHosts()) > 0 }
 
 // pinName is u's host name as PinHosts compares them.
 func pinName(u string) string { return strings.ToLower(hostnameOf(strings.TrimSpace(u))) }
@@ -89,7 +89,7 @@ func pinName(u string) string { return strings.ToLower(hostnameOf(strings.TrimSp
 // is when the provider has InsecureTLS: its own endpoints (a Remote
 // magpie's other addresses too, and the images and videos URL it was given,
 // MediaURL), never a models, balance or image URL elsewhere.
-func (p Provider) UncheckedHosts() []string {
+func (p *Provider) UncheckedHosts() []string {
 	var out []string
 	for _, u := range append([]string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions, p.MediaURL}, p.Addresses...) {
 		if u != "" {

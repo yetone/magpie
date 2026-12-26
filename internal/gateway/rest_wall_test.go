@@ -35,7 +35,7 @@ func TestRestsKeepTheWallClock(t *testing.T) {
 		{"quota", quota, http.StatusTooManyRequests},
 		{"500", []byte(`{"error":{"message":"An error occurred while processing your request.","type":"server_error"}}`), http.StatusInternalServerError},
 	} {
-		r := s.restAfter(c, x.code, http.Header{}, x.body)
+		r := s.restAfter(&c, x.code, http.Header{}, x.body)
 		if r.Until.IsZero() {
 			t.Fatalf("%s: no rest: the test proves nothing", x.name)
 		}
@@ -54,7 +54,7 @@ func TestRestsKeepTheWallClock(t *testing.T) {
 	slow := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "slow@example.com"}}, model: "gpt-6-astra", rest: "codex@slow@example.com"}
 	rested := false
 	for i := 0; i < slowRests+1; i++ {
-		if r, ok := restSlow(slow, time.Now()); ok {
+		if r, ok := restSlow(&slow, time.Now()); ok {
 			rested = true
 			if monotonic(r.Until) {
 				t.Errorf("a slow start's rest to %v counts on the monotonic clock", r.Until)

@@ -19,7 +19,7 @@ import (
 // keyRegion is the region of p's preset a key's plan names, and the
 // region p sits at; nil for a key on p's own plan, or a preset whose keys
 // are all on one.
-func (p Provider) keyRegion(plan string) (pr *PresetDef, r, cur *Region) {
+func (p *Provider) keyRegion(plan string) (pr *PresetDef, r, cur *Region) {
 	if plan == "" {
 		return nil, nil, nil
 	}
@@ -47,9 +47,15 @@ func (p Provider) keyRegion(plan string) (pr *PresetDef, r, cur *Region) {
 // own plan. A provider asked at another host than its preset's (a mirror,
 // a test's fake vendor) is asked at that host on the other plan too.
 func (p Provider) atKeyPlan(plan string) Provider {
+	p.moveToKeyPlan(plan)
+	return p
+}
+
+// moveToKeyPlan is atKeyPlan in place, for a copy of the caller's own.
+func (p *Provider) moveToKeyPlan(plan string) {
 	pr, r, cur := p.keyRegion(plan)
 	if r == nil {
-		return p
+		return
 	}
 	host := p.ownHost(cur)
 	p.atRegionOf(pr, *r)
@@ -58,12 +64,11 @@ func (p Provider) atKeyPlan(plan string) Provider {
 			*u = rehost(*u, host)
 		}
 	}
-	return p
 }
 
 // ownHost is the scheme and host p is asked at when they aren't its
 // region's own, "" when they are.
-func (p Provider) ownHost(cur *Region) string {
+func (p *Provider) ownHost(cur *Region) string {
 	if cur == nil {
 		return ""
 	}
@@ -100,12 +105,12 @@ func rehost(raw, host string) string {
 
 // PlansMixed reports whether p's keys in use are on more than one of its
 // preset's plans (KeyAccount.Plan).
-func (p Provider) PlansMixed() bool { return p.plansMixed() }
+func (p *Provider) PlansMixed() bool { return p.plansMixed() }
 
 // plansMixed reports whether a key of p in use is for another plan than
 // p's own: only then do its keys differ in endpoints and models. Read
 // from the keys themselves, not KeysOn, which a test counts per request.
-func (p Provider) plansMixed() bool {
+func (p *Provider) plansMixed() bool {
 	if p.Key == "" || p.keyView {
 		return false
 	}
@@ -131,7 +136,7 @@ func (p Provider) plansMixed() bool {
 // its region's own, or the preset's for a preset that lists nothing at a
 // region that doesn't list either; with its embedding, drawing and video
 // models. nil when the plan's models are its vendor's list's to say.
-func (p Provider) planList() []string {
+func (p *Provider) planList() []string {
 	pr := Preset(p.Preset)
 	if pr == nil {
 		return nil
@@ -160,19 +165,20 @@ func (p Provider) planList() []string {
 // only answers 404. A model the user set the key to serve
 // (AccountModels) it serves. Every key serves when p's keys are on one
 // plan, as before.
-func (p Provider) PlanServing(model string) func(KeyAccount) bool {
+func (p *Provider) PlanServing(model string) func(KeyAccount) bool {
 	if !p.plansMixed() {
 		return func(KeyAccount) bool { return true }
 	}
 	lists := map[string][]string{} // each plan's, found once
-	on := p                        // p's copy for the answer to keep, made only here
+	on := *p                       // p's copy for the answer to keep, made only here
 	return func(k KeyAccount) bool {
 		if m, ok := on.AccountModels[keyID(k.Key)]; ok && containsFold(m, model) || on.accountAdds(keyID(k.Key), model) {
 			return true
 		}
 		l, ok := lists[k.Plan]
 		if !ok {
-			l = on.atKeyPlan(k.Plan).planList()
+			q := on.atKeyPlan(k.Plan)
+			l = q.planList()
 			lists[k.Plan] = l
 		}
 		return l == nil || containsFold(l, model)

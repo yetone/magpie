@@ -80,7 +80,7 @@ X
 	}
 	images := map[string]Entry{}
 	for _, m := range devinModels(families) {
-		images[m.ID] = entryFor(Provider{ID: "devin"}, m, settings.Settings{})
+		images[m.ID] = entryFor(Provider{ID: "devin"}, m, &settings.Settings{})
 	}
 	for id, want := range map[string]bool{"swe-2": true, "glm-5.2": false} {
 		e, ok := images[id]

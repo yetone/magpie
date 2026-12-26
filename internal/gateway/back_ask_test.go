@@ -449,7 +449,7 @@ func TestBackFromARefusalBesideChat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.restAfter(candidate{p: p.WithKey(provider.KeyAccount{Key: "k1"}), model: "m", rest: "mini#" + provider.KeyID("k1")},
+			s.restAfter(&candidate{p: p.WithKey(provider.KeyAccount{Key: "k1"}), model: "m", rest: "mini#" + provider.KeyID("k1")},
 				http.StatusPaymentRequired, nil, []byte(outOfCredit))
 			restsOver(t, s)
 			ask := func() string {

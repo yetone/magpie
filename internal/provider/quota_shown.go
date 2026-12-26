@@ -15,7 +15,7 @@ import (
 
 // ShownQuotas is qs less the cards hidden (s.UsageCardsHidden) and the rows
 // hidden (s.UsageWindowsHidden), as the Overview draws them.
-func ShownQuotas(qs []SubscriptionQuota, s settings.Settings) []SubscriptionQuota {
+func ShownQuotas(qs []SubscriptionQuota, s *settings.Settings) []SubscriptionQuota {
 	if qs == nil || len(s.UsageCardsHidden)+len(s.UsageWindowsHidden) == 0 {
 		return qs
 	}
@@ -32,7 +32,7 @@ func ShownQuotas(qs []SubscriptionQuota, s settings.Settings) []SubscriptionQuot
 // QuotaCardHidden is whether the Overview hides q's card: by QuotaHideKey,
 // or, for one of a provider's keys, by the key's name the card had when an
 // older magpie hid it (QuotaCardWas, #9103).
-func QuotaCardHidden(q SubscriptionQuota, s settings.Settings) bool {
+func QuotaCardHidden(q SubscriptionQuota, s *settings.Settings) bool {
 	if len(s.UsageCardsHidden) == 0 {
 		return false
 	}
@@ -46,7 +46,7 @@ func QuotaCardHidden(q SubscriptionQuota, s settings.Settings) bool {
 // QuotaRowsShown is q less the rows the Overview hides, by provider and the
 // row's group (a pool's or family's name, else the window's), unless that
 // would leave it with none.
-func QuotaRowsShown(q SubscriptionQuota, s settings.Settings) SubscriptionQuota {
+func QuotaRowsShown(q SubscriptionQuota, s *settings.Settings) SubscriptionQuota {
 	if q.Error != "" || len(q.Windows) == 0 || len(s.UsageWindowsHidden) == 0 {
 		return q
 	}

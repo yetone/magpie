@@ -78,10 +78,10 @@ func TestModelSystemOneNeedsItsURL(t *testing.T) {
 			t.Fatalf("%s: %v", p.ID, err)
 		}
 	}
-	if (Provider{Decide: "https://x/v1", Chat: "https://x/v1", Account: &Account{}}).TakesDecideAPI() {
+	if (&Provider{Decide: "https://x/v1", Chat: "https://x/v1", Account: &Account{}}).TakesDecideAPI() {
 		t.Fatal("an account takes it")
 	}
-	if (Provider{Decide: "https://x/v1", Chat: "https://x/v1", Preset: RemoteMagpiePreset}).TakesDecideAPI() {
+	if (&Provider{Decide: "https://x/v1", Chat: "https://x/v1", Preset: RemoteMagpiePreset}).TakesDecideAPI() {
 		t.Fatal("a remote magpie takes it")
 	}
 }

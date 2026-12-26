@@ -135,7 +135,7 @@ func TestRestAfterPolicyRefusal(t *testing.T) {
 				routed.Unlock()
 			})
 			for i := 0; i < 3; i++ {
-				r := s.restAfter(c, 400, http.Header{}, []byte(x.body))
+				r := s.restAfter(&c, 400, http.Header{}, []byte(x.body))
 				if !x.rest {
 					if r.By != "off" || r.Why != failRefused || r.Until.After(time.Now()) || resting(c) {
 						t.Fatalf("refusal #%d rests by %s (%s) until %v", i+1, r.By, r.Why, r.Until)

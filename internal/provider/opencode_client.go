@@ -255,7 +255,7 @@ func OpenCodeSession(h http.Header, u string) {
 // sends it, which a model can still read back. A Zen free
 // model Go doesn't list stays one, for Zen's free tier asks it when Go
 // refuses it (RetryOpenCodeFreeOnZen).
-func (p Provider) OpenCodeFree(model string) bool {
+func (p *Provider) OpenCodeFree(model string) bool {
 	return p.IsOpenCode() && zenFreeModel(model) && !p.openCodeGoLists(model)
 }
 
@@ -272,7 +272,7 @@ func zenFreeModel(model string) bool {
 
 // openCodeGoLists says p is at OpenCode Go's gateway and models.dev's
 // opencode-go lists model.
-func (p Provider) openCodeGoLists(model string) bool {
+func (p *Provider) openCodeGoLists(model string) bool {
 	if !p.atOpenCodeGo() {
 		return false
 	}
@@ -281,7 +281,7 @@ func (p Provider) openCodeGoLists(model string) bool {
 }
 
 // atOpenCodeGo says p is at OpenCode Go's gateway, on one of its APIs.
-func (p Provider) atOpenCodeGo() bool {
+func (p *Provider) atOpenCodeGo() bool {
 	return slices.ContainsFunc([]string{p.Chat, p.Responses, p.Anthropic}, func(u string) bool { return openCodeGateway(u) == "go" })
 }
 
@@ -289,7 +289,7 @@ func (p Provider) atOpenCodeGo() bool {
 // Go's gateway: one models.dev's opencode-go prices at nothing on every
 // count (beam-free, hy4-flash-free), as Go's own list gives no monthly
 // usage for it. Go's windows don't count it (#7496).
-func (p Provider) openCodeGoFree(model string) bool {
+func (p *Provider) openCodeGoFree(model string) bool {
 	if !p.atOpenCodeGo() {
 		return false
 	}

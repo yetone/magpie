@@ -248,10 +248,10 @@ func TestChatGPTAPINotEligibleScoped(t *testing.T) {
 		{codex, 403, siwcNotEligibleBody, false},
 		{key, 403, siwcNotEligibleBody, false},
 	} {
-		if got := failureOf(c.c, c.status, []byte(c.body)) == failRestricted; got != c.want {
+		if got := failureOf(&c.c, c.status, []byte(c.body)) == failRestricted; got != c.want {
 			t.Errorf("%s %d %s: restricted %v, want %v", c.c.p.ID, c.status, c.body, got, c.want)
 		}
-		if c.want && riskRefused(c.c, c.status, nil, []byte(c.body)) {
+		if c.want && riskRefused(&c.c, c.status, nil, []byte(c.body)) {
 			t.Errorf("%s %d %s walls off the provider's other accounts", c.c.p.ID, c.status, c.body)
 		}
 	}

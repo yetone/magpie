@@ -323,7 +323,7 @@ func (p Provider) DetectModels(ctx context.Context, base string, models []string
 
 // detectModels are the models a detection may ask for: those p exposes and
 // lists, else the vendor's list, asked for now and not kept.
-func (p Provider) detectModels(ctx context.Context) []string {
+func (p *Provider) detectModels(ctx context.Context) []string {
 	var ids []string
 	if p.ID != "" {
 		for _, ms := range [][]catalog.Model{p.Exposed(), p.Available()} {
@@ -349,7 +349,7 @@ func (p Provider) detectModels(ctx context.Context) []string {
 
 // idsByProbeCost is ids in byProbeCost's order, each read as p lists it
 // (for its vendor's free word), else by its id alone.
-func (p Provider) idsByProbeCost(ids []string) []string {
+func (p *Provider) idsByProbeCost(ids []string) []string {
 	if len(ids) < 2 {
 		return ids
 	}

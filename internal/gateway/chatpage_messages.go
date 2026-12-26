@@ -723,7 +723,7 @@ func (t *chatTurn) read(c chatPageCall) map[string]any {
 // model is offered generate_image; and the model to name for it, "" for
 // Settings' own, when the caller's key may not use that one.
 func chatDraws(r *http.Request) (string, bool) {
-	if settings.Shared().ImageGen == "off" {
+	if settings.Ref().ImageGen == "off" {
 		return "", false
 	}
 	_, shown, def := mediaModelsFor(r, false)

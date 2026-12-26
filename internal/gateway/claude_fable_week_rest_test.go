@@ -51,7 +51,7 @@ func TestClaudeFableWeekRestsFableOnly(t *testing.T) {
 	}
 	s := &Server{}
 	fable := acct("claude-fable-5-1")
-	r := s.restAfter(fable, http.StatusTooManyRequests, http.Header{}, []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"You've hit your limit · resets 5:58am"}}`))
+	r := s.restAfter(&fable, http.StatusTooManyRequests, http.Header{}, []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"You've hit your limit · resets 5:58am"}}`))
 	if r.Why != failQuota {
 		t.Fatalf("rest: %+v", r)
 	}

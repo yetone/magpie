@@ -172,7 +172,7 @@ func TestWrittenResetRestsUntilThen(t *testing.T) {
 		if f := failure(429, body); f != failQuota {
 			t.Fatalf("%s: %s", lang, f)
 		}
-		r := s.restAfter(c, 429, http.Header{}, body)
+		r := s.restAfter(&c, 429, http.Header{}, body)
 		if r.Why != failQuota || r.By != "resets" || !near(time.Until(r.Until), back) {
 			t.Fatalf("%s: rests %v by %s (%s), want %v", lang, time.Until(r.Until), r.By, r.Why, back)
 		}
@@ -188,7 +188,7 @@ func TestWrittenResetRestsUntilThen(t *testing.T) {
 		c = acct("workbuddy", user, "glm-5")
 		h := http.Header{}
 		keepRetry(h, http.Header{}, body)
-		r = s.restAfter(c, 429, h, []byte("WorkBuddy: "+provider.APIError(body, "")))
+		r = s.restAfter(&c, 429, h, []byte("WorkBuddy: "+provider.APIError(body, "")))
 		if r.Why != failQuota || r.By != "resets" || !near(time.Until(r.Until), back) || r.Key != c.restID() {
 			t.Fatalf("%s noted: rests %v by %s (%s) on %s", lang, time.Until(r.Until), r.By, r.Why, r.Key)
 		}
@@ -197,7 +197,7 @@ func TestWrittenResetRestsUntilThen(t *testing.T) {
 		c = acct("workbuddy", lang+"-cut@x.com", "glm-5")
 		cut := wbAt(strings.TrimSuffix(lang, "-escaped"), time.Now().Add(back))
 		cut = cut[:strings.Index(cut, "UTC")+3]
-		if r := s.restAfter(c, 429, http.Header{}, []byte(cut)); time.Until(r.Until) > quotaRest {
+		if r := s.restAfter(&c, 429, http.Header{}, []byte(cut)); time.Until(r.Until) > quotaRest {
 			t.Fatalf("%s cut short: rests %v by %s", lang, time.Until(r.Until), r.By)
 		}
 	}
@@ -214,7 +214,7 @@ func TestWrittenResetRestsUntilThen(t *testing.T) {
 	} {
 		k := acct("other", "o@x.com", "m")
 		clearRest(k.restKey())
-		r := s.restAfter(k, 429, http.Header{}, []byte(c.body))
+		r := s.restAfter(&k, 429, http.Header{}, []byte(c.body))
 		if r.Why != c.why || !near(time.Until(r.Until), c.d) || r.Key != k.restKey() {
 			t.Fatalf("%s: rests %v by %s (%s) on %s, want %v (%s)", c.body, time.Until(r.Until), r.By, r.Why, r.Key, c.d, c.why)
 		}
@@ -241,7 +241,7 @@ func TestMonthlyWrittenResetRestsTheMonth(t *testing.T) {
 			t.Fatalf("%v: read as %s", back, f)
 		}
 		clearRest(c.restKey())
-		r := s.restAfter(c, 429, http.Header{}, body)
+		r := s.restAfter(&c, 429, http.Header{}, body)
 		if r.Why != failQuota || r.By != "resets" || !near(time.Until(r.Until), back) {
 			t.Fatalf("%v off: rests %v by %s (%s)", back, time.Until(r.Until), r.By, r.Why)
 		}
@@ -249,7 +249,7 @@ func TestMonthlyWrittenResetRestsTheMonth(t *testing.T) {
 		clearRest(c.restKey())
 		h := http.Header{}
 		keepRetry(h, http.Header{}, body)
-		r = s.restAfter(c, 429, h, []byte("Volcengine: "+provider.APIError(body, "")))
+		r = s.restAfter(&c, 429, h, []byte("Volcengine: "+provider.APIError(body, "")))
 		if r.By != "resets" || !near(time.Until(r.Until), back) {
 			t.Fatalf("%v off, noted: rests %v by %s (%s)", back, time.Until(r.Until), r.By, r.Why)
 		}
@@ -257,7 +257,7 @@ func TestMonthlyWrittenResetRestsTheMonth(t *testing.T) {
 	clearRest(c.restKey())
 	back := 9*24*time.Hour + 12*time.Hour
 	notMonthly := []byte(strings.Replace(arkAt(time.Now().Add(back)), "monthly ", "", 1))
-	if r := s.restAfter(c, 429, http.Header{}, notMonthly); r.By != "quota" || !near(time.Until(r.Until), quotaRest) {
+	if r := s.restAfter(&c, 429, http.Header{}, notMonthly); r.By != "quota" || !near(time.Until(r.Until), quotaRest) {
 		t.Fatalf("not monthly, 9 days off: rests %v by %s (%s), want %v", time.Until(r.Until), r.By, r.Why, quotaRest)
 	}
 	clearRest(c.restKey())
@@ -270,7 +270,7 @@ func TestMonthlyWrittenResetRestsTheMonth(t *testing.T) {
 	}
 	a := candidate{p: provider.Provider{ID: "acct", Account: &provider.Account{Agent: "acct", User: "m@x.com"}}, model: "m", rest: "acct#m@x.com"}
 	clearRest(a.restKey())
-	if r := s.restAfter(a, 429, http.Header{}, []byte(`{"error":{"message":"You have exceeded the monthly usage quota."}}`)); r.By != "window" || !near(time.Until(r.Until), longestQuota) {
+	if r := s.restAfter(&a, 429, http.Header{}, []byte(`{"error":{"message":"You have exceeded the monthly usage quota."}}`)); r.By != "window" || !near(time.Until(r.Until), longestQuota) {
 		t.Fatalf("monthly, window 20 days off: rests %v by %s (%s), want %v", time.Until(r.Until), r.By, r.Why, longestQuota)
 	}
 	clearRest(a.restKey())
@@ -292,20 +292,20 @@ func TestRateLimitBelievesItsReset(t *testing.T) {
 	if f := failure(429, body); f != failRate {
 		t.Fatalf("read as %s", f)
 	}
-	r := s.restAfter(c, 429, http.Header{}, body)
+	r := s.restAfter(&c, 429, http.Header{}, body)
 	if r.Why != failRate || r.By != "resets" || !near(time.Until(r.Until), 3*time.Hour) {
 		t.Fatalf("rate limited, back in 3h: %v by %s", time.Until(r.Until), r.By)
 	}
 	clearRest(c.restKey())
 	h := http.Header{}
 	h.Set(resetsHeader, strconv.FormatInt(time.Now().Add(2*time.Hour).Unix(), 10))
-	if r := s.restAfter(c, 429, h, []byte("Rate limit exceeded")); r.By != "resets" || !near(time.Until(r.Until), 2*time.Hour) {
+	if r := s.restAfter(&c, 429, h, []byte("Rate limit exceeded")); r.By != "resets" || !near(time.Until(r.Until), 2*time.Hour) {
 		t.Fatalf("rate limited, noted back in 2h: %v by %s", time.Until(r.Until), r.By)
 	}
 	clearRest(c.restKey())
 	h = http.Header{}
 	h.Set("Retry-After", strconv.Itoa(3*3600))
-	if r := s.restAfter(c, 429, h, []byte("Rate limit exceeded")); r.By != "retry-after" || !near(time.Until(r.Until), longestWait) {
+	if r := s.restAfter(&c, 429, h, []byte("Rate limit exceeded")); r.By != "retry-after" || !near(time.Until(r.Until), longestWait) {
 		t.Fatalf("Retry-After 3h: %v by %s", time.Until(r.Until), r.By)
 	}
 	clearRest(c.restKey())
@@ -425,7 +425,7 @@ func TestRateLimitedModelListedUnderAccount(t *testing.T) {
 	back := 3 * time.Hour
 	body := []byte(strings.Replace(said, "2026-11-03 23:57:19", time.Now().Add(back).In(cst).Format("2006-01-02 15:04:05"), 1))
 	c := acct("workbuddy-ai", "Max.Lee@Example.com", "gpt-6-astra")
-	r := s.restAfter(c, 429, http.Header{}, body)
+	r := s.restAfter(&c, 429, http.Header{}, body)
 	if r.Why != failQuota || r.By != "resets" || r.Key != c.restID() {
 		t.Fatalf("rests %+v", r)
 	}
@@ -501,7 +501,7 @@ func TestBracketedResetRestsTheModelRateLimited(t *testing.T) {
 			if f := failure(429, []byte(body)); f != failQuota {
 				t.Fatalf("%s %s: read as %s", site, name, f)
 			}
-			r := s.restAfter(c, 429, http.Header{}, []byte(body))
+			r := s.restAfter(&c, 429, http.Header{}, []byte(body))
 			if r.By != "resets" || !near(time.Until(r.Until), back) {
 				t.Fatalf("%s %s: rests %v by %s (%s), want %v by resets", site, name, time.Until(r.Until), r.By, r.Why, back)
 			}
@@ -520,7 +520,7 @@ func TestBracketedResetRestsTheModelRateLimited(t *testing.T) {
 	// a month's quota names its reset too, and stays a quota
 	k := candidate{p: provider.Provider{ID: "ark-plan"}, model: "m", rest: "ark-plan#k"}
 	clearRest(k.restKey())
-	if r := s.restAfter(k, 429, http.Header{}, []byte(arkAt(time.Now().Add(3*24*time.Hour)))); r.By != "resets" || r.Rate {
+	if r := s.restAfter(&k, 429, http.Header{}, []byte(arkAt(time.Now().Add(3*24*time.Hour)))); r.By != "resets" || r.Rate {
 		t.Fatalf("Ark's month: by %s, rate %v", r.By, r.Rate)
 	}
 	clearRest(k.restKey())

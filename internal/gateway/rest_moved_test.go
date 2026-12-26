@@ -137,7 +137,7 @@ func TestLimitNoticeEndsWithTheWindowItNamed(t *testing.T) {
 			c := limitedAccount(t)
 			id := c.restKey()
 			until := time.Now().Add(50 * time.Hour).Truncate(time.Second)
-			r := New().restAfter(c, http.StatusTooManyRequests, http.Header{"X-Ratelimit-Reset": {fmt.Sprint(until.Unix())}}, said)
+			r := New().restAfter(&c, http.StatusTooManyRequests, http.Header{"X-Ratelimit-Reset": {fmt.Sprint(until.Unix())}}, said)
 			n, ok := noticeOf(t, id)
 			if r.Why != failQuota || !ok || n.Until.Sub(until).Abs() > time.Minute {
 				t.Fatalf("rested %+v with notice %+v (%v), want one out of quota till %v", r, n, ok, until)

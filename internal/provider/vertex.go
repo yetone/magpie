@@ -87,7 +87,7 @@ type Vertex struct {
 }
 
 // IsVertex reports whether the provider is Google Vertex AI.
-func (p Provider) IsVertex() bool { return p.Preset == VertexPreset }
+func (p *Provider) IsVertex() bool { return p.Preset == VertexPreset }
 
 // Normal is v as it is kept: trimmed, at global when no location is
 // given, nil when nothing is. The app's Refresh and Test ask with the
@@ -201,7 +201,7 @@ func VertexForTest(root, token, iam string) func() {
 // vertexBase is where the provider's requests go, the model's path
 // (VertexPath) after it: its project at its location. "" until those are
 // ones an address can be made of.
-func (p Provider) vertexBase() string {
+func (p *Provider) vertexBase() string {
 	v := p.Vertex
 	if v == nil {
 		v = &Vertex{}
@@ -230,7 +230,7 @@ func (p Provider) vertexBase() string {
 
 // VertexExpress is whether the provider is asked as Vertex AI's express
 // mode is: an API key and no project, which serves Gemini models alone.
-func (p Provider) VertexExpress() bool {
+func (p *Provider) VertexExpress() bool {
 	return p.IsVertex() && p.Key != "" && (p.Vertex == nil || p.Vertex.Project == "")
 }
 
@@ -554,7 +554,7 @@ func forgetVertexTokens() {
 // vertexAccessToken is the token a request to the provider is signed
 // with: the one minted before, until it nearly lapses or its file changes
 // (gcloud signed in again).
-func (p Provider) vertexAccessToken(ctx context.Context) (string, error) {
+func (p *Provider) vertexAccessToken(ctx context.Context) (string, error) {
 	v := p.Vertex
 	if v == nil {
 		return "", errors.New("Google Vertex AI needs the id of your Google Cloud project")

@@ -672,8 +672,8 @@ func TestXAIRefusalTellsApart(t *testing.T) {
 		{"suspended", *grok, 403, xaiOut, false, false, failRestricted},
 		{"chat endpoint", *grok, 403, xaiAway, false, false, failRestricted},
 		{"spending limit", *grok, 403, xaiSpent, false, false, failCredit},
-		{"no resources", *grok, 403, xaiNothing, false, false, failureOf(candidate{p: relay}, 403, []byte(xaiNothing))},
-		{"stale token", *grok, 403, xaiStale, false, false, failureOf(candidate{p: relay}, 403, []byte(xaiStale))},
+		{"no resources", *grok, 403, xaiNothing, false, false, failureOf(&candidate{p: relay}, 403, []byte(xaiNothing))},
+		{"stale token", *grok, 403, xaiStale, false, false, failureOf(&candidate{p: relay}, 403, []byte(xaiStale))},
 		{"empty", *grok, 403, "", false, false, failOther},
 		{"401", *grok, 401, `{"code":"unauthenticated","error":"No credentials"}`, false, false, failOther},
 		// a key on api.x.ai: its permission-denied is most often what the
@@ -692,7 +692,7 @@ func TestXAIRefusalTellsApart(t *testing.T) {
 		if said.refused() != c.held || said.content != c.content {
 			t.Errorf("%s: xaiRefusal = %+v, want held %v content %v", c.what, said, c.held, c.content)
 		}
-		if got := failureOf(candidate{p: c.p}, c.status, []byte(c.body)); got != c.fail {
+		if got := failureOf(&candidate{p: c.p}, c.status, []byte(c.body)); got != c.fail {
 			t.Errorf("%s: failureOf = %q, want %q", c.what, got, c.fail)
 		}
 	}
@@ -719,11 +719,11 @@ func TestXAIHoldsClimb(t *testing.T) {
 	}
 
 	for i, want := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 6 * time.Hour, 6 * time.Hour} {
-		if _, _, all := noteXAIRefused("c1", a, 403, content, now); !all {
+		if _, _, all := noteXAIRefused("c1", &a, 403, content, now); !all {
 			t.Fatal("a sentence about the content isn't held from all of xAI")
 		}
 		// another request that was under way is the same refusal
-		noteXAIRefused("c1", a, 403, content, now.Add(time.Second))
+		noteXAIRefused("c1", &a, 403, content, now.Add(time.Second))
 		if all, _ := hold("c1"); all != want {
 			t.Errorf("hold %d: %v, want %v", i+1, all, want)
 		}
@@ -732,22 +732,22 @@ func TestXAIHoldsClimb(t *testing.T) {
 	}
 	// long after its last hold, it begins anew
 	now = now.Add(xaiForget + time.Second)
-	noteXAIRefused("c1", a, 403, content, now)
+	noteXAIRefused("c1", &a, 403, content, now)
 	if all, _ := hold("c1"); all != 30*time.Minute {
 		t.Errorf("held %v after being forgotten, want 30m", all)
 	}
 	xaiServed(a.restKey())
 
-	if _, _, all := noteXAIRefused("c2", a, 403, odd, now); all {
+	if _, _, all := noteXAIRefused("c2", &a, 403, odd, now); all {
 		t.Error("a sentence magpie doesn't know is held from all of xAI at once")
 	}
-	if _, _, all := noteXAIRefused("c2", b, 403, xaiSaid{code: odd.code, words: "Another thing."}, now); all {
+	if _, _, all := noteXAIRefused("c2", &b, 403, xaiSaid{code: odd.code, words: "Another thing."}, now); all {
 		t.Error("two accounts saying two things are read as alike")
 	}
-	if _, _, all := noteXAIRefused("c3", a, 403, xaiSaid{code: odd.code, words: "Denied (request 3f2a9c1e-0b7d-4c55-9a11-1c2d3e4f5a6b)."}, now); all {
+	if _, _, all := noteXAIRefused("c3", &a, 403, xaiSaid{code: odd.code, words: "Denied (request 3f2a9c1e-0b7d-4c55-9a11-1c2d3e4f5a6b)."}, now); all {
 		t.Error("held from all of xAI at once")
 	}
-	if _, _, all := noteXAIRefused("c3", b, 403, xaiSaid{code: odd.code, words: "Denied (request 77aa9c1e-1b7d-4c55-8a11-1c2d3e4f5a99)."}, now); !all {
+	if _, _, all := noteXAIRefused("c3", &b, 403, xaiSaid{code: odd.code, words: "Denied (request 77aa9c1e-1b7d-4c55-8a11-1c2d3e4f5a99)."}, now); !all {
 		t.Error("the same sentence with another request's id isn't alike")
 	}
 
@@ -755,14 +755,14 @@ func TestXAIHoldsClimb(t *testing.T) {
 	xaiServed(a.restKey())
 	noRests()
 	for i := range 3 {
-		if _, rested, _ := noteXAIRefused("", a, 403, odd, now.Add(time.Duration(i)*7*time.Hour)); rested {
+		if _, rested, _ := noteXAIRefused("", &a, 403, odd, now.Add(time.Duration(i)*7*time.Hour)); rested {
 			t.Errorf("refusal %d, seven hours after the one before, rests the account", i+1)
 		}
 	}
 	now = now.Add(48 * time.Hour)
 	for i, want := range []time.Duration{0, 0, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 6 * time.Hour, 6 * time.Hour} {
 		noRests()
-		r, rested, _ := noteXAIRefused("", a, 403, odd, now)
+		r, rested, _ := noteXAIRefused("", &a, 403, odd, now)
 		if rested != (want > 0) || rested && r.Until.Sub(now).Round(time.Second) != want {
 			t.Errorf("refusal %d in a row: rests %v %v, want %v", i+1, rested, r.Until.Sub(now), want)
 		}
@@ -770,7 +770,7 @@ func TestXAIHoldsClimb(t *testing.T) {
 	}
 	// it answered: the row begins anew
 	xaiServed(a.restKey())
-	if _, rested, _ := noteXAIRefused("", a, 403, odd, now); rested {
+	if _, rested, _ := noteXAIRefused("", &a, 403, odd, now); rested {
 		t.Error("the first refusal after an answer rests the account")
 	}
 
@@ -791,7 +791,7 @@ func TestXAIRefusalReadFromARemote(t *testing.T) {
 		{code: "permission-denied", words: "This request is not permitted."},
 		{content: true, code: "permission-denied", words: "I'm sorry, I can't help with that request."},
 	} {
-		held := xaiHeldError(c, xaiMark{until: now.Add(time.Hour), said: said}, true, now)
+		held := xaiHeldError(&c, xaiMark{until: now.Add(time.Hour), said: said}, true, now)
 		first := refusalTold(c.p, c.model, 403, "", said.note(), true)
 		for _, told := range []string{held, first} {
 			for _, body := range []string{
@@ -842,7 +842,7 @@ func TestGrokRefusedThroughARemoteMagpie(t *testing.T) {
 				asked = append(asked, f.since())
 			}
 			wantAsked(t, "through the other magpie", asked, "k1", "", "")
-			if _, all, ok := xaiHeld(xaiConvKey("refused|office"), candidate{p: provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset}}, time.Now()); ok || all {
+			if _, all, ok := xaiHeld(xaiConvKey("refused|office"), &candidate{p: provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset}}, time.Now()); ok || all {
 				t.Error("held here too")
 			}
 			f.says(func(string, string) string { return "" })

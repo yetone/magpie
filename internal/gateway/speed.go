@@ -68,7 +68,7 @@ func fold(avg, w float64, since time.Duration, x float64) (float64, float64) {
 // first content, and, when its pace was told, tokens written in w ms
 // after it (usage.DecodeOf). A reply that wasn't streamed has no ttft and
 // tells nothing.
-func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
+func noteSpeed(c *candidate, ttft int64, tokens int, w int64, now time.Time) {
 	if ttft <= 0 {
 		return
 	}
@@ -97,7 +97,7 @@ func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
 
 // noteTrySpeed is noteSpeed of a try that answered, its pace as
 // usage.DecodeOf counts it for the Requests and Usage pages.
-func noteTrySpeed(c candidate, t Try, out, reasoning int, now time.Time) {
+func noteTrySpeed(c *candidate, t Try, out, reasoning int, now time.Time) {
 	tokens, w := 0, int64(0)
 	if !t.ReasoningHidden || t.FirstText > 0 || t.FirstReasoning > 0 {
 		tokens, w = usage.DecodeOf(out, reasoning, t.Millis, t.TTFT, t.FirstText, t.Flow, t.FirstReasoning)
@@ -112,7 +112,7 @@ func noteTrySpeed(c candidate, t Try, out, reasoning int, now time.Time) {
 // where that alone is faster than the record, the way up is no longer as
 // slow as it was, and it counts. One that magpie didn't send itself
 // (Try.SentBy: a plugin, a CLI) has no Net and tells nothing, ever.
-func noteUpload(c candidate, t Try, now time.Time) {
+func noteUpload(c *candidate, t Try, now time.Time) {
 	if c.size <= 0 || t.TTFT <= 0 || t.Net == nil {
 		return
 	}
@@ -140,7 +140,7 @@ func noteUpload(c candidate, t Try, now time.Time) {
 // time to the first token is of, which has theirs in it, and the bytes a
 // second it is counted at: none for a request no bigger, or so little that
 // it takes under uploadLeast, and where the pace wasn't measured lately.
-func uploadOf(c candidate, now time.Time) (ms, up float64) {
+func uploadOf(c *candidate, now time.Time) (ms, up float64) {
 	speeds.Lock()
 	r := speeds.m[c.restID()]
 	speeds.Unlock()
@@ -156,7 +156,7 @@ func uploadOf(c candidate, now time.Time) (ms, up float64) {
 
 // speedOf is c's speed lately: its average ms to the first token and
 // tokens a second, 0 for what wasn't measured lately.
-func speedOf(c candidate, now time.Time) (ttft, tps float64) {
+func speedOf(c *candidate, now time.Time) (ttft, tps float64) {
 	speeds.Lock()
 	r, ok := speeds.m[c.restID()]
 	speeds.Unlock()
@@ -193,7 +193,7 @@ type speedProbe struct {
 // measured: affinity gives it the conversation at a new turn whatever
 // another cached (affine's "probe"), and the turn after goes where
 // routing puts first ("measured").
-func probeLead(c candidate) bool {
+func probeLead(c *candidate) bool {
 	return slices.ContainsFunc(c.probes, func(pr speedProbe) bool { return pr.lead })
 }
 

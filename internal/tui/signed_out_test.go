@@ -17,8 +17,9 @@ func TestProvidersSaySignedOut(t *testing.T) {
 		{ID: "claude", Name: "Claude Code", Account: &provider.Account{User: "two@example.com"}},
 		{ID: "codex", Name: "Codex", Account: &provider.Account{User: "one@example.com"}},
 	}
+	was := signedOut
+	t.Cleanup(func() { signedOut = was })
 	signedOut = func(p provider.Provider) bool { return p.ID == "claude" }
-	t.Cleanup(func() { signedOut = provider.Provider.SignedOut })
 	var claude, codex string
 	for _, l := range strings.Split(m.viewProviders(), "\n") {
 		switch {

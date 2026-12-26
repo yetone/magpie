@@ -14,7 +14,7 @@ import (
 // serves, marking them with architecture.output_modalities ["decisions"]
 // (#9009). That list is the provider's decision models, as MLX-Serve's is,
 // and a model without the mark stays a chat model.
-func (p Provider) llamaCppDecides() bool {
+func (p *Provider) llamaCppDecides() bool {
 	return p.Preset == LlamaCppPreset && p.Decide != "" && !p.DecideOnly()
 }
 

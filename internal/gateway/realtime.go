@@ -215,7 +215,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if keyWho, held := accountHolds(r); held {
-		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
+		tries = lessThose(tries, func(c *candidate) bool { return !accountAllowed(keyWho, c) })
 		if len(tries) == 0 {
 			turnAway(http.StatusForbidden, keyAccountsError(keyWho, asked))
 			return
@@ -251,13 +251,13 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 			up, code, err = s.dialRealtime(provider.WithModel(ctx, try.p.ID, try.model), r, try.p, u, offered)
 		}
 		if err == nil {
-			servedSideKey(try)
-			servedMedia(try)
+			servedSideKey(&try)
+			servedMedia(&try)
 			c = try
 			break
 		}
 		if why == "" && r.Context().Err() == nil {
-			s.restSuspendedSide(try, code, err.Error())
+			s.restSuspendedSide(&try, code, err.Error())
 		}
 		if !last && r.Context().Err() == nil {
 			skipped = append(skipped, try.label()+": "+err.Error())
@@ -289,7 +289,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		sess.live, sess.host = true, provider.HostOf(c.p.Gemini)
 	}
 	sess.heldBack, _ = r.Context().Value(realtimeHeldBack{}).(*atomic.Bool)
-	sess.done = func(status int, u Usage) { recordRealtime(r, c, asked, status, u) }
+	sess.done = func(status int, u Usage) { recordRealtime(r, &c, asked, status, u) }
 	if !keyLevels(r.Context()).Open() {
 		sess.levels = func(b []byte) []byte { return s.realtimeWithinKeyLevels(r.Context(), b, c.p, c.model) }
 	}
@@ -908,7 +908,7 @@ func (rs *realtimeSession) heard(kind string, b []byte) {
 
 // recordRealtime counts one response of r's session on c as a call of its
 // own in the usage ledger.
-func recordRealtime(r *http.Request, c candidate, asked string, status int, u Usage) {
+func recordRealtime(r *http.Request, c *candidate, asked string, status int, u Usage) {
 	keyID, keyName := "", ""
 	if c.p.Account == nil && c.p.Key != "" {
 		keyID, keyName = provider.KeyID(c.p.Key), c.p.KeyName

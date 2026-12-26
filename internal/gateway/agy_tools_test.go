@@ -35,7 +35,7 @@ func TestAgyToolsUnloadedRestsNobody(t *testing.T) {
 			fresh(t)
 			acct := candidate{p: provider.PluginForTest("agy-cli", "agy-cli"), model: "gemini-3.5-flash", rest: "agy-cli"}
 			body := []byte(`{"type":"error","error":{"type":"api_error","message":` + jsonStr(c.said) + `}}`)
-			r := (&Server{}).restAfter(acct, c.status, http.Header{}, body)
+			r := (&Server{}).restAfter(&acct, c.status, http.Header{}, body)
 			if r.By != "off" {
 				t.Fatalf("rest: %+v, want none", r)
 			}
@@ -49,7 +49,7 @@ func TestAgyToolsUnloadedRestsNobody(t *testing.T) {
 	fresh(t)
 	key := candidate{p: provider.Provider{ID: "relay"}, model: "gemini-3.5-flash", rest: "relay"}
 	body := []byte(`{"type":"error","error":{"type":"api_error","message":` + jsonStr(agyToolsUnloadedSaid) + `}}`)
-	if r := (&Server{}).restAfter(key, http.StatusBadGateway, http.Header{}, body); r.By == "off" {
+	if r := (&Server{}).restAfter(&key, http.StatusBadGateway, http.Header{}, body); r.By == "off" {
 		t.Fatalf("a key's 502 rested nobody: %+v", r)
 	}
 }

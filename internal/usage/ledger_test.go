@@ -860,7 +860,7 @@ func TestLedgerPricesAModelListedUnderItsCanonicalID(t *testing.T) {
 	catalog.Reset()
 	t.Cleanup(catalog.Reset)
 	for _, m := range []string{"deepseek-v4.1-flash", "deepseek-v4-pro"} {
-		if _, ok := provider.EffectivePriceIn(settings.Load(), "workbuddy", m); !ok {
+		if _, ok := provider.EffectivePriceIn(settings.Ref(), "workbuddy", m); !ok {
 			t.Errorf("workbuddy/%s: no price", m)
 		}
 	}

@@ -84,10 +84,10 @@ func TestBedrockPreset(t *testing.T) {
 	}
 
 	// a provider typed in at Bedrock's host is Bedrock too; another isn't
-	if !(Provider{Anthropic: "https://bedrock-runtime.eu-west-1.amazonaws.com/anthropic"}).IsBedrock() {
+	if !(&Provider{Anthropic: "https://bedrock-runtime.eu-west-1.amazonaws.com/anthropic"}).IsBedrock() {
 		t.Error("custom provider at a Bedrock host")
 	}
-	if (Provider{Anthropic: "https://api.anthropic.com"}).IsBedrock() {
+	if (&Provider{Anthropic: "https://api.anthropic.com"}).IsBedrock() {
 		t.Error("Anthropic taken for Bedrock")
 	}
 

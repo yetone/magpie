@@ -176,7 +176,7 @@ func viaOf(agent, prefix string, shown []provider.Entry) []Option {
 			Icon: e.Provider.Icon, Group: e.Provider.Shown(), vendor: e.Provider.Name, Ref: e.ID, Free: e.Free, Rate: e.Rate, RateWas: e.RateWas, Tag: e.Tag, Context: e.Context, Whole: wholeOf(e.ID, e.Context), own: own[e.Provider.ID],
 			sub: e.Provider.Account != nil && (e.Provider.Account.Agent != "claude" || agent == "claude")}
 		if !e.Free {
-			o.Zero = e.Provider.PricedFree(set, e.Model)
+			o.Zero = e.Provider.PricedFree(&set, e.Model)
 		}
 		// the agent's own subscription's model, drawn as its own list draws it
 		if _, mine := own[e.Provider.ID]; mine {
@@ -615,7 +615,7 @@ func modelsOfEntries(agent string, shown []provider.Entry, labels, vendors []str
 		// user set on the model or on its provider, else a window they
 		// typed whole (#1809), else the one for every model, which codexcat
 		// answers from the settings it is given
-		m.Compact = provider.CompactFor(st, e, find)
+		m.Compact = provider.CompactFor(&st, e, find)
 		// what a call costs the user (Pi's cost, #781)
 		if pr, ok := priceOf(e); ok {
 			m.Price = &pr

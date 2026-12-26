@@ -168,7 +168,7 @@ func readRelayGroup(providerID, keyID string) (float64, bool) {
 // prices: its group ratio read from a new-api relay × the provider's
 // top-up rate × the key's factor, when it has a top-up rate and both the
 // group ratio and the relay's prices were read.
-func (p Provider) readRelayRate(keyID string) (float64, bool) {
+func (p *Provider) readRelayRate(keyID string) (float64, bool) {
 	if p.TopUpRate <= 0 || p.Account != nil || keyID == "" {
 		return 0, false
 	}
@@ -183,7 +183,7 @@ func (p Provider) readRelayRate(keyID string) (float64, bool) {
 // relay, and whether one is known and the relay's prices were read too,
 // for a page to show; its calls cost the relay's own prices times it,
 // not the list's.
-func (p Provider) KeyRelayGroupRate(keyID string) (float64, bool) {
+func (p *Provider) KeyRelayGroupRate(keyID string) (float64, bool) {
 	g, ok := readRelayGroup(p.ID, keyID)
 	if !ok {
 		return 0, false

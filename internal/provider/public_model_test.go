@@ -53,7 +53,7 @@ func TestOnlyTheVendorsAnswerIsPublic(t *testing.T) {
 	const id = "listed-only-here"
 	pp := plugin.Provider{ID: "kiro", Spec: "@magpie-community/opencode-kiro-auth", Models: []plugin.Model{{ID: id}}}
 	of := func(pp plugin.Provider) bool {
-		return Provider{ID: pp.ID, Account: &Account{Agent: "plugin", plugin: &pp}}.PublicModel(id)
+		return (&Provider{ID: pp.ID, Account: &Account{Agent: "plugin", plugin: &pp}}).PublicModel(id)
 	}
 	if !of(pp) {
 		t.Fatal("the vendor's answer isn't taken for public")
@@ -76,7 +76,7 @@ func TestOnlyTheVendorsAnswerIsPublic(t *testing.T) {
 	if err := catalog.SaveLive("codex", "https://relay.example", []catalog.Model{{ID: id, Name: id}}); err != nil {
 		t.Fatal(err)
 	}
-	if (Provider{ID: "codex", Account: &Account{Agent: "codex"}}).PublicModel(id) {
+	if (&Provider{ID: "codex", Account: &Account{Agent: "codex"}}).PublicModel(id) {
 		t.Error("a list from another address is taken for ChatGPT's")
 	}
 }

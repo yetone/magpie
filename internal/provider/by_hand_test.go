@@ -179,29 +179,29 @@ func TestRefusedAlike(t *testing.T) {
 		return p
 	}
 	a, b := keep(on("a@example.com", "plus")), keep(on("b@example.com", "Plus"))
-	if !a.RefusedAlike(b, "gpt-5.5") {
+	if !a.RefusedAlike(&b, "gpt-5.5") {
 		t.Error("two Plus accounts whose lists lack the model")
 	}
-	if a.RefusedAlike(b, "gpt-6-sol") {
+	if a.RefusedAlike(&b, "gpt-6-sol") {
 		t.Error("a model their lists have")
 	}
-	if a.RefusedAlike(keep(on("c@example.com", "pro")), "gpt-5.5") {
+	if a.RefusedAlike(ptrTo(keep(on("c@example.com", "pro"))), "gpt-5.5") {
 		t.Error("another plan's account")
 	}
-	if none := on("d@example.com", ""); none.RefusedAlike(keep(on("e@example.com", "")), "gpt-5.5") {
+	if none := on("d@example.com", ""); none.RefusedAlike(ptrTo(keep(on("e@example.com", ""))), "gpt-5.5") {
 		t.Error("accounts of no known plan")
 	}
-	if a.RefusedAlike(on("never-fetched@example.com", "plus"), "gpt-5.5") {
+	if a.RefusedAlike(ptrTo(on("never-fetched@example.com", "plus")), "gpt-5.5") {
 		t.Error("an account whose list was never fetched")
 	}
 	added := b
 	added.AccountAdded = map[string][]string{"b@example.com": {"gpt-5.5"}}
-	if a.RefusedAlike(added, "gpt-5.5") {
+	if a.RefusedAlike(&added, "gpt-5.5") {
 		t.Error("an account the user added the model to")
 	}
 	other := b
 	other.Account = &Account{Agent: "copilot", User: "b@example.com", Plan: "plus", unusable: func(string) bool { return false }}
-	if a.RefusedAlike(other, "gpt-5.5") {
+	if a.RefusedAlike(&other, "gpt-5.5") {
 		t.Error("a Copilot account")
 	}
 }

@@ -97,7 +97,7 @@ var testPreset = Preset
 // 11-20: "Invalid API key" on every endpoint for a China key). Its
 // results say the region (Result.Region), for the editor to move there.
 // Nil when the key is refused there too, or the preset has no such pair.
-func (p Provider) testOtherPlace(ctx context.Context, out []Result) []Result {
+func (p *Provider) testOtherPlace(ctx context.Context, out []Result) []Result {
 	if !keyRefused(out) {
 		return nil
 	}
@@ -307,7 +307,7 @@ func (p Provider) test(ctx context.Context) []Result {
 // editor, as a routing rule's classifier asks it (OpenAIDecider): the
 // Endpoints test of its Decisions row (new_niu_ma on X). Only a Test the
 // user pressed asks it; with no model ticked nothing is sent.
-func (p Provider) testDecisions(ctx context.Context) Result {
+func (p *Provider) testDecisions(ctx context.Context) Result {
 	r := Result{Protocol: "decisions"}
 	for _, id := range p.OpenAIDecisionModels() {
 		if p.OpenAIDecides(id) {
@@ -395,7 +395,7 @@ func retrievalOf(model string) string {
 // (RetrievalModels) whatever its id says: a list's "type": "embedding" on
 // an id with no "embed" in it was asked to chat (JonahFu on X: Test on an
 // embedding model's own right-click).
-func (p Provider) retrievalOf(model string) string {
+func (p *Provider) retrievalOf(model string) string {
 	if kind := retrievalOf(model); kind != "" {
 		return kind
 	}
@@ -501,7 +501,7 @@ func probeStreaming(q Provider, proto Protocol, body string) string {
 // has no endpoint to go to. A Google sign-in's are asked through the
 // gateway's translator (testsTranslated). Vertex AI's generateContent is
 // asked as it is.
-func (p Provider) ModelTest() string {
+func (p *Provider) ModelTest() string {
 	if p.DecideOnly() {
 		if p.AsksDecideModels() {
 			return ""
@@ -530,14 +530,14 @@ func (p Provider) ModelTest() string {
 // name the model in headers of their own. Google's Decisions API, which
 // DecideAsk asks as it takes it, can be too, and Perplexity's and
 // NVIDIA's /v1/decisions.
-func (p Provider) AsksDecideModels() bool {
+func (p *Provider) AsksDecideModels() bool {
 	v := p.DecideVia()
 	return p.Decides() && (v == ViaSystemOne || v == ViaVercel || v == ViaCloudflare || v == ViaGoogle || v == ViaPerplexity || v == ViaNVIDIA)
 }
 
 // mantleBase is base for model at the prefix Mantle serves it under
 // (MantleBase), for a Mantle provider; base for any other.
-func (p Provider) mantleBase(base, model string) string {
+func (p *Provider) mantleBase(base, model string) string {
 	if !p.IsBedrockMantle() {
 		return base
 	}
@@ -659,7 +659,7 @@ func connecting(ctx context.Context) (_ context.Context, stop func()) {
 // endpoint; its chat image models still use chat completions. Copilot's
 // image models are the ones its own list says draw, as the gateway picks
 // them.
-func (p Provider) drawsOnImages(model string) bool {
+func (p *Provider) drawsOnImages(model string) bool {
 	if p.Chat == "" {
 		return false
 	}
@@ -676,7 +676,7 @@ func (p Provider) drawsOnImages(model string) bool {
 // chatGPTDraws is whether model is one of the GPT Image family a ChatGPT
 // account draws with at its Codex backend's images API (the gateway's
 // drawsCodex and drawsFamily): the backend takes any gpt-image-* name.
-func (p Provider) chatGPTDraws(model string) bool {
+func (p *Provider) chatGPTDraws(model string) bool {
 	return p.Account != nil && p.Account.Agent == "codex" && p.Base(Responses) != "" && strings.HasPrefix(model, "gpt-image-")
 }
 
@@ -810,7 +810,7 @@ func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
 }
 
 func (p Provider) testOne(ctx context.Context, model string) Result {
-	if pat, off := ModelDisabled(p, model); off {
+	if pat, off := ModelDisabled(&p, model); off {
 		// the user disabled it (#1867): not even a test reaches it
 		return Result{Model: model, Error: fmt.Sprintf("model %s/%s is disabled in magpie (it matches %q in Settings › Models › Disabled models)", p.ID, model, pat)}
 	}
@@ -1025,7 +1025,7 @@ const (
 
 // keysBarred says whether a key that's on sees model, by its plan and its
 // vendor's list, and every such key's own list of models leaves it out.
-func (p Provider) keysBarred(model string) bool {
+func (p *Provider) keysBarred(model string) bool {
 	sees := false
 	for _, k := range p.KeysOn() {
 		if !p.Serves(k, model) {
@@ -1173,7 +1173,7 @@ func (q Provider) routedTo(model string) Provider {
 // or key's that Test and TestModels set for p, and its row in the request
 // log is named for q (the row says who answered, as the gateway's rows do)
 // (#10484).
-func (p Provider) askedAs(ctx context.Context, q Provider) context.Context {
+func (p *Provider) askedAs(ctx context.Context, q Provider) context.Context {
 	if q.ProxyChoice() != p.ProxyChoice() {
 		ctx = q.Via(ctx)
 	}
@@ -1213,7 +1213,7 @@ func (p Provider) keyFor(proto Protocol) (Provider, bool) {
 
 // zenPublic is whether p is OpenCode Zen asked with the key OpenCode
 // sends signed out (public), which Zen's free models alone answer.
-func (p Provider) zenPublic() bool {
+func (p *Provider) zenPublic() bool {
 	return p.IsOpenCode() && p.Key == OpenCodeAnonymousKey
 }
 
@@ -1351,12 +1351,12 @@ func (p Provider) byProbeCost(ms []catalog.Model) []catalog.Model {
 		}
 		rk := rank{tier: 2}
 		switch {
-		case p.CountFree || p.costsNothing(m) || r.ListsFree(s, m):
+		case p.CountFree || p.costsNothing(m) || r.ListsFree(&s, m):
 			rk = rank{tier: 0}
 		default:
-			if up, ok := userPrice(s, p, m.ID); ok {
+			if up, ok := userPrice(&s, &p, m.ID); ok {
 				rk = rank{1, up.Cost(probeIn, probeOut, 0, 0)}
-			} else if pr, ok, _ := r.Prices(s, m.ID); ok {
+			} else if pr, ok, _ := r.Prices(&s, m.ID); ok {
 				rk = rank{1, pr.Cost(probeIn, probeOut, 0, 0)}
 			}
 		}
@@ -1420,7 +1420,7 @@ func AuthHeaders(p Provider, proto Protocol) map[string]string {
 
 // ownRequests is ctx with the requests sent under it written into the
 // request log as magpie's own, of kind (probelog), for p.
-func (p Provider) ownRequests(ctx context.Context, kind string) context.Context {
+func (p *Provider) ownRequests(ctx context.Context, kind string) context.Context {
 	account := ""
 	if p.Account != nil {
 		account = p.Account.User
@@ -1504,7 +1504,7 @@ func probeAt(ctx context.Context, p Provider, proto Protocol, url string, body [
 // /v1. Only a key's own base is asked so: a sign-in, a plugin, Azure,
 // Bedrock and Vertex AI have paths of their own, and a versioned base
 // (…/api/plan/v3) is the vendor's API as written (fixV1).
-func (p Provider) missingV1(proto Protocol, url string) (base, at string, ok bool) {
+func (p *Provider) missingV1(proto Protocol, url string) (base, at string, ok bool) {
 	end := map[Protocol]string{Chat: "/chat/completions", Responses: "/responses"}[proto]
 	if end == "" {
 		return "", "", false
@@ -1521,7 +1521,7 @@ func (p Provider) missingV1(proto Protocol, url string) (base, at string, ok boo
 // it is one a relay's /v1 may be missing from (missingV1): a URL, not an
 // account's or a cloud's, with no version in its path (catalog.Versioned:
 // a vendor's …/v3 or …/v1beta is its API as written); "" otherwise.
-func (p Provider) v1Missable(proto Protocol) string {
+func (p *Provider) v1Missable(proto Protocol) string {
 	if proto != Chat && proto != Responses || p.Account != nil || p.IsAzure() || p.IsBedrock() || p.IsVertex() {
 		return ""
 	}

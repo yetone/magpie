@@ -19,7 +19,7 @@ func TestRestCarriesTheVendorsWords(t *testing.T) {
 	p := provider.Provider{ID: "custom", Chat: "https://relay.example/v1", Key: "k"}
 	c := candidate{p: p, model: "deepseek-v4.1-flash", rest: p.ID}
 
-	r := s.restAfter(c, 500, nil, []byte(`{"error":{"message":"model deepseek-v4.1-flash is not available for your plan","type":"server_error"}}`))
+	r := s.restAfter(&c, 500, nil, []byte(`{"error":{"message":"model deepseek-v4.1-flash is not available for your plan","type":"server_error"}}`))
 	if r.Why != failOther || r.Status != 500 {
 		t.Fatalf("rests %s at %d, want a plain failure at 500", r.Why, r.Status)
 	}
@@ -37,11 +37,11 @@ func TestRestCarriesTheVendorsWords(t *testing.T) {
 
 	// a body with no words of its own says its status; a long one is cut
 	// short on a rune, the request's details keeping it whole
-	if r := s.restAfter(c, 502, nil, nil); !strings.HasPrefix(r.Error, "Bad Gateway") {
+	if r := s.restAfter(&c, 502, nil, nil); !strings.HasPrefix(r.Error, "Bad Gateway") {
 		t.Errorf("an empty 502 rests saying %q, want its status text", r.Error)
 	}
 	long := strings.Repeat("服务", 400)
-	r = s.restAfter(c, 500, nil, []byte(`{"error":{"message":"`+long+`"}}`))
+	r = s.restAfter(&c, 500, nil, []byte(`{"error":{"message":"`+long+`"}}`))
 	if n := utf8.RuneCountInString(r.Error); n > restErrorRunes+1 || n < restErrorRunes || !utf8.ValidString(r.Error) {
 		t.Errorf("a long error is kept as %d runes (valid %v), want %d", n, utf8.ValidString(r.Error), restErrorRunes)
 	}

@@ -206,7 +206,7 @@ func (s *Server) onClaudePlan(model string) bool {
 	if !ok {
 		p, m, ok = provider.ClaudeUnlisted(model)
 	}
-	return ok && (claudePlan(p) || slices.ContainsFunc(s.candidates(p, m, provider.Anthropic), func(c candidate) bool { return claudePlan(c.p) }) ||
+	return ok && (claudePlan(p) || someOf(s.candidates(p, m, provider.Anthropic), func(c *candidate) bool { return claudePlan(c.p) }) ||
 		slices.ContainsFunc(afterMembers(p, m), plan))
 }
 

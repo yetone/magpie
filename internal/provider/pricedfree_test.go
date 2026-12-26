@@ -59,7 +59,7 @@ func TestPricedFreeIsTheProvidersOwnZero(t *testing.T) {
 		{zhipu, "glm-4.7-flash", true},
 		{relay, "glm-4.7-flash", false},
 	} {
-		if got := c.p.PricedFree(none, c.model); got != c.want {
+		if got := c.p.PricedFree(&none, c.model); got != c.want {
 			t.Errorf("%s's %s: PricedFree %v, want %v", c.p.ID, c.model, got, c.want)
 		}
 		samePricer(t, c.p, none, c.model)
@@ -84,7 +84,7 @@ func TestPricedFreeIsTheProvidersOwnZero(t *testing.T) {
 		{zhipu, "glm-4.7-flash", false},
 		{free, "shared", true},
 	} {
-		if got := c.p.PricedFree(s, c.model); got != c.want {
+		if got := c.p.PricedFree(&s, c.model); got != c.want {
 			t.Errorf("with the user's prices, %s's %s: PricedFree %v, want %v", c.p.ID, c.model, got, c.want)
 		}
 		samePricer(t, c.p, s, c.model)
@@ -95,12 +95,12 @@ func TestPricedFreeIsTheProvidersOwnZero(t *testing.T) {
 // price and the free mark ListPrice and PricedFree do.
 func samePricer(t *testing.T, p Provider, s settings.Settings, model string) {
 	t.Helper()
-	list, listed, free := p.Pricer().Prices(s, model)
+	list, listed, free := p.Pricer().Prices(&s, model)
 	want, wantListed := p.ListPrice(model)
 	if listed != wantListed || !reflect.DeepEqual(list, want) {
 		t.Errorf("%s's %s: Pricer's list price %+v %v, ListPrice's %+v %v", p.ID, model, list, listed, want, wantListed)
 	}
-	if wantFree := p.PricedFree(s, model); free != wantFree {
+	if wantFree := p.PricedFree(&s, model); free != wantFree {
 		t.Errorf("%s's %s: Pricer's free %v, PricedFree's %v", p.ID, model, free, wantFree)
 	}
 }
@@ -127,8 +127,8 @@ func TestPricerAllocatesNothingPerModel(t *testing.T) {
 	defer filememo.Hold()()
 	r := p.Pricer()
 	for _, model := range []string{"foo:free", "foo", "nobody-lists-this"} {
-		r.Prices(none, model) // the catalog's memo filled
-		if n := testing.AllocsPerRun(50, func() { r.Prices(none, model) }); n != 0 {
+		r.Prices(&none, model) // the catalog's memo filled
+		if n := testing.AllocsPerRun(50, func() { r.Prices(&none, model) }); n != 0 {
 			t.Errorf("%s: a Pricer allocated %v times for one model, want 0", model, n)
 		}
 	}

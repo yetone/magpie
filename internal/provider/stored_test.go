@@ -48,7 +48,8 @@ func TestStoredParsedOnceUntilTheFileChanges(t *testing.T) {
 		}
 	}
 
-	p, _ := storedPicks("r3")
+	kept, _ := storedPicks("r3")
+	p := *kept
 	p.Off = true
 	if err := Save(p); err != nil {
 		t.Fatal(err)

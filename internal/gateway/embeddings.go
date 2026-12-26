@@ -223,7 +223,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	// (groupKeeps): those a spent limit of the key's counts
 	if keyHeld && isGroup {
 		keeps := groupKeeps(keyWho, g, ms)
-		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !keeps[c.p.ID+"/"+c.model] })
+		tries = lessThose(tries, func(c *candidate) bool { return !keeps[c.p.ID+"/"+c.model] })
 		if len(tries) == 0 {
 			st, msg := keyGroupRefusal(w, keyWho, asked, ms)
 			call.Status, call.Error = st, msg
@@ -236,7 +236,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	// the accounts or keys the calling key may not use are left out of
 	// the tries too (#905): a group's members through it no less
 	if keyWho, held := accountHolds(r); held {
-		tries = slices.DeleteFunc(tries, func(c candidate) bool { return !accountAllowed(keyWho, c) })
+		tries = lessThose(tries, func(c *candidate) bool { return !accountAllowed(keyWho, c) })
 		if len(tries) == 0 {
 			msg := keyAccountsError(keyWho, asked)
 			call.Status, call.Error = 403, msg
@@ -273,7 +273,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	side.seats(seats)
 	// unless every try is on this machine or the local network, set
 	// to go unmasked (provider.SkipsRedaction)
-	if slices.ContainsFunc(tries, func(c candidate) bool { return !c.unmasked() }) {
+	if someOf(tries, func(c *candidate) bool { return !c.unmasked() }) {
 		var done func()
 		var err error
 		var hits maskHits
@@ -305,7 +305,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	defer asker.let()
 	for i, c := range tries {
 		last := i == len(tries)-1
-		if asker.take(c) != nil && !last {
+		if asker.take(&c) != nil && !last {
 			// another request is asking whether it is back (back_ask.go)
 			skipped = append(skipped, c.label()+": "+backAskedSaid)
 			continue
@@ -417,14 +417,14 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		tried(code, err)
 		call.Millis = time.Since(start).Milliseconds()
 		if err == nil {
-			servedSideKey(c)
-			servedMedia(c)
+			servedSideKey(&c)
+			servedMedia(&c)
 			asker.answered()
 			if audio {
 				provider.Unretire(c.p.ID, c.model)
 			}
 		} else if r.Context().Err() == nil {
-			s.restSuspendedSide(c, code, err.Error())
+			s.restSuspendedSide(&c, code, err.Error())
 			if audio && retiredItself(code, b, own) {
 				retired = true
 				provider.Retire(c.p.ID, c.model)
@@ -577,8 +577,11 @@ func embeddingKeyAllows(p provider.Provider, who access.Identity) func(string) b
 	return func(model string) bool {
 		keys, _, _, _ := p.KeysFor(model, nil)
 		return slices.ContainsFunc(keys, func(k provider.KeyOn) bool {
-			return who.AllowsAccount(p.ID, provider.KeyID(k.Key)) &&
-				strings.TrimRight(p.WithKey(k.KeyAccount).OpenAIBase(), "/") != ""
+			if !who.AllowsAccount(p.ID, provider.KeyID(k.Key)) {
+				return false
+			}
+			on := p.WithKey(k.KeyAccount)
+			return strings.TrimRight(on.OpenAIBase(), "/") != ""
 		})
 	}
 }

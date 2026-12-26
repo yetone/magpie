@@ -32,7 +32,7 @@ var anthropicOwnHosts = map[string]bool{"api.anthropic.com": true}
 // API out of credit (NoCreditHint), an account its vendor suspended or xAI
 // turns away (TurnedAwayHint), or a ClinePass key Cline doesn't take
 // (ClineKeyHint). "" when it knows nothing to add.
-func (p Provider) RefusalHint(status int, body []byte) string {
+func (p *Provider) RefusalHint(status int, body []byte) string {
 	if hint := p.NoCreditHint(status, body); hint != "" {
 		return hint
 	}
@@ -47,7 +47,7 @@ func (p Provider) RefusalHint(status int, body []byte) string {
 // any other reply or provider. A relay passing the same words on speaks of
 // its own upstream's credit, and a Claude subscription's account isn't
 // paid from a Console organization's: neither is told it.
-func (p Provider) NoCreditHint(status int, body []byte) string {
+func (p *Provider) NoCreditHint(status int, body []byte) string {
 	if status != http.StatusBadRequest || p.Account != nil || !anthropicOwnHosts[HostOf(p.Base(Anthropic))] {
 		return ""
 	}

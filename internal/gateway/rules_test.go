@@ -619,7 +619,7 @@ func TestRuleFirstAndOfMember(t *testing.T) {
 		t.Fatal("no candidates of c")
 	}
 	// "a" is not "ab"'s
-	if ofMember(cs[1], provider.Member{Provider: a, Model: "m"}) {
+	if ofMember(&cs[1], provider.Member{Provider: a, Model: "m"}) {
 		t.Fatal("prefix taken for the provider")
 	}
 }

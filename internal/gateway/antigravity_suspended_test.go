@@ -146,7 +146,7 @@ func TestAntigravitySuspendedIsGooglesAlone(t *testing.T) {
 		{agPlugin, 400, antigravitySuspended, failOther},
 		{other, 403, antigravitySuspended, failOther},
 	} {
-		if got := failureOf(c.c, c.status, []byte(c.body)); got != c.want {
+		if got := failureOf(&c.c, c.status, []byte(c.body)); got != c.want {
 			t.Errorf("%s %d %s: %s, want %s", c.c.p.ID, c.status, c.body, got, c.want)
 		}
 	}

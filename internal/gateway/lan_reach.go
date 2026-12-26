@@ -257,7 +257,7 @@ func noteReach(p provider.Provider, ok bool) {
 // magpie judged here taking no connection: what a network it isn't on
 // leaves behind, which says nothing of it. It isn't rested for it nor
 // its failure counted; the verdict passes it over while it holds.
-func lanUnreached(c candidate, status int, body []byte) bool {
+func lanUnreached(c *candidate, status int, body []byte) bool {
 	if status != 502 || proxyDown.Match(body) || !connFailed.Match(body) || reachAddr(c.p) == "" {
 		return false
 	}

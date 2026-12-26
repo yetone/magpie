@@ -138,7 +138,7 @@ func (p *Provider) aiStudioNative() {
 
 // AIStudioPair is a provider at both of AI Studio's APIs: its models are
 // the OpenAI-compatible list's, which is the Gemini API's list again.
-func (p Provider) AIStudioPair() bool {
+func (p *Provider) AIStudioPair() bool {
 	return strings.EqualFold(p.Chat, AIStudioChat) && strings.EqualFold(p.Gemini, AIStudioGemini)
 }
 
@@ -153,7 +153,7 @@ func (p Provider) AIStudioPair() bool {
 // Gemini. A provider whose Chat serves the model keeps it there, as
 // before (TestOmpGeminiModelsAskedOnGeminisAPI's hybrid), and so does a
 // model the user set to an API of its own (APIs names that one alone).
-func (p Provider) AgentGemini(model string) bool {
+func (p *Provider) AgentGemini(model string) bool {
 	if p.Gemini == "" || p.Account != nil || p.IsVertex() || p.IsRemoteMagpie() || p.NamedOnlyOn(Gemini) || !geminiNamed(model) {
 		return false
 	}

@@ -229,7 +229,7 @@ func dearMembers(now time.Time) map[string]dear {
 				free = m.Provider.FreeModels()
 				frees[fk] = free
 			}
-			pr, ok := m.Provider.PriceAtFree(set, m.Model, now, free)
+			pr, ok := m.Provider.PriceAtFree(&set, m.Model, now, free)
 			if !ok || pr.Input == 0 && pr.Output == 0 {
 				continue // free, or no price: nothing to weigh
 			}

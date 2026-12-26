@@ -30,7 +30,7 @@ import (
 // for one that goes on past its windows on credits (full), and for a
 // limit that isn't of its windows: a free model's beside paid ones, a
 // free pool every key shares.
-func (c candidate) spentTill(sharedPool bool, now time.Time) time.Time {
+func (c *candidate) spentTill(sharedPool bool, now time.Time) time.Time {
 	if c.p.FreeBesidePaid(c.model) || c.isOpenRouterFree() && sharedPool {
 		return time.Time{}
 	}
@@ -43,7 +43,7 @@ func (c candidate) spentTill(sharedPool bool, now time.Time) time.Time {
 // spentPooled says the windows spentTill found at 100% count some models
 // only: the model is out, not the key or account. A window at 98% of the
 // whole account doesn't make it so.
-func (c candidate) spentPooled(now time.Time) bool {
+func (c *candidate) spentPooled(now time.Time) bool {
 	a, _ := c.allowance()
 	return a.Full(c.windowsModel(), 100, now).IsZero() || a.Pooled(c.windowsModel(), 100, now)
 }
@@ -55,7 +55,7 @@ func passingRate(header http.Header, body []byte, now time.Time) bool {
 
 // sinkRated sends c, rate limited with quota left, to the back, where the
 // order sinks: the setting is its own (Sink), whatever c rests for.
-func (c candidate) sinkRated(header http.Header, body []byte, sharedPool bool, now time.Time) {
+func (c *candidate) sinkRated(header http.Header, body []byte, sharedPool bool, now time.Time) {
 	if !c.full(now).IsZero() || c.isOpenRouterFree() && sharedPool {
 		return
 	}
@@ -81,7 +81,7 @@ var rateReread = struct {
 // rest for: a window that has filled since the last reading rests it at
 // the next one. Once a minute at most, as often as one rested a minute at
 // a time has them read: every request may be refused here.
-func (c candidate) rereadRated(now time.Time) {
+func (c *candidate) rereadRated(now time.Time) {
 	rateReread.Lock()
 	at, ok := rateReread.m[c.rest]
 	due := !ok || now.Sub(at) >= fallbackCooldown || now.Before(at)

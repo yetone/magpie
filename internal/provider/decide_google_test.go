@@ -238,10 +238,10 @@ func TestGoogleKeyDecides(t *testing.T) {
 	sameJSON(t, "smallest question", up.body, `{"model":"gemini-decision-1","input":"{\"text\":\"ping\"}","questions":{"ok":{"type":"noul","instructions":"Is this a test?"}}}`)
 
 	// a signed-in account and Vertex say their own
-	if d := (Provider{Chat: AIStudioChat, Account: &Account{}}).googleDecisions(); d != "" {
+	if d := (&Provider{Chat: AIStudioChat, Account: &Account{}}).googleDecisions(); d != "" {
 		t.Fatalf("an account: %q", d)
 	}
-	if d := (Provider{Preset: VertexPreset, Gemini: AIStudioGemini}).googleDecisions(); d != "" {
+	if d := (&Provider{Preset: VertexPreset, Gemini: AIStudioGemini}).googleDecisions(); d != "" {
 		t.Fatalf("vertex: %q", d)
 	}
 }

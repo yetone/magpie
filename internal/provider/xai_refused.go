@@ -39,7 +39,7 @@ var xaiDenied = lazyre.New(`(?i)access to the chat endpoint is denied`)
 // Grok subscription the community's plugin signs in, or a key on
 // api.x.ai. A relay's Grok, and another computer's magpie, answer for
 // accounts behind them.
-func (p Provider) XAI() bool {
+func (p *Provider) XAI() bool {
 	if p.IsRemoteMagpie() {
 		return false
 	}
@@ -52,13 +52,13 @@ func (p Provider) XAI() bool {
 
 // XAIDenied says xAI refused p at its chat endpoint, whatever was asked
 // (xaiDenied).
-func (p Provider) XAIDenied(status int, body []byte) bool {
+func (p *Provider) XAIDenied(status int, body []byte) bool {
 	return status >= 400 && xaiDenied.Match(catalog.Words(body)) && p.XAI()
 }
 
 // xaiHint is the hint for xAI's turning p's account away from its chat
 // endpoint, "" for any other reply, and for one that says it already.
-func (p Provider) xaiHint(status int, body []byte) string {
+func (p *Provider) xaiHint(status int, body []byte) string {
 	if !p.XAIDenied(status, body) || bytes.Contains(body, []byte(XAIDeniedHint)) {
 		return ""
 	}

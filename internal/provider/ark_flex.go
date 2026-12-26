@@ -21,7 +21,7 @@ const ArkFlexTier = "flex"
 // /api/plan don't serve it, so a key on either is never asked for it. A
 // Volcengine provider at another host (a mirror, a test's fake vendor) is
 // judged by its path alone.
-func (p Provider) ArkFlexAt(to Protocol) bool {
+func (p *Provider) ArkFlexAt(to Protocol) bool {
 	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() {
 		return false
 	}
@@ -52,7 +52,7 @@ func arkHost(host string) bool {
 // TakesFlex says whether Flex has any effect on p: one of its keys, on
 // the plan it is for, is asked at Ark's pay as you go. The editor offers
 // Flex only then.
-func (p Provider) TakesFlex() bool {
+func (p *Provider) TakesFlex() bool {
 	plans := []string{p.KeyPlan}
 	for _, k := range p.Keys {
 		plans = append(plans, k.Plan)

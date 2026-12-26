@@ -305,10 +305,10 @@ func TestLanesCountWithNoLimit(t *testing.T) {
 // negative one saved is 0.
 func TestProviderConcurrency(t *testing.T) {
 	n := 3
-	if c := (provider.Provider{MaxConcurrency: &n}).Concurrency(); c != 3 {
+	if c := (&provider.Provider{MaxConcurrency: &n}).Concurrency(); c != 3 {
 		t.Fatalf("Concurrency = %d, want 3", c)
 	}
-	if c := (provider.Provider{}).Concurrency(); c != 0 {
+	if c := (&provider.Provider{}).Concurrency(); c != 0 {
 		t.Fatalf("Concurrency unset = %d, want 0", c)
 	}
 	fresh(t)

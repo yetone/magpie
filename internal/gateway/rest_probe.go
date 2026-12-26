@@ -73,7 +73,7 @@ var restProbes = struct {
 // the network, and long enough for the first ask to come before it ends.
 // A Retry-After the vendor sent with it is its word on when to ask again,
 // which a list asked sooner would go around.
-func probeable(c candidate, r Rest, header http.Header, now time.Time) bool {
+func probeable(c *candidate, r Rest, header http.Header, now time.Time) bool {
 	if c.p.Account != nil || r.Model != "" || r.Key != c.restKey() || !c.p.ListAsks() {
 		return false
 	}

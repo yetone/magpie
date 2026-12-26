@@ -17,7 +17,7 @@ import (
 
 // compactOf is the user's threshold for a provider's model: its own, else
 // its provider's "*"; 0 when neither is set.
-func compactOf(s settings.Settings, providerID, model string) int {
+func compactOf(s *settings.Settings, providerID, model string) int {
 	if n := s.ModelCompacts[providerID+"/"+model]; n > 0 {
 		return n
 	}
@@ -29,12 +29,12 @@ func compactOf(s settings.Settings, providerID, model string) int {
 // provider; for a group, the smallest its models have, so none of them
 // outgrows its own. 0 when none is set: settings.Compact then answers.
 func CompactSet(id string) int {
-	return compactSet(settings.Load(), id, GroupFinder())
+	return compactSet(settings.Ref(), id, GroupFinder())
 }
 
 // CompactSetIn is CompactSet with the settings and group finder its caller
 // has already read (CompactFor's).
-func CompactSetIn(s settings.Settings, id string, find func(string) (Group, []Member, bool)) int {
+func CompactSetIn(s *settings.Settings, id string, find func(string) (Group, []Member, bool)) int {
 	return compactSet(s, id, find)
 }
 
@@ -49,7 +49,7 @@ func CompactSetIn(s settings.Settings, id string, find func(string) (Group, []Me
 // settings and the group finder from its caller: an agent's list is built
 // for hundreds of models at magpie's start, and reading both again for
 // each is what EffectivePriceIn saves the same loop.
-func CompactFor(s settings.Settings, e Entry, find func(string) (Group, []Member, bool)) int {
+func CompactFor(s *settings.Settings, e Entry, find func(string) (Group, []Member, bool)) int {
 	if n := compactSet(s, e.ID, find); n > 0 {
 		return n
 	}
@@ -128,7 +128,7 @@ func catalogID(id string) string {
 	return CanonicalRef(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(id), "magpie/"), "[1m]"))
 }
 
-func compactSet(s settings.Settings, id string, find func(string) (Group, []Member, bool)) int {
+func compactSet(s *settings.Settings, id string, find func(string) (Group, []Member, bool)) int {
 	id = catalogID(id)
 	if strings.HasPrefix(id, GroupPrefix) {
 		g, ms, _ := find(id)
@@ -173,7 +173,7 @@ func entryModel(m Member) string {
 // model id, "*" for all of them: what its editor's Compact at shows.
 func CompactsOf(providerID string) map[string]int {
 	out := map[string]int{}
-	for k, n := range settings.Shared().ModelCompacts {
+	for k, n := range settings.Ref().ModelCompacts {
 		if model, ok := strings.CutPrefix(k, providerID+"/"); ok && model != "" && n > 0 {
 			out[model] = n
 		}

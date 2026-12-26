@@ -34,15 +34,15 @@ func TestRenamedAccountShownByTheGateway(t *testing.T) {
 	namedAccountHome(t)
 	acct := provider.Provider{ID: "codex", Name: "Codex", Account: &provider.Account{Agent: "codex", User: "Dee@example.com"},
 		AccountNames: map[string]string{"dee@example.com": "work"}}
-	if got := (candidate{p: acct, rest: "codex@dee@example.com"}).label(); got != "codex (work)" {
+	if got := (&candidate{p: acct, rest: "codex@dee@example.com"}).label(); got != "codex (work)" {
 		t.Fatalf("account label %q", got)
 	}
 	named := provider.Provider{ID: "relay", Key: "sk-team-1234567890", KeyName: "team"}
-	if got := (candidate{p: named, rest: "relay#0123456789"}).label(); got != "relay (team)" {
+	if got := (&candidate{p: named, rest: "relay#0123456789"}).label(); got != "relay (team)" {
 		t.Fatalf("named key label %q", got)
 	}
 	bare := provider.Provider{ID: "relay", Key: "sk-team-1234567890"}
-	if got := (candidate{p: bare, rest: "relay#0123456789"}).label(); got != "relay ("+provider.Mask(bare.Key)+")" {
+	if got := (&candidate{p: bare, rest: "relay#0123456789"}).label(); got != "relay ("+provider.Mask(bare.Key)+")" {
 		t.Fatalf("unnamed key label %q", got)
 	}
 	why, _ := heldReasons([]Weighed{

@@ -195,7 +195,7 @@ func claudeWarmAtOf() map[string]string {
 // its 5-hour window at, "off" for none; false when it follows settings'
 // ClaudeWarmAts.
 func ClaudeWarmAtOf(user string) (string, bool) {
-	at, ok := settings.Shared().ClaudeWarmAtOf[strings.ToLower(strings.TrimSpace(user))]
+	at, ok := settings.Ref().ClaudeWarmAtOf[strings.ToLower(strings.TrimSpace(user))]
 	return at, ok
 }
 

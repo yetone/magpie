@@ -59,13 +59,13 @@ func noReply(status int, body []byte) bool {
 
 // unreached says c, a subscription account, failed with no reply from its
 // vendor's host (noReply): the way there failed, not the account.
-func unreached(c candidate, status int, body []byte) bool {
+func unreached(c *candidate, status int, body []byte) bool {
 	return c.p.Account != nil && noReply(status, body)
 }
 
 // wayOf is the way c's request goes: its provider (one host for all its
 // accounts) and the proxy it goes through.
-func wayOf(c candidate) string {
+func wayOf(c *candidate) string {
 	return c.p.ID + "\x00" + c.p.ProxyChoiceFor(c.model)
 }
 
@@ -73,7 +73,7 @@ func wayOf(c candidate) string {
 func offRoute(left []candidate, route string) []candidate {
 	var out []candidate
 	for _, x := range left {
-		if x.p.Account != nil && wayOf(x) == route {
+		if x.p.Account != nil && wayOf(&x) == route {
 			continue
 		}
 		out = append(out, x)
@@ -88,7 +88,7 @@ func offRouteWeighed(left []candidate, w []Weighed, route string) ([]candidate, 
 	var out []candidate
 	var outW []Weighed
 	for k, x := range left {
-		if x.p.Account != nil && wayOf(x) == route {
+		if x.p.Account != nil && wayOf(&x) == route {
 			continue
 		}
 		out = append(out, x)
@@ -104,5 +104,5 @@ func offRouteWeighed(left []candidate, w []Weighed, route string) ([]candidate, 
 
 // offRouteBusy is busy without the accounts that go route's way.
 func offRouteBusy(busy []busyTry, route string) []busyTry {
-	return slices.DeleteFunc(busy, func(b busyTry) bool { return b.c.p.Account != nil && wayOf(b.c) == route })
+	return slices.DeleteFunc(busy, func(b busyTry) bool { return b.c.p.Account != nil && wayOf(&b.c) == route })
 }

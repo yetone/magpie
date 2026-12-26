@@ -44,13 +44,13 @@ func ModelProxy(pid, model string) string {
 	if pid == "" || model == "" {
 		return ""
 	}
-	return strings.TrimSpace(settings.Shared().ModelProxies[pid+"/"+model])
+	return strings.TrimSpace(settings.Ref().ModelProxies[pid+"/"+model])
 }
 
 // ProxyChoiceFor is the proxy p's requests for model go through, as
 // netproxy.With takes it: the model's own (ModelProxy), else p's
 // (ProxyChoice).
-func (p Provider) ProxyChoiceFor(model string) string {
+func (p *Provider) ProxyChoiceFor(model string) string {
 	switch v := ModelProxy(p.ID, model); v {
 	case "":
 		return p.ProxyChoice()
@@ -118,7 +118,7 @@ func setModelProxy(ref, v string) (bool, error) {
 // modelProxyUses are the models of provider pid that chose ref, by id.
 func modelProxyUses(pid, ref string) []string {
 	var out []string
-	for k, v := range settings.Shared().ModelProxies {
+	for k, v := range settings.Ref().ModelProxies {
 		if id, model, ok := strings.Cut(k, "/"); ok && id == pid && strings.TrimSpace(v) == ref {
 			out = append(out, model)
 		}

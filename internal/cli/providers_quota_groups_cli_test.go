@@ -42,7 +42,7 @@ func TestProviderSetQuotaGroups(t *testing.T) {
 		t.Fatalf("saved group: %+v", g)
 	}
 
-	out, err := printed(t, func() error { return showProviderAsking(mustFind(t, "a"), false) })
+	out, err := printed(t, func() error { return showProviderAsking(*mustFind(t, "a"), false) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestProviderSetQuotaGroupKeepsTheOthers(t *testing.T) {
 		{Name: "Spend", Used: "$data.used", Limit: "$data.limit", URL: "http://127.0.0.1:1/spend", Method: "POST", Reset: "data.reset@", Period: "month", Models: []string{"m"}, Alert: 70},
 		{Name: "Opus only", Used: "40%", Models: []string{"claude-opus-5-5"}, StatsOnly: true, Alert: 90},
 	}
-	if err := provider.Save(p); err != nil {
+	if err := provider.Save(*p); err != nil {
 		t.Fatal(err)
 	}
 	before := mustFind(t, "a").QuotaGroups

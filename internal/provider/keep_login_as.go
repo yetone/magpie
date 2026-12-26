@@ -21,7 +21,7 @@ func keptAs(agent string) string {
 	if !slices.Contains(switchedAgents, agent) || claudeApart(agent) {
 		return ""
 	}
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID != agent {
 			continue
 		}
@@ -48,7 +48,7 @@ func keptAs(agent string) string {
 // and its credits). On a model of magpie's it does, kept or not, or the
 // app greys Send for it till the reset. false while it can't be told.
 func CodexSignInKept() bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID != "codex" {
 			continue
 		}
@@ -70,7 +70,7 @@ func CodexSignInKept() bool {
 // the agent's accounts' place in the order the gateway tries them, the one
 // signed in to at its own place among them; nil otherwise, when the one
 // signed in to is the first.
-func (p Provider) LoginRanks() map[string]int {
+func (p *Provider) LoginRanks() map[string]int {
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || !slices.Contains(switchedAgents, p.Account.Agent) ||
 		!p.keepsLogin() || p.KeepLoginAs == "" {
 		return nil
@@ -157,7 +157,7 @@ func SetKeepLoginAs(id, user string) error {
 // request fail over through the gateway (#1907: both ticked, Codex stayed
 // on an account at 0% left). The choice is kept, and holds again once
 // switch-only is unticked.
-func (p Provider) keepsLogin() bool {
+func (p *Provider) keepsLogin() bool {
 	return p.KeepLogin && !p.SwitchOnly && !(p.ID == "claude" && p.Isolated)
 }
 

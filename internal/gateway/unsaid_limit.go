@@ -65,7 +65,7 @@ const ownNouns = `(?:api[ _-]?key|key|account|organi[sz]ation|workspace|team|pro
 
 // unsaidLimit is what c's refusal for want of rate, quota or credit (why)
 // rests, where magpie knows nothing of how its provider counts its limits.
-func unsaidLimit(c candidate, why string, status int, header http.Header, body []byte, now time.Time) restScope {
+func unsaidLimit(c *candidate, why string, status int, header http.Header, body []byte, now time.Time) restScope {
 	if why != failRate && why != failQuota && why != failCredit || c.model == "" || !c.p.LimitsUntold() {
 		return scopeKey
 	}
@@ -89,7 +89,7 @@ func unsaidLimit(c candidate, why string, status int, header http.Header, body [
 // limit already, asked all the same as the last one left or as its rest
 // has it asked again, or another of its models was refused as c's is now
 // and still rests for it (Rest.unsaid).
-func limitOnKey(c candidate, now time.Time) bool {
+func limitOnKey(c *candidate, now time.Time) bool {
 	key := c.restKey()
 	restingUntil.Lock()
 	defer restingUntil.Unlock()

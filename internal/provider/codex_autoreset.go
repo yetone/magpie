@@ -229,7 +229,7 @@ func SetCodexResetWait(hours int) error {
 // X) and the reset is still there after it. One that runs out by the
 // renewal is lost unused anyway, so it is spent.
 func waitsForWeek(week, until *time.Time, now time.Time) bool {
-	wait := settings.Shared().ResetWait()
+	wait := settings.Ref().ResetWait()
 	if wait <= 0 || week == nil || week.Round(0).Sub(now.Round(0)) > wait {
 		return false
 	}

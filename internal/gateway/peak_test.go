@@ -47,7 +47,8 @@ func TestPlanPeakGoesBehindTheSameModelOnAnotherPlan(t *testing.T) {
 	if b := gop.Provider.BillingKind(); b != provider.BillingPlan {
 		t.Fatalf("OpenCode Go reads as %q, not a plan", b)
 	}
-	if b := glm("z").Provider.BillingKind(); b != provider.BillingPlan {
+	if m := glm("z"); m.Provider.BillingKind() != provider.BillingPlan {
+		b := m.Provider.BillingKind()
 		t.Fatalf("the GLM Coding Plan reads as %q, not a plan", b)
 	}
 	ids := func(cs []candidate) string {
@@ -242,7 +243,7 @@ func TestPlanPeakKeepsACachedConversation(t *testing.T) {
 	// peak hours while inPeak is
 	inPeak := false
 	oldPeak := planPeakOf
-	planPeakOf = func(p provider.Provider, model string, at time.Time) time.Time {
+	planPeakOf = func(p *provider.Provider, model string, at time.Time) time.Time {
 		if inPeak && p.ID == "glm" {
 			return at.Add(time.Hour)
 		}

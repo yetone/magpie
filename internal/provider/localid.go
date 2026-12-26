@@ -157,15 +157,15 @@ func (l localIDs) ids(set map[string]bool) map[string]bool {
 // own: every provider with a chat list of its own, a key's, an account's
 // or a plugin's. A provider that only decides (DecideOnly) lists Jev's
 // models and nothing else.
-func (p Provider) takesModelIDs() bool { return !p.DecideOnly() }
+func (p *Provider) takesModelIDs() bool { return !p.DecideOnly() }
 
 // TakesModelIDs is whether p's models can be listed by ids the user gives
 // them (SetModelID).
-func (p Provider) TakesModelIDs() bool { return p.takesModelIDs() }
+func (p *Provider) TakesModelIDs() bool { return p.takesModelIDs() }
 
 // ids are the ids the user gave p's models, none for a provider that
 // takes none.
-func (p Provider) ids() localIDs {
+func (p *Provider) ids() localIDs {
 	if !p.takesModelIDs() {
 		return localIDs{}
 	}
@@ -177,7 +177,7 @@ func (p Provider) ids() localIDs {
 // lists it by another (SetModelID). One the user gave no id is told from
 // the settings' map as it is: the Providers page asks this of every model
 // it lists, and few have one.
-func (p Provider) OwnModelID(model string) string {
+func (p *Provider) OwnModelID(model string) string {
 	if all := sharedModelIDs(); len(all) == 0 {
 		return model
 	} else if _, given := all[p.ID+"/"+model]; !given {
@@ -192,7 +192,7 @@ func OwnModelIDs(pid string) func(string) string { return modelIDsOf(pid).ownOf 
 
 // ListedModelID is the id p lists its model of its own id own by: the one
 // the user gave it, else own.
-func (p Provider) ListedModelID(own string) string {
+func (p *Provider) ListedModelID(own string) string {
 	if local, ok := p.ids().local[own]; ok {
 		return local
 	}
@@ -207,7 +207,7 @@ func (p Provider) ListedModelID(own string) string {
 // the user said of the model, disabled or unticked, they said of the id
 // they see. It is model itself for an id p lists, and one it knows nothing
 // of. The case is ignored where a vendor may ignore it too.
-func (p Provider) listedFor(model string) string {
+func (p *Provider) listedFor(model string) string {
 	if l := p.givenID(p.nowListedAs(model)); l != model {
 		return l
 	}
@@ -225,7 +225,7 @@ func (p Provider) listedFor(model string) string {
 
 // givenID is the id the user gave p's model id (SetModelID), the vendor's
 // own id in whatever case it is written, or id itself.
-func (p Provider) givenID(id string) string {
+func (p *Provider) givenID(id string) string {
 	ids := p.ids()
 	if _, ok := ids.own[id]; ok {
 		return id // an id the user gave: that model's, whoever's it was
@@ -244,7 +244,7 @@ func (p Provider) givenID(id string) string {
 
 // ModelIDs are the ids the user lists p's models by, from each one to the
 // provider's own id of it.
-func (p Provider) ModelIDs() map[string]string {
+func (p *Provider) ModelIDs() map[string]string {
 	out := map[string]string{}
 	for local, own := range p.ids().own {
 		out[local] = own
@@ -255,7 +255,7 @@ func (p Provider) ModelIDs() map[string]string {
 // rawIDs are the ids of the models the provider itself lists for chat,
 // before any is listed by another id, and those the user picked that its
 // list doesn't have (typed in, or not fetched yet).
-func (p Provider) rawIDs() map[string]bool {
+func (p *Provider) rawIDs() map[string]bool {
 	out := map[string]bool{}
 	for _, m := range p.available() {
 		out[m.ID] = true

@@ -28,46 +28,53 @@ import (
 
 // SignedOut reads which accounts are signed out now: the reader goes by
 // logins.json as read at its first call, for one request's candidates.
-func SignedOut() func(Provider) bool {
-	var ls []savedLogin
-	read := false
-	logins := func() []savedLogin {
-		if !read {
-			ls, read = sharedLogins(), true
-		}
-		return ls
+func SignedOut() *SignInsGone { return &SignInsGone{} }
+
+// SignInsGone is what SignedOut reads by. A type and not a func: asked
+// through a func, the provider asked about would be made on the heap.
+type SignInsGone struct {
+	ls   []savedLogin
+	read bool
+}
+
+func (s *SignInsGone) logins() []savedLogin {
+	if !s.read {
+		s.ls, s.read = sharedLogins(), true
 	}
-	return func(p Provider) bool {
-		a := p.Account
-		switch {
-		case a == nil || a.Agent == "claude":
+	return s.ls
+}
+
+// Out says p's account is signed out.
+func (s *SignInsGone) Out(p *Provider) bool {
+	a := p.Account
+	switch {
+	case a == nil || a.Agent == "claude":
+		return false
+	case p.IsPlugin():
+		agent, key := "plugin:"+a.plugin.ID, a.pluginKey
+		if key == "" {
 			return false
-		case p.IsPlugin():
-			agent, key := "plugin:"+a.plugin.ID, a.pluginKey
-			if key == "" {
-				return false
-			}
-			for _, l := range logins() {
-				if l.Agent == agent && l.Home == key {
-					return l.Lapsed != "" && l.Hidden == ""
-				}
-			}
-			return false
-		case a.Agent == "copilot":
-			return copilotOutNow(a.User)
-		case SignInMarked(a):
-			return true
 		}
-		for _, l := range logins() {
-			// the agent's own sign-in's row is told by the agent's own
-			// files, never by a mark kept here (Logins)
-			if l.Agent == a.Agent && strings.EqualFold(l.User, a.User) && !l.own() {
-				// a mark its row shows as Sign in again (needsSignIn)
-				return signInGone.MatchString(l.Lapsed)
+		for _, l := range s.logins() {
+			if l.Agent == agent && l.Home == key {
+				return l.Lapsed != "" && l.Hidden == ""
 			}
 		}
 		return false
+	case a.Agent == "copilot":
+		return copilotOutNow(a.User)
+	case SignInMarked(a):
+		return true
 	}
+	for _, l := range s.logins() {
+		// the agent's own sign-in's row is told by the agent's own
+		// files, never by a mark kept here (Logins)
+		if l.Agent == a.Agent && strings.EqualFold(l.User, a.User) && !l.own() {
+			// a mark its row shows as Sign in again (needsSignIn)
+			return signInGone.MatchString(l.Lapsed)
+		}
+	}
+	return false
 }
 
 // copilotOut is the Copilot accounts GitHub refused with the token each

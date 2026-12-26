@@ -46,17 +46,17 @@ func TestVercelTokenPassWindowRestsTillItRenews(t *testing.T) {
 		"RFC 3339": `{"error":{"message":"Your Vercel Token Pass 5-hour limit is used up. Resets at ` + back.Format(time.RFC3339) + `.","type":"rate_limit_exceeded"}}`,
 	} {
 		wakeAll(c)
-		if f := failureOf(c, http.StatusTooManyRequests, []byte(body)); f != failQuota {
+		if f := failureOf(&c, http.StatusTooManyRequests, []byte(body)); f != failQuota {
 			t.Errorf("%s: reads as %s, want quota", name, f)
 		}
-		r := s.restAfter(c, http.StatusTooManyRequests, retry, []byte(body))
+		r := s.restAfter(&c, http.StatusTooManyRequests, retry, []byte(body))
 		if r.Why != failQuota || r.Rate || r.Model != "" || !restNear(time.Until(r.Until), 3*time.Hour, 2*time.Minute) {
 			t.Errorf("%s: rests %v (%s by %s, rate %v, model %q), want 3h as quota used up, the key whole", name, time.Until(r.Until).Round(time.Minute), r.Why, r.By, r.Rate, r.Model)
 		}
 	}
 	// a Retry-After past the window is held to it
 	wakeAll(c)
-	r := s.restAfter(c, http.StatusTooManyRequests, http.Header{"Retry-After": {"86400"}}, []byte(vercelWindowRefusal))
+	r := s.restAfter(&c, http.StatusTooManyRequests, http.Header{"Retry-After": {"86400"}}, []byte(vercelWindowRefusal))
 	if !restNear(time.Until(r.Until), vercelWindow, time.Minute) {
 		t.Errorf("a day's Retry-After rests %v, want %v", time.Until(r.Until).Round(time.Minute), vercelWindow)
 	}
@@ -71,16 +71,16 @@ func TestVercelTokenPassMonthClimbs(t *testing.T) {
 	s := New()
 	c := vercelKey()
 	body := []byte(vercelSpentRefusal)
-	if f := failureOf(c, http.StatusForbidden, body); f != failQuota {
+	if f := failureOf(&c, http.StatusForbidden, body); f != failQuota {
 		t.Fatalf("reads as %s, want quota", f)
 	}
-	if plainForbidden(c, http.StatusForbidden, body) || modelRefused(http.StatusForbidden, body) {
+	if plainForbidden(&c, http.StatusForbidden, body) || modelRefused(http.StatusForbidden, body) {
 		t.Fatal("read as a plain 403, or the model's")
 	}
 	now := time.Now()
 	var got []time.Duration
 	for i := range len(copilotQuotaLadder) + 1 {
-		r := s.restAfter(c, http.StatusForbidden, http.Header{}, body)
+		r := s.restAfter(&c, http.StatusForbidden, http.Header{}, body)
 		if r.Why != failQuota || r.By != "quota" || r.Model != "" {
 			t.Fatalf("refusal %d rests %+v", i, r)
 		}
@@ -104,10 +104,10 @@ func TestVercelTokenPassModelRestsAlone(t *testing.T) {
 	s := New()
 	c := vercelKey()
 	body := []byte(vercelModelRefusal)
-	if !modelRefused(http.StatusForbidden, body) || plainForbidden(c, http.StatusForbidden, body) {
+	if !modelRefused(http.StatusForbidden, body) || plainForbidden(&c, http.StatusForbidden, body) {
 		t.Fatal("not read as the model's")
 	}
-	r := s.restAfter(c, http.StatusForbidden, http.Header{}, body)
+	r := s.restAfter(&c, http.StatusForbidden, http.Header{}, body)
 	if r.Model != c.model || r.Key != c.restID() {
 		t.Fatalf("rests %+v, want the model alone", r)
 	}
@@ -123,22 +123,22 @@ func TestVercelTokenPassWordsElsewhere(t *testing.T) {
 	s := New()
 	other := candidate{p: provider.Provider{ID: "relay", Key: "k", Chat: "https://relay.example.com/v1"}, model: "m", rest: "relay"}
 	retry := http.Header{"Retry-After": {"10800"}}
-	if f := failureOf(other, http.StatusForbidden, []byte(vercelSpentRefusal)); f != failCredit {
+	if f := failureOf(&other, http.StatusForbidden, []byte(vercelSpentRefusal)); f != failCredit {
 		t.Errorf("another vendor's 403 reads as %s, want credit as before", f)
 	}
-	if r := s.restAfter(other, http.StatusForbidden, http.Header{}, []byte(vercelSpentRefusal)); r.Why != failCredit || r.By != "credit" || !restNear(time.Until(r.Until), creditRest, time.Minute) {
+	if r := s.restAfter(&other, http.StatusForbidden, http.Header{}, []byte(vercelSpentRefusal)); r.Why != failCredit || r.By != "credit" || !restNear(time.Until(r.Until), creditRest, time.Minute) {
 		t.Errorf("another vendor's 403 rests %v (%s by %s), want credit's %v", time.Until(r.Until).Round(time.Minute), r.Why, r.By, creditRest)
 	}
 	wakeAll(other)
-	if f := failureOf(other, http.StatusTooManyRequests, []byte(vercelWindowRefusal)); f != failRate {
+	if f := failureOf(&other, http.StatusTooManyRequests, []byte(vercelWindowRefusal)); f != failRate {
 		t.Errorf("another vendor's 429 reads as %s, want rate as before", f)
 	}
-	if r := s.restAfter(other, http.StatusTooManyRequests, retry, []byte(vercelWindowRefusal)); !restNear(time.Until(r.Until), longestWait, time.Minute) {
+	if r := s.restAfter(&other, http.StatusTooManyRequests, retry, []byte(vercelWindowRefusal)); !restNear(time.Until(r.Until), longestWait, time.Minute) {
 		t.Errorf("another vendor's 429 rests %v (%s by %s), want its Retry-After held to %v", time.Until(r.Until).Round(time.Minute), r.Why, r.By, longestWait)
 	}
 	// a Vercel key without a pass: a plain 403, as before
 	c := vercelKey()
-	if !plainForbidden(c, http.StatusForbidden, []byte(vercelNoPassRefusal)) {
+	if !plainForbidden(&c, http.StatusForbidden, []byte(vercelNoPassRefusal)) {
 		t.Error("no pass: not a plain 403")
 	}
 	// a Vercel account (not a key) is no Token Pass key

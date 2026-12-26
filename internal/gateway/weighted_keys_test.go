@@ -85,7 +85,7 @@ func TestWeightedKeys(t *testing.T) {
 		if i%8 == 0 { // every round, one request stays with b
 			for _, x := range cs {
 				if x.rest == b {
-					weightedKept(k, x)
+					weightedKept(&k, &x)
 					k = x
 				}
 			}

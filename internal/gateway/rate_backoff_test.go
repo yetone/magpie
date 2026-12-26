@@ -34,7 +34,7 @@ func TestRateLimitBacksOffWhenItComesBack(t *testing.T) {
 	}
 
 	for i, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute} {
-		r := s.restAfter(c, 429, http.Header{}, body)
+		r := s.restAfter(&c, 429, http.Header{}, body)
 		if r.Why != failRate || !near(time.Until(r.Until), want) || r.Failures != i+1 {
 			t.Fatalf("429 #%d: rests %v by %s, %d failures; want %v", i+1, time.Until(r.Until), r.By, r.Failures, want)
 		}
@@ -52,41 +52,41 @@ func TestRateLimitBacksOffWhenItComesBack(t *testing.T) {
 
 	// tried anyway while resting (the last one left, again and again in one
 	// request): it doesn't stretch the rest further
-	servedCandidate(c, 1)
-	s.restAfter(c, 429, http.Header{}, body)
+	servedCandidate(&c, 1)
+	s.restAfter(&c, 429, http.Header{}, body)
 	expire()
-	s.restAfter(c, 429, http.Header{}, body) // 2m
-	r := s.restAfter(c, 429, http.Header{}, body)
+	s.restAfter(&c, 429, http.Header{}, body) // 2m
+	r := s.restAfter(&c, 429, http.Header{}, body)
 	if !near(time.Until(r.Until), 2*time.Minute) || r.Failures != 2 {
 		t.Fatalf("failed again while resting: %v, %d failures", time.Until(r.Until), r.Failures)
 	}
 
 	// an answer starts it over
-	servedCandidate(c, 1)
-	if r := s.restAfter(c, 429, http.Header{}, body); !near(time.Until(r.Until), time.Minute) || r.By != "cooldown" {
+	servedCandidate(&c, 1)
+	if r := s.restAfter(&c, 429, http.Header{}, body); !near(time.Until(r.Until), time.Minute) || r.By != "cooldown" {
 		t.Fatalf("after an answer: %v by %s", time.Until(r.Until), r.By)
 	}
 
 	// the vendor's Retry-After, when longer than the backoff, is what it waits
-	servedCandidate(c, 1)
+	servedCandidate(&c, 1)
 	h := http.Header{}
 	h.Set("Retry-After", "600")
-	if r := s.restAfter(c, 429, h, body); !near(time.Until(r.Until), 10*time.Minute) || r.By != "retry-after" {
+	if r := s.restAfter(&c, 429, h, body); !near(time.Until(r.Until), 10*time.Minute) || r.By != "retry-after" {
 		t.Fatalf("Retry-After 600: %v by %s", time.Until(r.Until), r.By)
 	}
 	// and a reset time in the error, as keepRetry notes it
-	servedCandidate(c, 1)
+	servedCandidate(&c, 1)
 	h = http.Header{}
 	h.Set(resetsHeader, strconv.FormatInt(time.Now().Add(20*time.Minute).Unix(), 10))
-	if r := s.restAfter(c, 429, h, body); !near(time.Until(r.Until), 20*time.Minute) || r.By != "resets" {
+	if r := s.restAfter(&c, 429, h, body); !near(time.Until(r.Until), 20*time.Minute) || r.By != "resets" {
 		t.Fatalf("reset noted: %v by %s", time.Until(r.Until), r.By)
 	}
 	// a rate limit long after the last one's rest ended is a new one
 	restingUntil.Lock()
 	restingUntil.m[id] = time.Now().Add(-rateForget - time.Minute)
 	restingUntil.Unlock()
-	if r := s.restAfter(c, 429, http.Header{}, body); !near(time.Until(r.Until), time.Minute) || r.Failures != 1 {
+	if r := s.restAfter(&c, 429, http.Header{}, body); !near(time.Until(r.Until), time.Minute) || r.Failures != 1 {
 		t.Fatalf("long after: %v, %d failures", time.Until(r.Until), r.Failures)
 	}
-	servedCandidate(c, 1)
+	servedCandidate(&c, 1)
 }

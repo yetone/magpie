@@ -25,7 +25,7 @@ var bedrockReviewed = lazyre.New(`^anthropic\.claude-(?:opus-5-6|fable-5(?:-[12]
 // (bedrockReviewed): one magpie doesn't choose for the user over a model
 // that answers as the account is. bedrock-runtime and Bedrock Mantle alone:
 // every other provider serves these models with no such setting.
-func (p Provider) NeedsAWSReview(model string) bool {
+func (p *Provider) NeedsAWSReview(model string) bool {
 	id := strings.ToLower(model)
 	if bare, ok := catalog.Unprofiled(id); ok {
 		id = bare
@@ -43,7 +43,7 @@ func (p Provider) NeedsAWSReview(model string) bool {
 // such models has its newest, as ever. One found for Bedrock since
 // (newBedrock), which the account may not have either, is served after
 // what its family had without it, and takes nobody's place.
-func (p Provider) BestOf(avail []catalog.Model) []catalog.Model {
+func (p *Provider) BestOf(avail []catalog.Model) []catalog.Model {
 	found := p.FoundOnBedrock()
 	isFound := func(m catalog.Model) bool { return found[p.OwnModelID(m.ID)] }
 	best := catalog.BestInFamily(avail)
@@ -68,7 +68,7 @@ func (p Provider) BestOf(avail []catalog.Model) []catalog.Model {
 
 // bestReady is best, the newest of each family of avail, with the newest
 // that needs no AWS review before one that does (BestOf).
-func (p Provider) bestReady(best, avail []catalog.Model) []catalog.Model {
+func (p *Provider) bestReady(best, avail []catalog.Model) []catalog.Model {
 	review := func(m catalog.Model) bool { return p.NeedsAWSReview(m.ID) }
 	if !slices.ContainsFunc(best, review) {
 		return best
@@ -95,7 +95,7 @@ func (p Provider) bestReady(best, avail []catalog.Model) []catalog.Model {
 // one it had: the list magpie gives it isn't newest first, and AWS may
 // refuse a new one until the account is changed (NeedsAWSReview). On
 // Bedrock Mantle, whose list is its own, only such ones go after.
-func (p Provider) newFirst(added, picks []string) []string {
+func (p *Provider) newFirst(added, picks []string) []string {
 	if p.onBedrockRuntime() {
 		return slices.Concat(picks, added)
 	}
@@ -114,4 +114,4 @@ func (p Provider) newFirst(added, picks []string) []string {
 
 // onBedrockRuntime reports whether p is Amazon Bedrock's bedrock-runtime,
 // not Mantle, which has a model list of its own.
-func (p Provider) onBedrockRuntime() bool { return p.IsBedrock() && !p.IsBedrockMantle() }
+func (p *Provider) onBedrockRuntime() bool { return p.IsBedrock() && !p.IsBedrockMantle() }

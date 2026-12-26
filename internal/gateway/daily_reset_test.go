@@ -32,13 +32,13 @@ func TestQuotaRestsUntilTheTimeOfDaySet(t *testing.T) {
 			t.Errorf("rests %s by %q until %v, want by %q until %v", r.Why, r.By, r.Until, by, want)
 		}
 	}
-	near(srv.restAfter(c, 429, http.Header{}, daily), at, "quota")
+	near(srv.restAfter(&c, 429, http.Header{}, daily), at, "quota")
 	// a Retry-After of two hours, cut to the hour magpie trusts: the
 	// user's three hours stand
-	near(srv.restAfter(c, 429, http.Header{"Retry-After": {"7200"}}, daily), at, "quota")
+	near(srv.restAfter(&c, 429, http.Header{"Retry-After": {"7200"}}, daily), at, "quota")
 	// two minutes is the vendor's word, and stands
 	now := time.Now()
-	r := srv.restAfter(c, 429, http.Header{"Retry-After": {"120"}}, daily)
+	r := srv.restAfter(&c, 429, http.Header{"Retry-After": {"120"}}, daily)
 	near(r, now.Add(2*time.Minute), "retry-after")
 
 	// a time already gone by today is tomorrow's
@@ -48,7 +48,7 @@ func TestQuotaRestsUntilTheTimeOfDaySet(t *testing.T) {
 	}
 	p, _ = provider.Find("mockdead")
 	c.p = *p
-	near(srv.restAfter(c, 429, http.Header{}, daily), past.Add(24*time.Hour), "quota")
+	near(srv.restAfter(&c, 429, http.Header{}, daily), past.Add(24*time.Hour), "quota")
 
 	// a number of minutes set after it is the one that counts
 	if err := provider.SetQuotaRest("mockdead", 90); err != nil {
@@ -60,5 +60,5 @@ func TestQuotaRestsUntilTheTimeOfDaySet(t *testing.T) {
 		t.Fatalf("a rest of minutes kept the time of day %q", p.QuotaResetAt)
 	}
 	now = time.Now()
-	near(srv.restAfter(c, 429, http.Header{}, daily), now.Add(90*time.Minute), "quota")
+	near(srv.restAfter(&c, 429, http.Header{}, daily), now.Add(90*time.Minute), "quota")
 }

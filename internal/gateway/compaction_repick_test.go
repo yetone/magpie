@@ -110,7 +110,7 @@ func TestCompactionKnownFromTheAnswer(t *testing.T) {
 		return sticks.m[key]
 	}
 	answer := func(summed uint64) {
-		answeredStanding(key, c, 1, Usage{Input: 9000}, false, true, time.Now(), summed)
+		answeredStanding(key, &c, 1, Usage{Input: 9000}, false, true, time.Now(), summed)
 	}
 	sticks.Lock()
 	sticks.m[key] = stick{rest: "b", who: c.who(), model: "m", turn: 1, at: time.Now()}
@@ -140,7 +140,7 @@ func TestCompactionKnownFromTheAnswer(t *testing.T) {
 		t.Errorf("saved as %s: %+v, %v", b, saved, err)
 	}
 	const other = "group:r|cc-2"
-	answeredStanding(other, c, 1, Usage{Input: 9000}, false, false, time.Now(), 0)
+	answeredStanding(other, &c, 1, Usage{Input: 9000}, false, false, time.Now(), 0)
 	sticks.Lock()
 	first := sticks.m[other]
 	sticks.Unlock()

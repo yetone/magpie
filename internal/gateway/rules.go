@@ -1159,7 +1159,7 @@ func (p cachePrice) writes(tokens, hour float64) float64 {
 }
 
 func cachePrices(m provider.Member, size float64, now time.Time) (cachePrice, bool) {
-	pr, ok := m.Provider.PriceAt(settings.Shared(), m.Model, now)
+	pr, ok := m.Provider.PriceAt(settings.Ref(), m.Model, now)
 	if !ok {
 		return cachePrice{}, false
 	}
@@ -1249,12 +1249,12 @@ func (p *priorAnswer) cached(m provider.Member, size float64, now time.Time) flo
 
 // of reports whether the answer came from m.
 func (a answeredBy) of(m provider.Member) bool {
-	return a.model != "" && ofMember(candidate{model: a.model, effort: a.effort, levels: a.levels, rest: a.rest}, m)
+	return a.model != "" && ofMember(&candidate{model: a.model, effort: a.effort, levels: a.levels, rest: a.rest}, m)
 }
 
 // ruleAnswered keeps what the vendor counted a conversation's request as,
 // and who answered it (c), for its next turn's rules to go by.
-func ruleAnswered(key string, u Usage, cold time.Duration, c candidate) {
+func ruleAnswered(key string, u Usage, cold time.Duration, c *candidate) {
 	n := u.Input + u.CacheRead + u.CacheWrite
 	if n <= 0 {
 		return
@@ -1518,7 +1518,7 @@ func (s *Server) nestedRules(stays *nestedStays, at string, req *Request, agent 
 	var out []NestedRule
 	var keys []string
 	for depth := 0; ; depth++ { // as deep as the one going first is
-		i := slices.IndexFunc(ms, func(m provider.Member) bool { return len(cands) > 0 && ofMember(cands[0], m) })
+		i := slices.IndexFunc(ms, func(m provider.Member) bool { return len(cands) > 0 && ofMember(&cands[0], m) })
 		if i < 0 || len(ms[i].Via) <= depth {
 			break
 		}
@@ -1613,7 +1613,7 @@ func ruleLed(hit *RuleHit, ms []provider.Member, cs []candidate) string {
 		return ""
 	}
 	for _, id := range hit.uses() {
-		if slices.ContainsFunc(membersNamed(id, ms), func(m provider.Member) bool { return ofMember(cs[0], m) }) {
+		if slices.ContainsFunc(membersNamed(id, ms), func(m provider.Member) bool { return ofMember(&cs[0], m) }) {
 			return id
 		}
 	}
@@ -1661,7 +1661,7 @@ func modelRuled(hit *RuleHit, ms []provider.Member, cs []candidate) bool {
 	if led == "" || strings.HasPrefix(led, provider.GroupPrefix) {
 		return false
 	}
-	return slices.ContainsFunc(membersNamed(led, ms), func(m provider.Member) bool { return ofMember(cs[0], m) })
+	return slices.ContainsFunc(membersNamed(led, ms), func(m provider.Member) bool { return ofMember(&cs[0], m) })
 }
 
 // ruleOrder is who a rule's request goes to before the group's others:
@@ -1689,7 +1689,7 @@ func ruleFirst(ms []provider.Member, cs []candidate, pl planned, own int, home m
 		if pl.order[i].Rest != nil || pl.order[i].SignedOut {
 			return -1
 		}
-		at := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cs[i], m) })
+		at := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(&cs[i], m) })
 		if at < 0 || at >= own {
 			return at
 		}
@@ -1756,7 +1756,7 @@ func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, af
 		ids := append(hit.uses(), hit.Then...)
 		place := func(i int) int { // which of the rule's members cs[i] is of: Use 0, then More's, then the Then's
 			for _, m := range ordered {
-				if !ofMember(cs[i], m) {
+				if !ofMember(&cs[i], m) {
 					continue
 				}
 				for j, id := range ids {
@@ -1816,7 +1816,7 @@ func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, af
 // can't tell it thinks. "" for none.
 // A rule after it that only fails over (Then) asks nothing of its own:
 // its member is asked the first rule's, as every other member is.
-func ruleEffort(c candidate, hit *RuleHit, nested []NestedRule, ms []provider.Member) string {
+func ruleEffort(c *candidate, hit *RuleHit, nested []NestedRule, ms []provider.Member) string {
 	hits := []*RuleHit{hit}
 	for _, n := range nested {
 		hits = append(hits, n.Rule)
@@ -1859,7 +1859,7 @@ func ruleEffort(c candidate, hit *RuleHit, nested []NestedRule, ms []provider.Me
 // plan shorter than cs (none made) leaves the candidates homed, untraced.
 func homeCands(cs []candidate, ms []provider.Member, order []Weighed, above []provider.Group) {
 	for i := range cs {
-		if j := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(cs[i], m) }); j >= 0 {
+		if j := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(&cs[i], m) }); j >= 0 {
 			m := ms[j]
 			m.Via = slices.Concat(above, m.Via)
 			cs[i].fast, cs[i].ultra = m.Fast, m.Ultra
@@ -1898,7 +1898,7 @@ func applyRule(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned) (
 // accounts: its rest is the provider's id, or that with the key ("#") or
 // the account ("@") after it, for the member's model at the member's
 // effort.
-func ofMember(c candidate, m provider.Member) bool {
+func ofMember(c *candidate, m provider.Member) bool {
 	id := m.Provider.ID
 	return c.model == m.Model && c.effort == m.Effort && slices.Equal(c.levels, m.Levels) && (c.rest == id || strings.HasPrefix(c.rest, id+"#") || strings.HasPrefix(c.rest, id+"@"))
 }

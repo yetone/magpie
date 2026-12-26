@@ -34,7 +34,7 @@ func TestCopilotOneHourCacheWriteAtItsWritePrice(t *testing.T) {
 	copilot := Provider{ID: "copilot", Name: "Copilot", Anthropic: "https://api.business.githubcopilot.com", Account: &Account{Agent: "copilot"}}
 	anthropic := Provider{ID: "anthropic", Name: "Anthropic", Anthropic: "https://api.anthropic.com", Key: "k"}
 
-	pr, ok := tariffOf(settings.Settings{}, copilot, true, "claude-opus-5.5")
+	pr, ok := tariffOf(&settings.Settings{}, copilot, true, "claude-opus-5.5")
 	if !ok || pr.Input != 4 || pr.CacheWrite != 5 || pr.CacheWrite1h != 0 || pr.OneHour() != 5 {
 		t.Fatalf("copilot/claude-opus-5.5 = %+v, %v; want its list price with an hour's write at $5, as Copilot bills it", pr, ok)
 	}
@@ -49,15 +49,15 @@ func TestCopilotOneHourCacheWriteAtItsWritePrice(t *testing.T) {
 
 	// a call Copilot served, read after Copilot was signed out (no such
 	// provider any more): billed as Copilot bills it still
-	if pr, ok := tariffOf(settings.Settings{}, Provider{ID: "copilot"}, false, "claude-opus-5.5"); !ok || pr.CacheWrite1h != 0 || pr.OneHour() != 5 || pr.At(300000).OneHour() != 10 {
+	if pr, ok := tariffOf(&settings.Settings{}, Provider{ID: "copilot"}, false, "claude-opus-5.5"); !ok || pr.CacheWrite1h != 0 || pr.OneHour() != 5 || pr.At(300000).OneHour() != 10 {
 		t.Errorf("signed-out copilot/claude-opus-5.5 = %+v, %v; want an hour's write at $5, $10 past its tier", pr, ok)
 	}
-	if pr, ok, _ := BasePriceIn(settings.Settings{}, "copilot", "claude-opus-5.5"); !ok || pr.OneHour() != 5 {
+	if pr, ok, _ := BasePriceIn(&settings.Settings{}, "copilot", "claude-opus-5.5"); !ok || pr.OneHour() != 5 {
 		t.Errorf("BasePriceIn(copilot, claude-opus-5.5) with no Copilot = %+v, %v; want an hour's write at $5", pr, ok)
 	}
 
 	// the catalog's own price is left as it was: Anthropic bills an hour at 2×
-	if pr, ok := tariffOf(settings.Settings{}, anthropic, true, "claude-opus-5-5"); !ok || pr.CacheWrite1h != 8 || pr.At(300000).OneHour() != 16 {
+	if pr, ok := tariffOf(&settings.Settings{}, anthropic, true, "claude-opus-5-5"); !ok || pr.CacheWrite1h != 8 || pr.At(300000).OneHour() != 16 {
 		t.Errorf("anthropic/claude-opus-5-5 = %+v, %v; want the hour at 2× input, $8 and $16 past its tier", pr, ok)
 	}
 
@@ -69,13 +69,13 @@ func TestCopilotOneHourCacheWriteAtItsWritePrice(t *testing.T) {
 		"copilot/claude-opus-6":   {Input: &four, Output: &twenty, CacheRead: &half, CacheWrite: &five, CacheWrite1h: &seven},
 		"anthropic/claude-opus-6": {Input: &four, Output: &twenty, CacheRead: &half, CacheWrite: &five},
 	}}
-	if pr, ok := tariffOf(s, copilot, true, "claude-opus-5.5"); !ok || pr.CacheRead != 0.5 || pr.OneHour() != 5 {
+	if pr, ok := tariffOf(&s, copilot, true, "claude-opus-5.5"); !ok || pr.CacheRead != 0.5 || pr.OneHour() != 5 {
 		t.Errorf("the user's copilot/claude-opus-5.5 = %+v, %v; want their price, its hour at their $5 write", pr, ok)
 	}
-	if pr, ok := tariffOf(s, copilot, true, "claude-opus-6"); !ok || pr.OneHour() != 7 {
+	if pr, ok := tariffOf(&s, copilot, true, "claude-opus-6"); !ok || pr.OneHour() != 7 {
 		t.Errorf("the user's copilot/claude-opus-6 = %+v, %v; want the $7 hour they gave", pr, ok)
 	}
-	if pr, ok := tariffOf(s, anthropic, true, "claude-opus-6"); !ok || pr.OneHour() != 8 {
+	if pr, ok := tariffOf(&s, anthropic, true, "claude-opus-6"); !ok || pr.OneHour() != 8 {
 		t.Errorf("the user's anthropic/claude-opus-6 = %+v, %v; want the hour at 2× input, $8", pr, ok)
 	}
 	// the ledger reads the user's price alone for a call the vendor

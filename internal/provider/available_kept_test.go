@@ -52,7 +52,7 @@ func TestAvailableKeptForEveryLook(t *testing.T) {
 		return availableBuilt.Load() - n
 	}
 	look := func(ps []Provider) {
-		entriesOf(Provider.On, never)
+		entriesOf((*Provider).On, never)
 		listedBy()
 		for _, p := range ps {
 			p.keptFree()

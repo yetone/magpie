@@ -94,11 +94,11 @@ func TestOverflowMemoryReadWhileNoted(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 2000; i++ {
-			noteOverflow("conv", candidate{p: provider.Provider{ID: "a"}, model: fmt.Sprint(i % 7)}, 10)
-			forgetOverflow("conv", candidate{p: provider.Provider{ID: "a"}, model: fmt.Sprint(i % 5)})
+			noteOverflow("conv", &candidate{p: provider.Provider{ID: "a"}, model: fmt.Sprint(i % 7)}, 10)
+			forgetOverflow("conv", &candidate{p: provider.Provider{ID: "a"}, model: fmt.Sprint(i % 5)})
 		}
 	}()
-	noteOverflow("conv", cs[0], 10)
+	noteOverflow("conv", &cs[0], 10)
 	for i := 0; i < 2000; i++ {
 		behindOverflow("conv", cs, pl, 20)
 	}

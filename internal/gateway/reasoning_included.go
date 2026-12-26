@@ -233,7 +233,7 @@ func (h *holdWriter) saidHeader(k string) bool {
 // claimReasoning puts the header on a Codex try's reply when the
 // candidate's model said, the last time, that its usage counts every
 // turn's reasoning: as a note, which goes with an early keepalive too.
-func claimReasoning(hw *holdWriter, r *http.Request, agent string, from provider.Protocol, c candidate) {
+func claimReasoning(hw *holdWriter, r *http.Request, agent string, from provider.Protocol, c *candidate) {
 	if !reasonedFor(r, agent, from, c.p) {
 		return
 	}
@@ -250,7 +250,7 @@ func claimReasoning(hw *holdWriter, r *http.Request, agent string, from provider
 // reply said the header itself (backendSaid, passed on to Codex by
 // heardReplyFor). A conversation's own turn (ownTurn) notes the model it
 // went to, and the socket it came on what magpie says now.
-func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol, c candidate, to provider.Protocol, u Usage, backendSaid bool) {
+func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol, c *candidate, to provider.Protocol, u Usage, backendSaid bool) {
 	// another client's conversation is none of Codex's: each new one,
 	// noted, wrote the whole file again, and a gateway serving agents that
 	// send a session header wrote it on nearly every request

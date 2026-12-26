@@ -155,7 +155,7 @@ func TestUnservedHeldSkipsRemoteMagpie(t *testing.T) {
 	if _, _, ok := unservedHeld([]candidate{c}); ok {
 		t.Fatalf("unservedHeld held a remote magpie's rest (Rest.there)")
 	}
-	if unservedResting(c) {
+	if unservedResting(&c) {
 		t.Fatalf("unservedResting true for a remote magpie's rest (Rest.there)")
 	}
 }

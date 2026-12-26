@@ -102,7 +102,7 @@ func cleanReplyHeaders(names []string) []string {
 // the agent: the defaults and the ones the user listed for the provider,
 // matched whatever their case, never one ReplyHeaderPassable refuses. nil
 // when there are none.
-func (p Provider) PassedReplyHeaders(h http.Header) http.Header {
+func (p *Provider) PassedReplyHeaders(h http.Header) http.Header {
 	if len(h) == 0 {
 		return nil
 	}

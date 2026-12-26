@@ -91,7 +91,7 @@ var vouchSeen = struct {
 }{m: map[string]vouched{}}
 
 // vouch is p's netproxy.Vouch: what of its addresses may be sent its key.
-func (p Provider) vouch() netproxy.Vouch {
+func (p *Provider) vouch() netproxy.Vouch {
 	key := p.Key
 	return func(ctx context.Context, root *url.URL, ask func(*http.Request) (*http.Response, error)) (string, bool) {
 		if key == "" || !strings.EqualFold(root.Scheme, "http") || !vouchHost(root.Hostname()) {

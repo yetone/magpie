@@ -62,7 +62,7 @@ func pluginFormer(pp plugin.Provider) map[string]string {
 
 // nowListedAs is the id p lists model by: for a plugin's model it listed
 // once as model (Model.Former), the one it is now; else model.
-func (p Provider) nowListedAs(model string) string {
+func (p *Provider) nowListedAs(model string) string {
 	if !p.IsPlugin() {
 		return model
 	}

@@ -49,10 +49,10 @@ func TestCursorTeamOtherModelsOutRestsAutoAlone(t *testing.T) {
 			s := &Server{}
 
 			auto := acct("auto-smart")
-			if why := failureOf(auto, http.StatusTooManyRequests, body(way.msg)); why != failQuota {
+			if why := failureOf(&auto, http.StatusTooManyRequests, body(way.msg)); why != failQuota {
 				t.Fatalf("the refusal reads as %v, want out of quota", why)
 			}
-			r := s.restAfter(auto, http.StatusTooManyRequests, http.Header{}, body(way.msg))
+			r := s.restAfter(&auto, http.StatusTooManyRequests, http.Header{}, body(way.msg))
 			if r.Why != failQuota || r.Key != auto.restID() {
 				t.Fatalf("auto-smart refused rests %+v, want auto-smart alone out of quota", r)
 			}

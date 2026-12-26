@@ -127,7 +127,7 @@ func searchFor(ctx context.Context) *CallFor {
 // can search for it. Never for magpie's own searcher request, which is
 // the provider's search.
 func magpieSearches(ctx context.Context, p provider.Provider) bool {
-	return !searching(ctx) && settings.Shared().SearchAll && canSearchFor(p)
+	return !searching(ctx) && settings.Ref().SearchAll && canSearchFor(p)
 }
 
 // searchesItself says whether the provider searches the web by itself when
@@ -390,7 +390,7 @@ func searchedForIt(ctx context.Context, p provider.Provider, from provider.Proto
 // themselves, with a small model of theirs, as searching needs no more.
 // An explicit "off" leaves only the search APIs.
 func searcher() (provider.Provider, string, bool) {
-	if settings.Shared().Searcher == "off" {
+	if settings.Ref().Searcher == "off" {
 		return provider.Provider{}, "", false
 	}
 	if p, m, why := chosenSearcher(); why == "" && p != nil {
@@ -563,7 +563,7 @@ const (
 // its small model, as when none is named. Nil when none is named or
 // provider search is explicitly off.
 func chosenSearcher() (*provider.Provider, string, string) {
-	return namedSearcher(settings.Shared().Searcher)
+	return namedSearcher(settings.Ref().Searcher)
 }
 
 // namedSearcher is chosenSearcher of v, a searcher as Settings writes it.
@@ -765,7 +765,7 @@ func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalo
 		if strings.HasPrefix(m.ID, provider.GroupPrefix) || strings.HasPrefix(m.ID, provider.AutoPrefix) || (p.Account != nil && strings.Contains(m.ID, "/")) {
 			continue
 		}
-		if sees, said := provider.ImageOverrideIn(*s, p.ID, m.ID); !said || !sees {
+		if sees, said := provider.ImageOverrideIn(s, p.ID, m.ID); !said || !sees {
 			l := strings.ToLower(m.ID)
 			if strings.ContainsAny(l, ":~") || slices.ContainsFunc([]string{"nano", "lite", "image", "audio", "tts", "embed", "free"}, func(w string) bool { return strings.Contains(l, w) }) {
 				continue
@@ -932,14 +932,14 @@ func (s *Server) webSearch(ctx context.Context, query string) (string, []Hit, er
 	if !searchServed() {
 		return "", nil, errSearchOff
 	}
-	if settings.Shared().Searcher == "off" {
+	if settings.Ref().Searcher == "off" {
 		if len(provider.SearchAPIs()) == 0 {
 			return "", nil, errNoSearcher
 		}
 		return s.apiSearch(ctx, query)
 	}
 	var errs []error
-	apiFirst := settings.Shared().SearchFirst == settings.SearchFirstAPI && len(provider.SearchAPIs()) > 0
+	apiFirst := settings.Ref().SearchFirst == settings.SearchFirstAPI && len(provider.SearchAPIs()) > 0
 	if apiFirst {
 		said, hits, err := s.apiSearch(ctx, query)
 		if err == nil {

@@ -60,7 +60,7 @@ func TestShortResetRestsWhatItSays(t *testing.T) {
 	c := candidate{p: provider.Provider{ID: "lan"}, model: "m", rest: "lan#k"}
 	clearRest(c.restKey())
 	t.Cleanup(func() { clearRest(c.restKey()) })
-	r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"`+frequencyLimited+`"}}`))
+	r := s.restAfter(&c, 429, http.Header{}, []byte(`{"error":{"message":"`+frequencyLimited+`"}}`))
 	if d := time.Until(r.Until); r.Why != failRate || d > time.Minute || d < 50*time.Second {
 		t.Fatalf("rests %v by %s (%s), want about a minute as a rate limit", d, r.By, r.Why)
 	}
@@ -79,7 +79,7 @@ func TestReporterResetFitsTheDefaultPatience(t *testing.T) {
 	}
 	c := candidate{p: provider.Provider{ID: "lan"}, model: "m"}
 	waitFrom := time.Now()
-	list := noteBusy(nil, c, 429, h)
+	list := noteBusy(nil, &c, 429, h)
 	next, wait, ok := replan(list, 0, waitFrom, singlePatience)
 	if !ok || len(next) != 1 || wait < 59*time.Second || wait > time.Minute {
 		t.Fatalf("replan %v %v %v: want the one asked again after its minute", next, wait, ok)
@@ -235,7 +235,7 @@ func TestShortBurstUsageIsRateLimit(t *testing.T) {
 	c := candidate{p: provider.PluginAccountForTest("raccoon", "raccoon", "raccoon"), model: "sn-deepseek-v4-1-flash-1214", rest: "raccoon#a"}
 	clearRest(c.restKey())
 	t.Cleanup(func() { clearRest(c.restKey()) })
-	r := s.restAfter(c, 429, http.Header{}, []byte(raccoonShortBurst429))
+	r := s.restAfter(&c, 429, http.Header{}, []byte(raccoonShortBurst429))
 	if d := time.Until(r.Until); r.Why != failRate || r.By != "cooldown" || d > fallbackCooldown || d < fallbackCooldown-5*time.Second {
 		t.Fatalf("rests %v by %s (%s), want cooldown (rate) ~%v", d, r.By, r.Why, fallbackCooldown)
 	}

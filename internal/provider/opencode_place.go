@@ -88,7 +88,7 @@ func (at OpenCodePlace) project() string {
 }
 
 // OpenCodePromptAt is OpenCodePrompt for an agent on another computer.
-func (p Provider) OpenCodePromptAt(model string, at OpenCodePlace, now time.Time) string {
+func (p *Provider) OpenCodePromptAt(model string, at OpenCodePlace, now time.Time) string {
 	return p.openCodePrompt(model, at.environment(), now)
 }
 

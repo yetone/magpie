@@ -50,13 +50,13 @@ func TestTakesFlex(t *testing.T) {
 	if !both.TakesFlex() {
 		t.Error("a pay as you go key beside the Coding Plan's: no Flex")
 	}
-	if !both.WithKey(both.Keys[0]).ArkFlexAt(Chat) {
+	if !ptrTo(both.WithKey(both.Keys[0])).ArkFlexAt(Chat) {
 		t.Error("the pay as you go key not asked at Flex")
 	}
-	if both.WithKey(KeyAccount{Key: "k1"}).ArkFlexAt(Chat) {
+	if ptrTo(both.WithKey(KeyAccount{Key: "k1"})).ArkFlexAt(Chat) {
 		t.Error("the Coding Plan key asked at Flex")
 	}
-	if (Provider{ID: "ds", Chat: "https://api.deepseek.com/v1"}).TakesFlex() {
+	if (&Provider{ID: "ds", Chat: "https://api.deepseek.com/v1"}).TakesFlex() {
 		t.Error("DeepSeek takes Flex")
 	}
 }

@@ -83,7 +83,7 @@ import (
 // plan's windows (an OpenCode Go key's 5 hours, week and month, a sub2api
 // key's limits: key_allowance.go). A key's cap is set and kept as an
 // account's, by the key's id, and read from the key's windows as last read.
-func (p Provider) TakesUsageCap() bool { return p.Account != nil || readsKeyWindows(p) }
+func (p *Provider) TakesUsageCap() bool { return p.Account != nil || readsKeyWindows(*p) }
 
 // MinCap and MaxCap bound an account's cap, in percent, one decimal place
 // at most: none is no cap.
@@ -132,7 +132,7 @@ func FormatCap(share float64) string {
 // is used to at most, 0 when it has no cap. An account not had from All or
 // AlsoOn (made afresh by its sign-in) carries none of the provider's
 // settings: they are read from providers.json then.
-func (p Provider) AccountCap(user string) float64 {
+func (p *Provider) AccountCap(user string) float64 {
 	caps, pm := p.AccountCaps, p.AccountCapsPermille
 	if caps == nil {
 		if s, ok := storedPicks(p.ID); ok {
@@ -155,7 +155,7 @@ func AccountCapOf(id, user string) float64 {
 // CapShares are p's account caps and windows' own caps as shares, by
 // account and window as AccountCaps and AccountWindowCaps keep them, with
 // the decimal of one that has one: what the GUI shows and sets.
-func (p Provider) CapShares() (all map[string]float64, windows map[string]map[string]float64) {
+func (p *Provider) CapShares() (all map[string]float64, windows map[string]map[string]float64) {
 	for k, v := range p.AccountCaps {
 		if all == nil {
 			all = make(map[string]float64, len(p.AccountCaps))
@@ -179,16 +179,24 @@ func (p Provider) CapShares() (all map[string]float64, windows map[string]map[st
 // model at now, by the windows read gives of it (KeyAllowance, or a test's):
 // nil when it has no cap, its windows aren't known (not read yet, or the
 // read failed: unknown is not spent) or each is below its share.
-func (p Provider) KeyCapHeld(k KeyAccount, model string, now time.Time, read func(Provider) (Allowance, bool)) *CapHold {
+func (p *Provider) KeyCapHeld(k KeyAccount, model string, now time.Time, read func(Provider) (Allowance, bool)) *CapHold {
 	caps := p.CapsOf(keyID(k.Key))
 	if !caps.Holds() {
 		return nil
 	}
-	al, ok := read(p.WithKey(k))
+	al, ok := p.readKey(k, read)
 	if !ok {
 		return nil
 	}
 	return al.CapHeld(model, caps, now)
+}
+
+// readKey is read of p with the key k: apart, so the copy of p it takes is
+// only on the stack for a key with a cap.
+//
+//go:noinline
+func (p *Provider) readKey(k KeyAccount, read func(Provider) (Allowance, bool)) (Allowance, bool) {
+	return read(p.WithKey(k))
 }
 
 // KeyCapLeaves are the models on p's list that the usage cap holding
@@ -198,12 +206,12 @@ func (p Provider) KeyCapHeld(k KeyAccount, model string, now time.Time, read fun
 // key, as the gateway asks KeyCapHeld per model. The Providers page said
 // the key was passed over while its free models were served (xzhih on
 // X, #7773). Nil when it isn't held, or holds every model.
-func (p Provider) KeyCapLeaves(k KeyAccount, now time.Time, read func(Provider) (Allowance, bool)) []string {
+func (p *Provider) KeyCapLeaves(k KeyAccount, now time.Time, read func(Provider) (Allowance, bool)) []string {
 	caps := p.CapsOf(keyID(k.Key))
 	if !caps.Holds() {
 		return nil
 	}
-	al, ok := read(p.WithKey(k))
+	al, ok := p.readKey(k, read)
 	if !ok || al.CapHeld("", caps, now) == nil {
 		return nil
 	}
@@ -353,7 +361,7 @@ func (c WindowCaps) HoldsAt() bool {
 // and its windows' own. As with AccountCap, an account made afresh beside
 // the agent's own reads them from providers.json. None for a request
 // the caps don't hold (CapsPassed).
-func (p Provider) CapsOf(user string) WindowCaps {
+func (p *Provider) CapsOf(user string) WindowCaps {
 	if p.CapsPassed {
 		return WindowCaps{}
 	}
@@ -367,7 +375,7 @@ func (p Provider) CapsOf(user string) WindowCaps {
 }
 
 // capsOfKey is the caps p keeps for the account k (accountKey).
-func capsOfKey(p Provider, k string) WindowCaps {
+func capsOfKey(p *Provider, k string) WindowCaps {
 	return WindowCaps{All: capFrom(p.AccountCaps[k], p.AccountCapsPermille[k]), Windows: p.AccountWindowCaps[k], Permille: p.AccountWindowCapsPermille[k], Amounts: p.AccountWindowAmounts[k], Paces: p.AccountWindowPaces[k], user: k}
 }
 
@@ -399,7 +407,7 @@ func SetWindowCaps(id, ref string, windows []string, cap float64) error {
 	}
 	pm := permilleOf(cap)
 	if !slices.ContainsFunc(ws, func(w string) bool {
-		return permilleOf(capsOfKey(*p, k).Window(w)) != pm || p.AccountWindowAmounts[k][w] > 0
+		return permilleOf(capsOfKey(p, k).Window(w)) != pm || p.AccountWindowAmounts[k][w] > 0
 	}) {
 		return nil
 	}

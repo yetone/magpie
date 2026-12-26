@@ -26,7 +26,7 @@ func TestCarriedErrorFailsAsItsStatus(t *testing.T) {
 		if got := failure(200, []byte(body)); got != want {
 			t.Errorf("failure(200, %s) = %s, want %s as at 429", body, got, want)
 		}
-		if got := failureOf(c, 200, []byte(body)); got != want {
+		if got := failureOf(&c, 200, []byte(body)); got != want {
 			t.Errorf("failureOf(200, %s) = %s, want %s as at 429", body, got, want)
 		}
 	}
@@ -57,7 +57,7 @@ func TestCarriedMinuteLimitRestsAMinute(t *testing.T) {
 	s := &Server{}
 	p := provider.Provider{ID: "custom", Chat: "https://relay.example/v1", Key: "k"}
 	c := candidate{p: p, model: "gpt-6.1-sol", rest: p.ID}
-	r := s.restAfter(c, 200, nil, []byte(carriedTPM))
+	r := s.restAfter(&c, 200, nil, []byte(carriedTPM))
 	if left := time.Until(r.Until); r.Why != failRate || r.Status != 429 || left > 2*time.Minute || left <= 0 {
 		t.Errorf("rests %v as %s (%d, by %s), want a rate limit's minute at 429", left, r.Why, r.Status, r.By)
 	}

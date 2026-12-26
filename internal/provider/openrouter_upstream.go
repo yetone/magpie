@@ -44,7 +44,7 @@ const OpenRouterHost = "openrouter.ai"
 // PicksUpstream says p's models can each be given an upstream provider at
 // OpenRouter: a key's provider with an API at openrouter.ai. Not a plugin's,
 // whose requests its own fetch sends.
-func (p Provider) PicksUpstream() bool {
+func (p *Provider) PicksUpstream() bool {
 	if p.Account != nil {
 		return false
 	}
@@ -126,7 +126,7 @@ func setModelUpstream(ref, slug string) (bool, error) {
 // UpstreamOf is the upstream picked for the model ctx says p's request
 // asks (WithModel), when that request goes to OpenRouter on to: "" for
 // any other provider, API or model.
-func (p Provider) UpstreamOf(ctx context.Context, to Protocol) string {
+func (p *Provider) UpstreamOf(ctx context.Context, to Protocol) string {
 	if to != Chat && to != Responses && to != Anthropic {
 		return ""
 	}
@@ -154,7 +154,7 @@ type Upstream struct {
 // read from its public /models/<id>/endpoints list (no key is sent): what
 // the model editor's Upstream menu offers. The model is magpie's id; the
 // list is asked for the vendor's.
-func (p Provider) OpenRouterEndpoints(ctx context.Context, model string) ([]Upstream, error) {
+func (p *Provider) OpenRouterEndpoints(ctx context.Context, model string) ([]Upstream, error) {
 	if !p.PicksUpstream() {
 		return nil, errors.New(p.ID + " is not OpenRouter")
 	}

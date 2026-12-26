@@ -199,7 +199,7 @@ func SpentShareOf(routing string) float64 {
 // says: the share the account it is on is moved off at, and whether it is
 // kept on the first instead (keepsLogin).
 func loginSwitching(agent string) (share float64, keep bool) {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == agent {
 			return SpentShareOf(p.Routing), p.keepsLogin()
 		}
@@ -225,7 +225,7 @@ func loginSwitching(agent string) (share float64, keep bool) {
 // allowance was spent (WalterAIBuilder on X); it stays with the requests,
 // and so under Before expiry, one by one, which stays on one as well.
 func returnsToFirst(agent string) bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == agent {
 			// kept on the first (KeepLogin), set aside under SwitchOnly,
 			// is still the user's word that the first comes first

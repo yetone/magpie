@@ -98,7 +98,7 @@ func TestAudioModelsKeepManualAliasesAndPresetKinds(t *testing.T) {
 	if len(ms) != 2 || ms[0].ID != "voice" || ms[0].Serves != catalog.ServesSpeech || ms[1].ID != "dictation" || ms[1].Serves != catalog.ServesTranscription {
 		t.Fatalf("manual audio ids reclassified by their aliases or old list: %+v", ms)
 	}
-	ms = (Provider{ID: "plan", Preset: "qwen-token-plan", Key: "fixture"}).AudioModels()
+	ms = (&Provider{ID: "plan", Preset: "qwen-token-plan", Key: "fixture"}).AudioModels()
 	for _, want := range []struct{ id, kind string }{{"qwen-audio-3.0-tts-plus", catalog.ServesSpeech}, {"qwen-audio-3.0-asr-flash", catalog.ServesTranscription}} {
 		if !slices.ContainsFunc(ms, func(m catalog.Model) bool { return m.ID == want.id && m.Serves == want.kind }) {
 			t.Errorf("preset audio model not kept by its declared kind: %+v in %+v", want, ms)

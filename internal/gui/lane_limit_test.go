@@ -42,7 +42,8 @@ func TestLaneLimitRoutes(t *testing.T) {
 	if w := post("accountconcurrency", `{"id":"lane-test","account":"`+id+`","limit":2}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if n, ok := find().AccountConcurrencyOf(id); !ok || n != 2 {
+	set := find()
+	if n, ok := set.AccountConcurrencyOf(id); !ok || n != 2 {
 		t.Fatalf("own limit %d %v", n, ok)
 	}
 	// the providers' state tells it, for the row's pill
@@ -130,7 +131,8 @@ func TestLaneLimitRoutes(t *testing.T) {
 	if w := post("accountconcurrency", `{"id":"lane-test","account":"`+id+`","limit":null}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if _, ok := find().AccountConcurrencyOf(id); ok {
+	unset := find()
+	if _, ok := unset.AccountConcurrencyOf(id); ok {
 		t.Fatal("null kept its own limit")
 	}
 

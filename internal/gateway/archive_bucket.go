@@ -38,7 +38,7 @@ type archiveKeeper interface {
 // BucketArchiveCap is how large the archive in the bucket grows, in bytes:
 // settings' RequestArchiveMB, a GiB unless set.
 func BucketArchiveCap() int64 {
-	mb := settings.Shared().RequestArchiveMB
+	mb := settings.Ref().RequestArchiveMB
 	if mb <= 0 {
 		mb = 1024
 	}

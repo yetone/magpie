@@ -107,7 +107,7 @@ func needsSignIn(agent string, isPlugin bool, lapsed string) bool {
 // as the Providers page shows it (needsSignIn): a model of p is asked of
 // none of them, each refused for its sign-in. False when one is usable,
 // or none is in use or known.
-func (p Provider) SignInNeeded() bool {
+func (p *Provider) SignInNeeded() bool {
 	a := p.Account
 	if a == nil {
 		return false

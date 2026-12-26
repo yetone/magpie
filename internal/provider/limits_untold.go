@@ -5,11 +5,11 @@ package provider
 // is not a vendor magpie has a preset for given as a custom one, nor a
 // plan whose windows it reads. A vendor's own API, a subscription, a
 // plugin's account and another computer's magpie have rules of their own.
-func (p Provider) LimitsUntold() bool {
-	if p.Account != nil || !limitsUntoldAt(p.Preset) || p.IsOpenCode() || p.DashScope() || clineKeyCard(p) || accountPlanOf(p) != "" {
+func (p *Provider) LimitsUntold() bool {
+	if p.Account != nil || !limitsUntoldAt(p.Preset) || p.IsOpenCode() || p.DashScope() || clineKeyCard(*p) || accountPlanOf(*p) != "" {
 		return false
 	}
-	if _, ok := planQuotaSourceOf(p); ok {
+	if _, ok := planQuotaSourceOf(*p); ok {
 		return false
 	}
 	hosts := vendorPresets()

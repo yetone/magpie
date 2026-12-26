@@ -46,7 +46,7 @@ var autoclawBanned = lazyre.New(`(?i)\baccount has been banned\b|"code"\s*:\s*"?
 // SuspendedBy is the vendor that says it suspended the account p's request
 // went by, or "": by its own words, or by magpie's hint, as the refusal it
 // tells on keeps the vendor's sentence and the hint, not always the code.
-func (p Provider) SuspendedBy(status int, body []byte) string {
+func (p *Provider) SuspendedBy(status int, body []byte) string {
 	if status < http.StatusBadRequest {
 		return ""
 	}
@@ -70,13 +70,13 @@ func (p Provider) SuspendedBy(status int, body []byte) string {
 
 // TurnedAway says p refused the account its request went by, whatever was
 // asked: suspended (SuspendedBy), or not let at its chat API (XAIDenied).
-func (p Provider) TurnedAway(status int, body []byte) bool {
+func (p *Provider) TurnedAway(status int, body []byte) bool {
 	return p.SuspendedBy(status, body) != "" || p.XAIDenied(status, body)
 }
 
 // TurnedAwayHint is the hint for a refusal of the account (TurnedAway), ""
 // for any other reply, and for one that says it already.
-func (p Provider) TurnedAwayHint(status int, body []byte) string {
+func (p *Provider) TurnedAwayHint(status int, body []byte) string {
 	if hint := p.suspendedHint(status, body); hint != "" {
 		return hint
 	}
@@ -85,7 +85,7 @@ func (p Provider) TurnedAwayHint(status int, body []byte) string {
 
 // suspendedHint is the hint for a vendor's refusal of an account it
 // suspended, "" for any other reply, and for one that says it already.
-func (p Provider) suspendedHint(status int, body []byte) string {
+func (p *Provider) suspendedHint(status int, body []byte) string {
 	vendor := p.SuspendedBy(status, body)
 	if vendor == "" || SaysSuspended(body) {
 		return ""

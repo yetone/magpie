@@ -335,7 +335,7 @@ func countModels(id string) modelCountJSON {
 		}
 		c.Shown++
 		if len(c.Names) < countNames {
-			c.Names = append(c.Names, cmp.Or(e.Shown(set), e.Model, e.ID))
+			c.Names = append(c.Names, cmp.Or(e.Shown(&set), e.Model, e.ID))
 		}
 		g := modelGroupJSON{Name: e.Provider.Shown(), Icon: e.Provider.Icon}
 		if e.Group != "" {
@@ -381,7 +381,7 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 	// added after the agent was narrowed is still in its list to tick
 	n := len(listed)
 	for i, e := range append(listed, kept...) {
-		m := agentModelJSON{ID: e.ID, Name: e.Shown(set), Group: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context,
+		m := agentModelJSON{ID: e.ID, Name: e.Shown(&set), Group: e.Provider.Shown(), Icon: e.Provider.Icon, Context: e.Context,
 			Hidden: off(e.ID), InUse: usedBy(a, vals, e), Own: id == "codex" && provider.CodexOwn(e), Off: every[e.ID]}
 		if i >= n {
 			m.Hidden, m.Kept = true, true
@@ -479,7 +479,7 @@ func agentLeftOut(agentID string, models []agentModelJSON) []leftOutJSON {
 				out = append(out, leftOutJSON{ID: pid, Name: e.Provider.Shown(), Icon: e.Provider.Icon, Models: []string{}, Unlisted: e.Provider.Unlisted, Via: []string{}})
 			}
 			l := &out[i]
-			l.Models = append(l.Models, cmp.Or(e.Shown(set), e.Model))
+			l.Models = append(l.Models, cmp.Or(e.Shown(&set), e.Model))
 			for _, g := range in[e.ID] {
 				if ge, ok := names[g]; ok {
 					if n := cmp.Or(ge.Name, ge.Group); !slices.Contains(l.Via, n) {

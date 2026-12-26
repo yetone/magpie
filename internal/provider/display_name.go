@@ -17,7 +17,7 @@ import (
 
 // Shown is the provider's name for a list: the user's own for it, else
 // Name. It is never written into what a model reads.
-func (p Provider) Shown() string {
+func (p *Provider) Shown() string {
 	if p.ShownAs != "" {
 		return p.ShownAs
 	}

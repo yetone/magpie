@@ -211,14 +211,14 @@ func TestZDRRefusalNeverRests(t *testing.T) {
 		{400, http.Header{}, []byte(zdrGo400)},
 		{400, noted, anthropicShaped},
 	} {
-		s.restAfter(c, x.status, x.header, x.body)
+		s.restAfter(&c, x.status, x.header, x.body)
 		if r, ok := restingOf(c); ok {
 			t.Fatalf("%d %s rests: %+v", x.status, x.body, r)
 		}
 	}
 	noneRested(t, "commandcode-plan")
 	// without the note, the same words rest the model, as any vendor's do
-	s.restAfter(c, 400, http.Header{}, anthropicShaped)
+	s.restAfter(&c, 400, http.Header{}, anthropicShaped)
 	if _, ok := restingOf(c); !ok {
 		t.Fatal("a model refusal without Command Code's code rests nothing")
 	}

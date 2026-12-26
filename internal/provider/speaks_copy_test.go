@@ -41,7 +41,7 @@ func TestSpeaksMadeOnce(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { _ = p.Speaks() }); n != 1 {
 		t.Errorf("Speaks of a provider of four protocols: %v allocations, want 1", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { _ = Provider{}.Speaks() }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { _ = (&Provider{}).Speaks() }); n != 0 {
 		t.Errorf("Speaks of a provider of none: %v allocations, want none", n)
 	}
 }

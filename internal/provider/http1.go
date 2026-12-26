@@ -7,6 +7,6 @@ package provider
 // to certificate verification. A signed-in subscription keeps the protocol
 // its own client speaks (codex_http1.go), a plugin makes its own requests,
 // and Vertex AI has no base URL of its own (UncheckedHosts).
-func (p Provider) TakesHTTP1() bool {
-	return p.Account == nil && !p.IsVertex() && hasEndpoint(p) && !subscriptionID(p.ID)
+func (p *Provider) TakesHTTP1() bool {
+	return p.Account == nil && !p.IsVertex() && hasEndpoint(*p) && !subscriptionID(p.ID)
 }

@@ -47,7 +47,7 @@ func jittered(d time.Duration) time.Duration {
 // a provider set never to be asked again or declining another try
 // (provider.RetryInPlaceOff, #1421), and the user's retry rules have
 // their say in how often and at which statuses (retryRules, #10287).
-func passingFor(c candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
+func passingFor(c *candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
 	if c.retryInPlaceOff() {
 		return 0, false
 	}
@@ -57,7 +57,7 @@ func passingFor(c candidate, status int, header http.Header, body []byte, again 
 }
 
 // passingOwn is passingFor as magpie has it, before the user's rules.
-func passingOwn(c candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
+func passingOwn(c *candidate, status int, header http.Header, body []byte, again int) (time.Duration, bool) {
 	if wbQueued(c.p, status, body) {
 		// a queue doesn't clear in a second or two: the patience's rounds
 		// ask again, with their longer pauses
@@ -76,6 +76,6 @@ func passingOwn(c candidate, status int, header http.Header, body []byte, again 
 // busyFor is busy for c's failure: the Qwen Token Plan's concurrency
 // 429 is a moment's, as a rate limit is, and a group's or a plain
 // provider's patience asks it again.
-func busyFor(c candidate, status int, body []byte) bool {
+func busyFor(c *candidate, status int, body []byte) bool {
 	return qwenPlanBusy(c.p, status, body) || busy(status, body)
 }

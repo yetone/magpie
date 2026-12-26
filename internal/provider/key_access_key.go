@@ -52,7 +52,7 @@ func TakesKeyAccessKey(p Provider) bool {
 }
 
 // keyAccessKeyOf is the key's own access key, by its KeyID.
-func (p Provider) keyAccessKeyOf(key string) (KeyAccessKey, bool) {
+func (p *Provider) keyAccessKeyOf(key string) (KeyAccessKey, bool) {
 	if key == "" || len(p.KeyAccessKeys) == 0 {
 		return KeyAccessKey{}, false
 	}
@@ -62,7 +62,7 @@ func (p Provider) keyAccessKeyOf(key string) (KeyAccessKey, bool) {
 
 // keyAccessKeyInfo is the key's own access key for its row; nil with
 // none.
-func (p Provider) keyAccessKeyInfo(key string) *KeyAccessKeyInfo {
+func (p *Provider) keyAccessKeyInfo(key string) *KeyAccessKeyInfo {
 	a, ok := p.keyAccessKeyOf(key)
 	if !ok {
 		return nil

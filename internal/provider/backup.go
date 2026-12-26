@@ -143,7 +143,7 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 		// computer's copy of its id, and one another computer keeps (one
 		// on its loopback, from a magpie that still sent it) is not here
 		// to be taken in
-		if p.OnThisDevice() || here[p.ID].OnThisDevice() {
+		if h := here[p.ID]; p.OnThisDevice() || h.OnThisDevice() {
 			continue
 		}
 		if h, ok := here[p.ID]; ok {

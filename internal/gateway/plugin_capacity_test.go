@@ -136,7 +136,7 @@ func TestPluginCapacityGatheredNonStreamResponses(t *testing.T) {
 		t.Fatalf("vendorOverloaded matched local capacity refusal: %s", body)
 	}
 	c := candidate{p: p, model: "m1", rest: p.ID}
-	if overloadedFailure(c, status, rec.Header(), body) {
+	if overloadedFailure(&c, status, rec.Header(), body) {
 		t.Fatalf("overloadedFailure matched local capacity refusal: %s", body)
 	}
 	if got := failure(status, body); got != failLocalCapacity {
@@ -145,7 +145,7 @@ func TestPluginCapacityGatheredNonStreamResponses(t *testing.T) {
 	if got := toldFail(&Try{Status: status, Error: msg}); got != failLocalCapacity {
 		t.Fatalf("toldFail() = %q, want %q", got, failLocalCapacity)
 	}
-	rest := s.restAfter(c, status, rec.Header(), body)
+	rest := s.restAfter(&c, status, rec.Header(), body)
 	if rest.By != "off" {
 		t.Fatalf("restAfter = %+v, want By=off", rest)
 	}

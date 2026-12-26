@@ -152,7 +152,7 @@ func ServesOnly(p Provider, model string, listed bool) string {
 // (catalog.Chats), under the id p knows it by, or by p's own list, which
 // says it takes text and answers in text beside the audio it hears or
 // speaks. A list that gives every model text alone says nothing of it.
-func (p Provider) chatsToo(model string) bool {
+func (p *Provider) chatsToo(model string) bool {
 	own := p.OwnModelID(model)
 	if catalog.Chats(own) {
 		return true

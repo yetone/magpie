@@ -22,7 +22,7 @@ func TestClaudeModelRateRestsThatModelOnly(t *testing.T) {
 	}
 	hdr := http.Header{"Retry-After": {"2520"}}
 	fable := acct("claude-fable-5-2")
-	r := s.restAfter(fable, http.StatusTooManyRequests, hdr, body("This request would exceed your account's rate limit. Please try again later."))
+	r := s.restAfter(&fable, http.StatusTooManyRequests, hdr, body("This request would exceed your account's rate limit. Please try again later."))
 	if r.Why != failRate || r.Model != "claude-fable-5-2" || r.Key != fable.restID() {
 		t.Fatalf("rest: %+v", r)
 	}
@@ -33,7 +33,7 @@ func TestClaudeModelRateRestsThatModelOnly(t *testing.T) {
 	// own 429 there, rests on that account for Opus, and another account is
 	// still ready for it (the request falls over, as any rested candidate)
 	opus := acct("claude-opus-5-5")
-	if r := s.restAfter(opus, http.StatusTooManyRequests, hdr, body("This request would exceed your account's rate limit.")); r.Model != opus.model || r.Key != opus.restID() {
+	if r := s.restAfter(&opus, http.StatusTooManyRequests, hdr, body("This request would exceed your account's rate limit.")); r.Model != opus.model || r.Key != opus.restID() {
 		t.Fatalf("Opus rest: %+v", r)
 	}
 	if _, ok := restingOf(opus); !ok {
@@ -58,7 +58,7 @@ func TestClaudeModelRateRestsThatModelOnly(t *testing.T) {
 		{"This request would exceed your account's rate limit.", http.Header{"Retry-After": {"60"}, "Anthropic-Ratelimit-Unified-Representative-Claim": {"five_hour"}}},
 	} {
 		o := acct("claude-opus-5-5")
-		if r := s.restAfter(o, http.StatusTooManyRequests, c.h, body(c.msg)); r.Key != o.restKey() {
+		if r := s.restAfter(&o, http.StatusTooManyRequests, c.h, body(c.msg)); r.Key != o.restKey() {
 			t.Fatalf("%q rested %+v, want the account", c.msg, r)
 		}
 		fresh(t)

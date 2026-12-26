@@ -1322,8 +1322,8 @@ func IconForCatalog(catalogID string) string {
 		}
 	}
 	for _, p := range presets {
-		if slices.Contains(Provider{Catalog: p.Catalog}.Catalogs(), catalogID) ||
-			slices.ContainsFunc(p.Regions, func(r Region) bool { return slices.Contains(Provider{Catalog: r.Catalog}.Catalogs(), catalogID) }) {
+		if slices.Contains((&Provider{Catalog: p.Catalog}).Catalogs(), catalogID) ||
+			slices.ContainsFunc(p.Regions, func(r Region) bool { return slices.Contains((&Provider{Catalog: r.Catalog}).Catalogs(), catalogID) }) {
 			return p.Icon
 		}
 	}

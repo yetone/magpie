@@ -132,7 +132,7 @@ func TestNativeCompactionGoesOnOnAnotherChatGPTAccount(t *testing.T) {
 		if err := provider.SetAccountCap("codex", "me@example.com", 70); err != nil {
 			t.Fatal(err)
 		}
-		wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+		wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 		code, body := poolTurn(t, New(), "gAAAAB-pool-me")
 		asked, carried := b.took()
 		if code != 200 || asked != "acct-2" || !carried || !strings.Contains(body, "pong from acct-2") {
@@ -143,7 +143,7 @@ func TestNativeCompactionGoesOnOnAnotherChatGPTAccount(t *testing.T) {
 		codexSignedIn(t, "spare@example.com")
 		b := newPoolBackend(t)
 		b.out["acct-1"] = true
-		wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+		wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 		code, body := poolTurn(t, New(), "gAAAAB-pool-me")
 		asked, carried := b.took()
 		if code != 200 || asked != "acct-1,acct-2" || !carried || !strings.Contains(body, "pong from acct-2") {
@@ -158,7 +158,7 @@ func TestNativeCompactionGoesOnOnAnotherChatGPTAccount(t *testing.T) {
 		if err := provider.SetRouting("codex", provider.Ordered); err != nil {
 			t.Fatal(err)
 		}
-		wroteCheckpoint("gAAAAB-pool-spare", poolWriter("spare@example.com"))
+		wroteCheckpoint("gAAAAB-pool-spare", ptrTo(poolWriter("spare@example.com")))
 		code, body := poolTurn(t, New(), "gAAAAB-pool-spare")
 		if asked, _ := b.took(); code != 200 || asked != "acct-2" {
 			t.Fatalf("%d asked %q: %s", code, asked, body)
@@ -180,7 +180,7 @@ func TestNativeCompactionPoolRefusalMovesOn(t *testing.T) {
 			}
 			b.out["acct-1"] = true
 			b.refuses["acct-2"] = refusal
-			wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+			wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 			srv := New()
 			code, body := poolTurn(t, srv, "gAAAAB-pool-me")
 			asked, carried := b.took()
@@ -200,7 +200,7 @@ func TestNativeCompactionPoolRefusalMovesOn(t *testing.T) {
 			}
 			// the refusal is the pair's: the spare is still sent what
 			// the third sealed
-			wroteCheckpoint("gAAAAB-pool-third", poolWriter("third@example.com"))
+			wroteCheckpoint("gAAAAB-pool-third", ptrTo(poolWriter("third@example.com")))
 			b.mu.Lock()
 			b.out["acct-3"], b.refuses["acct-2"] = true, ""
 			b.mu.Unlock()
@@ -222,7 +222,7 @@ func TestNativeCompactionPoolRefusedSaysWhy(t *testing.T) {
 		b := newPoolBackend(t)
 		b.out["acct-1"] = true
 		b.refuses["acct-2"] = poolRefusedSearch
-		wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+		wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 		code, body := poolTurn(t, New(), "gAAAAB-pool-me")
 		asked, carried := b.took()
 		if code != 429 || asked != "acct-1,acct-2" || !carried {
@@ -242,7 +242,7 @@ func TestNativeCompactionPoolRefusedSaysWhy(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.refuses["acct-2"] = poolRefusedCompaction
-		wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+		wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 		srv := New()
 		code, body := poolTurn(t, srv, "gAAAAB-pool-me")
 		asked, carried := b.took()
@@ -267,7 +267,7 @@ func TestNativeCompactionPoolRefusedSaysWhy(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.refuses["acct-1"] = poolRefusedSearch
-		wroteCheckpoint("gAAAAB-pool-spare", poolWriter("spare@example.com"))
+		wroteCheckpoint("gAAAAB-pool-spare", ptrTo(poolWriter("spare@example.com")))
 		code, body := poolTurn(t, New(), "gAAAAB-pool-spare")
 		asked, carried := b.took()
 		if code != 400 || asked != "acct-1" || !carried {
@@ -292,7 +292,7 @@ func TestNativeCompactionPoolRefusedSaysWhy(t *testing.T) {
 		if err := provider.SetAccountCap("codex", "spare@example.com", 90); err != nil {
 			t.Fatal(err)
 		}
-		wroteCheckpoint("gAAAAB-pool-me", poolWriter("me@example.com"))
+		wroteCheckpoint("gAAAAB-pool-me", ptrTo(poolWriter("me@example.com")))
 		srv := New()
 		code, body := poolTurn(t, srv, "gAAAAB-pool-me")
 		if asked, _ := b.took(); code != 429 || asked != "" {

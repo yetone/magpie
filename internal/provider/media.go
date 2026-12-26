@@ -26,6 +26,6 @@ func MediaAPIOf(v string) string {
 
 // MediaBase is the root p's images and videos APIs are under when the
 // user gave one apart from its chat URL (MediaURL), else "".
-func (p Provider) MediaBase() string {
+func (p *Provider) MediaBase() string {
 	return strings.TrimRight(strings.TrimSpace(p.MediaURL), "/")
 }

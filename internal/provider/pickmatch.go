@@ -25,11 +25,11 @@ import (
 // picking says p serves what the user picked: models by id (Models) or by
 // pattern (Match). Without either it serves its vendor's list, or none
 // after Select none.
-func (p Provider) picking() bool { return len(p.Models) > 0 || len(p.Match) > 0 }
+func (p *Provider) picking() bool { return len(p.Models) > 0 || len(p.Match) > 0 }
 
 // Picking is picking for another package: p serves its picks alone, not
 // its vendor's list.
-func (p Provider) Picking() bool { return p.picking() }
+func (p *Provider) Picking() bool { return p.picking() }
 
 // MatchedOf are the models of avail p's patterns match, in avail's order,
 // those in picks left out: a pattern is matched against the model's
@@ -37,7 +37,7 @@ func (p Provider) Picking() bool { return p.picking() }
 // so "*glm*", "glm-*" and "opencode-go/glm-*" all find OpenCode Go's
 // glm-5.1. A free rule takes a model its catalog marks free (Entry.Free's
 // word, catalog.Model's Free).
-func (p Provider) MatchedOf(avail []catalog.Model, picks []string) []string {
+func (p *Provider) MatchedOf(avail []catalog.Model, picks []string) []string {
 	if len(p.Match) == 0 || len(avail) == 0 {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (p Provider) MatchedOf(avail []catalog.Model, picks []string) []string {
 }
 
 // ruleTakes says r picks p's model m.
-func (p Provider) ruleTakes(r rule, m catalog.Model) bool {
+func (p *Provider) ruleTakes(r rule, m catalog.Model) bool {
 	if r.free && !m.Free {
 		return false
 	}
@@ -72,7 +72,7 @@ func (p Provider) ruleTakes(r rule, m catalog.Model) bool {
 
 // ChosenOf is what the user chose of avail: the picks (PicksOf), then the
 // models a pattern matches (MatchedOf). None when nothing is picked.
-func (p Provider) ChosenOf(avail []catalog.Model) []string {
+func (p *Provider) ChosenOf(avail []catalog.Model) []string {
 	picks := p.PicksOf(avail)
 	if len(p.Match) == 0 {
 		return picks

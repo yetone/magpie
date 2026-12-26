@@ -20,7 +20,7 @@ import (
 
 // withAdded is ms with every model id an account or key added that ms
 // lacks, after them, each once.
-func (p Provider) withAdded(ms []catalog.Model) []catalog.Model {
+func (p *Provider) withAdded(ms []catalog.Model) []catalog.Model {
 	if len(p.AccountAdded) == 0 {
 		return ms
 	}
@@ -43,7 +43,7 @@ func (p Provider) withAdded(ms []catalog.Model) []catalog.Model {
 
 // addedIDs is every id the accounts and keys added, in their keys' order,
 // each once.
-func (p Provider) addedIDs() []string {
+func (p *Provider) addedIDs() []string {
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(p.AccountAdded)) {
 		for _, id := range p.AccountAdded[k] {
@@ -57,7 +57,7 @@ func (p Provider) addedIDs() []string {
 
 // accountAdds says the account or key ref added model, by the id asked
 // or the vendor's own.
-func (p Provider) accountAdds(ref, model string) bool {
+func (p *Provider) accountAdds(ref, model string) bool {
 	ms := p.AccountAdded[accountKey(ref)]
 	if len(ms) == 0 {
 		return false
@@ -69,7 +69,7 @@ func (p Provider) accountAdds(ref, model string) bool {
 // doesn't list otherwise: it goes to those that added it alone. Read only
 // for a model added somewhere, so the provider's list is built for no
 // other request.
-func (p Provider) addedOnly(model string) bool {
+func (p *Provider) addedOnly(model string) bool {
 	own := p.OwnModelID(model)
 	added := false
 	for _, ms := range p.AccountAdded {

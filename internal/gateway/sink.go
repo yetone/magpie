@@ -71,7 +71,7 @@ func unsinkAll(key string) {
 // sunkAt is when a candidate sank, if it did: its model alone, as
 // another magpie's model rate limited there sinks (remoteModelRest,
 // #2167), or its whole key or account.
-func sunkAt(c candidate) (sinking, bool) {
+func sunkAt(c *candidate) (sinking, bool) {
 	sunk.Lock()
 	defer sunk.Unlock()
 	if s, ok := sunk.m[c.restID()]; ok {
@@ -91,7 +91,7 @@ func sinks(on bool, routing string) bool {
 // sinkOrder is the order of n candidates with those that sank moved
 // behind the others, the one that sank first first; the others keep
 // theirs.
-func sinkOrder(n int, at func(int) candidate) []int {
+func sinkOrder(n int, at func(int) *candidate) []int {
 	idx := make([]int, n)
 	seq := make([]uint64, n) // 0: never sank
 	for i := range idx {
@@ -121,7 +121,7 @@ func sinkLast(cs []candidate) []candidate {
 	if len(cs) < 2 {
 		return cs
 	}
-	idx := sinkOrder(len(cs), func(i int) candidate { return cs[i] })
+	idx := sinkOrder(len(cs), func(i int) *candidate { return &cs[i] })
 	out := make([]candidate, len(cs))
 	for i, j := range idx {
 		out[i] = cs[j]
@@ -135,18 +135,18 @@ func sinkPlanned(out []candidate, order []Weighed) ([]candidate, []Weighed) {
 	if len(out) < 2 || len(order) < len(out) {
 		return out, order
 	}
-	idx := sinkOrder(len(out), func(i int) candidate { return out[i] })
+	idx := sinkOrder(len(out), func(i int) *candidate { return &out[i] })
 	cs, ws := make([]candidate, len(out)), make([]Weighed, len(order))
 	copy(ws[len(out):], order[len(out):])
 	for i, j := range idx {
 		cs[i], ws[i] = out[j], order[j]
-		markSunk(&ws[i], out[j])
+		markSunk(&ws[i], &out[j])
 	}
 	return cs, ws
 }
 
 // markSunk tells, in the trace, that c sank and when.
-func markSunk(w *Weighed, c candidate) {
+func markSunk(w *Weighed, c *candidate) {
 	if s, ok := sunkAt(c); ok {
 		at := s.at
 		w.Sunk = &at

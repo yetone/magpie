@@ -323,12 +323,12 @@ func TestUploadLately(t *testing.T) {
 	forgetSpeeds()
 	t.Cleanup(forgetSpeeds)
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
-	c := func(size int) candidate {
-		return candidate{p: provider.Provider{ID: "v"}, rest: "v", model: "m", size: size}
+	c := func(size int) *candidate {
+		return &candidate{p: provider.Provider{ID: "v"}, rest: "v", model: "m", size: size}
 	}
 	learn := func(size int, ttft int64, n *TryNet, at time.Time) {
-		noteSpeed(c(size), ttft, 0, 0, at)
-		noteUpload(c(size), Try{TTFT: ttft, Net: n}, at)
+		noteSpeed(ptrTo(*c(size)), ttft, 0, 0, at)
+		noteUpload(ptrTo(*c(size)), Try{TTFT: ttft, Net: n}, at)
 	}
 	want := func(what string, size int, at time.Time, ms, up float64) {
 		t.Helper()

@@ -94,7 +94,7 @@ func TestRestProbeLiftsAKeyBackUp(t *testing.T) {
 		return nil
 	})
 	c := probeKey(t, "probe-up")
-	r := s.restAfter(c, http.StatusServiceUnavailable, http.Header{}, []byte(outage))
+	r := s.restAfter(&c, http.StatusServiceUnavailable, http.Header{}, []byte(outage))
 	if !r.Probed || r.By != "backoff" || r.Key != c.restKey() {
 		t.Fatalf("a 503 rests %+v, not asked again", r)
 	}
@@ -116,7 +116,7 @@ func TestRestProbeLiftsAKeyBackUp(t *testing.T) {
 
 	// the list answered and the requests still don't: no ask again until
 	// a request is answered
-	r = s.restAfter(c, http.StatusBadGateway, http.Header{}, []byte(outage))
+	r = s.restAfter(&c, http.StatusBadGateway, http.Header{}, []byte(outage))
 	if r.Probed || probeQueued(c.restKey()) {
 		t.Fatalf("failed again right after a probe lifted it, and asked again: %+v", r)
 	}
@@ -125,7 +125,7 @@ func TestRestProbeLiftsAKeyBackUp(t *testing.T) {
 	routed.Lock()
 	delete(routed.failures, c.restID())
 	routed.Unlock()
-	if r = s.restAfter(c, http.StatusBadGateway, http.Header{}, []byte(outage)); !r.Probed {
+	if r = s.restAfter(&c, http.StatusBadGateway, http.Header{}, []byte(outage)); !r.Probed {
 		t.Fatalf("a later outage, after it answered, isn't asked again: %+v", r)
 	}
 }
@@ -165,7 +165,7 @@ func TestRestProbeLeavesOtherRests(t *testing.T) {
 					clearRest(c.restID())
 				})
 			}
-			r := s.restAfter(c, tc.status, tc.header, []byte(tc.body))
+			r := s.restAfter(&c, tc.status, tc.header, []byte(tc.body))
 			if r.Probed || probeQueued(r.Key) {
 				t.Fatalf("%s (rests by %s, %s) asked again in the background", tc.name, r.By, r.Why)
 			}
@@ -180,7 +180,7 @@ func TestRestProbeLeavesOtherRests(t *testing.T) {
 // that ends lets go of its keys once the asks under way have ended.
 func TestRestProbeOnlyByARunningLoop(t *testing.T) {
 	c := probeKey(t, "probe-idle")
-	if r := (&Server{}).restAfter(c, http.StatusServiceUnavailable, http.Header{}, []byte(outage)); probeQueued(c.restKey()) {
+	if r := (&Server{}).restAfter(&c, http.StatusServiceUnavailable, http.Header{}, []byte(outage)); probeQueued(c.restKey()) {
 		t.Fatalf("queued with no loop: %+v", r)
 	}
 	clearRest(c.restKey())
@@ -209,7 +209,7 @@ func TestRestProbeOnlyByARunningLoop(t *testing.T) {
 	delete(routed.failures, c.restKey())
 	delete(routed.failures, c.restID())
 	routed.Unlock()
-	if r := s.restAfter(c, http.StatusServiceUnavailable, http.Header{}, []byte(outage)); !r.Probed {
+	if r := s.restAfter(&c, http.StatusServiceUnavailable, http.Header{}, []byte(outage)); !r.Probed {
 		t.Fatalf("not asked again: %+v", r)
 	}
 	<-started

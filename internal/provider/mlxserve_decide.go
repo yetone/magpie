@@ -30,7 +30,7 @@ const MagnitudePreset = "magnitude"
 // chat models, marking them with capabilities: ["decisions"]. That list
 // is the provider's decision models, as oMLX's and OpenRouter's are
 // (listsDecisions), and a model without that capability stays a chat model.
-func (p Provider) mlxServeDecides() bool {
+func (p *Provider) mlxServeDecides() bool {
 	return p.Preset == MLXServePreset && p.Decide != "" && !p.DecideOnly()
 }
 

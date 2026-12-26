@@ -29,15 +29,15 @@ func TestRoutingHoldsAWindowRestToLongestQuota(t *testing.T) {
 		return candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: user}}, model: "claude-sonnet-4-5", rest: "claude#" + user}
 	}
 	s := &Server{}
-	defer s.Unrest(acct("far@x.com").restKey())
-	defer s.Unrest(acct("near@x.com").restKey())
+	defer s.Unrest(ptrTo(acct("far@x.com")).restKey())
+	defer s.Unrest(ptrTo(acct("near@x.com")).restKey())
 	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
-	r := s.restAfter(acct("far@x.com"), 502, http.Header{}, []byte("bad gateway"))
+	r := s.restAfter(ptrTo(acct("far@x.com")), 502, http.Header{}, []byte("bad gateway"))
 	if r.Why != failOther || r.By != "window" || !near(time.Until(r.Until), longestQuota) {
 		t.Fatalf("window read a year off: rests %v by %s (%s), want at most %v", time.Until(r.Until), r.By, r.Why, longestQuota)
 	}
-	r = s.restAfter(acct("near@x.com"), 502, http.Header{}, []byte("bad gateway"))
+	r = s.restAfter(ptrTo(acct("near@x.com")), 502, http.Header{}, []byte("bad gateway"))
 	if r.Why != failOther || r.By != "window" || !near(time.Until(r.Until), 3*time.Hour) {
 		t.Fatalf("window renewing in 3h: rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
@@ -95,7 +95,7 @@ func TestScopedWindowFullRestsTheModelOnly(t *testing.T) {
 			}
 			glm, flash := acct("GLM-5.3"), acct("GLM-5.3-Flash")
 			s := &Server{}
-			r := s.restAfter(glm, c.status, http.Header{}, c.body)
+			r := s.restAfter(&glm, c.status, http.Header{}, c.body)
 			if r.Why != c.why {
 				t.Fatalf("GLM-5.3 failed %s, want %s", r.Why, c.why)
 			}

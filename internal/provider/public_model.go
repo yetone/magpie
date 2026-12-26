@@ -32,7 +32,7 @@ var (
 // a listed one with a word or a path before it. Nothing is when no list
 // reads. The usage count (internal/stats) sends an id only when this
 // holds.
-func (p Provider) PublicModel(id string) bool {
+func (p *Provider) PublicModel(id string) bool {
 	if p.OwnModelID(id) != id {
 		return false
 	}
@@ -56,7 +56,7 @@ func (p Provider) PublicModel(id string) bool {
 // has the model id. A list that fell back is the plugin's defaults with
 // the user's config over them, and so may be one of an account the plugin
 // can't read: with models in that config, none is taken for the vendor's.
-func (p Provider) pluginAnswered(id string) bool {
+func (p *Provider) pluginAnswered(id string) bool {
 	pp := p.Account.plugin
 	if !p.OfficialPlugin() || !pluginLists[pp.ID] || pp.FellBack || pp.ListError != "" ||
 		!slices.ContainsFunc(pp.Models, func(m plugin.Model) bool { return m.ID == id }) {

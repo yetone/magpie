@@ -45,7 +45,7 @@ const DrawAgent = "magpie-image/1"
 // X: a slow image endpoint needs more than the 5 minutes it was fixed at),
 // read as each request comes, in drawUnits.
 func drawTimeout() time.Duration {
-	return settings.Shared().ImageWait() / time.Minute * drawUnit
+	return settings.Ref().ImageWait() / time.Minute * drawUnit
 }
 
 // drawUnit is a minute of drawTimeout: a test makes it shorter, rather than
@@ -86,7 +86,7 @@ const maxDrawings = 4
 // ImageGen while it resolves, else AutoDrawer's. None when it is off or no
 // provider draws.
 func drawer() (string, bool) {
-	switch v := settings.Shared().ImageGen; v {
+	switch v := settings.Ref().ImageGen; v {
 	case "off":
 		return "", false
 	case "":
@@ -1144,7 +1144,7 @@ func (s *Server) drawingTries(r *http.Request, g provider.Group, ms []provider.M
 	cs, pl := s.planMediaGroup(g.Live(), ms)
 	for _, c := range cs {
 		for _, m := range ms {
-			if m.Provider.ID == c.p.ID && m.Model == c.model && memberHeld(c, m, g) == "" && add(m) {
+			if m.Provider.ID == c.p.ID && m.Model == c.model && memberHeld(&c, m, g) == "" && add(m) {
 				break
 			}
 		}
@@ -1153,7 +1153,7 @@ func (s *Server) drawingTries(r *http.Request, g provider.Group, ms []provider.M
 		add(m)
 	}
 	keyWho, held := accountHolds(r)
-	cs = slices.DeleteFunc(cs, func(c candidate) bool {
+	cs = lessThose(cs, func(c *candidate) bool {
 		return held && !accountAllowed(keyWho, c) || !slices.ContainsFunc(out, func(m provider.Member) bool {
 			return m.Provider.ID == c.p.ID && m.Model == c.model && memberHeld(c, m, g) == ""
 		})
@@ -1501,7 +1501,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		out, code, err := s.draw(ctx, p, model, d)
 		tried(code, err)
 		if err == nil {
-			servedMedia(c)
+			servedMedia(&c)
 		}
 		return p, out, code, time.Time{}, err
 	}
@@ -1517,10 +1517,10 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 	asker := &backAsker{}
 	defer asker.let()
 	for i, c := range cs {
-		if slices.ContainsFunc(queued, func(q candidate) bool { return sameQueue(q, c) }) {
+		if someOf(queued, func(q *candidate) bool { return sameQueue(q, &c) }) {
 			continue // its queue is the one the drawing was just told of
 		}
-		if asker.take(c) != nil && i+1 < len(cs) {
+		if asker.take(&c) != nil && i+1 < len(cs) {
 			// another request is asking whether it is back (back_ask.go)
 			continue
 		}
@@ -1530,14 +1530,14 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		out, code, err = s.draw(ctx, p, model, d)
 		tried(code, err)
 		if err == nil {
-			servedSideKey(c)
-			servedMedia(c)
+			servedSideKey(&c)
+			servedMedia(&c)
 			asker.answered()
 		} else if ctx.Err() == nil && !mediaRefused(code, err) {
 			// a moderation refusal is the content's, not the account's:
 			// nothing rests for it, whatever its words read as
-			restDrawer(c, code, err.Error())
-			s.restSuspendedSide(c, code, err.Error())
+			restDrawer(&c, code, err.Error())
+			s.restSuspendedSide(&c, code, err.Error())
 			if wbQueuedDraw(c.p, code, err) {
 				queued = append(queued, c)
 			}
@@ -1569,7 +1569,7 @@ func (s *Server) drawingAccounts(ctx context.Context, r *http.Request, p provide
 	cs, pl := s.planMedia(q, model)
 	// an account whose list lacks the image model is put aside for text
 	// when another's list is unknown; for drawing it is asked last
-	_, _, left, barred := perKeyBarred(q, model, provider.Chat)
+	_, _, left, barred := perKeyBarred(&q, model, provider.Chat)
 	if listsCantName(q) {
 		// its accounts' own lists of models are picked from its chat
 		// models, which its image models are never among: a list keeps
@@ -1579,10 +1579,10 @@ func (s *Server) drawingAccounts(ctx context.Context, r *http.Request, p provide
 				left = append(left, c)
 			}
 		}
-		barred = slices.DeleteFunc(barred, func(c candidate) bool { return c.capped == nil })
+		barred = lessThose(barred, func(c *candidate) bool { return c.capped == nil })
 	}
 	for _, c := range left {
-		if !slices.ContainsFunc(cs, func(o candidate) bool { return o.p.AccountID() == c.p.AccountID() }) {
+		if !someOf(cs, func(o *candidate) bool { return o.p.AccountID() == c.p.AccountID() }) {
 			cs = append(cs, c)
 		}
 	}
@@ -1590,19 +1590,19 @@ func (s *Server) drawingAccounts(ctx context.Context, r *http.Request, p provide
 	// fan-out (#905): the next one a refusal hands the request to no less
 	// than the first, so none it may not use draws
 	if keyWho, held := accountHolds(r); held {
-		cs = slices.DeleteFunc(cs, func(c candidate) bool { return !accountAllowed(keyWho, c) })
+		cs = lessThose(cs, func(c *candidate) bool { return !accountAllowed(keyWho, c) })
 		if len(cs) == 0 {
 			return nil, http.StatusForbidden, time.Time{}, keyAccountsError(keyWho, asked)
 		}
 	}
-	if len(cs) == 0 && slices.ContainsFunc(barred, func(c candidate) bool { return c.capped != nil }) {
+	if len(cs) == 0 && someOf(barred, func(c *candidate) bool { return c.capped != nil }) {
 		// every account is held at its usage cap
-		msg, back := cappedError(model, toldTo(withKey(r.Context()), barredOf(barred, q, false, provider.Chat, nil)), time.Now())
+		msg, back := cappedError(model, toldTo(withKey(r.Context()), barredOf(barred, &q, false, provider.Chat, nil)), time.Now())
 		return nil, http.StatusTooManyRequests, back, msg
 	}
 	if len(cs) == 0 && len(barred) > 0 {
 		// every key or account is set not to serve the model (#474)
-		return nil, http.StatusForbidden, time.Time{}, barredError(asked, barredOf(barred, q, false, provider.Chat, nil))
+		return nil, http.StatusForbidden, time.Time{}, barredError(asked, barredOf(barred, &q, false, provider.Chat, nil))
 	}
 	if len(cs) == 0 {
 		cs = []candidate{{p: p, model: model, rest: p.ID}}
@@ -1626,7 +1626,7 @@ func (s *Server) drawingAccounts(ctx context.Context, r *http.Request, p provide
 // never to rest for a limit (LimitRestOff). An Azure key's 401 after it
 // answered is the key's subscription suspended, rested apart
 // (restSuspendedSide).
-func restDrawer(c candidate, code int, msg string) {
+func restDrawer(c *candidate, code int, msg string) {
 	if c.p.Account == nil || c.p.LimitRestOff || c.model == "" || c.off {
 		return
 	}

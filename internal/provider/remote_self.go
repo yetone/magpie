@@ -109,11 +109,11 @@ func anySelf() bool {
 
 // selfRoot is the address a record is kept by: the provider's Chat, as
 // remoteMagpieEndpoints wrote it.
-func (p Provider) selfRoot() string { return strings.TrimRight(strings.TrimSpace(p.Chat), "/") }
+func (p *Provider) selfRoot() string { return strings.TrimRight(strings.TrimSpace(p.Chat), "/") }
 
 // SelfAnswered says this Remote magpie was found to be this magpie, at
 // the address it has now.
-func (p Provider) SelfAnswered() bool {
+func (p *Provider) SelfAnswered() bool {
 	if !p.IsRemoteMagpie() {
 		return false
 	}
@@ -123,7 +123,7 @@ func (p Provider) SelfAnswered() bool {
 
 // SelfLeftOut is whether the provider is left out of routing and lists as
 // a Remote magpie that is this magpie, which the user didn't keep.
-func (p Provider) SelfLeftOut() bool {
+func (p *Provider) SelfLeftOut() bool {
 	return LeaveOutSelf && !p.KeepSelf && p.SelfAnswered()
 }
 

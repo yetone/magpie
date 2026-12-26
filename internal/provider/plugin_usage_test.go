@@ -424,7 +424,7 @@ func TestPluginAccountModels(t *testing.T) {
 	got := map[string][]string{}
 	pp := mustPlugin(t)
 	for _, l := range pluginLogins(pp) {
-		for _, m := range pluginProvider(pp, l).Available() {
+		for _, m := range ptrTo(pluginProvider(pp, l)).Available() {
 			got[l.User] = append(got[l.User], m.ID)
 		}
 	}

@@ -127,7 +127,7 @@ func TestKeyPriceRatePrices(t *testing.T) {
 		key  string
 		want float64
 	}{{half, 1}, {premium, 3}, {keyID("sk-plain"), 1.6}, {"", 1.6}, {"0000000000", 1.6}} {
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol")
+		pr, ok, _ := BaseKeyPriceIn(&s, "openai", c.key, "sol")
 		if !ok || pr.Input != c.want {
 			t.Errorf("key %q: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
 		}
@@ -136,7 +136,7 @@ func TestKeyPriceRatePrices(t *testing.T) {
 	p, _ := Find("openai")
 	q := *p
 	q.Key = "sk-premium"
-	if pr, ok := q.PriceAt(s, "sol", time.Time{}); !ok || pr.Input != 3 {
+	if pr, ok := q.PriceAt(&s, "sol", time.Time{}); !ok || pr.Input != 3 {
 		t.Fatalf("PriceAt with Premium: %+v %v", pr, ok)
 	}
 	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"openai/sol": statePrice(7)}}); err != nil {
@@ -147,12 +147,12 @@ func TestKeyPriceRatePrices(t *testing.T) {
 		key  string
 		want float64
 	}{{half, 3.5}, {premium, 10.5}, {keyID("sk-plain"), 7}, {"", 7}} {
-		if pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol"); !ok || pr.Input != c.want {
+		if pr, ok, _ := BaseKeyPriceIn(&s, "openai", c.key, "sol"); !ok || pr.Input != c.want {
 			t.Errorf("key %q: a price set for the model: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
 		}
 	}
 	q.Key = "sk-half"
-	if pr, ok := q.PriceAt(s, "sol", time.Time{}); !ok || pr.Input != 3.5 {
+	if pr, ok := q.PriceAt(&s, "sol", time.Time{}); !ok || pr.Input != 3.5 {
 		t.Fatalf("PriceAt with Half on a price set for the model: %+v %v", pr, ok)
 	}
 }

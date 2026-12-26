@@ -58,7 +58,7 @@ func TestModelPriceLikeCmd(t *testing.T) {
 	if !strings.Contains(out, "claude-opus-5-5") || !strings.Contains(out, "$4/$20") {
 		t.Errorf("like claude-opus-5-5: %q", out)
 	}
-	if got := provider.PriceLikeIn(settings.Load(), model); got != "claude-opus-5-5" {
+	if got := provider.PriceLikeIn(settings.Ref(), model); got != "claude-opus-5-5" {
 		t.Fatalf("kept %q; want claude-opus-5-5", got)
 	}
 	if pr, ok := provider.EffectivePrice("a", model); !ok || pr.Input != 4 {
@@ -79,7 +79,7 @@ func TestModelPriceLikeCmd(t *testing.T) {
 	if !strings.Contains(out, model) {
 		t.Errorf("--reset printed %q", out)
 	}
-	if got := provider.PriceLikeIn(settings.Load(), model); got != "" {
+	if got := provider.PriceLikeIn(settings.Ref(), model); got != "" {
 		t.Errorf("--reset left the link to %q", got)
 	}
 }

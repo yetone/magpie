@@ -35,7 +35,7 @@ func TestOpenCodeZenListsFreeModels(t *testing.T) {
 	if !p.OpenCodeFree("mimo-v2.6-flash-free") || p.OpenCodeFree("gpt-5.5") {
 		t.Fatal("OpenCodeFree")
 	}
-	if (Provider{Preset: "together"}).OpenCodeFree("a-free") {
+	if (&Provider{Preset: "together"}).OpenCodeFree("a-free") {
 		t.Fatal("OpenCodeFree on another provider")
 	}
 }

@@ -20,7 +20,7 @@ import (
 // oMLX's and MLX-Serve's are (listsDecisions), and a model it doesn't mark
 // stays a chat model. An Ollama older than its System One lists no
 // capabilities, so none.
-func (p Provider) ollamaDecides() bool {
+func (p *Provider) ollamaDecides() bool {
 	return (p.Preset == "ollama" || p.Preset == "ollama-cloud") && p.Decide != "" && !p.DecideOnly()
 }
 

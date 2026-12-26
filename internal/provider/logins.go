@@ -1352,7 +1352,7 @@ func seenApart(was, next []savedLogin, let func(was, next time.Time) bool) bool 
 // the app's Providers row says as "{user} is signed out", for magpie
 // providers and the TUI to say the same (LeeHom on Discord: Claude Code
 // listed on two lapsed accounts).
-func (p Provider) SignedOut() bool {
+func (p *Provider) SignedOut() bool {
 	if p.Account == nil {
 		return false
 	}

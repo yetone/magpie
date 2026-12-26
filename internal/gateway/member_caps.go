@@ -58,7 +58,7 @@ func memberCaps(root provider.Group, m provider.Member) []memberCap {
 // laneSeat is c's lanes as one: its key's or account's, and its members'
 // caps. Two candidates in one seat stand or fall together for a slot:
 // those of one account in two members capped apart don't.
-func (c candidate) laneSeat() string {
+func (c *candidate) laneSeat() string {
 	if len(c.caps) == 0 {
 		return c.who()
 	}
@@ -73,7 +73,7 @@ func (c candidate) laneSeat() string {
 
 // capsFree says whether each of c's member lanes has a slot free now
 // and nobody waiting for it.
-func (s *Server) capsFree(c candidate) bool {
+func (s *Server) capsFree(c *candidate) bool {
 	for _, mc := range c.caps {
 		if !s.lanes.free(mc.key, mc.limit) {
 			return false
@@ -151,7 +151,7 @@ func (s *Server) tryTakeSeat(m candidate) (release func(), ok bool) {
 
 // memberFullMessage tells the agent why its request was turned away by
 // a member's cap's queue: full, or waited out.
-func memberFullMessage(c candidate, e *errMemberFull, queued int64) string {
+func memberFullMessage(c *candidate, e *errMemberFull, queued int64) string {
 	if errors.Is(e.err, errQueueFull) && c.p.NoQueue {
 		return fmt.Sprintf("%s: its routing group lets it have %d at once, all in use, and its provider is set to queue none; try again shortly", c.label(), e.limit)
 	}

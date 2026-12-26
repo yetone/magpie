@@ -22,7 +22,7 @@ import (
 
 // OnThisDevice is whether sync keeps p on this computer: neither sent out
 // nor replaced or removed by another computer's copy of its id.
-func (p Provider) OnThisDevice() bool {
+func (p *Provider) OnThisDevice() bool {
 	if p.ThisDevice {
 		return true
 	}
@@ -32,7 +32,7 @@ func (p Provider) OnThisDevice() bool {
 // OnLoopback is whether every URL p is reached at is on this computer's
 // loopback (localhost, 127.0.0.0/8, ::1, or the unspecified address a
 // local server's own docs give), with at least one set.
-func (p Provider) OnLoopback() bool {
+func (p *Provider) OnLoopback() bool {
 	n := 0
 	for _, raw := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions} {
 		raw = strings.TrimSpace(raw)

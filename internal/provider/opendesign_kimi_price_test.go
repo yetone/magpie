@@ -17,7 +17,7 @@ func TestOpenDesignKimiFlashPrice(t *testing.T) {
 	deepSeekListed(t, "1017")
 	flash := catalog.Price{Input: 0.30, Output: 1.20, CacheRead: 0.006, CacheWrite: 0.30, CacheWrite1h: 0.60}
 	for _, m := range []string{"kimi-k3.2-flash", "opendesign/kimi-k3.2-flash", "Kimi-K3.2-Flash"} {
-		if pr, ok := openDesign().ListPrice(m); !ok || !pr.Same(flash) {
+		if pr, ok := ptrTo(openDesign()).ListPrice(m); !ok || !pr.Same(flash) {
 			t.Errorf("%s: %+v %v, want %+v", m, pr, ok, flash)
 		}
 	}

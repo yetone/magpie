@@ -32,7 +32,7 @@ const MaxBalanceEvery = 24 * 60
 
 // BalanceReadEvery is p's BalanceEvery as a duration, 0 for magpie's own
 // pace.
-func (p Provider) BalanceReadEvery() time.Duration {
+func (p *Provider) BalanceReadEvery() time.Duration {
 	return time.Duration(min(max(p.BalanceEvery, 0), MaxBalanceEvery)) * time.Minute
 }
 

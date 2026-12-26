@@ -44,7 +44,7 @@ var errClaudeIsolated = errors.New("magpie keeps its Claude accounts apart from 
 // generation, so a file being written doesn't put the sign-in back in
 // reach for a moment.
 func ClaudeIsolated() bool {
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "claude" {
 			return p.Isolated
 		}

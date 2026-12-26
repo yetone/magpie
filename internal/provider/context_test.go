@@ -22,7 +22,7 @@ func TestContextSetByUser(t *testing.T) {
 	if got := p.ContextOf("other"); got != 272000 {
 		t.Errorf("other: %d", got)
 	}
-	if got := (Provider{ID: "b"}).ContextOf("x"); got != 0 {
+	if got := (&Provider{ID: "b"}).ContextOf("x"); got != 0 {
 		t.Errorf("unset: %d", got)
 	}
 

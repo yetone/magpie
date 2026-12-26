@@ -186,7 +186,7 @@ func (t *skydiveTry) open(at skyrelay.Options) error {
 func (t *skydiveTry) answer(body []byte) ([]byte, error) {
 	if t.bridge == nil {
 		defer t.stop()
-		return t.s.carry(t.r, t.c, body)
+		return t.s.carry(t.r, &t.c, body)
 	}
 	if a := skydiveClient(t.r); a.IsValid() {
 		wait := time.AfterFunc(skydiveNoShow, func() {

@@ -88,7 +88,7 @@ var kiroIDEDir = func() string {
 func kiroKey() string {
 	// read on each Providers page poll (MoveCandidates, the Kiro mover),
 	// so from the parse kept until the file changes, not a parse of its own
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		if p.ID == "kiro" {
 			return p.Key
 		}

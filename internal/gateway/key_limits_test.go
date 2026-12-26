@@ -153,11 +153,11 @@ func TestKeyOutOfItsWindowRestsUntilReset(t *testing.T) {
 	body := []byte(`{"error":{"message":"api key 7天限额已用完","type":"rate_limit_exceeded"}}`)
 	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
-	r := s.restAfter(key("sk-full"), 429, http.Header{}, body)
+	r := s.restAfter(ptrTo(key("sk-full")), 429, http.Header{}, body)
 	if r.Why != failQuota || r.By != "window" || !near(time.Until(r.Until), 3*24*time.Hour) {
 		t.Fatalf("full: rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
-	r = s.restAfter(key("sk-stale"), 429, http.Header{}, body)
+	r = s.restAfter(ptrTo(key("sk-stale")), 429, http.Header{}, body)
 	if r.Why != failQuota || r.By != "quota" || !near(time.Until(r.Until), quotaRest) {
 		t.Fatalf("stale: rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
@@ -176,7 +176,7 @@ func TestKeyPoolErrorDoesNotRestForWindow(t *testing.T) {
 	forget := func() { routed.Lock(); delete(routed.failures, c.restKey()); routed.Unlock() }
 	forget() // its first failure
 	t.Cleanup(forget)
-	r := (&Server{}).restAfter(c, 503, http.Header{}, []byte(`{"error":{"message":"No available accounts","type":"api_error"}}`))
+	r := (&Server{}).restAfter(&c, 503, http.Header{}, []byte(`{"error":{"message":"No available accounts","type":"api_error"}}`))
 	if r.Why != failOther || r.By != "backoff" || time.Until(r.Until) > fallbackCooldown {
 		t.Fatalf("pool empty: rests %v by %s (%s)", time.Until(r.Until), r.By, r.Why)
 	}
@@ -235,11 +235,11 @@ func TestKeyBackOnceItsWindowIsNotFull(t *testing.T) {
 	s := &Server{}
 	quota := []byte(`{"error":{"message":"api key 7天限额已用完","type":"rate_limit_exceeded"}}`)
 	for _, k := range []candidate{a, b} {
-		if r := s.restAfter(k, 429, http.Header{}, quota); r.Why != failQuota || r.By != "window" {
+		if r := s.restAfter(&k, 429, http.Header{}, quota); r.Why != failQuota || r.By != "window" {
 			t.Fatalf("%s out of its week: rests by %s (%s)", k.p.Key, r.By, r.Why)
 		}
 	}
-	if r := s.restAfter(c, 503, http.Header{}, []byte(`{"error":{"message":"No available accounts","type":"api_error"}}`)); r.By != "backoff" {
+	if r := s.restAfter(&c, 503, http.Header{}, []byte(`{"error":{"message":"No available accounts","type":"api_error"}}`)); r.By != "backoff" {
 		t.Fatalf("the relay out of accounts: rests by %s (%s)", r.By, r.Why)
 	}
 
@@ -346,7 +346,7 @@ func TestRestingKeyReadAgainInAnOrderedGroup(t *testing.T) {
 			close(raise) // failed before the limit was raised
 		}
 	}()
-	if r := s.restAfter(a, 429, http.Header{}, quota); r.Why != failQuota || r.By != "window" {
+	if r := s.restAfter(&a, 429, http.Header{}, quota); r.Why != failQuota || r.By != "window" {
 		t.Fatalf("out of its week: rests by %s (%s)", r.By, r.Why)
 	}
 

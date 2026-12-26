@@ -115,7 +115,7 @@ func TestModelName(t *testing.T) {
 	if a := entry(t, "a/sol"); a.Label() != "Sol on A" {
 		t.Fatalf("provider repeated: %+v %q", a, a.Label())
 	}
-	if got := (Provider{ID: "a"}).ModelNames(); got["sol"] != "Sol on A" || len(got) != 1 {
+	if got := (&Provider{ID: "a"}).ModelNames(); got["sol"] != "Sol on A" || len(got) != 1 {
 		t.Fatal(got)
 	}
 
@@ -174,7 +174,7 @@ func TestModelEfforts(t *testing.T) {
 		t.Fatal(got)
 	}
 	// the vendor is still asked at any level it has
-	if got := (Provider{ID: "a", Catalog: "a"}).Efforts("sol"); len(got) != 4 {
+	if got := (&Provider{ID: "a", Catalog: "a"}).Efforts("sol"); len(got) != 4 {
 		t.Fatal(got)
 	}
 	if err := SetModelEfforts("a/sol", []string{"ultra"}); err == nil {
@@ -383,7 +383,7 @@ func TestSetUpstreamNameRefusesAnAccountBackend(t *testing.T) {
 	}
 	// Codex is not an account backend for this purpose: it is served by the
 	// ChatGPT backend, which has no provider id to key a name by
-	if (Provider{Account: &Account{Agent: "codex"}}).asksOwnBackend() {
+	if (&Provider{Account: &Account{Agent: "codex"}}).asksOwnBackend() {
 		t.Error("the Codex subscription was taken for an account backend")
 	}
 	// a key the user gave a provider is not an account backend and takes one
@@ -924,7 +924,7 @@ func TestAsksOwnBackendAgreesWithTheGatewayDispatch(t *testing.T) {
 		t.Fatal("no account is read as one the gateway asks through its own backend; its dispatch is not being read")
 	}
 	for _, agent := range dispatched {
-		if !(Provider{Account: &Account{Agent: agent}}).asksOwnBackend() {
+		if !(&Provider{Account: &Account{Agent: agent}}).asksOwnBackend() {
 			t.Errorf("the gateway asks a %s account through its own backend, where the model id the agent knows is what goes out, and a wire name is accepted for one of its models", agent)
 		}
 	}
@@ -935,7 +935,7 @@ func TestAsksOwnBackendAgreesWithTheGatewayDispatch(t *testing.T) {
 		if slices.Contains(dispatched, agent) {
 			continue
 		}
-		if (Provider{Account: &Account{Agent: agent}}).asksOwnBackend() {
+		if (&Provider{Account: &Account{Agent: agent}}).asksOwnBackend() {
 			t.Errorf("a %s account is asked over the vendor's own API, where a wire name is sent, and one is refused for its models", agent)
 		}
 	}

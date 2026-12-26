@@ -114,7 +114,7 @@ func TestReadingKeepsARefusalsRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := candidate{p: *p, model: "gpt-6.1-sol"}.restKey()
+	id := (&candidate{p: *p, model: "gpt-6.1-sol"}).restKey()
 	resets := time.Now().Add(92 * time.Minute).Truncate(time.Second)
 	var used atomic.Int64 // read by the reading's goroutine
 	used.Store(100)
@@ -156,7 +156,7 @@ func TestAutoVisionKeepsOffARefusedAccount(t *testing.T) {
 	used.Store(100)
 	readCodexUsage(t, func() float64 { return float64(used.Load()) }, resets)
 	waitUsed(t, 100)
-	restByRefusal(t, candidate{p: *p, model: "gpt-6.1-sol"}.restKey(), resets)
+	restByRefusal(t, (&candidate{p: *p, model: "gpt-6.1-sol"}).restKey(), resets)
 	if m := AutoVision(); m != "keyed/eye" {
 		t.Fatalf("AutoVision = %q with codex refused till %s", m, resets.Format(time.TimeOnly))
 	}

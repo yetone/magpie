@@ -44,7 +44,7 @@ func ParseSocket(v string) (string, bool) {
 // HTTP alone unless set (#10309), and one set auto is held to more
 // (SocketRelay): one that refuses the socket is spoken HTTP for hours,
 // and a delta it doesn't answer as one is sent whole.
-func (p Provider) SocketMode() string {
+func (p *Provider) SocketMode() string {
 	if p.AsksWhole() {
 		// its replies are asked whole (StreamOff), which the socket never
 		// gives
@@ -73,7 +73,7 @@ func (p Provider) SocketMode() string {
 // connection, so what serves it may not be what serves HTTP. A cache
 // miss costs more than the upload the delta saves, and no relay was
 // found to take the delta when relays were given the socket (11-21).
-func (p Provider) SocketByDefault() bool {
+func (p *Provider) SocketByDefault() bool {
 	if !p.TakesSocket() || p.PluginProvider() != "" || p.IsRemoteMagpie() {
 		return false
 	}
@@ -97,7 +97,7 @@ func openAIHost(host string) bool {
 // a Responses URL (#9074). Another signed-in account or a plugin's provider
 // has its own way there, and Mistral's Responses API has no socket
 // (MistralResponses).
-func (p Provider) TakesSocket() bool {
+func (p *Provider) TakesSocket() bool {
 	return p.ID == "codex" && p.PluginProvider() == "" ||
 		p.Account == nil && p.Responses != "" && !p.IsVertex() && !p.MistralResponses()
 }
@@ -132,7 +132,7 @@ func withSocket(ctx context.Context, p Provider) context.Context {
 	return context.WithValue(ctx, socketKey{}, at)
 }
 
-func (p Provider) socketAt() (socketAt, bool) {
+func (p *Provider) socketAt() (socketAt, bool) {
 	// ChatGPT's turns go to the Codex backend, where SocketTurn reads its
 	// saved socket= (#9074)
 	if p.ID == "codex" {
@@ -211,7 +211,7 @@ func SocketTurn(req *http.Request) (ok, shun bool) {
 // previous_response_id 400 "previous_response_id is not supported" and
 // every turn goes whole (yuushabu_buyinn on X: 129 GB up for 31 GB down).
 // Socket "off" keeps an account's turns on HTTP.
-func (p Provider) copilotSocket() bool {
+func (p *Provider) copilotSocket() bool {
 	return p.Account != nil && p.Account.Agent == "copilot" && p.Socket != SocketOff
 }
 

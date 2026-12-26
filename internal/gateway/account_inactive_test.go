@@ -138,14 +138,14 @@ func TestOnlyTheAccountIsInactive(t *testing.T) {
 		{"its rate", 429, said("account_inactive", "Too many requests"), failRate},
 		{"a server's fault", 500, inactiveBody, failOther},
 	} {
-		got := failureOf(c, x.status, []byte(x.body))
+		got := failureOf(&c, x.status, []byte(x.body))
 		if x.want == "" && got == failRestricted || x.want != "" && got != x.want {
 			t.Errorf("%s: reads as %q, want %q", x.name, got, x.want)
 		}
-		if plain := plainForbidden(c, x.status, []byte(x.body)); plain != (x.status == 403 && got == failOther) {
+		if plain := plainForbidden(&c, x.status, []byte(x.body)); plain != (x.status == 403 && got == failOther) {
 			t.Errorf("%s: a plain 403 %v, read as %q", x.name, plain, got)
 		}
-		if riskRefused(c, x.status, http.Header{}, []byte(x.body)) {
+		if riskRefused(&c, x.status, http.Header{}, []byte(x.body)) {
 			t.Errorf("%s: walls off the provider's other accounts", x.name)
 		}
 	}

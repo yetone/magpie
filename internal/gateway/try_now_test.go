@@ -48,7 +48,7 @@ func TestTryNowPutsASunkAccountBack(t *testing.T) {
 		return whoOf(out)
 	}
 	rate := []byte(`{"error":{"message":"Too many requests","type":"rate_limit_error"}}`)
-	if r := s.restAfter(cs[0], 429, http.Header{}, rate); r.Why != failRate {
+	if r := s.restAfter(&cs[0], 429, http.Header{}, rate); r.Why != failRate {
 		t.Fatalf("a: %s", r.Why)
 	}
 	if got := order(); !slices.Equal(got, []string{"b@x.com", "a@x.com"}) {
@@ -62,7 +62,7 @@ func TestTryNowPutsASunkAccountBack(t *testing.T) {
 	}
 
 	// the same through UnrestAll (a key's value replaced)
-	s.restAfter(cs[0], 429, http.Header{}, rate)
+	s.restAfter(&cs[0], 429, http.Header{}, rate)
 	s.UnrestAll(cs[0].restKey())
 	if got := order(); !slices.Equal(got, []string{"a@x.com", "b@x.com"}) {
 		t.Fatalf("after UnrestAll: order %v", got)

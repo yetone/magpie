@@ -34,7 +34,7 @@ var lacking struct {
 const lacksKeep = 24 * time.Hour
 
 // noteLacks remembers c's account lacks c's model.
-func noteLacks(c candidate, now time.Time) {
+func noteLacks(c *candidate, now time.Time) {
 	if c.model == "" {
 		return
 	}
@@ -45,7 +45,7 @@ func noteLacks(c candidate, now time.Time) {
 }
 
 // noteHas remembers c's account answered c's model.
-func noteHas(c candidate, now time.Time) {
+func noteHas(c *candidate, now time.Time) {
 	if c.model == "" || c.p.Account == nil {
 		return
 	}
@@ -74,8 +74,8 @@ func keepLacking(m *map[string]time.Time, key string, now time.Time) {
 // serve the model, goes for c's as well (provider.RefusedAlike): c is the
 // same model on a mate of its plan, neither lists it, and c's hasn't
 // answered it itself within lacksKeep.
-func refusedAlike(by, c candidate, now time.Time) bool {
-	if by.model != c.model || by.p.ID != c.p.ID || by.who() == c.who() || !by.p.RefusedAlike(c.p, c.model) {
+func refusedAlike(by, c *candidate, now time.Time) bool {
+	if by.model != c.model || by.p.ID != c.p.ID || by.who() == c.who() || !by.p.RefusedAlike(&c.p, c.model) {
 		return false
 	}
 	lacking.Lock()
@@ -95,28 +95,27 @@ func alikeLeft(cs []candidate, pl planned, now time.Time) ([]candidate, planned)
 		return cs, pl
 	}
 	lack := make([]bool, len(cs))
-	if !slices.ContainsFunc(cs, func(c candidate) bool { return lacksModel(c, now) }) {
+	if !someOf(cs, func(c *candidate) bool { return lacksModel(c, now) }) {
 		return cs, pl
 	}
-	for i, c := range cs {
-		lack[i] = lacksModel(c, now)
+	for i := range cs {
+		lack[i] = lacksModel(&cs[i], now)
 	}
 	var out []candidate
 	var order, left []Weighed
-	for i, c := range cs {
+	for i := range cs {
 		alike := false
-		for k, by := range cs {
-			if alike = !lack[i] && lack[k] && refusedAlike(by, c, now); alike {
+		for k := range cs {
+			if alike = !lack[i] && lack[k] && refusedAlike(&cs[k], &cs[i], now); alike {
 				break
 			}
 		}
 		if alike {
-			w := pl.order[i]
-			w.Unlisted = true
-			left = append(left, w)
+			left = append(left, pl.order[i:i+1]...)
+			left[len(left)-1].Unlisted = true
 			continue
 		}
-		out, order = append(out, c), append(order, pl.order[i])
+		out, order = append(out, cs[i:i+1]...), append(order, pl.order[i:i+1]...)
 	}
 	if len(left) == 0 {
 		return cs, pl
@@ -129,25 +128,25 @@ func alikeLeft(cs []candidate, pl planned, now time.Time) ([]candidate, planned)
 // (refusedAlike), and ws, their rows, less theirs: rows that don't pair
 // with cs are kept as they are.
 func withoutAlike(cs []candidate, ws []Weighed, by candidate, now time.Time) ([]candidate, []Weighed) {
-	return dropCands(cs, ws, func(c candidate) bool { return refusedAlike(by, c, now) })
+	return dropCands(cs, ws, func(c *candidate) bool { return refusedAlike(&by, c, now) })
 }
 
 // dropCands is cs less those drop names, with the weights ws beside them
 // kept paired; weights that don't pair with the list are kept as they are.
-func dropCands(cs []candidate, ws []Weighed, drop func(candidate) bool) ([]candidate, []Weighed) {
-	if !slices.ContainsFunc(cs, drop) {
+func dropCands(cs []candidate, ws []Weighed, drop func(*candidate) bool) ([]candidate, []Weighed) {
+	if !someOf(cs, drop) {
 		return cs, ws
 	}
 	paired := len(ws) == len(cs)
 	var out []candidate
 	var outW []Weighed
-	for i, c := range cs {
-		if drop(c) {
+	for i := range cs {
+		if drop(&cs[i]) {
 			continue
 		}
-		out = append(out, c)
+		out = append(out, cs[i:i+1]...)
 		if paired {
-			outW = append(outW, ws[i])
+			outW = append(outW, ws[i:i+1]...)
 		}
 	}
 	if !paired {
@@ -158,7 +157,7 @@ func dropCands(cs []candidate, ws []Weighed, drop func(candidate) bool) ([]candi
 
 // lacksModel says c's account answered c's model as one it doesn't serve
 // within lacksKeep, and hasn't answered it since.
-func lacksModel(c candidate, now time.Time) bool {
+func lacksModel(c *candidate, now time.Time) bool {
 	if c.model == "" {
 		return false
 	}
@@ -187,11 +186,11 @@ func forgetLacks(key string, under bool) {
 // those that are (lacksModel), each in cs's order. When every one lacks
 // it, none is set apart: a lone candidate still gets a real answer.
 func lackersApart(cs []candidate, now time.Time) (have, lack []candidate) {
-	for _, c := range cs {
-		if lacksModel(c, now) {
-			lack = append(lack, c)
+	for i := range cs {
+		if lacksModel(&cs[i], now) {
+			lack = append(lack, cs[i:i+1]...)
 		} else {
-			have = append(have, c)
+			have = append(have, cs[i:i+1]...)
 		}
 	}
 	if len(have) == 0 {
@@ -218,9 +217,9 @@ func notPassedOn(asked, all, strictLeft []candidate, leftOut int, now time.Time)
 			return
 		}
 		seen[c.restID()] = true
-		by := slices.IndexFunc(asked, func(a candidate) bool { return lacksModel(a, now) && refusedAlike(a, c, now) })
-		switch r, resting := restingOf(c); {
-		case lacksModel(c, now):
+		by := indexOf(asked, func(a *candidate) bool { return lacksModel(a, now) && refusedAlike(a, &c, now) })
+		switch r, resting := c.resting(); {
+		case lacksModel(&c, now):
 			why = append(why, c.label()+" answered "+c.model+" as one it doesn't serve before")
 		case by >= 0:
 			why = append(why, c.label()+" is on the same plan as "+asked[by].label()+", which doesn't serve "+c.model)

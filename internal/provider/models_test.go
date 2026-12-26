@@ -32,7 +32,7 @@ func TestEntryForUsesImageSettingsSnapshot(t *testing.T) {
 		{"d", &yes, true, &yes},
 		{"e", &no, false, &no},
 	} {
-		e := entryFor(Provider{ID: tc.provider}, catalog.Model{ID: "sol", ImageInput: tc.known}, snapshot)
+		e := entryFor(Provider{ID: tc.provider}, catalog.Model{ID: "sol", ImageInput: tc.known}, &snapshot)
 		if e.Images != tc.images || (e.ImageInput == nil) != (tc.want == nil) ||
 			(e.ImageInput != nil && *e.ImageInput != *tc.want) {
 			t.Fatalf("%s image snapshot = %v, %v; want %v, %v", tc.provider, e.Images, e.ImageInput, tc.images, tc.want)
@@ -256,7 +256,7 @@ func TestIsOpenCode(t *testing.T) {
 		"https://notopencode.ai/v1":     false,
 		"https://api.deepseek.com/v1":   false,
 	} {
-		if got := (Provider{Chat: base}).IsOpenCode(); got != want {
+		if got := (&Provider{Chat: base}).IsOpenCode(); got != want {
 			t.Errorf("%s: %v", base, got)
 		}
 	}
@@ -278,15 +278,15 @@ func TestFetchPlanWithoutList(t *testing.T) {
 // still wins, its vendor's then being the id.
 func TestEntryForUnnamedModel(t *testing.T) {
 	p := Provider{ID: "acme", Name: "Acme"}
-	e := entryFor(p, catalog.Model{ID: "m-1"}, settings.Settings{})
+	e := entryFor(p, catalog.Model{ID: "m-1"}, &settings.Settings{})
 	if e.Name != "m-1" || e.Label() != "m-1 · Acme" {
 		t.Fatalf("name %q, label %q", e.Name, e.Label())
 	}
-	e = entryFor(p, catalog.Model{ID: "m-1", Name: "Model One"}, settings.Settings{})
+	e = entryFor(p, catalog.Model{ID: "m-1", Name: "Model One"}, &settings.Settings{})
 	if e.Name != "Model One" {
 		t.Fatalf("name %q", e.Name)
 	}
-	e = entryFor(p, catalog.Model{ID: "m-1"}, settings.Settings{ModelNames: map[string]string{"acme/m-1": "Mine"}})
+	e = entryFor(p, catalog.Model{ID: "m-1"}, &settings.Settings{ModelNames: map[string]string{"acme/m-1": "Mine"}})
 	if e.Name != "Mine" || e.Default != "m-1" {
 		t.Fatalf("name %q, default %q", e.Name, e.Default)
 	}

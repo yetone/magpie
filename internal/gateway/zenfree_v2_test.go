@@ -170,7 +170,7 @@ func TestZenFreeAsOpenCode244(t *testing.T) {
 			if keys := topKeys(t, plain); !slices.Equal(keys, capture.BodyKeys) {
 				t.Errorf("%s: body keys %v, OpenCode 2.4.4 sent %v", c.name, keys, capture.BodyKeys)
 			}
-			wantMax := float64(provider.Provider{Chat: "https://opencode.ai/zen/v1"}.OpenCodeOutput("mimo-v2.6-flash-free"))
+			wantMax := float64((&provider.Provider{Chat: "https://opencode.ai/zen/v1"}).OpenCodeOutput("mimo-v2.6-flash-free"))
 			if c.name == "messages" {
 				wantMax = 10
 			}

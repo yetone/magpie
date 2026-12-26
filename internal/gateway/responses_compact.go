@@ -151,7 +151,7 @@ func compactionReply(resp json.RawMessage, kept []json.RawMessage) ([]byte, bool
 
 // unaryCompactCarriers keeps of cands those compactsUnary.
 func (s *Server) unaryCompactCarriers(cands []candidate, pl planned) ([]candidate, planned, bool) {
-	return keepCandidates(cands, pl, func(c candidate) bool { return s.compactsUnary(c.p, c.model) })
+	return keepCandidates(cands, pl, func(c *candidate) bool { return s.compactsUnary(c.p, c.model) })
 }
 
 // unaryCompactError is what a /responses/compact for model is told when

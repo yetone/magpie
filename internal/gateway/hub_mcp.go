@@ -1482,7 +1482,7 @@ func newMCPSession() string { return mcpSessionPrefix + rand.Text() }
 // words set is told nothing: there it is the router at hand, and the
 // computer's name stays off its prompts.
 func hubWhere(r *http.Request) string {
-	if n := settings.CleanRouterNote(settings.Shared().RouterNote); n != "" {
+	if n := settings.CleanRouterNote(settings.Ref().RouterNote); n != "" {
 		return n
 	}
 	if !local(r) {

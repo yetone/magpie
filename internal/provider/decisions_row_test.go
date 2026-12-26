@@ -40,7 +40,7 @@ func TestOpenAIDecisionModelsRow(t *testing.T) {
 		t.Fatal("ticks not kept")
 	}
 	// unchanged for a key that never saw the row
-	if got := (Provider{ID: "o", Key: "sk", Chat: "https://api.openai.com/v1"}).OpenAIDecisionModels(); !slices.Equal(got, []string{OpenAIDecision}) {
+	if got := (&Provider{ID: "o", Key: "sk", Chat: "https://api.openai.com/v1"}).OpenAIDecisionModels(); !slices.Equal(got, []string{OpenAIDecision}) {
 		t.Fatalf("default row %q", got)
 	}
 	for name, p := range map[string]Provider{

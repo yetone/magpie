@@ -142,7 +142,7 @@ func TestPlainUnavailableWords(t *testing.T) {
 		{502, `relay: Post "http://127.0.0.1:8080/v1/responses": unexpected EOF`, false},
 		{502, `{"error":{"message":"upstream said: Post failed, try again"}}`, true},
 	} {
-		if got := plainUnavailable(c, x.status, []byte(x.body)); got != x.want {
+		if got := plainUnavailable(&c, x.status, []byte(x.body)); got != x.want {
 			t.Errorf("%d %s: %v, want %v", x.status, x.body, got, x.want)
 		}
 	}

@@ -36,7 +36,7 @@ import (
 // accounts as before: nothing set, the turn on them, or nothing found to
 // draw with, which the log says.
 func (s *Server) codexDrawsWhereSet(w http.ResponseWriter, r *http.Request, rest string, body []byte) bool {
-	to := settings.Shared().CodexImages
+	to := settings.Ref().CodexImages
 	if to == "" {
 		return false
 	}

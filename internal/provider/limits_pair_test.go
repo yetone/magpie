@@ -34,12 +34,12 @@ func TestLimitPairsAreTheSingleLooks(t *testing.T) {
 	for _, p := range provs {
 		for _, m := range models {
 			for _, s := range sets {
-				w, lw := p.WindowsIn(m, s)
-				if ww, wl := p.WindowIn(m, s), ListedWindow(m); w != ww || lw != wl {
+				w, lw := p.WindowsIn(m, &s)
+				if ww, wl := p.WindowIn(m, &s), ListedWindow(m); w != ww || lw != wl {
 					t.Errorf("%s %v %+v: WindowsIn = %d, %d, want %d, %d", p.ID, p.Contexts, m, w, lw, ww, wl)
 				}
-				o, lo := p.ReplyLimitsIn(m, s)
-				if wo, wlo := p.ReplyLimitIn(m, s), p.ReplyLimitIn(m, settings.Settings{}); o != wo || lo != wlo {
+				o, lo := p.ReplyLimitsIn(m, &s)
+				if wo, wlo := p.ReplyLimitIn(m, &s), p.ReplyLimitIn(m, &settings.Settings{}); o != wo || lo != wlo {
 					t.Errorf("%s %+v %v: ReplyLimitsIn = %d, %d, want %d, %d", p.ID, m, s.ModelOutputs, o, lo, wo, wlo)
 				}
 			}

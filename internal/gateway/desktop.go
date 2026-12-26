@@ -337,7 +337,7 @@ func desktopWindowSaid(e provider.Entry) string {
 // DesktopListed1M says Claude Desktop is shown e by its "[1m]" id, which
 // its Code tab hands Claude Code, so a session on it has the 1M window.
 func DesktopListed1M(e provider.Entry) bool {
-	return desktopListed1M(e, settings.Shared().DesktopLongest)
+	return desktopListed1M(e, settings.Ref().DesktopLongest)
 }
 
 // desktop1MSaid is the description Claude Desktop gives the 1M entry it

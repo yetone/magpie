@@ -401,7 +401,18 @@ func ownMaskedAs(ctx context.Context) string {
 		// it (off masked nothing, on may have masked by the defaults)
 		return ""
 	}
-	fp := masking.Fingerprint(settings.Shared())
+	if st := settings.Ref(); masking.WantedIn(st) {
+		return maskedUnder(st)
+	}
+	return ""
+}
+
+// maskedUnder is ownMaskedAs by the settings st. Not inlined: Fingerprint takes the
+// settings by value, 4 KB on the stack of every request, masked or not.
+//
+//go:noinline
+func maskedUnder(st *settings.Settings) string {
+	fp := masking.Fingerprint(*st)
 	if fp == "" {
 		return ""
 	}
@@ -564,8 +575,8 @@ func maskedFor(ctx context.Context, p provider.Provider, model string, isGroup b
 func maskedRoute(p provider.Provider, model string, isGroup bool, ms []provider.Member) string {
 	var ids []string
 	add := func(ms []provider.Member) {
-		for _, m := range ms {
-			ids = append(ids, m.Provider.ID)
+		for i := range ms {
+			ids = append(ids, ms[i].Provider.ID)
 		}
 	}
 	if !isGroup {

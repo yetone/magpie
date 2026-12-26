@@ -146,7 +146,7 @@ func TestZCodeTrialRefusalRestsTheTrialAlone(t *testing.T) {
 				if _, ok := restOf(c.restKey()); ok {
 					t.Fatal("the signed-out account rests")
 				}
-				if now, err := provider.Find(tc.vendor); err != nil || !provider.SignedOut()(*now) {
+				if now, err := provider.Find(tc.vendor); err != nil || !provider.SignedOut().Out(now) {
 					t.Fatal("the account the key was refused for isn't signed out")
 				}
 				// the account's own GLM-5.3 goes to the other provider first

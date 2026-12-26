@@ -120,7 +120,7 @@ func TestBusyModelNotKeptAtNewTurn(t *testing.T) {
 	turn := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
 	within := []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"c1","content":"ok"}]}`)
 	_, _, _, key := affine("t", provider.AffinitySession, false, false, false, false, h, provider.Chat, turn, turn, cs, pl)
-	answered(key, cs[1], 1, Usage{CacheRead: 50_000})
+	answered(key, &cs[1], 1, Usage{CacheRead: 50_000})
 	t.Cleanup(func() { sticks.Lock(); delete(sticks.m, key); sticks.Unlock() })
 
 	got, _, aff, _ := affine("t", provider.AffinitySession, false, false, false, false, h, provider.Chat, within, within, cs, pl)
@@ -167,12 +167,12 @@ func TestBusyModelListedAsAnotherID(t *testing.T) {
 		t.Fatalf("OwnModelID(fast) = %q", own)
 	}
 	for _, model := range []string{"fast", "grok", "big"} {
-		load, busy := busyOf(candidate{p: p, model: model, rest: "inhouse-plugin/" + model}, 80, now)
+		load, busy := busyOf(&candidate{p: p, model: model, rest: "inhouse-plugin/" + model}, 80, now)
 		if !busy || load < 92 {
 			t.Errorf("%s: load %v busy %v, want busy over 80", model, load, busy)
 		}
 	}
-	if load, busy := busyOf(candidate{p: p, model: "other", rest: "inhouse-plugin/other"}, 80, now); busy || load != 0 {
+	if load, busy := busyOf(&candidate{p: p, model: "other", rest: "inhouse-plugin/other"}, 80, now); busy || load != 0 {
 		t.Errorf("other: load %v busy %v, want none", load, busy)
 	}
 }

@@ -32,7 +32,7 @@ func TestAtOnce(t *testing.T) {
 	if n := plug.AtOnce(); n != 0 {
 		t.Fatalf("the user's no limit over the plugin's 2 = %d", n)
 	}
-	if n := (Provider{ID: "keys", Key: "k"}).AtOnce(); n != 0 {
+	if n := (&Provider{ID: "keys", Key: "k"}).AtOnce(); n != 0 {
 		t.Fatalf("no plugin, nothing set = %d", n)
 	}
 

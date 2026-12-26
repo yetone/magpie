@@ -51,7 +51,7 @@ func OffersPersistent(model string) bool {
 // takesPersistent reports whether magpie offers Persistent at p by itself
 // on a model it knows for one that has it: where it can be said
 // (CanSayPersistent), but not on Bedrock or Vertex, as Codex.
-func (p Provider) takesPersistent(model string) bool {
+func (p *Provider) takesPersistent(model string) bool {
 	return !p.IsBedrock() && !p.IsVertex() && p.CanSayPersistent(model)
 }
 
@@ -59,7 +59,7 @@ func (p Provider) takesPersistent(model string) bool {
 // give Persistent themselves (MiPoNianYou on X: a custom provider's Astra
 // had none, and magpie lowered it to max): a key's, not an account, whose
 // list says it, nor a plugin's or another magpie's, whose lists are theirs.
-func (p Provider) SetsPersistent() bool {
+func (p *Provider) SetsPersistent() bool {
 	return p.Account == nil && !p.IsPlugin() && !p.IsRemoteMagpie()
 }
 
@@ -67,7 +67,7 @@ func (p Provider) SetsPersistent() bool {
 // key's provider asking it on the Responses API, the one with a word for
 // it. Responses is among the APIs model is asked on (APIs: the one the
 // user set, else its list's), or among those p speaks where no list says.
-func (p Provider) CanSayPersistent(model string) bool {
+func (p *Provider) CanSayPersistent(model string) bool {
 	if !p.SetsPersistent() {
 		return false
 	}
@@ -83,7 +83,7 @@ func (p Provider) CanSayPersistent(model string) bool {
 // model that offers it and reasons, at a provider that asks it on
 // Responses (takesPersistent): what its list says, for every reader of
 // it (Known, the agents' lists, the provider editor's levels).
-func (p Provider) withPersistent(model string, efforts []string) []string {
+func (p *Provider) withPersistent(model string, efforts []string) []string {
 	if len(efforts) == 0 || slices.Contains(efforts, PersistentEffort) || !OffersPersistent(model) || !p.takesPersistent(model) {
 		return efforts
 	}
@@ -93,7 +93,7 @@ func (p Provider) withPersistent(model string, efforts []string) []string {
 // ListedEfforts are the reasoning levels m's list gives it at p
 // (EffortsOf), with Persistent where p can send it (withPersistent): the
 // levels the provider editor offers to keep.
-func (p Provider) ListedEfforts(m catalog.Model) []string {
+func (p *Provider) ListedEfforts(m catalog.Model) []string {
 	return p.withPersistent(m.ID, effortsOf(m))
 }
 
@@ -101,7 +101,7 @@ func (p Provider) ListedEfforts(m catalog.Model) []string {
 // p as persistent: the model's levels list it, as a ChatGPT account's
 // list does and magpie's does where p asks it on Responses
 // (withPersistent), or the user's own do, given by hand (HandLevels).
-func (p Provider) HasPersistent(model string) bool {
+func (p *Provider) HasPersistent(model string) bool {
 	return slices.Contains(p.Efforts(model), PersistentEffort)
 }
 
@@ -109,7 +109,7 @@ func (p Provider) HasPersistent(model string) bool {
 // and Persistent last where it can be said (CanSayPersistent), whatever
 // the model is called: a relay names its Astra as it likes. Shared: not
 // to be changed.
-func (p Provider) HandLevels(model string) []string {
+func (p *Provider) HandLevels(model string) []string {
 	if p.CanSayPersistent(model) {
 		return anyLevels
 	}
@@ -122,7 +122,7 @@ var anyLevels = append(slices.Clone(Levels), PersistentEffort)
 // Sayable is levels, set by hand, without Persistent where p is a key's
 // provider that doesn't ask model on Responses (any more): its API was
 // changed after. An account's are as its list says.
-func (p Provider) Sayable(model string, levels []string) []string {
+func (p *Provider) Sayable(model string, levels []string) []string {
 	if !slices.Contains(levels, PersistentEffort) || !p.SetsPersistent() || p.CanSayPersistent(model) {
 		return levels
 	}
@@ -130,7 +130,7 @@ func (p Provider) Sayable(model string, levels []string) []string {
 }
 
 // notHandLevel says why l can't be given to p's model by hand.
-func (p Provider) notHandLevel(model, l string) error {
+func (p *Provider) notHandLevel(model, l string) error {
 	if strings.EqualFold(strings.TrimSpace(l), PersistentEffort) {
 		if !p.SetsPersistent() {
 			return fmt.Errorf("persistent is set on a provider you added by its key; %s's list says which of its models have it", p.ID)

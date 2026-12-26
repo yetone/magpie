@@ -90,7 +90,7 @@ func glmCodingPlan(p Provider) bool {
 // workBuddyDeepSeekPeak is whether p is WorkBuddy's China build
 // (copilot.tencent.com, not WorkBuddy AI) serving one of the DeepSeek
 // models WorkBuddy discounts to half credits off-peak.
-func (p Provider) workBuddyDeepSeekPeak(model string) bool {
+func (p *Provider) workBuddyDeepSeekPeak(model string) bool {
 	switch cmp.Or(p.Preset, p.ID) {
 	case "workbuddy", "workbuddy-plugin":
 	default:
@@ -116,7 +116,7 @@ func (p Provider) workBuddyDeepSeekPeak(model string) bool {
 // to half off-peak (listed credits in peak hours, 0.5x off-peak), separate
 // from PeakOf (USD list prices doubled at peak). Empty for any other
 // provider or model.
-func (p Provider) CreditPeakOf(model string) catalog.Peak {
+func (p *Provider) CreditPeakOf(model string) catalog.Peak {
 	if p.workBuddyDeepSeekPeak(model) {
 		return catalog.PeakWeekdays
 	}
@@ -127,10 +127,10 @@ func (p Provider) CreditPeakOf(model string) catalog.Peak {
 // a call to model: hours in which the plan counts the call against its
 // allowance at a higher rate than at other hours. Zero when t is in none,
 // or p is on no plan with such hours.
-func (p Provider) PlanPeakUntil(model string, t time.Time) time.Time {
+func (p *Provider) PlanPeakUntil(model string, t time.Time) time.Time {
 	var in func(time.Time) bool
 	switch {
-	case glmCodingPlan(p):
+	case glmCodingPlan(*p):
 		in = glmPeakAt
 	case cmp.Or(p.Preset, p.ID) == CommandCodePlanID:
 		k := p.PeakOf(model)

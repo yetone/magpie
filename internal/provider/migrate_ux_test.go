@@ -244,12 +244,12 @@ func TestZedMoveCarriesItsModels(t *testing.T) {
 // not plugin://<id>'s: "" for one that had none, as Zed's.
 func TestMovedShowsBuiltinHost(t *testing.T) {
 	claudeHome(t)
-	if h := pluginProvider(plugin.Provider{ID: "fakeco", Models: []plugin.Model{{ID: "m"}}}, pluginLogin{}).Host(); h != "fakeco" {
+	if h := ptrTo(pluginProvider(plugin.Provider{ID: "fakeco", Models: []plugin.Model{{ID: "m"}}}, pluginLogin{})).Host(); h != "fakeco" {
 		t.Fatalf("a plugin's own provider: %q", h)
 	}
 	// Factory is retired: its plugin is it, moved or not
 	pp := plugin.Provider{ID: "factory", Models: []plugin.Model{{ID: "m"}}}
-	if h := pluginProvider(pp, pluginLogin{}).Host(); h != HostOf(factoryAPI) {
+	if h := ptrTo(pluginProvider(pp, pluginLogin{})).Host(); h != HostOf(factoryAPI) {
 		t.Fatalf("retired, not moved: %q", h)
 	}
 	// the host the move kept, else (moved before it kept one) the built-in's
@@ -265,7 +265,7 @@ func TestMovedShowsBuiltinHost(t *testing.T) {
 	}
 	// one that showed no host shows none
 	_ = setMigration("devin", func(m *Migration) { *m = Migration{State: MovePlugin} })
-	if h := pluginProvider(plugin.Provider{ID: "devin"}, pluginLogin{}).Host(); h != "" {
+	if h := ptrTo(pluginProvider(plugin.Provider{ID: "devin"}, pluginLogin{})).Host(); h != "" {
 		t.Fatalf("moved devin: %q", h)
 	}
 }

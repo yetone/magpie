@@ -29,7 +29,7 @@ func ProbeTranslatedVia(f func(ctx context.Context, p Provider, proto Protocol, 
 // testsTranslated is whether p's models are tested through the gateway's
 // translator: a Google sign-in, on Code Assist, when the gateway is there
 // to ask it.
-func (p Provider) testsTranslated() bool {
+func (p *Provider) testsTranslated() bool {
 	return translatedProbe != nil && p.Account != nil && !p.IsPlugin() && p.Account.codeAssist != ""
 }
 
@@ -39,7 +39,7 @@ func (p Provider) testsTranslated() bool {
 // plugin's other APIs, its vendor read a body of another shape (Zed's
 // cloud: 400 "failed to parse Google AI request: missing field contents",
 // Been on Discord).
-func (p Provider) pluginTranslated(model string) bool {
+func (p *Provider) pluginTranslated(model string) bool {
 	return translatedProbe != nil && p.IsPlugin() && slices.Equal(p.APIs(model), []Protocol{CodeAssist})
 }
 

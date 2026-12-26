@@ -99,7 +99,7 @@ func TestMakerPriceOfASnapshotTheMakerMovedOnFrom(t *testing.T) {
 	// a price of the user's own goes before it
 	s := settings.Load()
 	s.ModelPrices = map[string]settings.ModelPrice{"relay/deepseek-v4.1-flash-1017": settings.StatedPrice(catalog.Price{Input: 9, Output: 9})}
-	if pr, ok := tariffOf(s, relay, true, "deepseek-v4.1-flash-1017"); !ok || pr.Input != 9 {
+	if pr, ok := tariffOf(&s, relay, true, "deepseek-v4.1-flash-1017"); !ok || pr.Input != 9 {
 		t.Errorf("a price the user typed: %+v, %v; want $9", pr, ok)
 	}
 	// and so does the one the provider's own list gives a model

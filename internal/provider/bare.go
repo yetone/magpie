@@ -26,13 +26,13 @@ import (
 // request for that id reaches the group.
 
 // BareModelIDs says whether /v1/models lists models by their bare ids too.
-func BareModelIDs() bool { return settings.Shared().BareModelIDs }
+func BareModelIDs() bool { return settings.Ref().BareModelIDs }
 
 // BareOnly says whether /v1/models lists a model by its bare id in place
 // of the provider/model ids it stands for (settings.BareModelIDsOnly;
 // qQianye on X), not beside them. See OnlyBare.
 func BareOnly() bool {
-	s := settings.Shared()
+	s := settings.Ref()
 	return s.BareModelIDs && s.BareModelIDsOnly
 }
 

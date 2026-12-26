@@ -81,15 +81,15 @@ func TestRemoteMagpieRestrictedRestsTheModel(t *testing.T) {
 // rests the whole remote (#2077).
 func TestRemoteMagpieVerifyAndKeyLimitScoping(t *testing.T) {
 	c := candidate{p: provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Key: "k"}, model: "gemini/gemini-3-flash", rest: "office"}
-	if !remoteModelRest(c, failRestricted, http.Header{}) || !remoteModelRest(c, failVerify, http.Header{}) {
+	if !remoteModelRest(&c, failRestricted, http.Header{}) || !remoteModelRest(&c, failVerify, http.Header{}) {
 		t.Error("a restricted or verify refusal from the other magpie rests the whole remote, not the model")
 	}
 	h := http.Header{}
 	h.Set(remoteKeyLimitHeader, "2026-10-15T00:00:00Z")
-	if remoteModelRest(c, failRestricted, h) || remoteModelRest(c, failVerify, h) || remoteModelRest(c, failQuota, h) {
+	if remoteModelRest(&c, failRestricted, h) || remoteModelRest(&c, failVerify, h) || remoteModelRest(&c, failQuota, h) {
 		t.Error("the key's own limit there rests only the model, not the key")
 	}
-	if remoteModelRest(candidate{p: provider.Provider{ID: "office", Key: "k"}, model: "m", rest: "office"}, failRestricted, http.Header{}) {
+	if remoteModelRest(&candidate{p: provider.Provider{ID: "office", Key: "k"}, model: "m", rest: "office"}, failRestricted, http.Header{}) {
 		t.Error("a provider that isn't a remote magpie rests the model on a restricted refusal")
 	}
 }

@@ -22,7 +22,7 @@ func TestOpenRouterHarnessOnlyRestsNothing(t *testing.T) {
 	or := provider.Provider{ID: "openrouter", Preset: "openrouter", Chat: "https://openrouter.ai/api/v1", Key: "sk-or-v1-test"}
 	at := func(model string) candidate { return candidate{p: or, model: model, rest: or.ID} }
 	gated := at("thinkingmachines/inkling-2-small:free")
-	r := s.restAfter(gated, http.StatusForbidden, http.Header{}, []byte(openRouterHarness403))
+	r := s.restAfter(&gated, http.StatusForbidden, http.Header{}, []byte(openRouterHarness403))
 	if r.By != "off" {
 		t.Fatalf("the harness gate rests %+v", r)
 	}
@@ -35,7 +35,7 @@ func TestOpenRouterHarnessOnlyRestsNothing(t *testing.T) {
 		t.Fatal("a group's next member isn't asked after the harness gate")
 	}
 	// the boundary: a 403 about the key rests it
-	s.restAfter(gated, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"Key disabled","code":403}}`))
+	s.restAfter(&gated, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"Key disabled","code":403}}`))
 	if !resting(at("deepseek/deepseek-v4-flash:free")) {
 		t.Fatal("a disabled key's 403 no longer rests the key")
 	}

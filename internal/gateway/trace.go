@@ -810,6 +810,12 @@ func (w Weighed) shown() string {
 }
 
 func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from provider.Protocol) Weighed {
+	return weighedAt(&c, &p, &wg, fallback, from)
+}
+
+// weighedAt is weighed without a copy of each: 4.5 KB on the stack of
+// every caller.
+func weighedAt(c *candidate, p *provider.Provider, wg *weighing, fallback bool, from provider.Protocol) Weighed {
 	w := Weighed{ID: c.rest, Provider: p.ID, Name: p.Name, Icon: p.Icon, Preset: p.Preset, Model: c.model, Fixed: c.effort, Fast: c.fast, Ultra: c.fast && c.ultra,
 		Routing: p.Routing, Fallback: fallback, Shared: c.rest != p.ID, Rank: c.rank, NoURL: c.noURL, Reserve: c.reserve, UseFirst: c.p.UseFirst, PastCap: c.pastCap}
 	switch {
@@ -822,7 +828,7 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 		}
 	case c.rest != p.ID:
 		w.Kind, w.Who = "key", provider.KeyShown(c.p.KeyName, c.p.Key)
-		w.Fit, w.Speaks = keyFit(c.p, c.model, from), c.p.KeyProtocol
+		w.Fit, w.Speaks = keyFit(&c.p, c.model, from), c.p.KeyProtocol
 	default:
 		w.Kind = "provider"
 	}

@@ -213,43 +213,43 @@ func TestSmartRouting(t *testing.T) {
 		return time.Until(restingUntil.m[id]).Round(time.Minute)
 	}
 	key := func(rest string) candidate { return candidate{rest: rest} }
-	s.restAfter(key("t#credit"), 402, http.Header{}, nil)
+	s.restAfter(ptrTo(key("t#credit")), 402, http.Header{}, nil)
 	h := http.Header{}
 	h.Set("Retry-After", "300")
-	s.restAfter(key("t#rate"), 429, h, []byte("slow down"))
-	s.restAfter(key("t#fail"), 500, http.Header{}, nil)
+	s.restAfter(ptrTo(key("t#rate")), 429, h, []byte("slow down"))
+	s.restAfter(ptrTo(key("t#fail")), 500, http.Header{}, nil)
 	// failing again while it rests keeps its step (ly on Discord: one
 	// request's own retries counted alike); once the rest is over, the
 	// next failure climbs to the next
-	s.restAfter(key("t#fail"), 500, http.Header{}, nil)
+	s.restAfter(ptrTo(key("t#fail")), 500, http.Header{}, nil)
 	if until("t#fail") != time.Minute {
 		t.Fatalf("failing again while resting: %v", until("t#fail"))
 	}
 	restingUntil.Lock()
 	restingUntil.m["t#fail"] = time.Now().Add(-time.Second)
 	restingUntil.Unlock()
-	s.restAfter(key("t#fail"), 500, http.Header{}, nil)
+	s.restAfter(ptrTo(key("t#fail")), 500, http.Header{}, nil)
 	if until("t#credit") != creditRest || until("t#rate") != 5*time.Minute || until("t#fail") != 2*time.Minute {
 		t.Fatalf("rests: %v %v %v", until("t#credit"), until("t#rate"), until("t#fail"))
 	}
 	served("t#fail", "t#fail", 1)
-	s.restAfter(key("t#fail"), 500, http.Header{}, nil)
+	s.restAfter(ptrTo(key("t#fail")), 500, http.Header{}, nil)
 	if until("t#fail") != time.Minute {
 		t.Fatalf("answering again starts over: %v", until("t#fail"))
 	}
 	// a subscription out of quota rests until the window it filled renews,
 	// or until when Claude Code says it resets
 	share = map[string]provider.Allowance{"q": {{Used: 30, Span: week}, {Used: 100, Resets: now.Add(3 * time.Hour), Span: 5 * time.Hour}}}
-	s.restAfter(acct("q"), 429, http.Header{}, []byte("You've hit your limit · resets 5pm"))
-	s.restAfter(acct("r"), 429, http.Header{}, []byte("Claude AI usage limit reached|"+strconv.FormatInt(now.Add(2*time.Hour).Unix(), 10)))
-	s.restAfter(acct("o"), 429, http.Header{}, []byte("You've hit your limit"))
-	if until(acct("q").restKey()) != 3*time.Hour || until(acct("r").restKey()) != 2*time.Hour || until(acct("o").restKey()) != quotaRest {
-		t.Fatalf("subscription rests: %v %v %v", until(acct("q").restKey()), until(acct("r").restKey()), until(acct("o").restKey()))
+	s.restAfter(ptrTo(acct("q")), 429, http.Header{}, []byte("You've hit your limit · resets 5pm"))
+	s.restAfter(ptrTo(acct("r")), 429, http.Header{}, []byte("Claude AI usage limit reached|"+strconv.FormatInt(now.Add(2*time.Hour).Unix(), 10)))
+	s.restAfter(ptrTo(acct("o")), 429, http.Header{}, []byte("You've hit your limit"))
+	if until(ptrTo(acct("q")).restKey()) != 3*time.Hour || until(ptrTo(acct("r")).restKey()) != 2*time.Hour || until(ptrTo(acct("o")).restKey()) != quotaRest {
+		t.Fatalf("subscription rests: %v %v %v", until(ptrTo(acct("q")).restKey()), until(ptrTo(acct("r")).restKey()), until(ptrTo(acct("o")).restKey()))
 	}
 	// and so does one that failed some other way with a window full
-	s.restAfter(acct("q"), 502, http.Header{}, []byte("Claude Code ended without an answer"))
-	if until(acct("q").restKey()) != 3*time.Hour {
-		t.Fatalf("failed full: %v", until(acct("q").restKey()))
+	s.restAfter(ptrTo(acct("q")), 502, http.Header{}, []byte("Claude Code ended without an answer"))
+	if until(ptrTo(acct("q")).restKey()) != 3*time.Hour {
+		t.Fatalf("failed full: %v", until(ptrTo(acct("q")).restKey()))
 	}
 
 	h = http.Header{}
@@ -399,17 +399,17 @@ func TestModelCoolingDownRestsTheModelOnly(t *testing.T) {
 		if tc.noWait {
 			h = http.Header{}
 		}
-		r := s.restAfter(a, 429, h, []byte(tc.body))
+		r := s.restAfter(&a, 429, h, []byte(tc.body))
 		if r.Why != tc.why {
 			t.Fatalf("%s: read as %q, want %q", tc.name, r.Why, tc.why)
 		}
 		if r.Key != a.restID() || r.Model != a.model {
 			t.Fatalf("%s: model-a's cooling-down rested %+v (model %q), not the model alone", tc.name, r, r.Model)
 		}
-		if _, ok := restOf(key("model-b").restID()); ok {
+		if _, ok := restOf(ptrTo(key("model-b")).restID()); ok {
 			t.Fatalf("%s: model-a cooling down rested model-b", tc.name)
 		}
-		if _, ok := restOf(key("model-b").restKey()); ok {
+		if _, ok := restOf(ptrTo(key("model-b")).restKey()); ok {
 			t.Fatalf("%s: model-a cooling down rested the whole key", tc.name)
 		}
 		if _, ok := sunk.m[a.restKey()]; ok {
@@ -435,10 +435,10 @@ func TestModelCoolingDownRestsTheModelOnly(t *testing.T) {
 	// second model of it is refused so too (unsaidLimit)
 	forgetSinks(t)
 	whole := []byte(`{"error":{"message":"All credentials are cooling down via provider upstream"}}`)
-	if r := s.restAfter(key("model-b"), 429, header, whole); r.Key != key("model-b").restID() {
+	if r := s.restAfter(ptrTo(key("model-b")), 429, header, whole); r.Key != ptrTo(key("model-b")).restID() {
 		t.Fatalf("an account-level cool-down rested %+v, want the model first", r)
 	}
-	if r := s.restAfter(key("model-c"), 429, header, whole); r.Key != key("model-c").restKey() {
+	if r := s.restAfter(ptrTo(key("model-c")), 429, header, whole); r.Key != ptrTo(key("model-c")).restKey() {
 		t.Fatalf("an account-level cool-down of two models rested %+v, want the key", r)
 	}
 }

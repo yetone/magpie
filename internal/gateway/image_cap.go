@@ -117,7 +117,7 @@ func userImageCap(p provider.Provider, body []byte) int {
 	if n := p.MaxImages[model]; n > 0 {
 		return n
 	}
-	wires := settings.Shared().Wires()
+	wires := settings.Ref().Wires()
 	for id, n := range p.MaxImages {
 		if id != "*" && n > 0 && provider.UpstreamNameIn(wires, p.ID, id) == model {
 			return n

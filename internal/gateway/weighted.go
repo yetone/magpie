@@ -25,7 +25,7 @@ import (
 
 // keyWeight is a candidate's weight: its account's (provider.AccountWeights,
 // rubbzha on X) or its key's, 1 when none.
-func keyWeight(c candidate) float64 {
+func keyWeight(c *candidate) float64 {
 	if c.p.Account != nil {
 		return c.p.AccountWeight(c.p.Account.User)
 	}
@@ -34,14 +34,14 @@ func keyWeight(c candidate) float64 {
 
 // spentRest says whether c rests out of its quota or its credit, not for
 // a rate limit or a failure: routes.Seat.Spent, what Drain goes on from.
-func spentRest(c candidate) bool {
-	r, ok := restingOf(c)
+func spentRest(c *candidate) bool {
+	r, ok := c.resting()
 	return ok && (r.Why == failQuota || r.Why == failCredit)
 }
 
-// resting says whether c rests now, or its account is signed out, as
+// rests says whether c rests now, or its account is signed out, as
 // restLast will find: either way it takes no turn.
-func resting(c candidate) bool {
+func (c *candidate) rests() bool {
 	if signedOutNow(c) {
 		return true
 	}
@@ -60,7 +60,7 @@ func resting(c candidate) bool {
 // provider, or another member of a group routed by weight that both are
 // in: the round counts the requests each key, and each member, really
 // took.
-func weightedKept(picked, kept candidate) {
+func weightedKept(picked, kept *candidate) {
 	if routingOf(picked.p.Routing) == provider.Weighted && picked.p.ID == kept.p.ID && picked.rest != kept.rest {
 		routes.MoveRound(picked.p.ID, picked.rest, kept.rest)
 	}
@@ -93,7 +93,7 @@ const weightSlack = 20
 // run more than weightSlack requests further over its share than picked,
 // the pick of the round of their provider routed by weight, or of a
 // group routed by weight both are members of.
-func weightedAhead(picked, kept candidate) bool {
+func weightedAhead(picked, kept *candidate) bool {
 	if routingOf(picked.p.Routing) == provider.Weighted && picked.p.ID == kept.p.ID && picked.rest != kept.rest &&
 		routes.Ahead(picked.p.ID, kept.rest)-routes.Ahead(picked.p.ID, picked.rest) > weightSlack {
 		return true
@@ -121,7 +121,7 @@ type wrrSeat struct{ round, member string }
 func weightedUnits(g provider.Group, members []string, heads []candidate, dry bool) []int {
 	weights, rests := make([]int, len(members)), make([]bool, len(members))
 	for i, m := range members {
-		weights[i], rests[i] = provider.WeightTenths(g.MemberWeight(m)), resting(heads[i])
+		weights[i], rests[i] = provider.WeightTenths(g.MemberWeight(m)), heads[i].rests()
 	}
 	pool := provider.GroupPrefix + g.ID
 	if dry {

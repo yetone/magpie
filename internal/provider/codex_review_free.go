@@ -30,7 +30,7 @@ func chatGPTFree(plan string) bool { return strings.EqualFold(strings.TrimSpace(
 // is taken as a paid plan, as the gateway's caps take it (capHeld). The
 // ChatGPT API subscription (chatgpt-api) is not covered: OpenAI said it of
 // Codex's own sign-in, not of its API.
-func (p Provider) codexReviewFree(model string) bool {
+func (p *Provider) codexReviewFree(model string) bool {
 	if p.ID != "codex" || p.Account != nil && p.Account.Agent != "codex" {
 		return false
 	}

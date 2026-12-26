@@ -148,7 +148,7 @@ func TestRelayPriceTimesGroupRatio(t *testing.T) {
 	s := settings.Load()
 	price := func(k, model string) (float64, float64, bool) {
 		t.Helper()
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", keyID(k), model)
+		pr, ok, _ := BaseKeyPriceIn(&s, "openai", keyID(k), model)
 		return pr.Input, pr.Output, ok
 	}
 	// $1 at the relay × 0.6 × 0.5; output $4 × 0.3
@@ -167,7 +167,7 @@ func TestRelayPriceTimesGroupRatio(t *testing.T) {
 		t.Fatalf("a per-call model: $%v", in)
 	}
 	p, _ := Find("openai")
-	if pr, ok := p.PriceAt(s, "sol", time.Time{}); !ok || !near(pr.Input, 0.3) || !near(pr.CacheRead, 0.03) || !near(pr.CacheWrite, 0.375) {
+	if pr, ok := p.PriceAt(&s, "sol", time.Time{}); !ok || !near(pr.Input, 0.3) || !near(pr.CacheRead, 0.03) || !near(pr.CacheWrite, 0.375) {
 		t.Fatalf("PriceAt with the read key: %+v %v", pr, ok)
 	}
 	if g, ok := p.KeyRelayGroupRate(keyID("sk-vip")); !ok || !near(g, 0.6) {
@@ -186,7 +186,7 @@ func TestRelayPriceTimesGroupRatio(t *testing.T) {
 	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"openai/sol": statePrice(7)}}); err != nil {
 		t.Fatal(err)
 	}
-	if pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-vip"), "sol"); !ok || pr.Input != 7 {
+	if pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-vip"), "sol"); !ok || pr.Input != 7 {
 		t.Fatalf("the user's price: %+v %v", pr, ok)
 	}
 	// and so does a rate the user gave the key
@@ -197,7 +197,7 @@ func TestRelayPriceTimesGroupRatio(t *testing.T) {
 		t.Fatal(err)
 	}
 	if in, _, ok := func() (float64, float64, bool) {
-		pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-vip"), "sol")
+		pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-vip"), "sol")
 		return pr.Input, pr.Output, ok
 	}(); !ok || !near(in, 0.5) {
 		t.Fatalf("the key's own rate: $%v %v, want the list's $2 × 0.25", in, ok)
@@ -225,7 +225,7 @@ func TestRelayPriceFailedReadKeepsLast(t *testing.T) {
 	m[k] = r
 	keyRates.Unlock()
 	readKeyRatesDue(t.Context())
-	if pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-vip"), "sol"); !ok || !near(pr.Input, 0.3) {
+	if pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-vip"), "sol"); !ok || !near(pr.Input, 0.3) {
 		t.Fatalf("a failed reread lost the reading: %+v %v", pr, ok)
 	}
 	keyRates.Lock()
@@ -252,7 +252,7 @@ func TestRelayPriceGroupZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	readKeyRatesDue(t.Context())
-	if pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-free"), "sol"); !ok || pr.Input != 0 || pr.Output != 0 {
+	if pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-free"), "sol"); !ok || pr.Input != 0 || pr.Output != 0 {
 		t.Fatalf("a free group: %+v %v", pr, ok)
 	}
 }
@@ -306,7 +306,7 @@ func TestRelayPriceChangeChangesKeyRatesKey(t *testing.T) {
 	if KeyRatesKey() == before {
 		t.Fatal("KeyRatesKey kept its value over a new price")
 	}
-	if pr, ok, _ := BaseKeyPriceIn(settings.Load(), "openai", keyID("sk-vip"), "sol"); !ok || !near(pr.Input, 0.15) {
+	if pr, ok, _ := BaseKeyPriceIn(settings.Ref(), "openai", keyID("sk-vip"), "sol"); !ok || !near(pr.Input, 0.15) {
 		t.Fatalf("the new price: %+v %v", pr, ok)
 	}
 }

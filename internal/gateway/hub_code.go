@@ -70,7 +70,7 @@ var hubCodeHelper string
 
 // hubCodeOn is whether the router gives agent run_code beside its tools.
 func hubCodeOn(n int) bool {
-	return n > 0 && !settings.Shared().RouterNoCode
+	return n > 0 && !settings.Ref().RouterNoCode
 }
 
 // hubCodeSay is what the instructions add when the router gives run_code.

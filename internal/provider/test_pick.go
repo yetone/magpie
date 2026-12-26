@@ -168,7 +168,7 @@ type OffPick struct {
 // account before turning it on, as Test on account… does. Routing still
 // leaves it out (AlsoOn, KeysOn). ok is false for one that is on, or none
 // so named.
-func (p Provider) OffNamed(ref string) (OffPick, bool) {
+func (p *Provider) OffNamed(ref string) (OffPick, bool) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return OffPick{}, false
@@ -196,7 +196,7 @@ func (p Provider) OffNamed(ref string) (OffPick, bool) {
 
 // testedAccount is who a request sent with p goes as, for a result to
 // name: a pool's account, or the key of a provider that has several.
-func (p Provider) testedAccount() string {
+func (p *Provider) testedAccount() string {
 	if p.Account != nil {
 		return p.Account.User
 	}

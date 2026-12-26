@@ -502,7 +502,7 @@ func sealedTaskError(model, lead, earlier string) string {
 // it; on, a thread still sealing its tasks is on V2 all the same: begun
 // before it was on, or held there by Codex's own features.multi_agent_v2.
 func sealedWayOut() string {
-	if settings.Shared().CodexAgentsV1 {
+	if settings.Ref().CodexAgentsV1 {
 		return ` "Codex subagents on any model" is on in Codex's settings on magpie's Agents page, but this thread runs Codex's multi-agent V2, whose tasks are sealed: it began before the setting was turned on, or Codex's own features.multi_agent_v2 is on in its config. Start a new thread, with features.multi_agent_v2 off.`
 	}
 	return ` For subagents on any model while the lead is on a ChatGPT model, turn on "Codex subagents on any model" in Codex's settings on magpie's Agents page and start a new thread: the lead then hands its subagents their tasks as text.`
@@ -563,8 +563,8 @@ func (s *Server) sealedReaders(cands []candidate, pl planned, sealers []string) 
 		}
 	}
 	cands, pl.order = kept, order
-	pl.held = slices.DeleteFunc(slices.Clone(pl.held), func(c candidate) bool { return !s.sealedReader(c.p, c.model, sealers) })
-	pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), func(c candidate) bool { return !s.sealedReader(c.p, c.model, sealers) })
+	pl.held = lessThose(pl.held, func(c *candidate) bool { return !s.sealedReader(c.p, c.model, sealers) })
+	pl.capped = lessThose(pl.capped, func(c *candidate) bool { return !s.sealedReader(c.p, c.model, sealers) })
 	// the accounts whose list lacks the model, which a native compaction's
 	// writer is taken back from (checkpointReaders), are narrowed alike
 	var unlisted []candidate
@@ -716,10 +716,9 @@ func leadFirst(scope, parent string, cands []candidate, pl planned) ([]candidate
 			return cands, pl, ""
 		}
 	}
-	for i, c := range cands {
-		if i > 0 && c.sameVendor(st.who, st.model) {
-			cands = append(append([]candidate{c}, cands[:i]...), cands[i+1:]...)
-			pl.order = append(append([]Weighed{pl.order[i]}, pl.order[:i]...), pl.order[i+1:]...)
+	for i := 1; i < len(cands); i++ {
+		if c := &cands[i]; c.sameVendor(st.who, st.model) {
+			cands, pl.order = firstTo(cands, i), firstTo(pl.order, i)
 			return cands, pl, c.rest
 		}
 	}
@@ -969,17 +968,17 @@ func compactOn(r *http.Request, model string) *provider.Provider {
 	// refused at its cap (compactCapped), not spent past it
 	now := time.Now()
 	for i, o := range others {
-		if !resting(candidate{p: o, model: model, rest: o.ID}) && !revoked(o) && capHeld(o, o, model, now) == nil {
+		if !(&candidate{p: o, model: model, rest: o.ID}).rests() && !revoked.Out(&o) && capHeld(&o, &o, model, now) == nil {
 			return &others[i]
 		}
 	}
 	for i, o := range others {
-		if !resting(candidate{p: o, model: model, rest: o.ID}) && !revoked(o) {
+		if !(&candidate{p: o, model: model, rest: o.ID}).rests() && !revoked.Out(&o) {
 			return &others[i]
 		}
 	}
 	for i, o := range others {
-		if !revoked(o) {
+		if !revoked.Out(&o) {
 			return &others[i]
 		}
 	}
@@ -1001,21 +1000,21 @@ func compactOn(r *http.Request, model string) *provider.Provider {
 func (s *Server) compactCapped(ctx context.Context, on *provider.Provider, model string, body []byte, sealed bool) (string, time.Time, bool) {
 	c := candidate{p: *on, model: model, rest: on.ID}
 	s.nearCap.check.Lock()
-	used, ahead, near := s.nearCapOf(c, time.Now())
+	used, ahead, near := s.nearCapOf(&c, time.Now())
 	s.nearCap.check.Unlock()
 	if near {
 		_, ended, back := s.lanes.out(c.who())
-		if nearCapAgain(ctx, c, used, ahead, false, ended, back > s.lanes.inReading(c.who())) {
+		if nearCapAgain(ctx, &c, used, ahead, false, ended, back > s.lanes.inReading(c.who())) {
 			s.readTold(c.who(), back)
 		}
 	}
 	now := time.Now()
-	h := s.nearCapHeld(c, now)
+	h := s.nearCapHeld(&c, now)
 	if h == nil {
 		return "", time.Time{}, false
 	}
 	c.capped = h
-	ws := toldTo(withKey(ctx), barredOf([]candidate{c}, c.p, false, provider.Responses, nil))
+	ws := toldTo(withKey(ctx), barredOf([]candidate{c}, &c.p, false, provider.Responses, nil))
 	if cp, ok := checkpointOf(body); ok && sealed {
 		msg, back := checkpointCappedError(model, cp, ws, now)
 		return msg, back, true
@@ -1194,7 +1193,7 @@ func marshalJSON(v any) ([]byte, error) {
 // credits, as its last reading says, and is let spend them (onCredits).
 func relayOnCredits(on *provider.Provider) bool {
 	if on != nil {
-		return candidate{p: *on}.onCredits()
+		return (&candidate{p: *on}).onCredits()
 	}
 	who, ok := provider.CodexSignedIn()
 	if !ok {
@@ -2278,20 +2277,20 @@ func handedOnOf(r *http.Request) *keptAlive {
 // them: a request handed on to the fallbacks (codexFallBack) after the
 // account was asked as often as it is asked.
 func fallbacksOnly(cands []candidate, pl planned, id, model string) ([]candidate, planned) {
-	return candsWithout(cands, pl, func(c candidate) bool { return c.p.ID == id && c.model == model })
+	return candsWithout(cands, pl, func(c *candidate) bool { return c.p.ID == id && c.model == model })
 }
 
 // candsWithout is cands and pl without the candidates own reports, each
 // list of the plan kept in step with its weights.
-func candsWithout(cands []candidate, pl planned, own func(candidate) bool) ([]candidate, planned) {
-	if slices.ContainsFunc(cands, own) {
+func candsWithout(cands []candidate, pl planned, own func(*candidate) bool) ([]candidate, planned) {
+	if someOf(cands, own) {
 		var kept []candidate
 		var order []Weighed
-		for i, c := range cands {
-			if !own(c) {
-				kept = append(kept, c)
+		for i := range cands {
+			if !own(&cands[i]) {
+				kept = append(kept, cands[i:i+1]...)
 				if i < len(pl.order) {
-					order = append(order, pl.order[i])
+					order = append(order, pl.order[i:i+1]...)
 				}
 			}
 		}
@@ -2302,14 +2301,14 @@ func candsWithout(cands []candidate, pl planned, own func(candidate) bool) ([]ca
 		n := min(len(cands), len(pl.order))
 		cands, pl.order = slices.Clip(cands), pl.order[:n:n]
 	}
-	pl.held = slices.DeleteFunc(slices.Clone(pl.held), own)
-	pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), own)
+	pl.held = lessThose(pl.held, own)
+	pl.capped = lessThose(pl.capped, own)
 	var unlisted []candidate
 	var unlistedW []Weighed
-	for i, c := range pl.unlisted {
-		if !own(c) {
-			unlisted = append(unlisted, c)
-			unlistedW = append(unlistedW, pl.unlistedW[i])
+	for i := range pl.unlisted {
+		if !own(&pl.unlisted[i]) {
+			unlisted = append(unlisted, pl.unlisted[i:i+1]...)
+			unlistedW = append(unlistedW, pl.unlistedW[i:i+1]...)
 		}
 	}
 	pl.unlisted, pl.unlistedW = unlisted, unlistedW
@@ -3118,7 +3117,7 @@ func codexMerged(own []any, cached, audio bool) []any {
 	// the windows the user set on the codex provider, as /v1/models says
 	// them (#674); a cached entry, which keeps what magpie handed Codex
 	// last, takes the account's own list's back when none is set
-	window, capAt := provider.CodexNativeWindow(cached), settings.Shared().ContextCap
+	window, capAt := provider.CodexNativeWindow(cached), settings.Ref().ContextCap
 	// and the thresholds the user set there, which Codex compacts at
 	// within that window
 	compact := provider.CodexNativeCompact()

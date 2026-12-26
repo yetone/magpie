@@ -65,7 +65,7 @@ func TestUntickedListedSinceStaysOut(t *testing.T) {
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
-	if got := modelIDs(storedGo(t).Exposed()); !slices.Contains(got, zen[0]) {
+	if got := modelIDs(ptrTo(storedGo(t)).Exposed()); !slices.Contains(got, zen[0]) {
 		t.Fatalf("a Save for the proxy dropped %s, listed since: %v", zen[0], got)
 	}
 
@@ -73,7 +73,7 @@ func TestUntickedListedSinceStaysOut(t *testing.T) {
 	if err := SetModels("go", own); err != nil {
 		t.Fatal(err)
 	}
-	got := modelIDs(storedGo(t).Exposed())
+	got := modelIDs(ptrTo(storedGo(t)).Exposed())
 	for _, id := range zen {
 		if slices.Contains(got, id) {
 			t.Errorf("%s unticked, still served: %v", id, got)
@@ -93,7 +93,7 @@ func TestUntickedListedSinceStaysOut(t *testing.T) {
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
-	if got := modelIDs(storedGo(t).Exposed()); slices.Contains(got, zen[0]) {
+	if got := modelIDs(ptrTo(storedGo(t)).Exposed()); slices.Contains(got, zen[0]) {
 		t.Errorf("%s back after a Save for the proxy: %v", zen[0], got)
 	}
 
@@ -101,7 +101,7 @@ func TestUntickedListedSinceStaysOut(t *testing.T) {
 	if err := SetModels("go", append(slices.Clone(own), zen[0])); err != nil {
 		t.Fatal(err)
 	}
-	if got := modelIDs(storedGo(t).Exposed()); !slices.Contains(got, zen[0]) || slices.Contains(got, zen[len(zen)-1]) {
+	if got := modelIDs(ptrTo(storedGo(t)).Exposed()); !slices.Contains(got, zen[0]) || slices.Contains(got, zen[len(zen)-1]) {
 		t.Errorf("%s ticked again: %v", zen[0], got)
 	}
 
@@ -112,7 +112,7 @@ func TestUntickedListedSinceStaysOut(t *testing.T) {
 	if err := SavePicks(p); err != nil {
 		t.Fatal(err)
 	}
-	if got := modelIDs(storedGo(t).Exposed()); slices.Contains(got, zen[0]) {
+	if got := modelIDs(ptrTo(storedGo(t)).Exposed()); slices.Contains(got, zen[0]) {
 		t.Errorf("%s unticked by SavePicks, still served: %v", zen[0], got)
 	}
 }

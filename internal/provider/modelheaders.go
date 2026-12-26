@@ -41,7 +41,7 @@ func WithModel(ctx context.Context, pid, model string) context.Context {
 }
 
 // modelOf is the model ctx says p's requests ask, "" for none.
-func (p Provider) modelOf(ctx context.Context) string {
+func (p *Provider) modelOf(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
@@ -54,17 +54,17 @@ func (p Provider) modelOf(ctx context.Context) string {
 // ModelIn is the model ctx says p's requests ask, by magpie's id for it, ""
 // for none: for a step that has the body alone, which may name the model
 // another way.
-func (p Provider) ModelIn(ctx context.Context) string { return p.modelOf(ctx) }
+func (p *Provider) ModelIn(ctx context.Context) string { return p.modelOf(ctx) }
 
 // ModelHeaders are the headers the user gave provider pid's model.
 func ModelHeaders(pid, model string) map[string]string {
-	return settings.Shared().ModelHeaders[pid+"/"+model]
+	return settings.Ref().ModelHeaders[pid+"/"+model]
 }
 
 // headersFor are p's Headers with model's after them: a name of the
 // model's replaces the provider's of the same name in any case. p.Headers
 // itself when the model has none.
-func (p Provider) headersFor(model string) map[string]string {
+func (p *Provider) headersFor(model string) map[string]string {
 	if model == "" || p.Account != nil {
 		return p.Headers
 	}

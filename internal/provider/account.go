@@ -151,10 +151,10 @@ type Account struct {
 // Claude models on Chat and Anthropic's. nil is not known, and every API
 // the provider speaks may be tried. One the user set for the model
 // (SetModelAPI) is the only one.
-func (p Provider) APIs(model string) []Protocol { return p.apisAmong(p.Speaks(), model) }
+func (p *Provider) APIs(model string) []Protocol { return p.apisAmong(p.Speaks(), model) }
 
 // apisAmong is APIs with the protocols p speaks found already.
-func (p Provider) apisAmong(speaks []Protocol, model string) []Protocol {
+func (p *Provider) apisAmong(speaks []Protocol, model string) []Protocol {
 	// the one the user said it is asked on, whatever the list says
 	if proto, ok := p.apiSet(model); ok {
 		if proto, ok := p.modelAPIAmong(len(speaks), proto); ok {
@@ -166,7 +166,7 @@ func (p Provider) apisAmong(speaks []Protocol, model string) []Protocol {
 
 // ListedAPIs are the APIs model is served on as its vendor says, whatever
 // the user set: what APIs gives with nothing set (the editor's Auto).
-func (p Provider) ListedAPIs(model string) []Protocol {
+func (p *Provider) ListedAPIs(model string) []Protocol {
 	if p.IsPlugin() {
 		return p.pluginAPIs(model)
 	}
@@ -248,7 +248,7 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 
 // Sign authenticates a request to the provider, refreshing what needs it.
 // Plain providers get their key; accounts get the agent's tokens.
-func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, body []byte) error {
+func (p *Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, body []byte) error {
 	if p.Account != nil && settings.AccountDiscoveryOff() && !p.publicAccount() {
 		return errAccountDiscoveryOff
 	}
@@ -264,7 +264,7 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	OpenCodeSession(req.Header, req.URL.String())
 	// Command Code's Provider API requires a session id on every call
 	// (#10934); a conversation's is set before Sign, user headers after
-	CommandCodeSession(req.Header, p, req.URL.String())
+	CommandCodeSession(req.Header, *p, req.URL.String())
 	if p.IsVertex() {
 		// a Google token, which goes nowhere but the project's own address (a key,
 		// nowhere but where the provider is asked)
@@ -289,7 +289,7 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 			return err
 		}
 	}
-	for k, v := range AuthHeaders(p, proto) {
+	for k, v := range AuthHeaders(*p, proto) {
 		req.Header.Set(k, v)
 	}
 	if proto == Gemini && p.Key != "" && p.geminiBearerAt(req.URL) {
@@ -362,11 +362,11 @@ func MergeList(h http.Header, name, add string) {
 
 // Retries is whether the account can mend a refusal (Retry), so the
 // refusal's body is worth reading before it is passed on.
-func (p Provider) Retries() bool { return p.Account != nil && p.Account.retry != nil }
+func (p *Provider) Retries() bool { return p.Account != nil && p.Account.retry != nil }
 
 // Retry is whether a request (sent) the backend refused with status and
 // body is worth sending once more, the account having mended what it named.
-func (p Provider) Retry(ctx context.Context, sent []byte, status int, body []byte) bool {
+func (p *Provider) Retry(ctx context.Context, sent []byte, status int, body []byte) bool {
 	if p.Account == nil || p.Account.retry == nil {
 		return false
 	}
@@ -375,7 +375,7 @@ func (p Provider) Retry(ctx context.Context, sent []byte, status int, body []byt
 
 // Explain is the error a refusal is passed on as: msg, with what the
 // user can do about it when the account knows.
-func (p Provider) Explain(msg string, status int, body []byte) string {
+func (p *Provider) Explain(msg string, status int, body []byte) string {
 	if hint := p.RefusalHint(status, body); hint != "" {
 		// a key at Anthropic's own API out of its organization's credit
 		// (anthropic_credit.go), or a ClinePass key Cline doesn't take
@@ -392,7 +392,7 @@ func (p Provider) Explain(msg string, status int, body []byte) string {
 }
 
 // Prepare adjusts a request body the way the backend wants it.
-func (p Provider) Prepare(body []byte) []byte {
+func (p *Provider) Prepare(body []byte) []byte {
 	if p.Account != nil && p.Account.body != nil {
 		body = p.Account.body(body)
 		if p.Account.Agent == "codex" && p.Account.plugin == nil {
@@ -459,7 +459,7 @@ func (w Words) String() string {
 func Excluded() []Exclusion {
 	var out []Exclusion
 	forgot := map[string]bool{}
-	for _, p := range storedFile().Providers {
+	for _, p := range storedProviders() {
 		forgot[p.ID] = p.Forgot
 	}
 	for _, a := range Hidden() {
@@ -2492,7 +2492,7 @@ func (tp copilotTokenPrices) apply(m *catalog.Model) {
 // copilotListPrice is what Copilot's own /models listed its model of the
 // id own at for this account (billing.token_prices), with its long-context
 // tier.
-func (p Provider) copilotListPrice(own string) (catalog.Price, bool) {
+func (p *Provider) copilotListPrice(own string) (catalog.Price, bool) {
 	if p.ID != "copilot" {
 		return catalog.Price{}, false
 	}

@@ -299,7 +299,7 @@ func OwnFast(p Provider, model string) bool {
 // AddedByAddress reports whether the user added the provider by its
 // address: no preset, no account, no plugin. The tier an agent asks for
 // goes to it as it was asked (the gateway's OwnTier).
-func (p Provider) AddedByAddress() bool {
+func (p *Provider) AddedByAddress() bool {
 	return p.ID != "" && p.Preset == "" && p.Account == nil && !p.IsPlugin()
 }
 

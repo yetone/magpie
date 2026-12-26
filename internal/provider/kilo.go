@@ -49,7 +49,7 @@ func KiloClient(h http.Header, key, session string) {
 
 // IsKilo reports whether the provider is the Kilo Gateway: made from its
 // preset, or at Kilo's API host.
-func (p Provider) IsKilo() bool {
+func (p *Provider) IsKilo() bool {
 	if p.Preset == "kilo" {
 		return true
 	}
@@ -96,7 +96,7 @@ func (p Provider) kiloModels(ctx context.Context) ([]catalog.Model, string, erro
 // has_more at api.kilo.ai/api/openrouter/models, 466 and links.next: null
 // at OpenRouter's own /api/v1/models — so this is the shape's rule kept in
 // one place, for the day either of them does answer with a page.
-func (p Provider) kiloModelsPage(ctx context.Context, at string) ([]catalog.Model, bool, string, error) {
+func (p *Provider) kiloModelsPage(ctx context.Context, at string) ([]catalog.Model, bool, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at, nil)
 	if err != nil {
 		return nil, false, "", err
@@ -189,12 +189,12 @@ func isKiloFree(id string) bool {
 // kiloFreeModel reports whether model, Kilo's own id, is one of the Kilo
 // Gateway's free models on p: one the fetched list marks free, else one
 // free by its id.
-func (p Provider) kiloFreeModel(model string) bool {
+func (p *Provider) kiloFreeModel(model string) bool {
 	return p.IsKilo() && p.kiloFree(model)
 }
 
 // kiloFree is kiloFreeModel on a provider known to be Kilo's.
-func (p Provider) kiloFree(model string) bool {
+func (p *Provider) kiloFree(model string) bool {
 	if ms := p.liveByOwnID(model); len(ms) > 0 {
 		return ms[0].Free
 	}

@@ -302,7 +302,7 @@ func pinOff(raw, want string, targets []pinTarget, cands []candidate, pl planned
 				continue
 			}
 			c := candidate{model: w.Model}
-			if i := slices.IndexFunc(cands, func(c candidate) bool { return strings.EqualFold(c.p.ID, p.ID) && c.model == w.Model }); i >= 0 {
+			if i := indexOf(cands, func(c *candidate) bool { return strings.EqualFold(c.p.ID, p.ID) && c.model == w.Model }); i >= 0 {
 				c = cands[i]
 			}
 			c.p, c.rest, c.rank, c.capped, c.noURL, c.reserve, c.seats, c.off = o.Provider, p.ID, 0, nil, "", 0, nil, true

@@ -208,7 +208,7 @@ func TestSuspendedIsAzureOnly(t *testing.T) {
 		lastServedFor = func() map[string]time.Time {
 			return map[string]time.Time{provider.ServedID(tc.p): time.Now().Add(-time.Hour)}
 		}
-		r := s.restAfter(c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied))
+		r := s.restAfter(&c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied))
 		if r.Why != tc.want || (r.Why == failSuspended) != r.Probed {
 			t.Errorf("%s: rests %+v, want %s", tc.name, r, tc.want)
 		}
@@ -216,7 +216,7 @@ func TestSuspendedIsAzureOnly(t *testing.T) {
 		// a 403 or a 5xx on an Azure key that answered is no suspension
 		if tc.want == failSuspended {
 			for _, st := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
-				if r := s.restAfter(c, st, http.Header{}, []byte(azureDenied)); r.Why == failSuspended {
+				if r := s.restAfter(&c, st, http.Header{}, []byte(azureDenied)); r.Why == failSuspended {
 					t.Errorf("%s: a %d rests suspended", tc.name, st)
 				}
 				clearRest(c.restKey())
@@ -236,18 +236,18 @@ func TestSuspendedOutlivesItsLastAnswer(t *testing.T) {
 	c := probeKey(t, "sus-long")
 	c.p = provider.Provider{ID: "sus-long", Preset: provider.AzurePreset, Key: "k", Chat: "https://r.openai.azure.com/openai/v1"}
 	lastServedFor = func() map[string]time.Time { return map[string]time.Time{provider.ServedID(c.p): time.Now()} }
-	if r := s.restAfter(c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failSuspended {
+	if r := s.restAfter(&c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failSuspended {
 		t.Fatalf("rests %+v", r)
 	}
 	lastServedFor = func() map[string]time.Time { return map[string]time.Time{} }
 	restingUntil.Lock()
 	restingUntil.m[c.restKey()] = time.Now().Add(-time.Second) // its day is over
 	restingUntil.Unlock()
-	if r := s.restAfter(c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failSuspended {
+	if r := s.restAfter(&c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failSuspended {
 		t.Fatalf("refused again after its rest, with its answer gone from the file: %+v", r)
 	}
 	clearRest(c.restKey()) // Try now, or an answer
-	if r := s.restAfter(c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failOther {
+	if r := s.restAfter(&c, http.StatusUnauthorized, http.Header{}, []byte(azureDenied)); r.Why != failOther {
 		t.Fatalf("no answer on record and no suspension resting, it rests %+v", r)
 	}
 }

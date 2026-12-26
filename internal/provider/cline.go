@@ -65,7 +65,7 @@ const ClineKeyHint = "Cline didn't take this provider's API key: it is mistyped,
 // clineKeyRefused is ClineKeyHint when status is the Cline API's refusal
 // of p's own key, else "". A plugin's or a signed-in account's 401 (an
 // Account) is about its sign-in, which its own code renews and words.
-func (p Provider) clineKeyRefused(status int) string {
+func (p *Provider) clineKeyRefused(status int) string {
 	if status != http.StatusUnauthorized || p.Account != nil || !p.IsCline() {
 		return ""
 	}
@@ -82,7 +82,7 @@ func ClineClient(h http.Header) {
 
 // IsCline reports whether the provider is the Cline API: made from the
 // ClinePass preset, or at Cline's host.
-func (p Provider) IsCline() bool {
+func (p *Provider) IsCline() bool {
 	if p.Preset == "clinepass" {
 		return true
 	}
@@ -104,7 +104,7 @@ const clinePassPrefix = "cline-pass/"
 // at no cost and apart from the plan's quota ("Try with limited usage,
 // separate from ClinePass quota"). Paid models are left out, as the
 // plan's preset leaves them out of the API's list.
-func (p Provider) clineFeed(ctx context.Context) ([]catalog.Model, string, error) {
+func (p *Provider) clineFeed(ctx context.Context) ([]catalog.Model, string, error) {
 	u := strings.TrimRight(strings.TrimSpace(p.Chat), "/") + "/ai/cline/recommended-models"
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -199,12 +199,12 @@ func isClineFree(id string) bool {
 // clineFreeModel reports whether model, Cline's own id, is one of Cline's
 // free models on p: one the fetched list marks free, else one free by its
 // id.
-func (p Provider) clineFreeModel(model string) bool {
+func (p *Provider) clineFreeModel(model string) bool {
 	return p.IsCline() && p.clineFree(model)
 }
 
 // clineFree is clineFreeModel on a provider known to be Cline's.
-func (p Provider) clineFree(model string) bool {
+func (p *Provider) clineFree(model string) bool {
 	if strings.HasPrefix(model, clineFreePrefix) {
 		return true
 	}
@@ -218,7 +218,7 @@ func (p Provider) clineFree(model string) bool {
 // pinned to an upstream (PinUpstream): the ClinePass provider, one on
 // cline.bot, or the Cline plugin's (@magpie-community/opencode-cline-auth),
 // whose requests magpie writes before the plugin sends them on.
-func (p Provider) ClinePinnable() bool {
+func (p *Provider) ClinePinnable() bool {
 	return p.IsCline() || p.PluginProvider() == "cline"
 }
 
@@ -258,7 +258,7 @@ var clineMakers = []struct {
 // top-level provider.only is still taken, so glm-5.3-flash keeps it.
 // Cline's free models are served where Cline puts them, so they never
 // are.
-func (p Provider) ClinePin(model string) (upstream string, openRouter bool) {
+func (p *Provider) ClinePin(model string) (upstream string, openRouter bool) {
 	if !p.PinUpstream || !p.ClinePinnable() || strings.HasPrefix(model, clineFreePrefix) {
 		return "", false
 	}
@@ -283,7 +283,7 @@ func (p Provider) ClinePin(model string) (upstream string, openRouter bool) {
 // and a pin it writes (0.1.12 by default, or the option on) is
 // providerOptions, which Cline refuses with a 403, so no reply is ever
 // served on it.
-func (p Provider) ClinePassAsked(model string) string {
+func (p *Provider) ClinePassAsked(model string) string {
 	up, _ := p.ClinePin(model)
 	return up
 }

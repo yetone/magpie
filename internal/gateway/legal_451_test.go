@@ -203,14 +203,14 @@ func TestLegal451ReadEverywhere(t *testing.T) {
 		if !retryable(http.StatusUnavailableForLegalReasons, []byte(said.body)) {
 			t.Fatalf("%s: retryable(451) = false", said.name)
 		}
-		if r := s.restAfter(c, http.StatusUnavailableForLegalReasons, http.Header{}, []byte(said.body)); r.By != "off" || r.Why != failRefused {
+		if r := s.restAfter(&c, http.StatusUnavailableForLegalReasons, http.Header{}, []byte(said.body)); r.By != "off" || r.Why != failRefused {
 			t.Fatalf("%s: restAfter = %+v", said.name, r)
 		}
-		if why, rest := s.decideFailed(c, http.StatusUnavailableForLegalReasons, http.Header{}, []byte(said.body)); rest != nil && rest.By != "off" {
+		if why, rest := s.decideFailed(&c, http.StatusUnavailableForLegalReasons, http.Header{}, []byte(said.body)); rest != nil && rest.By != "off" {
 			t.Fatalf("%s: decideFailed = %q, %+v", said.name, why, rest)
 		}
 		// a 451 named in a 200's stream error frame (failedNamed)
-		if r := s.restAfter(c, http.StatusOK, http.Header{}, []byte(`{"error":{"code":451,"message":"blocked"}}`)); r.By != "off" {
+		if r := s.restAfter(&c, http.StatusOK, http.Header{}, []byte(`{"error":{"code":451,"message":"blocked"}}`)); r.By != "off" {
 			t.Fatalf("late frame: restAfter = %+v", r)
 		}
 	}

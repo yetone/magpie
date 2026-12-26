@@ -38,7 +38,7 @@ func TestPlain403DoesNotRestUntilTheWindow(t *testing.T) {
 
 	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized} {
 		forgetRouting()
-		r := s.restAfter(acct, status, http.Header{}, []byte(`{"error":{"message":"Forbidden"}}`))
+		r := s.restAfter(&acct, status, http.Header{}, []byte(`{"error":{"message":"Forbidden"}}`))
 		if r.By == "window" || r.By != "backoff" || time.Until(r.Until) > longestRetry {
 			t.Fatalf("a plain %d at 98%% rests %v by %s (%s)", status, time.Until(r.Until).Round(time.Minute), r.By, r.Why)
 		}
@@ -46,13 +46,13 @@ func TestPlain403DoesNotRestUntilTheWindow(t *testing.T) {
 
 	// a 403 that says the quota is spent is out until the window
 	forgetRouting()
-	r := s.restAfter(acct, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"You've hit your usage limit"}}`))
+	r := s.restAfter(&acct, http.StatusForbidden, http.Header{}, []byte(`{"error":{"message":"You've hit your usage limit"}}`))
 	if r.Why != failQuota || r.By != "window" || !near(time.Until(r.Until), 39*time.Hour) {
 		t.Fatalf("a 403 saying used up rests %v by %s (%s)", time.Until(r.Until).Round(time.Minute), r.By, r.Why)
 	}
 	// and another failure at 98% still trusts the reading, as before
 	forgetRouting()
-	r = s.restAfter(acct, http.StatusBadGateway, http.Header{}, []byte("bad gateway"))
+	r = s.restAfter(&acct, http.StatusBadGateway, http.Header{}, []byte("bad gateway"))
 	if r.By != "window" || !near(time.Until(r.Until), 39*time.Hour) {
 		t.Fatalf("a 502 at 98%% rests %v by %s", time.Until(r.Until).Round(time.Minute), r.By)
 	}

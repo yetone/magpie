@@ -52,7 +52,7 @@ func withModelSystem(r *http.Request, p provider.Provider, model string, from pr
 	if own := provider.ModelSystemPrompt(p.ID, model); own != "" {
 		prompts = append(prompts, own)
 	}
-	if settings.Shared().ConciseOutput && !hasCallerVerbosity(from, body) {
+	if settings.Ref().ConciseOutput && !hasCallerVerbosity(from, body) {
 		prompts = append(prompts, conciseOutputPrompt)
 	}
 	if len(prompts) == 0 {

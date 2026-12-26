@@ -99,7 +99,7 @@ func TestLimitRestOffRestsNothingForALimit(t *testing.T) {
 		t.Cleanup(clean)
 		for _, k := range limits {
 			clean()
-			r := s.restAfter(c, k.status, http.Header{}, []byte(k.body))
+			r := s.restAfter(&c, k.status, http.Header{}, []byte(k.body))
 			if off && (r.By != "off" || r.Until.After(time.Now()) || resting(c)) {
 				t.Fatalf("off, %d %s: rests %v by %s (%s), want none", k.status, k.body, time.Until(r.Until), r.By, r.Why)
 			}
@@ -118,7 +118,7 @@ func TestLimitRestOffRestsNothingForALimit(t *testing.T) {
 		}
 		if off {
 			clean()
-			r := s.restAfter(c, 401, http.Header{}, []byte(`{"error":{"message":"invalid api key"}}`))
+			r := s.restAfter(&c, 401, http.Header{}, []byte(`{"error":{"message":"invalid api key"}}`))
 			if r.By == "off" || !resting(c) {
 				t.Fatalf("a refused key isn't rested: %s by %s", r.Why, r.By)
 			}

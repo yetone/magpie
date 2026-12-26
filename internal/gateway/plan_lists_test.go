@@ -96,7 +96,7 @@ func TestPlanListsLeftAsTheyAre(t *testing.T) {
 		if n > 0 && len(short) == n {
 			rows = append(slices.Clone(short), extra) // or more: none is a candidate's
 		}
-		out, pl := candsWithout(cs, planned{order: rows}, func(c candidate) bool { return c.p.NoStandIn })
+		out, pl := candsWithout(cs, planned{order: rows}, func(c *candidate) bool { return c.p.NoStandIn })
 		if labels(out) != labels(keep) || rowsSaid(pl.order) != rowsSaid(kept) {
 			t.Fatalf("candsWithout of %06b: %s| %s, want %s| %s", bits, labels(out), rowsSaid(pl.order), labels(keep), rowsSaid(kept))
 		}
@@ -131,7 +131,7 @@ func TestKeysOfAnotherProtocolAside(t *testing.T) {
 		for i, proto := range tc.protos[1:] {
 			p.Keys = append(p.Keys, provider.KeyAccount{Name: fmt.Sprint("k", i+1), Key: fmt.Sprint("sk-", i+1), Protocol: proto})
 		}
-		pool, aside, _, _ := perKeyEvery(p, "m", provider.Chat)
+		pool, aside, _, _ := perKeyEvery(&p, "m", provider.Chat)
 		if names(pool) != tc.pool || names(aside) != tc.aside {
 			t.Errorf("keys of %v: %s| %s, want %s| %s", tc.protos, names(pool), names(aside), tc.pool, tc.aside)
 		}
@@ -145,7 +145,7 @@ func TestPlanListsNotCopied(t *testing.T) {
 	}
 	cs, ws := someCands(4, func(int) bool { return false })
 	pl := planned{order: ws}
-	no := func(candidate) bool { return false }
+	no := func(*candidate) bool { return false }
 	r := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {

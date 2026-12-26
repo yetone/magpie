@@ -423,7 +423,7 @@ func pricedWeights(st settings.Settings) tune.Weigh {
 		w := tune.WeightsFor(model)
 		if strings.Contains(model, "/") {
 			if p, m, ok := provider.Resolve(provider.ClaudeRead(model)); ok {
-				if pr, ok := provider.EffectivePriceIn(st, p.ID, m); ok && pr.Input > 0 && pr.Output > 0 && pr.CacheRead > 0 && pr.CacheWrite > 0 {
+				if pr, ok := provider.EffectivePriceIn(&st, p.ID, m); ok && pr.Input > 0 && pr.Output > 0 && pr.CacheRead > 0 && pr.CacheWrite > 0 {
 					w = tune.Weights{Read: pr.CacheRead / pr.Input, Write: pr.CacheWrite / pr.Input,
 						Write1h: pr.OneHour() / pr.Input, Out: pr.Output / pr.Input}
 				}
@@ -485,14 +485,14 @@ func codexWindow(calls tune.Calls, st settings.Settings, entries []provider.Entr
 			unknown = true
 		default:
 			window = max(window, e.Context, p)
-			if n := provider.CompactSetIn(st, e.ID, find); n > 0 {
+			if n := provider.CompactSetIn(&st, e.ID, find); n > 0 {
 				at := min(e.Context, n)
 				apart = append(apart, tuneOwn{Model: e.ID, Value: at})
 				held = max(held, at)
 				continue
 			}
 			at := codexcat.Working(st, e.ID, e.Context)
-			if n := provider.CompactFor(st, e, find); n > 0 {
+			if n := provider.CompactFor(&st, e, find); n > 0 {
 				at = min(e.Context, n)
 			}
 			told, moved = max(told, at), true

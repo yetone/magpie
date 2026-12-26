@@ -32,7 +32,7 @@ const mistralBase = "https://api.mistral.ai/v1"
 // isn't for its key: one whoami hasn't told as a Studio key's ("api"),
 // a Vibe key's included. Base gives it no Responses URL, so every
 // request, probe and list asks Chat, as before the preset had one.
-func (p Provider) mistralResponsesHeld() bool {
+func (p *Provider) mistralResponsesHeld() bool {
 	if p.Preset != "mistral" || p.Account != nil || p.Responses == "" {
 		return false
 	}
@@ -45,7 +45,7 @@ func (p Provider) mistralResponsesHeld() bool {
 // Responses request: once the key is a Studio key's, the request goes on
 // Mistral's Responses API. Only a key that goes to Mistral itself is
 // asked; any other provider is left as it is.
-func (p Provider) MistralKindAsked(ctx context.Context) {
+func (p *Provider) MistralKindAsked(ctx context.Context) {
 	if p.Preset != "mistral" || p.Account != nil || p.Key == "" || p.Responses == "" {
 		return
 	}
@@ -60,7 +60,7 @@ func (p Provider) MistralKindAsked(ctx context.Context) {
 // on Discord). A Vibe key's requests stay on Chat Completions; a key
 // whoami couldn't tell is held there until it can. It is nil for a key
 // whose Responses URL is there to use, and for any other provider.
-func (p Provider) MistralResponsesRefused(ctx context.Context) error {
+func (p *Provider) MistralResponsesRefused(ctx context.Context) error {
 	if !p.mistralResponsesHeld() {
 		return nil
 	}
@@ -98,6 +98,6 @@ func (p *Provider) mistralResponsesFilled() {
 // (TakesSocket), keeps no response for a turn to follow, and carries
 // no Codex compaction (CarriesCompaction): it takes no item but the
 // first ones.
-func (p Provider) MistralResponses() bool {
+func (p *Provider) MistralResponses() bool {
 	return p.Account == nil && (p.Preset == "mistral" || HostOf(p.Responses) == "api.mistral.ai")
 }

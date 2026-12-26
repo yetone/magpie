@@ -292,7 +292,7 @@ func TestGeminiAsked(t *testing.T) {
 		if got := GeminiAsked(in); got != want {
 			t.Errorf("GeminiAsked(%q) = %q, want %q", in, got, want)
 		}
-		if got := (Provider{Gemini: in}).Base(Gemini); got != want {
+		if got := (&Provider{Gemini: in}).Base(Gemini); got != want {
 			t.Errorf("Base(Gemini) of %q = %q, want %q", in, got, want)
 		}
 	}

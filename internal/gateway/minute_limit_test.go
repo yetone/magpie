@@ -62,7 +62,7 @@ func TestMinuteLimitRestsAMinute(t *testing.T) {
 		clineRestsCleared(t)
 		p := provider.Provider{ID: "vertex", Chat: "https://aiplatform.example/v1", Key: "k"}
 		c := candidate{p: p, model: "gemini-2.5-pro", rest: p.ID}
-		r := s.restAfter(c, 429, h, body)
+		r := s.restAfter(&c, 429, h, body)
 		left := time.Until(r.Until)
 		if r.Why != failRate || left > 2*time.Minute || left <= 0 {
 			t.Errorf("header %d: rests %v as %s by %s, want a rate limit's minute or its header's wait", i, left, r.Why, r.By)
@@ -96,7 +96,7 @@ func TestDashScopeAllocationQuotaIsRate(t *testing.T) {
 		{oai, insufficient, failCredit},
 		{oai, alloc, failQuota},
 	} {
-		if got := failureOf(tc.c, 429, []byte(tc.body)); got != tc.want {
+		if got := failureOf(&tc.c, 429, []byte(tc.body)); got != tc.want {
 			t.Errorf("%s %s: %s, want %s", tc.c.p.ID, tc.body, got, tc.want)
 		}
 	}

@@ -139,7 +139,7 @@ func TestEffortRefusedGoesToAnotherAccount(t *testing.T) {
 	if got := strings.Join(tried(), ","); code != 200 || !strings.Contains(body, "pong") || got != "acct-free:high,acct-plus:high" {
 		t.Fatalf("high: status %d, tried %s: %s", code, got, body)
 	}
-	if !takesEffort(candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "free@example.com"}}, model: "gpt-6-luna"}, "medium") {
+	if !takesEffort(&candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "free@example.com"}}, model: "gpt-6-luna"}, "medium") {
 		t.Fatal("the Free account's refusal of high took medium off it too")
 	}
 	// the Free one isn't asked again for high, nor set aside for the others

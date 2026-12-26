@@ -16,13 +16,13 @@ func TestShortWindowAfterLongWaitNotesNoPace(t *testing.T) {
 	t.Cleanup(forgetSpeeds)
 	c := candidate{p: provider.Provider{ID: "v"}, rest: "v", model: "gpt-6.1-sol"}
 	t0 := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
-	noteTrySpeed(c, Try{Millis: 8455, TTFT: 8200, FirstText: 8200, Flow: 230}, 392, 0, t0)
-	if ttft, tps := speedOf(c, t0); ttft != 8200 || tps != 0 {
+	noteTrySpeed(&c, Try{Millis: 8455, TTFT: 8200, FirstText: 8200, Flow: 230}, 392, 0, t0)
+	if ttft, tps := speedOf(&c, t0); ttft != 8200 || tps != 0 {
 		t.Fatalf("burst after a long wait: ttft %v, tps %v; want 8200, 0", ttft, tps)
 	}
 	// a streamed answer keeps its pace: 392 tokens over 4 s
-	noteTrySpeed(c, Try{Millis: 12200, TTFT: 8200, FirstText: 8200, Flow: 4000}, 392, 0, t0)
-	if _, tps := speedOf(c, t0); tps != 98 {
+	noteTrySpeed(&c, Try{Millis: 12200, TTFT: 8200, FirstText: 8200, Flow: 4000}, 392, 0, t0)
+	if _, tps := speedOf(&c, t0); tps != 98 {
 		t.Fatalf("streamed answer: tps %v; want 98", tps)
 	}
 }

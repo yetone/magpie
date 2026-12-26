@@ -62,7 +62,7 @@ func publicLogins(pp plugin.Provider) []pluginLogin {
 
 // publicAccount is whether p is a public plugin's provider (publicPlugin),
 // served while subscription accounts are off.
-func (p Provider) publicAccount() bool {
+func (p *Provider) publicAccount() bool {
 	return p.IsPlugin() && publicPlugin(*p.Account.plugin)
 }
 

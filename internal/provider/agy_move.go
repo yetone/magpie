@@ -346,7 +346,7 @@ func carryAgyProxy(accts []map[string]any) error {
 func agyProxyFrom() (Provider, bool) {
 	for _, id := range []string{PluginID("antigravity"), "antigravity", "antigravity-plugin"} {
 		if p, ok := storedPicks(id); ok && (p.Proxy != "" || len(p.AccountProxies) > 0) {
-			return p, true
+			return *p, true
 		}
 	}
 	return Provider{}, false

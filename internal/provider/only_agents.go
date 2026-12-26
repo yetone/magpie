@@ -45,22 +45,25 @@ func normalOnlyAgents(agents []string) []string {
 
 // ServesAgent is whether agent may use p (OnlyAgents), "" an agent magpie
 // can't tell.
-func (p Provider) ServesAgent(agent string) bool {
-	only := normalOnlyAgents(p.OnlyAgents)
+func (p *Provider) ServesAgent(agent string) bool { return servesAgent(p.OnlyAgents, agent) }
+
+// servesAgent is ServesAgent of a provider kept to onlyAgents.
+func servesAgent(onlyAgents []string, agent string) bool {
+	only := normalOnlyAgents(onlyAgents)
 	return len(only) == 0 || slices.Contains(only, agentKind(agent))
 }
 
 // KeptToSome is whether only some agents may use p (OnlyAgents). What
 // magpie picks by itself for every agent goes to such a provider last.
-func (p Provider) KeptToSome() bool { return len(normalOnlyAgents(p.OnlyAgents)) > 0 }
+func (p *Provider) KeptToSome() bool { return len(normalOnlyAgents(p.OnlyAgents)) > 0 }
 
 // BarredFor is the ids of the providers agent may not use (ServesAgent),
 // nil for none. It is read from the parsed file: the gateway asks for every
 // request, where building every provider would read each sign-in.
 func BarredFor(agent string) []string {
 	var out []string
-	for _, p := range storedFile().Providers {
-		if len(p.OnlyAgents) > 0 && !p.ServesAgent(agent) && !slices.Contains(out, p.ID) {
+	for _, p := range storedProviders() {
+		if len(p.OnlyAgents) > 0 && !servesAgent(p.OnlyAgents, agent) && !slices.Contains(out, p.ID) {
 			out = append(out, p.ID)
 		}
 	}

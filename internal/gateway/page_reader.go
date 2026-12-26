@@ -42,7 +42,7 @@ var (
 // pageReader is the search API Settings' Read pages with names, while it
 // can be asked: on the list, ready and on, and a plugin's that reads.
 func pageReader() (provider.SearchAPI, provider.SearchVendor, bool) {
-	id := settings.Shared().PageReader
+	id := settings.Ref().PageReader
 	if id == "" {
 		return provider.SearchAPI{}, provider.SearchVendor{}, false
 	}

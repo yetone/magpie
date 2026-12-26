@@ -24,7 +24,7 @@ import (
 // It is asked as a session begins and again each time there is something
 // to keep, since either may be turned off while one goes on.
 func SkydiveRemembers() bool {
-	return !settings.Shared().SkydivePrefs.NoMemory && !HidesRequestText()
+	return !settings.Ref().SkydivePrefs.NoMemory && !HidesRequestText()
 }
 
 // remember gives ChatGPT, in offer, what the last session left. A client

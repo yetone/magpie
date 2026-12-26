@@ -123,10 +123,10 @@ func TestWorkBuddyQueueScope(t *testing.T) {
 			if !wbQueued(p, 429, []byte(said)) {
 				t.Errorf("%s: not read as the queue: %s", p.ID, said)
 			}
-			if got := failureOf(c, 429, []byte(said)); got != failOther {
+			if got := failureOf(&c, 429, []byte(said)); got != failOther {
 				t.Errorf("%s: the queue is the account's %s: %s", p.ID, got, said)
 			}
-			if r := s.restAfter(c, 429, nil, []byte(said)); r.By != "off" {
+			if r := s.restAfter(&c, 429, nil, []byte(said)); r.By != "off" {
 				t.Errorf("%s: the account rested for the queue: %+v", p.ID, r)
 			}
 		}
@@ -179,7 +179,7 @@ func TestWorkBuddySameQueue(t *testing.T) {
 		{on("workbuddy", "m2", "Free plan"), false},
 		{on("workbuddy-ai", "m", "Free plan"), false},
 	} {
-		if sameQueue(c, x.by) != x.same || sameQueue(x.by, c) != x.same {
+		if sameQueue(&c, &x.by) != x.same || sameQueue(&x.by, &c) != x.same {
 			t.Errorf("sameQueue of %s/%s on %q isn't %v", x.by.p.ID, x.by.model, x.by.p.Account.Plan, x.same)
 		}
 	}

@@ -35,7 +35,7 @@ type KeyBalanceAuthInfo struct {
 }
 
 // keyBalanceAuthOf is the key's own balance query, by its KeyID.
-func (p Provider) keyBalanceAuthOf(key string) (KeyBalanceAuth, bool) {
+func (p *Provider) keyBalanceAuthOf(key string) (KeyBalanceAuth, bool) {
 	if key == "" || len(p.KeyBalanceAuth) == 0 {
 		return KeyBalanceAuth{}, false
 	}
@@ -45,7 +45,7 @@ func (p Provider) keyBalanceAuthOf(key string) (KeyBalanceAuth, bool) {
 
 // keyBalanceAuthInfo is the key's own balance query for its row; nil with
 // none.
-func (p Provider) keyBalanceAuthInfo(key string) *KeyBalanceAuthInfo {
+func (p *Provider) keyBalanceAuthInfo(key string) *KeyBalanceAuthInfo {
 	a, ok := p.keyBalanceAuthOf(key)
 	if !ok {
 		return nil

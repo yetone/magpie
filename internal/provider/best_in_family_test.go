@@ -73,7 +73,7 @@ func TestBestInFamilyExposed(t *testing.T) {
 	if got := find(); !got.BestInFamily || !slices.Equal(ids(got.Exposed()), want) {
 		t.Fatalf("best: %v exposed %v, want %v", got.BestInFamily, ids(got.Exposed()), want)
 	}
-	if got := ids(find().NewestInFamily(find().Available())); !slices.Equal(got, want) {
+	if got := ids(ptrTo(find()).NewestInFamily(ptrTo(find()).Available())); !slices.Equal(got, want) {
 		t.Errorf("NewestInFamily = %v, want %v", got, want)
 	}
 	// an older one named by its provider/model id is still served, as an
@@ -83,7 +83,7 @@ func TestBestInFamilyExposed(t *testing.T) {
 	}
 	// Opus 5.6 listed later takes Opus 5.5's place, with nothing saved
 	list("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-4-8", "claude-haiku-5-5")
-	if got := ids(find().Exposed()); !slices.Equal(got, []string{"claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"}) {
+	if got := ids(ptrTo(find()).Exposed()); !slices.Equal(got, []string{"claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"}) {
 		t.Errorf("after Opus 5.6 is listed: %v", got)
 	}
 	// a save of something else keeps it

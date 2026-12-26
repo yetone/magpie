@@ -27,7 +27,7 @@ type AccountOn struct {
 // it for the others on (#263), then the others on; kept signed in to an
 // account of the user's choosing, the one signed in to stands at its own
 // place in the order, not first (#524).
-func (p Provider) AccountsOn() []AccountOn { return p.accountsOrdered(p.AlsoOn()) }
+func (p *Provider) AccountsOn() []AccountOn { return p.accountsOrdered(p.AlsoOn()) }
 
 // accountsOrdered is AccountsOn with p's other accounts on, also, read
 // already.
@@ -64,7 +64,7 @@ func (p Provider) accountsOrdered(also []Provider) []AccountOn {
 // models by theirs, not by one the user lists one by). A list older than
 // the model, as magpie knows it (Account.listLags), is unknown, not a
 // plan without it: that account is in out.
-func (p Provider) AccountsFor(model string, held func(AccountOn) bool) (out, left, barred []AccountOn) {
+func (p *Provider) AccountsFor(model string, held func(AccountOn) bool) (out, left, barred []AccountOn) {
 	all := slices.DeleteFunc(p.AccountsOn(), func(a AccountOn) bool {
 		if p.AccountServes(a.Account.User, model) {
 			return false
@@ -83,16 +83,17 @@ func (p Provider) AccountsFor(model string, held func(AccountOn) bool) (out, lef
 	}
 	own := p.OwnModelID(model)
 	var lacking []AccountOn
-	for _, a := range all {
+	for i := range all {
+		a := &all[i]
 		// a model the vendor refused the account lately as one its plan
 		// doesn't serve (Copilot's model_not_supported, copilotRefused)
 		// is not its, whatever its list says: it is asked only after
 		// those that list it, as one whose list lacks it (#9749)
 		// one the user added the model to has it, whatever its list says
 		if p.accountAdds(a.Account.User, model) || a.Account.Lists(own) && !a.Account.refused(own) {
-			out = append(out, a)
+			out = append(out, all[i:i+1]...)
 		} else {
-			lacking = append(lacking, a)
+			lacking = append(lacking, all[i:i+1]...)
 		}
 	}
 	if len(out) == 0 {
@@ -102,11 +103,12 @@ func (p Provider) AccountsFor(model string, held func(AccountOn) bool) (out, lef
 	// account is asked as one that lists it, at its own place in the order
 	listing := slices.Clone(out)
 	lags := map[int]bool{}
-	for _, a := range lacking {
+	for i := range lacking {
+		a := &lacking[i]
 		if !a.Account.refused(own) && a.Account.listLags(own, listing) {
 			lags[a.Rank] = true
 		} else {
-			left = append(left, a)
+			left = append(left, lacking[i:i+1]...)
 		}
 	}
 	if len(lags) > 0 {
@@ -124,6 +126,17 @@ type KeyOn struct {
 	Rank, Of int
 }
 
+// keyReaches says whether p has an endpoint for the protocol k was made
+// for, or decides with model. It is apart from KeysFor, whose frame is
+// under all that holding a key asks, for the provider k makes of p.
+//
+//go:noinline
+func (p *Provider) keyReaches(k KeyAccount, model string) bool {
+	q := *p
+	q.TakeKey(&k)
+	return len(q.Speaks()) > 0 || q.DecidesModel(model)
+}
+
 // KeysFor are p's keys on as routing takes them for model: out, those it
 // goes over; unlisted, those the vendor lists the model to no key of
 // (tried after out, or as out when no key lists it); barred, those the
@@ -133,7 +146,7 @@ type KeyOn struct {
 // asked while another can be: only when no key's plan has it, a model
 // the vendor added since, are they out. A key made for a protocol p has
 // no endpoint for is in none of them; noURL is the first such key's.
-func (p Provider) KeysFor(model string, held func(KeyOn) bool) (out, unlisted, barred []KeyOn, noURL Protocol) {
+func (p *Provider) KeysFor(model string, held func(KeyOn) bool) (out, unlisted, barred []KeyOn, noURL Protocol) {
 	keys := p.KeysOn()
 	serves := p.Serving(model) // the lists read once, not once a key (@NetRozee on X)
 	// the Agent Plan's key is never sent the pay as you go's
@@ -142,8 +155,7 @@ func (p Provider) KeysFor(model string, held func(KeyOn) bool) (out, unlisted, b
 	planHas := p.PlanServing(model)
 	var planless []KeyOn
 	for i, k := range keys {
-		q := p.WithKey(k)
-		if len(q.Speaks()) == 0 && !q.DecidesModel(model) {
+		if !p.keyReaches(k, model) {
 			if noURL == "" {
 				noURL = k.Protocol
 			}

@@ -17,22 +17,22 @@ func TestQuotaHideKeyIsTheKeysFingerprint(t *testing.T) {
 		t.Fatalf("QuotaHideKey = %q, want the key's fingerprint", got)
 	}
 	s := settings.Settings{UsageCardsHidden: []string{QuotaHideKey(main2)}}
-	if QuotaCardHidden(main1, s) || !QuotaCardHidden(main2, s) {
-		t.Fatalf("two keys named alike: hidden %v %v, want the second alone", QuotaCardHidden(main1, s), QuotaCardHidden(main2, s))
+	if QuotaCardHidden(main1, &s) || !QuotaCardHidden(main2, &s) {
+		t.Fatalf("two keys named alike: hidden %v %v, want the second alone", QuotaCardHidden(main1, &s), QuotaCardHidden(main2, &s))
 	}
 	renamed := main2
 	renamed.User = "Build"
-	if !QuotaCardHidden(renamed, s) {
+	if !QuotaCardHidden(renamed, &s) {
 		t.Fatal("renamed, the key's card came back")
 	}
-	if got := ShownQuotas([]SubscriptionQuota{main1, renamed}, s); len(got) != 1 || got[0].Key != "aaaaaaaa01" {
+	if got := ShownQuotas([]SubscriptionQuota{main1, renamed}, &s); len(got) != 1 || got[0].Key != "aaaaaaaa01" {
 		t.Fatalf("ShownQuotas = %+v, want the first key's card alone", got)
 	}
 
 	// an older magpie's entry, by the key's name
 	old := settings.Settings{UsageCardsHidden: []string{"relay|Backup|balance"}}
 	backup := SubscriptionQuota{Provider: "relay", User: "Backup", Key: "aaaaaaaa03", Balance: "$1.00"}
-	if !QuotaCardHidden(backup, old) {
+	if !QuotaCardHidden(backup, &old) {
 		t.Fatal("hidden by an older magpie, by its name: shown")
 	}
 

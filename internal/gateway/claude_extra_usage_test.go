@@ -20,25 +20,25 @@ func TestClaudeNoExtraUsageHoldsTheAccount(t *testing.T) {
 	fresh(t)
 	capUsage(t, map[string]float64{"full@example.com": 100, "room@example.com": 40})
 	p := provider.Provider{ID: "claude", Name: "Claude"}
-	acct := func(user string) provider.Provider {
-		return provider.Provider{ID: "claude", Name: "Claude", Account: &provider.Account{Agent: "claude", User: user}}
+	acct := func(user string) *provider.Provider {
+		return &provider.Provider{ID: "claude", Name: "Claude", Account: &provider.Account{Agent: "claude", User: user}}
 	}
 	now := time.Now()
-	if h := capHeld(p, acct("full@example.com"), "claude-sonnet-5", now); h != nil {
+	if h := capHeld(&p, acct("full@example.com"), "claude-sonnet-5", now); h != nil {
 		t.Fatalf("held with Extra usage on: %+v", h)
 	}
 	if err := settings.Save(settings.Settings{ClaudeNoExtraUsage: true}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = settings.Save(settings.Settings{}) })
-	if h := capHeld(p, acct("room@example.com"), "claude-sonnet-5", now); h != nil {
+	if h := capHeld(&p, acct("room@example.com"), "claude-sonnet-5", now); h != nil {
 		t.Fatalf("held with its plan not used up: %+v", h)
 	}
-	h := capHeld(p, acct("full@example.com"), "claude-sonnet-5", now)
+	h := capHeld(&p, acct("full@example.com"), "claude-sonnet-5", now)
 	if h == nil || h.cap != 100 || !h.noCredits || !h.extra || h.back.IsZero() {
 		t.Fatalf("used up, not held at 100%% for its extra usage: %+v", h)
 	}
-	ws := barredOf([]candidate{{p: acct("full@example.com"), model: "claude-sonnet-5", rest: "claude#full@example.com", capped: h}}, p, false, provider.Anthropic, nil)
+	ws := barredOf([]candidate{{p: *acct("full@example.com"), model: "claude-sonnet-5", rest: "claude#full@example.com", capped: h}}, &p, false, provider.Anthropic, nil)
 	if len(ws) != 1 || !ws[0].ExtraUsage || !ws[0].NoCredits || ws[0].Capped != 100 {
 		t.Fatalf("traced: %+v", ws)
 	}

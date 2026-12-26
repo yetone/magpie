@@ -102,7 +102,7 @@ func placeheld(s string) bool {
 // AsksThread says p's headers or extraBody name ${threadId}, which the
 // gateway reads out of the request only then.
 // A header the user gave the model ctx says is asked counts (headersFor).
-func (p Provider) AsksThread(ctx context.Context) bool {
+func (p *Provider) AsksThread(ctx context.Context) bool {
 	for _, v := range p.headersFor(p.modelOf(ctx)) {
 		if strings.Contains(v, ThreadPlaceholder) {
 			return true
@@ -121,7 +121,7 @@ func (p Provider) AsksThread(ctx context.Context) bool {
 // has an extraBody, whose values are only read when it is merged in. The
 // gateway derives the conversation's id, a hash of its first user
 // message with any pictures in it, only then.
-func (p Provider) NamesConversation(ctx context.Context) bool {
+func (p *Provider) NamesConversation(ctx context.Context) bool {
 	if len(p.ExtraBody) > 0 {
 		return true
 	}
@@ -142,7 +142,7 @@ func (p Provider) NamesConversation(ctx context.Context) bool {
 // model is asked by upstream (modelparts.go); a value that is left empty
 // by them, a request for a model with no provider in its name or for
 // none, isn't sent.
-func (p Provider) SentHeaders(ctx context.Context) map[string]string {
+func (p *Provider) SentHeaders(ctx context.Context) map[string]string {
 	model := p.modelOf(ctx)
 	return expandHeaders(p.headersFor(model), func() Conversation { return conversationOf(ctx) }, func() string { return p.sentOf(ctx, model) })
 }

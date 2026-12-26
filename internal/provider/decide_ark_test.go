@@ -146,7 +146,7 @@ func TestArkHeaderScopedToArk(t *testing.T) {
 		"https://token-plan.cn-beijing.maas.aliyuncs.com/x": "",
 	} {
 		h := http.Header{}
-		Provider{Decide: base}.DecideHeaders(h)
+		(&Provider{Decide: base}).DecideHeaders(h)
 		if got := h.Get(ArkSystemOneHeader); got != want {
 			t.Errorf("%s: header %q", base, got)
 		}

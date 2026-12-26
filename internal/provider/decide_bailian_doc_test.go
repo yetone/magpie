@@ -215,7 +215,7 @@ func TestBailianDecisionSavedPreview(t *testing.T) {
 	if got := saved.DecideModelSent("decision-model-preview-2026-09-24"); got != "decision-model-preview-2026-09-24" {
 		t.Fatalf("snapshot sent as %s", got)
 	}
-	if got := (Provider{Decide: "https://decide.example.com/v1"}).DecideModelSent(preview); got != preview {
+	if got := (&Provider{Decide: "https://decide.example.com/v1"}).DecideModelSent(preview); got != preview {
 		t.Fatalf("another vendor's %s sent as %s", preview, got)
 	}
 }

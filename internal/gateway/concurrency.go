@@ -411,7 +411,7 @@ func (l *lanes) free(who string, limit int) bool {
 func (s *Server) laneMate(cands []candidate, i int, group bool, gave map[string]bool) int {
 	c := cands[i]
 	seat := c.laneSeat()
-	if gave[seat] || s.ready(c) {
+	if gave[seat] || s.ready(&c) {
 		return -1
 	}
 	signedOut := provider.SignedOut()
@@ -420,10 +420,10 @@ func (s *Server) laneMate(cands []candidate, i int, group bool, gave map[string]
 		if m.laneSeat() == seat || !group && m.p.ID != c.p.ID || m.reserve > 0 {
 			continue
 		}
-		if _, resting := restedUntil(m); resting || signedOut(m.p) {
+		if _, resting := restedUntil(&m); resting || signedOut.Out(&m.p) {
 			continue
 		}
-		if s.ready(m) {
+		if s.ready(&m) {
 			return j
 		}
 	}
@@ -433,7 +433,7 @@ func (s *Server) laneMate(cands []candidate, i int, group bool, gave map[string]
 // restedUntil is when c's rest ends, and whether it rests now: its key's
 // or account's, else its model's (restingOf, without reading a key's
 // allowance again).
-func restedUntil(c candidate) (time.Time, bool) {
+func restedUntil(c *candidate) (time.Time, bool) {
 	r, ok := restOf(c.restKey())
 	if !ok && c.restID() != c.restKey() {
 		r, ok = restOf(c.restID())
@@ -451,11 +451,11 @@ func restedUntil(c candidate) (time.Time, bool) {
 // reserve that took a seat while the first rested gives it back once they
 // are back), nor one refused lately that another request is asking whether
 // it is back (back, whose ask it is once given). Those after i come first,
-// then those of planned that probeOne left out for resting, back now. ok
-// is false when none would; next is then when the soonest of those left out
+// then those of planned that probeOne left out for resting, back now. mate
+// is nil when none would; next is then when the soonest of those left out
 // only for resting is back (zero for none), for the request to look again
 // then. A fallback provider is never one, as with laneMate.
-func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]bool, planned []candidate, back *backAsker) (mate candidate, release func(), next time.Time, ok bool) {
+func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]bool, planned []candidate, back *backAsker) (mate *candidate, release func(), next time.Time) {
 	c := cands[i]
 	who := c.laneSeat()
 	seat := func(m candidate) string { return m.laneSeat() + "|" + m.model }
@@ -473,7 +473,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 	// the reserves of each provider of the pool with accounts at once, as
 	// its accounts' rests are now
 	reserves := map[string]map[string]bool{}
-	reserveNow := func(m candidate) bool {
+	reserveNow := func(m *candidate) bool {
 		k := m.p.ID + "|" + m.model
 		set, done := reserves[k]
 		if !done {
@@ -481,7 +481,7 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 			if n > 0 {
 				var all []candidate
 				for _, o := range append(slices.Clone(cands), planned...) {
-					if o.p.ID == m.p.ID && o.model == m.model && !slices.ContainsFunc(all, func(a candidate) bool { return a.who() == o.who() }) {
+					if o.p.ID == m.p.ID && o.model == m.model && !someOf(all, func(a *candidate) bool { return a.who() == o.who() }) {
 						all = append(all, o)
 					}
 				}
@@ -496,35 +496,36 @@ func (s *Server) waitMate(cands []candidate, i int, group bool, gave map[string]
 		return set[m.who()]
 	}
 	signedOut := provider.SignedOut()
-	for _, m := range pool {
+	for k := range pool {
+		m := pool[k]
 		if m.laneSeat() == who || gave[m.laneSeat()] || !group && m.p.ID != c.p.ID {
 			continue
 		}
-		if until, resting := restedUntil(m); resting {
+		if until, resting := restedUntil(&m); resting {
 			if next.IsZero() || until.Before(next) {
 				next = until
 			}
 			continue
 		}
-		if signedOut(m.p) || reserveNow(m) || !s.rpms.free(m.who(), m.p.RPMLimit()) || back.asked(m) {
+		if signedOut.Out(&m.p) || reserveNow(&m) || !s.rpms.free(m.who(), m.p.RPMLimit()) || back.asked(&m) {
 			continue
 		}
 		if rel, took := s.tryTakeSeat(m); took {
-			if back.take(m) != nil {
+			if back.take(&m) != nil {
 				// one that waited too was quicker to ask it
 				rel()
 				continue
 			}
-			m.reserve = 0
-			return m, rel, time.Time{}, true
+			pool[k].reserve = 0
+			return &pool[k], rel, time.Time{}
 		}
 	}
-	return candidate{}, nil, next, false
+	return nil, nil, next
 }
 
 // movedAhead is cands with m at i, ahead of the one there, which keeps its
 // place after it, and m left out where it stood after i.
-func movedAhead(cands []candidate, i int, m candidate) []candidate {
+func movedAhead(cands []candidate, i int, m *candidate) []candidate {
 	cs := slices.Clone(cands)
 	for j := i + 1; j < len(cs); j++ {
 		if cs[j].laneSeat() == m.laneSeat() && cs[j].model == m.model {
@@ -532,26 +533,26 @@ func movedAhead(cands []candidate, i int, m candidate) []candidate {
 			break
 		}
 	}
-	return slices.Insert(cs, i, m)
+	return slices.Insert(cs, i, *m)
 }
 
 // dropReserves leaves out, of the candidates after i, the reserves of
 // provider id (keepAtOnce).
 func dropReserves(cands []candidate, i int, id string) []candidate {
-	tail := slices.DeleteFunc(slices.Clone(cands[i+1:]), func(m candidate) bool { return m.reserve > 0 && m.p.ID == id })
+	tail := lessThose(cands[i+1:], func(m *candidate) bool { return m.reserve > 0 && m.p.ID == id })
 	return append(slices.Clone(cands[:i+1]), tail...)
 }
 
 // ready is whether c's request would go at once: a slot free in its lane
 // and in each of its members' (member_caps.go), and room in its minute
 // (rpm.go).
-func (s *Server) ready(c candidate) bool {
+func (s *Server) ready(c *candidate) bool {
 	return s.lanes.free(c.who(), c.p.LaneLimit()) && s.capsFree(c) && s.rpms.free(c.who(), c.p.RPMLimit())
 }
 
 // laneMessage tells the agent why its request was turned away by c's
 // queue: full, or waited out.
-func laneMessage(c candidate, err error, queued int64) string {
+func laneMessage(c *candidate, err error, queued int64) string {
 	if e := (*errRPM)(nil); errors.As(err, &e) {
 		return fmt.Sprintf("%s: %s; try again then", c.label(), e.Error())
 	}

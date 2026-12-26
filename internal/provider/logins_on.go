@@ -129,7 +129,7 @@ func pausedOwn(ls []savedLogin, agent, user string) bool {
 // gateway passes over it, the agent staying signed in to it. A request's
 // plan asks it of every account provider: listed once a request, as Logins
 // is (#5104), and a write lists it anew.
-func (p Provider) OwnPaused() bool {
+func (p *Provider) OwnPaused() bool {
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || !slices.Contains(loginAgents, p.Account.Agent) {
 		return false
 	}

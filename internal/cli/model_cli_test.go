@@ -57,13 +57,13 @@ func refusedArgs(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func mustFind(t *testing.T, id string) provider.Provider {
+func mustFind(t *testing.T, id string) *provider.Provider {
 	t.Helper()
 	p, err := provider.Find(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return *p
+	return p
 }
 
 // magpie model name and --reset keep and drop the user's name for a
@@ -1227,7 +1227,7 @@ func TestModelWireCmd(t *testing.T) {
 	if n := wires()["b/*"]; n != "vendor-c/*" {
 		t.Fatalf("the name given for every model of B is %q; want vendor-c/*", n)
 	}
-	if got := provider.UpstreamName(mustFind(t, "b"), "gpt-5.5"); got != "vendor-c/gpt-5.5" {
+	if got := provider.UpstreamName(*mustFind(t, "b"), "gpt-5.5"); got != "vendor-c/gpt-5.5" {
 		t.Errorf("every model asked for as %q; want vendor-c/gpt-5.5", got)
 	}
 
@@ -1288,7 +1288,7 @@ func TestModelWireCmd(t *testing.T) {
 	if out := saidArgs(t, "wire", "a/only-a"); !strings.Contains(out, "from the name given for every model of A") {
 		t.Errorf("a model with no name of its own said %q; want the provider's", out)
 	}
-	if got := provider.UpstreamName(mustFind(t, "a"), "m"); got != "vendor-c/one" {
+	if got := provider.UpstreamName(*mustFind(t, "a"), "m"); got != "vendor-c/one" {
 		t.Errorf("with a/m taken away, m is asked for as %q; want the provider's vendor-c/one", got)
 	}
 
@@ -1455,10 +1455,10 @@ func TestModelWireResetWildcardNamesTheModelsThatKeepAName(t *testing.T) {
 		t.Errorf("magpie model wire a/* --reset said %q; want the model that keeps a name named with the one in force for it", out)
 	}
 	// and what it says is what the provider is asked for
-	if got := provider.UpstreamName(mustFind(t, "a"), "m"); got != "vendor-c/m" {
+	if got := provider.UpstreamName(*mustFind(t, "a"), "m"); got != "vendor-c/m" {
 		t.Errorf("after --reset on every model, m is asked for as %q; want the name given for m itself", got)
 	}
-	if got := provider.UpstreamName(mustFind(t, "a"), "only-a"); got != "only-a" {
+	if got := provider.UpstreamName(*mustFind(t, "a"), "only-a"); got != "only-a" {
 		t.Errorf("after --reset on every model, only-a is asked for as %q; want the name magpie knows it by", got)
 	}
 	if provider.HasUpstreamName("a/*") {
@@ -1557,7 +1557,7 @@ func TestModelWireNamesTheModelsWithAStarInTheirOwnName(t *testing.T) {
 	if err := modelCmd([]string{"wire", "a/m", "vendor-c/*"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := provider.UpstreamName(mustFind(t, "a"), "m"); got != "vendor-c/m" {
+	if got := provider.UpstreamName(*mustFind(t, "a"), "m"); got != "vendor-c/m" {
 		t.Fatalf("m is asked for as %q; the test is not standing on a name with a star in it", got)
 	}
 	out := saidArgs(t, "wire", "a/*", "vendor-d/*")
@@ -1840,7 +1840,7 @@ func TestModelWireResetRefusesANameThereIsNot(t *testing.T) {
 	// and what is in force for that model is what the refusal says, so a
 	// user who meant to take that name away is sent to the one command
 	// that does take it
-	if got := provider.UpstreamName(mustFind(t, "a"), "m"); got != "vendor-c/one" {
+	if got := provider.UpstreamName(*mustFind(t, "a"), "m"); got != "vendor-c/one" {
 		t.Errorf("with only the provider's name in force, m is asked for as %q", got)
 	}
 	// a model A does not serve is outside all of that: the provider's own
@@ -1904,7 +1904,7 @@ func TestModelWireResetAfterTheProviderIsGone(t *testing.T) {
 		Models: []string{"vendor/m"}, Chat: "http://127.0.0.1:1/v1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := provider.UpstreamName(mustFind(t, "b"), "vendor/m"); got != "vendor/m" {
+	if got := provider.UpstreamName(*mustFind(t, "b"), "vendor/m"); got != "vendor/m" {
 		t.Errorf("the new b is asked for its model as %q; want vendor/m", got)
 	}
 

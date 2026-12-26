@@ -117,7 +117,7 @@ func TestHighDemandRestsAMoment(t *testing.T) {
 	fresh(t)
 	s := New()
 	c := candidate{p: provider.Provider{ID: "autoclaw", Account: &provider.Account{Agent: "plugin:autoclaw", User: "a@example.com"}}, model: "GLM-5.3-Flash", rest: "autoclaw@a@example.com"}
-	if plainForbidden(c, 403, []byte(autoclawHighDemand)) {
+	if plainForbidden(&c, 403, []byte(autoclawHighDemand)) {
 		t.Fatal("read as a plain 403, the request's when two accounts say it")
 	}
 	for i := range 4 {
@@ -126,7 +126,7 @@ func TestHighDemandRestsAMoment(t *testing.T) {
 			restingUntil.m[k] = time.Now().Add(-time.Second)
 		}
 		restingUntil.Unlock()
-		r := s.restAfter(c, 403, http.Header{}, []byte(autoclawHighDemand))
+		r := s.restAfter(&c, 403, http.Header{}, []byte(autoclawHighDemand))
 		if r.Why == failCredit || r.Why != failOther || r.By != "overloaded" || r.Failures != i+1 || r.Key != c.restID() || time.Until(r.Until) > time.Duration(float64(overloadRest()<<i)*1.2) {
 			t.Fatalf("refusal %d: rests %s as %s by %s for %v, %d failures", i+1, r.Key, r.Why, r.By, time.Until(r.Until).Round(time.Second), r.Failures)
 		}

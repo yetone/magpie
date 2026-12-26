@@ -30,7 +30,7 @@ var yuanPresets = map[string]bool{
 // ending in -cn (Qoder CN). A provider of its own (no preset) does with a
 // yuan catalog (catalog.PricedInYuan) served at that catalog's own site.
 // Everything else is in dollars.
-func (p Provider) PricesInYuan() bool {
+func (p *Provider) PricesInYuan() bool {
 	h := strings.ToLower(p.Host())
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host

@@ -47,7 +47,7 @@ var (
 // request asks, the next of a group's list or a nested group's, is given
 // it whole, as the setting says, within classifyAllTimeout (askWaited).
 func classifyTimeout() time.Duration {
-	return settings.Shared().ClassifyWait() / time.Second * classifyUnit
+	return settings.Ref().ClassifyWait() / time.Second * classifyUnit
 }
 
 // classifyAllTimeout is the most a request's classifiers are given

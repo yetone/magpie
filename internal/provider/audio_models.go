@@ -11,7 +11,7 @@ const CodexTranscriber = "codex-transcribe"
 
 // TranscribesCodex reports whether p is a ChatGPT (Codex) account whose
 // backend serves dictation at /backend-api/transcribe.
-func (p Provider) TranscribesCodex() bool {
+func (p *Provider) TranscribesCodex() bool {
 	return p.Account != nil && p.Account.Agent == "codex" && p.Base(Responses) != ""
 }
 
@@ -20,7 +20,7 @@ func (p Provider) TranscribesCodex() bool {
 // audio, by their local ids and names. A provider that is off keeps
 // them, as Available does; a caller that offers them to be used leaves
 // out what is off.
-func (p Provider) AudioModels() []catalog.Model {
+func (p *Provider) AudioModels() []catalog.Model {
 	var available []catalog.Model
 	if !p.ListsOff() {
 		available = p.Available()
@@ -33,7 +33,7 @@ func (p Provider) AudioModels() []catalog.Model {
 // user's own models go first, as gateway.FirstServing takes them, then
 // the plugin's, the vendor's list and the preset's. A model is judged by
 // the vendor's id a local one stands for, and listed by the local one.
-func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.Model {
+func (p *Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.Model {
 	var out []catalog.Model
 	seen, names := map[string]bool{}, p.ModelNames()
 	kindOf := p.modelKinds()

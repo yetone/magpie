@@ -24,7 +24,7 @@ func TestClaudeNamedModelLimitRestsThatModelOnly(t *testing.T) {
 		return []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"` + msg + `"}}`)
 	}
 	fable := acct("claude-fable-5-1")
-	r := s.restAfter(fable, http.StatusTooManyRequests, http.Header{}, body("Claude Code: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model."))
+	r := s.restAfter(&fable, http.StatusTooManyRequests, http.Header{}, body("Claude Code: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model."))
 	if r.Why != failQuota || r.Model != "claude-fable-5-1" || r.Key != fable.restID() {
 		t.Fatalf("rest: %+v", r)
 	}
@@ -36,13 +36,13 @@ func TestClaudeNamedModelLimitRestsThatModelOnly(t *testing.T) {
 	// a model other than the one named is refused with the account's words
 	for _, msg := range []string{"You've hit your limit · resets 5:58am", "You've reached your usage limit."} {
 		o := acct("claude-opus-5-5")
-		if r := s.restAfter(o, http.StatusTooManyRequests, http.Header{}, body(msg)); r.Key != o.restKey() {
+		if r := s.restAfter(&o, http.StatusTooManyRequests, http.Header{}, body(msg)); r.Key != o.restKey() {
 			t.Fatalf("%q rested %+v, want the account", msg, r)
 		}
 	}
 	// and a limit named for another model's family is not this model's
 	o := acct("claude-opus-5-5")
-	if r := s.restAfter(o, http.StatusTooManyRequests, http.Header{}, body("You've reached your Sonnet limit.")); r.Key != o.restKey() {
+	if r := s.restAfter(&o, http.StatusTooManyRequests, http.Header{}, body("You've reached your Sonnet limit.")); r.Key != o.restKey() {
 		t.Fatalf("Sonnet's limit rested Opus as %+v, want the account", r)
 	}
 }

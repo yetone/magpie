@@ -418,7 +418,7 @@ func usageInUse(agent string, ls []Login, served map[string]time.Time, now time.
 		}
 	}
 	next := inUseOf(ls, loginRoom(agent))
-	picked := settings.Shared().TrayUsages
+	picked := settings.Ref().TrayUsages
 	var out []Login
 	for _, l := range ls {
 		t := at(l)

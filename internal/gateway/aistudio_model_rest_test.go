@@ -23,7 +23,7 @@ func TestAIStudioModelDayRestsTheModel(t *testing.T) {
 	restingUntil.Unlock()
 	s := &Server{}
 	c := candidate{p: provider.Provider{ID: "ai-studio", Key: "k-one"}, model: "gemini-4-hydrogen", rest: "ai-studio"}
-	r := s.restAfter(c, 429, http.Header{"Retry-After": {"3600"}}, []byte(aiStudioModelDay))
+	r := s.restAfter(&c, 429, http.Header{"Retry-After": {"3600"}}, []byte(aiStudioModelDay))
 	if r.Key != c.restID() || r.Model != "gemini-4-hydrogen" {
 		t.Fatalf("rests %q (model %q); want the model %q", r.Key, r.Model, c.restID())
 	}

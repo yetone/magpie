@@ -65,7 +65,7 @@ func TestAutoReviewFreeOnChatGPTSignIn(t *testing.T) {
 	s := settings.Load()
 	price := func(prov, model string) catalog.Price {
 		t.Helper()
-		pr, ok := EffectivePriceIn(s, prov, model)
+		pr, ok := EffectivePriceIn(&s, prov, model)
 		if !ok {
 			t.Fatalf("%s/%s: no price", prov, model)
 		}

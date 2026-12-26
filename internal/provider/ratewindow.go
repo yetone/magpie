@@ -210,7 +210,7 @@ func rateWindowsForModels(ws []RateWindow, models []string) []RateWindow {
 // RateWindowsForModel returns p's windows for model and any current or old
 // local ID of that same provider model. Usage records keep the ID they had
 // before SetModelID renamed it, while new requests use the current local ID.
-func (p Provider) RateWindowsForModel(model string) []RateWindow {
+func (p *Provider) RateWindowsForModel(model string) []RateWindow {
 	ids := []string{model, p.OwnModelID(model), p.ListedModelID(model)}
 	return rateWindowsForModels(p.RateWindows, ids)
 }
@@ -242,11 +242,11 @@ func RateWindowsForModelOf(id, model string) []RateWindow {
 }
 
 // RateAt is the rate the provider's windows bill at at t, 0 for none.
-func (p Provider) RateAt(t time.Time) float64 {
+func (p *Provider) RateAt(t time.Time) float64 {
 	return RateAt(p.RateWindows, t)
 }
 
 // RateAtModel is the rate of p's windows that apply to model at t.
-func (p Provider) RateAtModel(model string, t time.Time) float64 {
+func (p *Provider) RateAtModel(model string, t time.Time) float64 {
 	return RateAt(p.RateWindowsForModel(model), t)
 }

@@ -385,7 +385,7 @@ func TestGroupFreeRule(t *testing.T) {
 	if err := SetModelPrice("or/y", &catalog.Price{}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := Find("or"); p == nil || !p.PricedFree(settings.Load(), "y") {
+	if p, _ := Find("or"); p == nil || !p.PricedFree(settings.Ref(), "y") {
 		t.Fatal("or/y is not priced free: the fixture tests nothing")
 	}
 	for _, g := range []Group{

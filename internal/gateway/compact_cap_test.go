@@ -59,7 +59,7 @@ func TestCompactRelayHeldAtCap(t *testing.T) {
 		if err := provider.SetAccountCap("codex", "biz@example.com", 90); err != nil {
 			t.Fatal(err)
 		}
-		wroteCheckpoint("gAAAAB-sealed-by-biz", sealedBy("biz@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-biz", ptrTo(sealedBy("biz@example.com")))
 		body := `{"model":"gpt-5.5","input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-biz"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`
 
 		capUsage(t, map[string]float64{"me@example.com": 10, "biz@example.com": 40})

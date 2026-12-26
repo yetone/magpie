@@ -54,7 +54,7 @@ func namesModel(s string) bool {
 
 // SplitsModel says the headers p sends for model carry the provider part
 // of its name (${modelProvider}), its own or the model's.
-func (p Provider) SplitsModel(model string) bool {
+func (p *Provider) SplitsModel(model string) bool {
 	if p.Account != nil { // a signed-in account or a plugin
 		return false
 	}
@@ -69,7 +69,7 @@ func (p Provider) SplitsModel(model string) bool {
 // GeminiURLModel is the name p's Gemini URL asks model by when it goes
 // out as sent: the part after its provider when p's headers carry that
 // (SplitsModel), else sent itself.
-func (p Provider) GeminiURLModel(model, sent string) string {
+func (p *Provider) GeminiURLModel(model, sent string) string {
 	if prov, rest := ModelParts(sent); prov != "" && p.SplitsModel(model) {
 		return rest
 	}
@@ -93,7 +93,7 @@ func WithSentName(ctx context.Context, pid, name string) context.Context {
 // sentOf is the name p's requests of ctx ask their model by upstream: the
 // one the gateway gave (WithSentName), else the upstream name of the
 // model ctx says is asked (WithModel), "" for none.
-func (p Provider) sentOf(ctx context.Context, model string) string {
+func (p *Provider) sentOf(ctx context.Context, model string) string {
 	if ctx != nil {
 		if s, ok := ctx.Value(sentCtxKey{}).(ctxSent); ok && s.pid == p.ID {
 			return s.name

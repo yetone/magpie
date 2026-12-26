@@ -66,7 +66,7 @@ func TestGeminiTakesAudioWhereverServed(t *testing.T) {
 		}
 		for _, m := range p.Exposed() {
 			if m.ID == model {
-				return entryFor(*p, m, s)
+				return entryFor(*p, m, &s)
 			}
 		}
 		t.Fatalf("%s doesn't list %s", pid, model)

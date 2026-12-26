@@ -62,11 +62,11 @@ func TestWBModelStateScoped(t *testing.T) {
 	fresh(t)
 	s := New()
 	c := candidate{p: wb, model: "hy4flash-free", rest: wb.ID + "#u1"}
-	if r := s.restAfter(c, 400, nil, []byte(wbInvalidParams)); r.By != "off" {
+	if r := s.restAfter(&c, 400, nil, []byte(wbInvalidParams)); r.By != "off" {
 		t.Fatalf("WorkBuddy's 11133 rests %+v", r)
 	}
 	other := candidate{p: provider.Provider{ID: "acme", Name: "Acme", Key: "k"}, model: "m", rest: "acme"}
-	if r := s.restAfter(other, 400, nil, []byte(wbInvalidParams)); r.By == "off" {
+	if r := s.restAfter(&other, 400, nil, []byte(wbInvalidParams)); r.By == "off" {
 		t.Fatalf("another vendor's 400 11133 rests %+v, as WorkBuddy's", r)
 	}
 }

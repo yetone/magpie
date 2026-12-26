@@ -158,7 +158,7 @@ func TestDisabledByATypedSpelling(t *testing.T) {
 			if !ok {
 				t.Fatal("relay/" + m)
 			}
-			if _, off := ModelDisabled(p, as); off != want {
+			if _, off := ModelDisabled(&p, as); off != want {
 				t.Errorf("%s: a request for %s is off %v, want %v", c.pattern, m, off, want)
 			}
 			if p.listsItself(m) && shown("relay", m) != "" != want {

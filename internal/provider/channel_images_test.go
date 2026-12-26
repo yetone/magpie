@@ -37,7 +37,7 @@ func TestChannelModelsReachCodexWithImages(t *testing.T) {
 	s := settings.Settings{ModelImages: map[string]bool{"litelln-nyro/nyro-gpt-5.5-tj": true}}
 	var ms []catalog.Model
 	for _, id := range []string{"nyro-gpt-5.5", "nyro-deepseek-v4.1-flash", "nyro-gpt-5.5-tj"} {
-		e := entryFor(p, catalog.Model{ID: id}, s)
+		e := entryFor(p, catalog.Model{ID: id}, &s)
 		ms = append(ms, catalog.Model{ID: e.ID, Name: e.Name, Images: e.Images})
 	}
 	var cat struct {

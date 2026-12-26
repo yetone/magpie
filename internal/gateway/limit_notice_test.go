@@ -53,7 +53,7 @@ func TestLimitNoticeOutlivesItsRest(t *testing.T) {
 	s := New()
 	id := c.restKey()
 	said := []byte(`{"error":{"message":"Rate limit reached, please try again in 6 hours"}}`)
-	r := s.restAfter(c, http.StatusTooManyRequests, http.Header{"Retry-After": {"21600"}}, said)
+	r := s.restAfter(&c, http.StatusTooManyRequests, http.Header{"Retry-After": {"21600"}}, said)
 	if r.Why != failRate || r.Key != id {
 		t.Fatalf("rested %s by %q, want a rate limit by %q", r.Why, r.Key, id)
 	}
@@ -106,7 +106,7 @@ func TestLimitNoticeWithNoTimeLastsTillAnAnswer(t *testing.T) {
 	c := limitedAccount(t)
 	s := New()
 	id := c.restKey()
-	s.restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
+	s.restAfter(&c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"Too many requests"}}`))
 	n, ok := noticeOf(t, id)
 	if !ok || !n.Until.IsZero() {
 		t.Fatalf("notice %+v (%v), want one with no end", n, ok)
@@ -117,14 +117,14 @@ func TestLimitNoticeWithNoTimeLastsTillAnAnswer(t *testing.T) {
 		t.Fatal("a limit with no time went with its rest, or a restart")
 	}
 	// refused again naming a time: that time; again naming none: kept
-	s.restAfter(c, http.StatusTooManyRequests, http.Header{"Retry-After": {"7200"}}, []byte(`{"error":{"message":"slow down"}}`))
+	s.restAfter(&c, http.StatusTooManyRequests, http.Header{"Retry-After": {"7200"}}, []byte(`{"error":{"message":"slow down"}}`))
 	expire(id)
-	s.restAfter(c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"slow down"}}`))
+	s.restAfter(&c, http.StatusTooManyRequests, http.Header{}, []byte(`{"error":{"message":"slow down"}}`))
 	if n, _ := noticeOf(t, id); time.Until(n.Until) < 2*time.Hour-time.Minute {
 		t.Fatalf("a refusal naming no time dropped the 2 hours an earlier one named: %+v", n)
 	}
 
-	servedCandidate(c, 1)
+	servedCandidate(&c, 1)
 	if _, ok := noticeOf(t, id); ok {
 		t.Fatal("an answer left the notice")
 	}
@@ -141,14 +141,14 @@ func TestLimitNoticeLiftedAndScoped(t *testing.T) {
 	c := limitedAccount(t)
 	s := New()
 	id := c.restKey()
-	s.restAfter(c, http.StatusTooManyRequests, http.Header{"Retry-After": {"21600"}}, []byte(`{"error":{"message":"rate limited"}}`))
+	s.restAfter(&c, http.StatusTooManyRequests, http.Header{"Retry-After": {"21600"}}, []byte(`{"error":{"message":"rate limited"}}`))
 	s.Unrest(id)
 	restartNotices()
 	if _, ok := noticeOf(t, id); ok {
 		t.Fatal("Try now left the notice, or a restart brought it back")
 	}
 
-	s.restAfter(c, http.StatusInternalServerError, http.Header{}, []byte(`{"error":{"message":"boom"}}`))
+	s.restAfter(&c, http.StatusInternalServerError, http.Header{}, []byte(`{"error":{"message":"boom"}}`))
 	if ns := LimitNoticesUnder("workbuddy-ai@"); len(ns) != 0 {
 		t.Fatalf("a plain 500 left a notice: %+v", ns)
 	}
@@ -157,7 +157,7 @@ func TestLimitNoticeLiftedAndScoped(t *testing.T) {
 	// a model's own quota (WorkBuddy's "您也可以切换其他模型继续使用")
 	at := time.Now().Add(3 * time.Hour).In(time.FixedZone("", 8*3600)).Format("2006-01-02 15:04:05")
 	said := []byte(`{"error":{"message":"您的使用量已超出频率限制，将在 ` + at + ` UTC+8 重置，您也可以切换其他模型继续使用。"}}`)
-	r := s.restAfter(c, http.StatusTooManyRequests, http.Header{}, said)
+	r := s.restAfter(&c, http.StatusTooManyRequests, http.Header{}, said)
 	if r.Key != c.restID() {
 		t.Fatalf("rested %q, want the model's %q", r.Key, c.restID())
 	}
@@ -166,11 +166,11 @@ func TestLimitNoticeLiftedAndScoped(t *testing.T) {
 	}
 	other := c
 	other.model = "kimi-k3"
-	servedCandidate(other, 1)
+	servedCandidate(&other, 1)
 	if _, ok := noticeOf(t, c.restID()); !ok {
 		t.Fatal("another model's answer let the model's notice go")
 	}
-	servedCandidate(c, 1)
+	servedCandidate(&c, 1)
 	if _, ok := noticeOf(t, c.restID()); ok {
 		t.Fatal("the model's own answer left its notice")
 	}

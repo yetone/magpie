@@ -362,7 +362,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 		// Model IDs as names on (#8645)
 		if set := settings.Shared(); set.IDNames {
 			for i := range out {
-				out[i].Name = provider.ShownName(set, out[i].ID, out[i].Name)
+				out[i].Name = provider.ShownName(&set, out[i].ID, out[i].Name)
 			}
 		}
 		// ?key=<id>: the models that key may give a name of its own (its

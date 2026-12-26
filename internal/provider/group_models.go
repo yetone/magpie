@@ -153,7 +153,7 @@ type heldModels struct {
 
 func modelsHere() heldModels {
 	h := heldModels{entries: providerEntries(), all: Groups(), off: disabledNow(), ids: map[string]bool{}, same: map[string]bool{}}
-	as := settings.Shared().ModelSameAs
+	as := settings.Ref().ModelSameAs
 	for _, e := range h.entries {
 		h.ids[e.ID] = true
 		if e.Group == "" {

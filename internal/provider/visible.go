@@ -172,7 +172,7 @@ func answeredEntry(agent, id string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	if _, off := ModelDisabled(p, model); off {
+	if _, off := ModelDisabled(&p, model); off {
 		return Entry{}, false
 	}
 	if _, _, off := Unticked(id); off {

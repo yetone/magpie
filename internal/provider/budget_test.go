@@ -93,7 +93,7 @@ func TestSetBudget(t *testing.T) {
 		t.Fatalf("normal %+v", got)
 	}
 	// a subscription's
-	if bs := (Provider{ID: "copilot", Account: &Account{}, Budgets: []SpendCap{{USD: 1, Period: SpendDay}}}).BudgetsOn(); bs != nil {
+	if bs := (&Provider{ID: "copilot", Account: &Account{}, Budgets: []SpendCap{{USD: 1, Period: SpendDay}}}).BudgetsOn(); bs != nil {
 		t.Fatalf("a subscription's budgets %+v", bs)
 	}
 	if p, err := Find("codex"); err != nil || p.Account == nil {

@@ -40,7 +40,7 @@ const remoteCodexList = "/codex/models"
 // its own for each of them, as for any third party's model, and a Codex
 // here was handed a remote ChatGPT account's GPT models with none of what
 // Codex's own catalog says of them (Darkf1ames on X).
-func (p Provider) codexEntries(ctx context.Context, list string, ms []catalog.Model) []catalog.Model {
+func (p *Provider) codexEntries(ctx context.Context, list string, ms []catalog.Model) []catalog.Model {
 	if p.Preset != "" && !p.IsRemoteMagpie() || p.Account != nil || slices.ContainsFunc(ms, func(m catalog.Model) bool { return len(m.Codex) > 0 }) {
 		return ms
 	}

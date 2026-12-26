@@ -62,7 +62,7 @@ func TestModelCompactsSetFromTheEditor(t *testing.T) {
 			{Path: []string{"other/deepseek-v4-flash"}, Provider: *ot, Model: "deepseek-v4-flash"},
 		}, true
 	}
-	if got := compactSet(settings.Load(), GroupPrefix+"mix", group); got != 300000 {
+	if got := compactSet(settings.Ref(), GroupPrefix+"mix", group); got != 300000 {
 		t.Errorf("a group: %d; want its smallest, 300000", got)
 	}
 

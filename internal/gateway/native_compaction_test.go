@@ -326,7 +326,7 @@ func TestNativeCompactionWriterAtItsCap(t *testing.T) {
 	if err := provider.SetAccountCap("codex", "me@example.com", 70); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-sealed-by-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
+	wroteCheckpoint("gAAAAB-sealed-by-me", &candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
 	srv := New()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
@@ -357,7 +357,7 @@ func TestNativeCompactionWriterWhoseListLacksTheModel(t *testing.T) {
 	if err := catalog.SaveLive("codex@"+provider.KeyID("me@example.com"), provider.CodexBase, []catalog.Model{{ID: "gpt-4.1"}}); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-pool-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
+	wroteCheckpoint("gAAAAB-pool-me", &candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
 	srv := New()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-pool-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
@@ -402,7 +402,7 @@ func TestNativeCompactionWriterThroughAGroupWhoseListLacksTheModel(t *testing.T)
 	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"codex/gpt-5.5"}, Routing: provider.Ordered}); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-pool-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
+	wroteCheckpoint("gAAAAB-pool-me", &candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
 	srv := New()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"group/g","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-pool-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
@@ -546,7 +546,7 @@ func TestNativeCompactionWriterGoneSaysWhy(t *testing.T) {
 			b.refuses["acct-1"], b.refuses["acct-2"] = poolRefusedSearch, poolRefusedCompaction
 			c.set(t)
 			enc := "gAAAAB-pool-" + strings.ReplaceAll(c.name, " ", "-")
-			wroteCheckpoint(enc, account(c.writer))
+			wroteCheckpoint(enc, ptrTo(account(c.writer)))
 			code, body := ask(t, enc)
 			if tried, carried := b.took(); code != 400 || tried == "" || !carried {
 				t.Fatalf("%d tried %q carried %v: %s", code, tried, carried, body)
@@ -623,7 +623,7 @@ func TestNativeCompactionRouteNamesItsWriter(t *testing.T) {
 	if _, err := p.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-sealed-by-biz", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "biz@example.com"}}, model: "gpt-5.5"})
+	wroteCheckpoint("gAAAAB-sealed-by-biz", &candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "biz@example.com"}}, model: "gpt-5.5"})
 
 	s := New()
 	ask := func(session, body string) Route {
@@ -718,7 +718,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 	t.Run("a writer on in magpie answers it, signed as the writer", func(t *testing.T) {
 		codexSignedIn(t, "biz@example.com") // the sign-in is me@example.com (acct-1); biz@example.com (acct-2) is on
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-biz", account("biz@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-biz", ptrTo(account("biz@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-biz", "")
 		if code != 200 || seen != "acct-2" {
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -727,7 +727,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 	t.Run("a writer gone is refused here, saying why", func(t *testing.T) {
 		codexSignedIn(t)
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-gone", account("gone@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-gone", ptrTo(account("gone@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-gone", "")
 		if code != 400 || seen != "" {
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -741,7 +741,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 	t.Run("the sign-in's own seal relays", func(t *testing.T) {
 		codexSignedIn(t)
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-me", account("me@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-me", ptrTo(account("me@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-me", "")
 		if code != 200 || seen != "" { // relayed as it came: no account id added
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -750,7 +750,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 	t.Run("a request naming another account is not judged", func(t *testing.T) {
 		codexSignedIn(t)
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-gone", account("gone@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-gone", ptrTo(account("gone@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-gone", "acct-9")
 		if code != 200 || seen != "acct-9" { // relayed as it came: the header goes untouched
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -759,7 +759,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 	t.Run("a seal a key wrote is not judged", func(t *testing.T) {
 		codexSignedIn(t)
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-key", candidate{p: provider.Provider{ID: "codex", Key: "ck_test"}})
+		wroteCheckpoint("gAAAAB-sealed-by-key", &candidate{p: provider.Provider{ID: "codex", Key: "ck_test"}})
 		code, body, seen := compact("gAAAAB-sealed-by-key", "")
 		if code != 200 || seen != "" { // relayed as it came: no account id added
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -771,7 +771,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 			t.Fatal(err)
 		}
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-gone", account("gone@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-gone", ptrTo(account("gone@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-gone", "")
 		if code != 400 || seen != "" {
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -786,7 +786,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 			t.Fatal(err)
 		}
 		nativeOn(t, "codex")
-		wroteCheckpoint("gAAAAB-sealed-by-biz", account("biz@example.com"))
+		wroteCheckpoint("gAAAAB-sealed-by-biz", ptrTo(account("biz@example.com")))
 		code, body, seen := compact("gAAAAB-sealed-by-biz", "")
 		if code != 200 || seen != "acct-2" {
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
@@ -815,7 +815,7 @@ func TestNativeCompactionCompactKeepsTheKeysAccounts(t *testing.T) {
 			if _, err := access.Update("accounts-key", access.Change{Key: keys[0].ID, Accounts: []string{c.allowed}}); err != nil {
 				t.Fatal(err)
 			}
-			wroteCheckpoint("gAAAAB-sealed-by-biz", sealedBy("biz@example.com"))
+			wroteCheckpoint("gAAAAB-sealed-by-biz", ptrTo(sealedBy("biz@example.com")))
 			code, body, seen := sealedCompactAsked(t, "gAAAAB-sealed-by-biz", secrets[0], "")
 			if code != c.code || seen != c.seen || !strings.Contains(body, c.says) {
 				t.Fatalf("%d, the backend saw %q: %s", code, seen, body)

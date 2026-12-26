@@ -62,7 +62,7 @@ func TestClineFreeLimitRestsTheModel(t *testing.T) {
 		}
 		for _, p := range []provider.Provider{cline, {ID: "cline-host", Chat: "https://api.cline.bot/api/v1", Key: "k"}} {
 			c := at(p, "cline-free/deepseek-v4.1-flash")
-			r := s.restAfter(c, 429, http.Header{}, []byte(body))
+			r := s.restAfter(&c, 429, http.Header{}, []byte(body))
 			if r.Key != c.restID() || r.Model != c.model {
 				t.Fatalf("%s %s: rests %s (model %q), not the model %s", p.ID, body, r.Key, r.Model, c.restID())
 			}
@@ -83,13 +83,13 @@ func TestClineFreeLimitRestsTheModel(t *testing.T) {
 	// another vendor saying the same names the model, so it rests that
 	// model alone (modelNamed), not by Cline's day
 	c := at(other, "deepseek-v4-flash")
-	if r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"`+clineFreeLimitMsg+`"}}`)); r.Key != c.restID() || r.By == "resets" {
+	if r := s.restAfter(&c, 429, http.Header{}, []byte(`{"error":{"message":"`+clineFreeLimitMsg+`"}}`)); r.Key != c.restID() || r.By == "resets" {
 		t.Fatalf("another vendor's refusal rests %s by %s, want its model %s", r.Key, r.By, c.restID())
 	}
 	// a Cline 429 that doesn't name the model's limit rests the key
 	cline.ID = "cline2"
 	c = at(cline, "cline-free/deepseek-v4.1-flash")
-	if r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"Rate limit exceeded"}}`)); r.Key != c.restKey() {
+	if r := s.restAfter(&c, 429, http.Header{}, []byte(`{"error":{"message":"Rate limit exceeded"}}`)); r.Key != c.restKey() {
 		t.Fatalf("a plain Cline rate limit rests %s, want the key %s", r.Key, c.restKey())
 	}
 }

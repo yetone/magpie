@@ -44,7 +44,7 @@ var peakClock = time.Now
 
 // planPeakOf is provider.Provider.PlanPeakUntil; a test that can't send
 // to the plans' own hosts says which are in peak hours itself.
-var planPeakOf = provider.Provider.PlanPeakUntil
+var planPeakOf = (*provider.Provider).PlanPeakUntil
 
 // peaks says whether an order routed so puts a plan in its peak hours
 // behind: as sinks, every routing but those that go round and Manual.
@@ -55,7 +55,7 @@ func peaks(routing string) bool {
 // offPeakPlan says whether c, not in peak hours itself, is a plan a
 // member in its peak hours goes behind: an account, or a key on a plan,
 // that has something left.
-func offPeakPlan(c candidate, now time.Time) bool {
+func offPeakPlan(c *candidate, now time.Time) bool {
 	switch c.p.BillingKind() {
 	case provider.BillingPlan:
 	case "":
@@ -95,8 +95,9 @@ func peakBehind(out []candidate, order []Weighed, now time.Time, depth int) ([]c
 	// of this group's own is in them
 	until := make([]time.Time, len(out))
 	inPeak := false
-	for i, c := range out {
-		until[i] = planPeakOf(c.p, c.model, now)
+	for i := range out {
+		c := &out[i]
+		until[i] = planPeakOf(&c.p, c.model, now)
 		inPeak = inPeak || !until[i].IsZero() && unit(i) == ""
 	}
 	if !inPeak {
@@ -111,7 +112,7 @@ func peakBehind(out []candidate, order []Weighed, now time.Time, depth int) ([]c
 	offPeak := func(j int) bool {
 		ok, had := ahead[j]
 		if !had {
-			ok = until[j].IsZero() && offPeakPlan(out[j], now)
+			ok = until[j].IsZero() && offPeakPlan(&out[j], now)
 			ahead[j] = ok
 		}
 		return ok

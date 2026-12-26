@@ -48,7 +48,7 @@ func TestDecisionsURLNoDefault(t *testing.T) {
 		t.Fatalf("the OpenAI preset filled a Decisions URL: %q (base %q)", p.Decisions, p.DecisionsBase())
 	}
 	p.Key, p.Chat, p.Responses = "relay-key", "https://relay.example/v1", "https://relay.example/v1"
-	if got := normalize(p).DecisionsBase(); got != "https://relay.example/v1" {
+	if got := ptrTo(normalize(p)).DecisionsBase(); got != "https://relay.example/v1" {
 		t.Fatalf("a relayed OpenAI preset asks decisions at %q", got)
 	}
 	var old Provider
@@ -93,10 +93,10 @@ func TestDecisionsBaseOwners(t *testing.T) {
 			t.Errorf("%s is a Decisions classifier", name)
 		}
 	}
-	if (Provider{ID: "relay", Key: "k", Chat: "https://relay.example/v1"}).TakesDecisions() {
+	if (&Provider{ID: "relay", Key: "k", Chat: "https://relay.example/v1"}).TakesDecisions() {
 		t.Error("a relay with no Decisions URL shows one")
 	}
-	if !(Provider{ID: "o", Key: "k", Chat: "https://api.openai.com/v1"}).TakesDecisions() {
+	if !(&Provider{ID: "o", Key: "k", Chat: "https://api.openai.com/v1"}).TakesDecisions() {
 		t.Error("an OpenAI key doesn't show a Decisions URL")
 	}
 }

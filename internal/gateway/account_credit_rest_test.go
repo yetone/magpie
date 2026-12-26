@@ -195,8 +195,8 @@ func TestAccountCreditRestIsOnlyForCredit(t *testing.T) {
 		{"bare", `{"error":{"message":"Too Many Requests"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := s.restAfter(acct, http.StatusTooManyRequests, http.Header{}, []byte(tc.body))
-			got := accountCredit(acct, r)
+			r := s.restAfter(&acct, http.StatusTooManyRequests, http.Header{}, []byte(tc.body))
+			got := accountCredit(&acct, r)
 			if got != tc.credit {
 				t.Fatalf("account credit %v (%s by %s, rung %d), want %v", got, r.Why, r.By, r.Failures, tc.credit)
 			}

@@ -6,7 +6,7 @@ package provider
 // plugin's provider sign as their own client; OpenCode's, Cline's and
 // Kilo's gateways are sent the client they serve (OwnClient), and another
 // magpie is told magpie by it: none of them takes the agent's in its place.
-func (p Provider) PassesUserAgent() bool {
+func (p *Provider) PassesUserAgent() bool {
 	return !p.MagpieUserAgent && p.Account == nil && !p.OwnClient()
 }
 
@@ -14,6 +14,6 @@ func (p Provider) PassesUserAgent() bool {
 // whatever agent sent them: OpenCode's gateway is sent OpenCode's
 // User-Agent, Cline's Cline's, Kilo's the Kilo CLI's, and another magpie
 // magpie's.
-func (p Provider) OwnClient() bool {
+func (p *Provider) OwnClient() bool {
 	return p.IsOpenCode() || p.IsCline() || p.IsKilo() || p.IsRemoteMagpie()
 }

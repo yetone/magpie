@@ -569,7 +569,7 @@ func TestSkydiveOutOfReach(t *testing.T) {
 	for name, end := range map[string]func(came bool){
 		"read": func(came bool) { one.ended(false, skybridge.Stats{Client: came}) },
 		"sealed": func(came bool) {
-			s.skydives.carried(sealed.r, sealed.c, false, skyrelay.Stats{Out: map[bool]int64{true: 9}[came]})
+			s.skydives.carried(sealed.r, &sealed.c, false, skyrelay.Stats{Out: map[bool]int64{true: 9}[came]})
 		},
 	} {
 		s.skydives.heard(a, false)

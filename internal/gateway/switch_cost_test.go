@@ -120,18 +120,18 @@ func TestRuleAnsweredKeepsWhoBefore(t *testing.T) {
 		return turnRules.m[key]
 	}
 	small, big := candidate{model: "small", rest: "a"}, candidate{model: "big", rest: "b"}
-	ruleAnswered(key, Usage{Input: 100, CacheRead: 20_000}, 0, small)
+	ruleAnswered(key, Usage{Input: 100, CacheRead: 20_000}, 0, &small)
 	if tr := get(); tr.by.model != "small" || tr.by.before != nil {
 		t.Fatalf("first answer: %+v", tr.by)
 	}
 	now = now.Add(time.Minute)
-	ruleAnswered(key, Usage{Input: 21_000}, 0, big)
+	ruleAnswered(key, Usage{Input: 21_000}, 0, &big)
 	tr := get()
 	if p := tr.by.before; tr.by.model != "big" || p == nil || p.by.model != "small" || p.input != 20_100 || !p.at.Equal(at) || p.by.before != nil {
 		t.Fatalf("moved to big: %+v %+v", tr.by, p)
 	}
 	now = now.Add(time.Minute)
-	ruleAnswered(key, Usage{Input: 100, CacheRead: 21_000}, 0, big)
+	ruleAnswered(key, Usage{Input: 100, CacheRead: 21_000}, 0, &big)
 	if p := get().by.before; p == nil || p.by.model != "small" || p.input != 20_100 {
 		t.Fatalf("big again: %+v", p)
 	}

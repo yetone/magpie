@@ -24,7 +24,7 @@ type ListChange struct {
 // ListedIDs are the ids of the models p lists from its vendor's list, and
 // whether it has had one: false before its first fetch, when what it
 // lists is magpie's catalog, not the vendor's answer.
-func (p Provider) ListedIDs() (map[string]bool, bool) {
+func (p *Provider) ListedIDs() (map[string]bool, bool) {
 	if _, ok := p.Listed(); !ok {
 		return nil, false
 	}
@@ -38,7 +38,7 @@ func (p Provider) ListedIDs() (map[string]bool, bool) {
 
 // ListChangeSince is how the list p has now differs from before, the
 // ListedIDs read before the fetch; nil when either has no list.
-func (p Provider) ListChangeSince(before map[string]bool, had bool) *ListChange {
+func (p *Provider) ListChangeSince(before map[string]bool, had bool) *ListChange {
 	if !had {
 		return nil
 	}
@@ -71,7 +71,7 @@ const RecentFor = 7 * 24 * time.Hour
 // fetch aside (catalog.LiveRecent): what the editor marks new where it
 // has kept no record of the models the user has seen. A plugin's list,
 // which is the plugin's and not a fetched one, has none.
-func (p Provider) RecentIDs(ms []catalog.Model, now time.Time) []string {
+func (p *Provider) RecentIDs(ms []catalog.Model, now time.Time) []string {
 	if _, _, ok := p.live(); !ok {
 		return nil
 	}

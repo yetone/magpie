@@ -105,7 +105,7 @@ func TestFactoryPolicyRefusalRestsNobody(t *testing.T) {
 	s := &Server{}
 	p := provider.Provider{ID: "f", Name: "Factory", Chat: "https://api.factory.ai/api/llm/o/v1", Key: "k"}
 	c := candidate{p: p, model: "glm-5.3", rest: p.ID}
-	if r := s.restAfter(c, 403, http.Header{}, []byte(factoryPolicy403(false))); r.Why != failRefused || r.By != "off" {
+	if r := s.restAfter(&c, 403, http.Header{}, []byte(factoryPolicy403(false))); r.Why != failRefused || r.By != "off" {
 		t.Errorf("rests as %s by %s, want %s by off", r.Why, r.By, failRefused)
 	}
 }

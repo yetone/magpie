@@ -31,8 +31,8 @@ func TestLoginSwitchKeepsEachAccountItself(t *testing.T) {
 	body := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
 	pl := planned{order: make([]Weighed, 2)}
 	_, _, _, key := affine("t", provider.AffinitySession, false, false, false, false, h, provider.Anthropic, body, body, []candidate{a, b}, pl)
-	answered(key, a, 1, Usage{})
-	servedCandidate(a, 5000)
+	answered(key, &a, 1, Usage{})
+	servedCandidate(&a, 5000)
 
 	// signed in to b now
 	a2, b2 := acct("a@example.com", "claude@a@example.com"), acct("b@example.com", "claude")

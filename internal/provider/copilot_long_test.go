@@ -153,7 +153,7 @@ func TestCopilotListPriceIsCopilots(t *testing.T) {
 	if err := catalog.SaveLive("copilot", copilotBase, []catalog.Model{luna}); err != nil {
 		t.Fatal(err)
 	}
-	pr, ok := Provider{ID: "copilot"}.ListPrice("gpt-6-luna")
+	pr, ok := (&Provider{ID: "copilot"}).ListPrice("gpt-6-luna")
 	if !ok || !samePrice(pr, *luna.Price) {
 		t.Errorf("ListPrice %+v %v; want Copilot's %+v", pr, ok, *luna.Price)
 	}

@@ -18,7 +18,7 @@ import (
 // routing, 1 when it has none. The accounts All and AlsoOn give carry it,
 // as the gateway routes them; it is read from p alone, with no file read,
 // as it is asked for every account of every request weighed.
-func (p Provider) AccountWeight(user string) float64 {
+func (p *Provider) AccountWeight(user string) float64 {
 	if len(p.AccountWeights)+len(p.AccountWeightTenths) == 0 {
 		return 1
 	}
@@ -28,7 +28,7 @@ func (p Provider) AccountWeight(user string) float64 {
 
 // AccountWeightsShown is each account's weight that isn't 1, by its name
 // in lower case; nil for none.
-func (p Provider) AccountWeightsShown() map[string]float64 {
+func (p *Provider) AccountWeightsShown() map[string]float64 {
 	return joinWeights(p.AccountWeights, p.AccountWeightTenths)
 }
 

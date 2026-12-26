@@ -26,17 +26,17 @@ func TestWeightedAheadGroupSeats(t *testing.T) {
 	}
 	kept, picked := seat("x", "x/m"), seat("y", "y/m")
 	keep(15) // x 10 over its share, y and z 5 under: 15 apart
-	if weightedAhead(picked, kept) {
+	if weightedAhead(&picked, &kept) {
 		t.Fatalf("15 requests apart gave the turn up, want past %d", weightSlack)
 	}
 	keep(9) // 24 apart
-	if !weightedAhead(picked, kept) {
+	if !weightedAhead(&picked, &kept) {
 		t.Fatalf("24 requests apart kept the turn, want past %d given up", weightSlack)
 	}
-	if weightedAhead(seat("x", "x/m"), kept) {
+	if weightedAhead(ptrTo(seat("x", "x/m")), &kept) {
 		t.Fatalf("one member's own keys judged by the group's round")
 	}
-	if weightedAhead(candidate{p: provider.Provider{ID: "y"}}, kept) {
+	if weightedAhead(&candidate{p: provider.Provider{ID: "y"}}, &kept) {
 		t.Fatalf("one in no round of the kept one's judged by it")
 	}
 }

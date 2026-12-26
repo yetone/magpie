@@ -147,7 +147,7 @@ func TestCloudflareModels(t *testing.T) {
 			t.Errorf("not asked %s: %v", want, asked)
 		}
 	}
-	ms := cloudflareSavedNow(t).Available()
+	ms := ptrTo(cloudflareSavedNow(t)).Available()
 	want := "@cf/deepseek-ai/deepseek-v4.1-flash-1214 "
 	if got := idLine(ms); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+cloudflareThree+" @cf/cloudflare/clef-2 @cf/cloudflare/clef-omni") {
 		t.Fatalf("listed: %s", got)
@@ -175,7 +175,7 @@ func TestCloudflareModels(t *testing.T) {
 	if strings.Join(glm.Efforts, " ") != "low high max" || !glm.AlwaysThinks {
 		t.Errorf("glm: %+v", glm)
 	}
-	if pr, ok := cloudflareSavedNow(t).cloudflareListPrice("@cf/zai-org/glm-5.3"); !ok || pr.Input != 1.4 || pr.Output != 4.4 || pr.CacheRead != 0.26 {
+	if pr, ok := ptrTo(cloudflareSavedNow(t)).cloudflareListPrice("@cf/zai-org/glm-5.3"); !ok || pr.Input != 1.4 || pr.Output != 4.4 || pr.CacheRead != 0.26 {
 		t.Errorf("glm's price: %+v %v", pr, ok)
 	}
 	if m := by["@cf/utter-project/eurollm-9b-it"]; m.Price != nil || m.Context != 32000 {
@@ -205,7 +205,7 @@ func TestCloudflareModels(t *testing.T) {
 		if m.Serves != catalog.ServesEmbedding || m.Decides {
 			t.Errorf("%s: %+v", id, m)
 		}
-		if pr, ok := cloudflareSavedNow(t).cloudflareListPrice(id); !ok || pr.Input != price {
+		if pr, ok := ptrTo(cloudflareSavedNow(t)).cloudflareListPrice(id); !ok || pr.Input != price {
 			t.Errorf("%s's price: %+v %v", id, pr, ok)
 		}
 	}
@@ -243,7 +243,7 @@ func TestCloudflareModelsUnread(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "Internal error") {
 			t.Fatalf("page %s: %v", page, err)
 		}
-		if got := idLine(cloudflareSavedNow(t).Available()); got != cloudflareThree {
+		if got := idLine(ptrTo(cloudflareSavedNow(t)).Available()); got != cloudflareThree {
 			t.Fatalf("page %s: %s", page, got)
 		}
 	}
@@ -251,12 +251,12 @@ func TestCloudflareModelsUnread(t *testing.T) {
 	if _, err := p.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	before := idLine(cloudflareSavedNow(t).Available())
+	before := idLine(ptrTo(cloudflareSavedNow(t)).Available())
 	up.fail = "2"
 	if _, err := p.Fetch(context.Background()); err == nil {
 		t.Fatal("half a list passed")
 	}
-	if got := idLine(cloudflareSavedNow(t).Available()); got != before || !strings.Contains(got, "glm-5.3") {
+	if got := idLine(ptrTo(cloudflareSavedNow(t)).Available()); got != before || !strings.Contains(got, "glm-5.3") {
 		t.Fatalf("after a failed read: %s", got)
 	}
 }
@@ -324,7 +324,7 @@ func TestCloudflareSavedBefore(t *testing.T) {
 				t.Fatal(err)
 			}
 			check("its list read")
-			if got := idLine(cloudflareSavedNow(t).Available()); !strings.Contains(got, "@cf/zai-org/glm-5.3") {
+			if got := idLine(ptrTo(cloudflareSavedNow(t)).Available()); !strings.Contains(got, "@cf/zai-org/glm-5.3") {
 				t.Errorf("nothing to tick: %s", got)
 			}
 			// one ticked is chatted with, and tested so

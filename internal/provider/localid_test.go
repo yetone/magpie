@@ -131,7 +131,7 @@ func TestModelIDListedAndAskedForByOwn(t *testing.T) {
 		t.Fatalf("a flag taken as an id: %v %v", changed, err)
 	}
 	setID(t, "relay-a/grok-4.6", "grok-4.6@500k")
-	if got := modelIDList(findProvider(t, "relay-a").Available()); !slices.Equal(got, []string{"deepseek-v4.1-flash-1017", "grok-4.6", "grok-4.6@500k"}) {
+	if got := modelIDList(ptrTo(findProvider(t, "relay-a")).Available()); !slices.Equal(got, []string{"deepseek-v4.1-flash-1017", "grok-4.6", "grok-4.6@500k"}) {
 		t.Fatalf("after reset relay-a lists %v", got)
 	}
 	if ids := settings.Load().ModelIDs; len(ids) != 0 {
@@ -251,10 +251,10 @@ func TestModelIDRefused(t *testing.T) {
 	if _, _, err := SetModelID("relay-a/nope", "x"); err == nil {
 		t.Error("an unknown model took an id")
 	}
-	if !(Provider{Account: &Account{}}).TakesModelIDs() {
+	if !(&Provider{Account: &Account{}}).TakesModelIDs() {
 		t.Error("an account takes no ids")
 	}
-	if (Provider{Decide: "https://decide.example.invalid"}).TakesModelIDs() {
+	if (&Provider{Decide: "https://decide.example.invalid"}).TakesModelIDs() {
 		t.Error("a provider that only decides takes ids")
 	}
 	if len(settings.Load().ModelIDs) != 0 {
@@ -467,7 +467,7 @@ func TestPriceNeverGoesRound(t *testing.T) {
 				if pr, ok := p.ListPrice(id); ok != want.ok || !reflect.DeepEqual(pr, want.pr) {
 					t.Errorf("%s: %s %s, %s's id here: %+v, %v; want %+v, %v", what, p.ID, id, own, pr, ok, want.pr, want.ok)
 				}
-				if pr, listed, _ := p.Pricer().Prices(s, id); want.ok && (!listed || pr.Input != want.pr.Input) {
+				if pr, listed, _ := p.Pricer().Prices(&s, id); want.ok && (!listed || pr.Input != want.pr.Input) {
 					t.Errorf("%s: %s %s, %s's id here, on the Providers page: %+v, %v; want %+v", what, p.ID, id, own, pr, listed, want.pr)
 				}
 			}
@@ -591,10 +591,10 @@ func TestOwnIDPricedFromTheVendorsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if pr, ok := priceOf(s, c.p, true, "m-a", time.Time{}); !ok || pr.Input != 7 || pr.Output != 9 {
+		if pr, ok := priceOf(&s, c.p, true, "m-a", time.Time{}); !ok || pr.Input != 7 || pr.Output != 9 {
 			t.Errorf("%s: m-a, the user's $7/$9: %+v, %v", c.p.ID, pr, ok)
 		}
-		if pr, ok := priceOf(s, c.p, true, "opus", time.Time{}); ok != c.opus.ok || pr.Input != c.opus.in || pr.Output != c.opus.out {
+		if pr, ok := priceOf(&s, c.p, true, "opus", time.Time{}); ok != c.opus.ok || pr.Input != c.opus.in || pr.Output != c.opus.out {
 			t.Errorf("%s: opus, with a price set for m-a: %+v, %v; want %+v", c.p.ID, pr, ok, c.opus)
 		}
 	}
@@ -610,7 +610,7 @@ func TestOwnIDPricedFromTheVendorsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	for model, in := range map[string]float64{"opus": 0.5, "m-a": 1.5} {
-		if pr, ok := priceOf(s, relay, true, model, time.Time{}); !ok || pr.Input != in {
+		if pr, ok := priceOf(&s, relay, true, model, time.Time{}); !ok || pr.Input != in {
 			t.Errorf("relay: %s: $%v in, %v; want $%v", model, pr.Input, ok, in)
 		}
 	}

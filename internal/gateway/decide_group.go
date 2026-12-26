@@ -75,7 +75,7 @@ func (s *Server) decideTries(g provider.Group, ms []provider.Member) ([]candidat
 // request itself was at fault (its shape, its prompt, its content), which
 // would fail the same at any. It returns why it failed, and its rest when
 // it rests.
-func (s *Server) decideFailed(c candidate, status int, header http.Header, body []byte) (string, *Rest) {
+func (s *Server) decideFailed(c *candidate, status int, header http.Header, body []byte) (string, *Rest) {
 	body = provider.Unechoed(body) // the vendor's words, not an echoed request (#10873)
 	if shapeRefused(status, body) || promptRefused(status, body) || protectionRefused(status, body) || zdrRefused(status, body) || retentionRefused(status, body) || !retryableOn(c.p, status, body) {
 		return failureOf(c, status, body), nil
@@ -181,7 +181,7 @@ func (s *Server) decideKeys(p provider.Provider, model string) ([]candidate, pla
 	// a key on another of its preset's plans is asked at that plan's
 	// endpoints, where there may be no System One (Volcengine's Coding
 	// Plan beside its pay as you go): never there
-	cs = slices.DeleteFunc(cs, func(c candidate) bool { return !c.p.Decides() })
+	cs = lessThose(cs, func(c *candidate) bool { return !c.p.Decides() })
 	return cs, pl
 }
 
@@ -217,7 +217,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 	// translated here (decisions_systemone.go), was masked on its own
 	// route. A masker that fails or is wanted and missing sends nothing.
 	went := asked // the model the last try asked for
-	if slices.ContainsFunc(cs, func(c candidate) bool { return !c.unmasked() }) {
+	if someOf(cs, func(c *candidate) bool { return !c.unmasked() }) {
 		mw, masked, done, hits, err := redactedHits(r.Context(), w, body)
 		defer done()
 		if err != nil { // fails closed
@@ -245,7 +245,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 	defer asker.let()
 	for i, c := range cs {
 		last := i == len(cs)-1
-		if asker.take(c) != nil && !last {
+		if asker.take(&c) != nil && !last {
 			// another request is asking whether it is back (back_ask.go)
 			skipped = append(skipped, c.label()+": "+backAskedSaid)
 			continue
@@ -280,7 +280,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 			var tooMany *errRPM
 			if r.Context().Err() == nil && !errors.As(err, &tooMany) {
 				// unreachable: it rests, as a chat's would
-				fail, rest = s.decideFailed(c, http.StatusBadGateway, nil, []byte(err.Error()))
+				fail, rest = s.decideFailed(&c, http.StatusBadGateway, nil, []byte(err.Error()))
 			}
 			if !last && r.Context().Err() == nil {
 				tried(http.StatusBadGateway, err.Error(), fail, rest, Usage{})
@@ -312,7 +312,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 			errMsg = c.p.MaskError(provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status))))
 		}
 		if status >= 400 {
-			fail, rest = s.decideFailed(c, status, header, b)
+			fail, rest = s.decideFailed(&c, status, header, b)
 			// WorkBuddy's 400 11133 is its model's moment (wbModelState),
 			// and a safety filter's refusal the content's at that vendor
 			// (policyRefusal, #11111), as a chat's group reads it: the
@@ -328,7 +328,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		took := time.Since(start).Milliseconds() // before what magpie writes down of it (#1939)
 		tried(status, errMsg, fail, rest, used)
 		if status < 400 {
-			servedCandidate(c, used.Input+used.Output)
+			servedCandidate(&c, used.Input+used.Output)
 		}
 		call.Status, call.Error, call.Fallback = status, errMsg, strings.Join(skipped, "; ")
 		call.Usage = Usage{Input: use.Usage.Input, Output: use.Usage.Output, Served: use.Model}
@@ -380,7 +380,7 @@ func (s *Server) askDecisionGroup(wait time.Duration, who access.Identity, model
 	// held to the group's own accounts, if it is: no request carries a
 	// caller here to hold (heldByGroup); and to who's, the accounts the
 	// group asking holds its classifier to
-	cs = slices.DeleteFunc(cs, func(c candidate) bool { return groupHeld(c, []provider.Group{g}) != "" || !accountAllowed(who, c) })
+	cs = lessThose(cs, func(c *candidate) bool { return groupHeld(c, []provider.Group{g}) != "" || !accountAllowed(who, c) })
 	cs, _, staysHere := notElsewhere(forElsewhere(context.Background(), who), cs, planned{})
 	cs = probeOne(cs) // of those resting, only the one back soonest (#1799)
 	if len(cs) == 0 && len(staysHere) > 0 {
@@ -399,7 +399,7 @@ func (s *Server) askDecisionGroup(wait time.Duration, who access.Identity, model
 func (s *Server) askDecider(wait time.Duration, who access.Identity, p provider.Provider, model string, intents []string, prev before, effort bool, text string) (verdict, error) {
 	cs, _ := s.decideKeys(p, model)
 	// held to who's accounts: those the group asking holds it to
-	cs = slices.DeleteFunc(cs, func(c candidate) bool { return !accountAllowed(who, c) })
+	cs = lessThose(cs, func(c *candidate) bool { return !accountAllowed(who, c) })
 	cs, _, staysHere := notElsewhere(forElsewhere(context.Background(), who), cs, planned{})
 	cs = probeOne(cs) // of those resting, only the one back soonest (#1799)
 	if len(cs) == 0 && len(staysHere) > 0 {
@@ -482,18 +482,18 @@ func (s *Server) askDecideTries(wait time.Duration, who access.Identity, cs []ca
 		if ctx.Err() != nil {
 			break // the wait is spent: the rest are not asked, nor rested
 		}
-		if asker.take(c) != nil && i < len(cs)-1 {
+		if asker.take(&c) != nil && i < len(cs)-1 {
 			continue // another request is asking whether it is back (back_ask.go)
 		}
 		if v, err = s.askJev(context.WithValue(ctx, decideSeat{}, c), wait, c.p, c.model, intents, prev, effort, text); err == nil {
-			servedCandidate(c, 0)
+			servedCandidate(&c, 0)
 			return v, nil
 		}
 		if errors.As(err, new(intentFailed)) || errors.As(err, new(effortFailed)) {
 			// it answered, declining one question: the other's answer
 			// holds, and another key of the same model would be asked
 			// the same words
-			servedCandidate(c, 0)
+			servedCandidate(&c, 0)
 			return v, err
 		}
 		var refused decideRefused
@@ -503,11 +503,11 @@ func (s *Server) askDecideTries(wait time.Duration, who access.Identity, cs []ca
 			// cut off by the request's wait running out, not its own
 			return verdict{}, cutShort(c.p.Name+"/"+c.model, wait)
 		case errors.As(err, &refused):
-			s.decideFailed(c, refused.status, refused.header, refused.body)
+			s.decideFailed(&c, refused.status, refused.header, refused.body)
 		case errors.As(err, &answer), errors.Is(err, context.Canceled):
 			// it answered, not in System One's shape: nothing to rest for
 		default:
-			s.decideFailed(c, http.StatusBadGateway, nil, []byte(err.Error()))
+			s.decideFailed(&c, http.StatusBadGateway, nil, []byte(err.Error()))
 		}
 	}
 	return verdict{}, err

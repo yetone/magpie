@@ -36,7 +36,7 @@ import (
 // and routing (Allowance.Restarts) read it here, so they can't drift
 // apart (#717, #718). Shared: routing reads it on every request.
 func resetLead() time.Duration {
-	return settings.Shared().ResetLead()
+	return settings.Ref().ResetLead()
 }
 
 // resetExpiryNear is how long before a reset runs out its account is
@@ -239,7 +239,7 @@ func expiringResetSpent(until, now time.Time, stopped bool, back time.Time) time
 // have left (settings' ResetDays): with none set, every one may. Shared:
 // routing reads it on every request.
 func resetInDays(until *time.Time, at time.Time) bool {
-	return settings.Shared().ResetInDays(until, at)
+	return settings.Ref().ResetInDays(until, at)
 }
 
 // resetRunsOut is when the reset an account will spend by itself before

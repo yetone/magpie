@@ -58,7 +58,7 @@ func TestRotateKeepsADeepSeekCacheAcrossTurns(t *testing.T) {
 		cs := []candidate{c.next, c.last}
 		pl := planned{order: []Weighed{{}, {}}}
 		_, _, _, key := affine("t", c.mode, true, false, false, false, h, provider.Anthropic, first, first, cs, pl)
-		answered(key, c.last, 1, c.u)
+		answered(key, &c.last, 1, c.u)
 		t.Cleanup(func() { sticks.Lock(); delete(sticks.m, key); sticks.Unlock() })
 		sticks.Lock()
 		st := sticks.m[key]

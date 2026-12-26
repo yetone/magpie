@@ -49,7 +49,7 @@ import (
 // A model the vendor added since the list was saved (newToList) is served
 // when the list held every model it was picked from, or when no account
 // or key that's on serves it by its own list.
-func (p Provider) AccountServes(ref, model string) bool {
+func (p *Provider) AccountServes(ref, model string) bool {
 	// a model added to accounts (AccountAdded) goes to those that added
 	// it, and to no other unless the provider lists it anyway
 	if p.accountAdds(ref, model) {
@@ -75,7 +75,7 @@ func (p Provider) AccountServes(ref, model string) bool {
 // ownServes is AccountServes without looking at the others: the list
 // serves the model, or the model is new to a list that held every model
 // it was picked from.
-func (p Provider) ownServes(ref, model string) bool {
+func (p *Provider) ownServes(ref, model string) bool {
 	if p.listServes(ref, model) {
 		return true
 	}
@@ -85,7 +85,7 @@ func (p Provider) ownServes(ref, model string) bool {
 
 // listServes is AccountServes by the list alone: the account or key has
 // none, or it names the model.
-func (p Provider) listServes(ref, model string) bool {
+func (p *Provider) listServes(ref, model string) bool {
 	ms, ok := p.AccountModels[accountKey(ref)]
 	if !ok || len(ms) == 0 || slices.Contains(ms, model) || p.servesUnlisted(model) {
 		return true
@@ -104,7 +104,7 @@ func (p Provider) listServes(ref, model string) bool {
 // every model it was picked from. A list kept with what its picker offered
 // (AccountModelsSeen) knows; one saved before goes by models.dev's release
 // dates, and never held all as far as magpie can tell.
-func (p Provider) newToList(ref, model string) (isNew, heldAll bool) {
+func (p *Provider) newToList(ref, model string) (isNew, heldAll bool) {
 	key := accountKey(ref)
 	ms := p.AccountModels[key]
 	ids := p.modelIDs(model)
@@ -122,15 +122,15 @@ func (p Provider) newToList(ref, model string) (isNew, heldAll bool) {
 	}
 	newest := ""
 	for _, m := range ms {
-		newest = max(newest, releasedOf(p, m))
+		newest = max(newest, releasedOf(*p, m))
 	}
-	day := releasedOf(p, model)
+	day := releasedOf(*p, model)
 	return newest != "" && day != "" && day > newest && p.listsNow(ids), false
 }
 
 // listsNow says whether the provider lists the model now, by any of ids.
 // Read last, when nothing cheaper has settled it: the whole list.
-func (p Provider) listsNow(ids []string) bool {
+func (p *Provider) listsNow(ids []string) bool {
 	for _, m := range p.Available() {
 		if slices.Contains(ids, m.ID) {
 			return true
@@ -141,7 +141,7 @@ func (p Provider) listsNow(ids []string) bool {
 
 // modelIDs is model by every id a list may name it by: as asked, by the
 // vendor's own id, and by the one the provider lists it by.
-func (p Provider) modelIDs(model string) []string {
+func (p *Provider) modelIDs(model string) []string {
 	out := []string{model}
 	for _, id := range []string{p.OwnModelID(model), p.ListedModelID(model)} {
 		if id != "" && !slices.Contains(out, id) {
@@ -164,7 +164,7 @@ func releasedOf(p Provider, model string) string {
 
 // refsOn are the provider's accounts, or keys, that are on, as
 // AccountModels knows them, as routing takes them (AccountsOn, KeysOn).
-func (p Provider) refsOn() []string {
+func (p *Provider) refsOn() []string {
 	var out []string
 	if p.Account == nil {
 		if p.Key == "" {
@@ -200,7 +200,7 @@ func (p Provider) refsOn() []string {
 // generateContent ones), so a list of any key's barred it on every key:
 // google/gemini-decision-1 was a 403 telling the user to add it to a
 // key's models, which no editor could (bunnybit0121 on X, #7788).
-func (p Provider) decisionUnlisted(model string) bool {
+func (p *Provider) decisionUnlisted(model string) bool {
 	return vendorDecides(p.Decide, model) && p.bailianApart() && p.OnlyDecides(model)
 }
 
@@ -212,8 +212,8 @@ func (p Provider) decisionUnlisted(model string) bool {
 // (listServes), and a routing group keeps it as a member (unpicked,
 // unlistedInLive): the provider's own list leaves it out, never the
 // vendor's serving.
-func (p Provider) servesUnlisted(model string) bool {
-	return codexOwnHidden(p, model) || p.decisionUnlisted(model) || p.TranscribesCodex() && p.OwnModelID(model) == CodexTranscriber || p.skydives(model)
+func (p *Provider) servesUnlisted(model string) bool {
+	return codexOwnHidden(*p, model) || p.decisionUnlisted(model) || p.TranscribesCodex() && p.OwnModelID(model) == CodexTranscriber || p.skydives(model)
 }
 
 // codexOwnHidden says model is one a Codex account serves that its list
@@ -230,7 +230,7 @@ func codexOwnHidden(p Provider, model string) bool {
 
 // AccountRefs are the provider's accounts, or keys, as AccountModels
 // knows them: a signed-in account's name, a key's KeyID.
-func (p Provider) AccountRefs() []string {
+func (p *Provider) AccountRefs() []string {
 	var out []string
 	if p.Account == nil {
 		for _, k := range p.KeyList() {
@@ -267,7 +267,7 @@ type AccountRef struct {
 // AccountIDs are the provider's accounts and keys as a gateway key's
 // account list knows them (#905): an account by its stable id, a key by
 // its fingerprint, with the name and plan each is shown by.
-func (p Provider) AccountIDs() []AccountRef {
+func (p *Provider) AccountIDs() []AccountRef {
 	var out []AccountRef
 	if p.Account == nil {
 		for _, k := range p.KeyList() {
@@ -314,7 +314,7 @@ func ResolveAccount(pid, ref string) (string, error) {
 // AccountID is the stable id of p's account or key as a gateway key's
 // account list knows it (#905): the account's, kept through renames, or
 // a key's fingerprint.
-func (p Provider) AccountID() string {
+func (p *Provider) AccountID() string {
 	if a := p.Account; a != nil && a.User != "" {
 		agent := a.Agent
 		if p.IsPlugin() {
@@ -359,7 +359,7 @@ func (a AccountRef) Shown(p Provider) string {
 // "API key …57c6" is hard to type; #8143), a key by its KeyID or its
 // name, in any case. An account's own name goes first: the GUI passes it,
 // and a name given to another account never takes it.
-func (p Provider) accountRef(ref string) (string, bool) {
+func (p *Provider) accountRef(ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
 	for _, r := range p.AccountRefs() {
 		if accountKey(r) == accountKey(ref) {

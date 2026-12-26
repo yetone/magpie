@@ -23,7 +23,7 @@ import (
 // rate read from the relay times that and the key's factor
 // (key_rate_read.go) once one is read; else the provider's (0: the price
 // as listed). own says the user gave the key its rate.
-func (p Provider) KeyPriceRate(keyID string) (rate float64, own bool) {
+func (p *Provider) KeyPriceRate(keyID string) (rate float64, own bool) {
 	if r, ok := p.KeyPriceRates[strings.ToLower(keyID)]; ok && r > 0 {
 		return r, true
 	}
@@ -36,7 +36,7 @@ func (p Provider) KeyPriceRate(keyID string) (rate float64, own bool) {
 // readKeyPriceRate is the key's group rate read from its relay times the
 // provider's top-up rate and the key's factor, when it has a top-up rate
 // and a rate was read.
-func (p Provider) readKeyPriceRate(keyID string) (float64, bool) {
+func (p *Provider) readKeyPriceRate(keyID string) (float64, bool) {
 	if p.TopUpRate <= 0 || p.Account != nil || keyID == "" {
 		return 0, false
 	}
@@ -51,7 +51,7 @@ func (p Provider) readKeyPriceRate(keyID string) (float64, bool) {
 // (@YIXIE233 on X: under one relay a group whose upstream caches 90% of a
 // prompt costs a third of one that caches 60%, at the same group rate): the
 // one the user gave it, else 1. It never changes a rate the user typed.
-func (p Provider) KeyRateFactor(keyID string) float64 {
+func (p *Provider) KeyRateFactor(keyID string) float64 {
 	if f, ok := p.KeyRateFactors[strings.ToLower(keyID)]; ok && KeyRateFactorOK(f) == "" {
 		return f
 	}
@@ -173,7 +173,7 @@ func (p Provider) atKeyRate(keyID string) Provider {
 // pricedWindows is p's windows for model, with its key's peak hours
 // (keyPeak) after them, unless the user set model's price themselves,
 // which the key's read rate leaves as set and so its peak too.
-func (p Provider) pricedWindows(s settings.Settings, model string) []RateWindow {
+func (p *Provider) pricedWindows(s *settings.Settings, model string) []RateWindow {
 	ws := p.RateWindowsForModel(model)
 	if p.keyPeak == nil {
 		return ws

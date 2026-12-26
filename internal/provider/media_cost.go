@@ -18,7 +18,7 @@ import (
 // its price needs: the call is told unpriced, never costed at 0. A price
 // the user set for the model stands, and is one by the token: a call
 // that counted none is unpriced, unless the price is nothing.
-func (p Provider) MediaCost(s settings.Settings, model string, at time.Time, use catalog.MediaUse) (float64, bool) {
+func (p *Provider) MediaCost(s *settings.Settings, model string, at time.Time, use catalog.MediaUse) (float64, bool) {
 	if pr, ok := userPrice(s, p, model); ok {
 		return 0, pr.Input == 0 && pr.Output == 0
 	}
@@ -39,9 +39,10 @@ func (p Provider) MediaCost(s settings.Settings, model string, at time.Time, use
 // mediaRate is what a media model's catalog price is billed at on p at at:
 // the rate p's key bills at (PriceRate, KeyPriceRates), times the rate
 // window's then.
-func (p Provider) mediaRate(s settings.Settings, model string, at time.Time) float64 {
+func (p *Provider) mediaRate(s *settings.Settings, model string, at time.Time) float64 {
 	if p.Account == nil && p.Key != "" {
-		p = p.atCallRate(keyID(p.Key), "")
+		rated := p.atCallRate(keyID(p.Key), "")
+		p = &rated
 	}
 	rate := 1.0
 	if p.PriceRate > 0 || p.zeroRate {
@@ -77,7 +78,7 @@ type UnitPrice struct {
 // image, second or character (catalog.MediaPricedBy), else by the token.
 // A price of 0 that is only a catalog's says nothing: models.dev lists many
 // of these models at 0 for want of a price. False when no price is known.
-func (p Provider) UnitPriceAt(s settings.Settings, model string, at time.Time) (UnitPrice, bool) {
+func (p *Provider) UnitPriceAt(s *settings.Settings, model string, at time.Time) (UnitPrice, bool) {
 	if p.FreeSaid(s, model) {
 		return UnitPrice{Free: true}, true
 	}
@@ -106,7 +107,7 @@ func (p Provider) UnitPriceAt(s settings.Settings, model string, at time.Time) (
 // or rerank, is as often a price models.dev lacks: the provider calls the
 // model free, or the user does (CountFree, a price of 0 typed for it, a rate
 // of 0 typed for the key).
-func (p Provider) FreeSaid(s settings.Settings, model string) bool {
+func (p *Provider) FreeSaid(s *settings.Settings, model string) bool {
 	if p.CountFree || p.keptFree()[strings.ToLower(model)] {
 		return true
 	}
@@ -114,7 +115,8 @@ func (p Provider) FreeSaid(s settings.Settings, model string) bool {
 		return pr.Input == 0 && pr.Output == 0
 	}
 	if p.Account == nil && p.Key != "" {
-		p = p.atCallRate(keyID(p.Key), "")
+		rated := p.atCallRate(keyID(p.Key), "")
+		p = &rated
 	}
 	return p.zeroRate
 }

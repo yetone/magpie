@@ -73,7 +73,7 @@ var budgetPeriods = []string{SpendDay, SpendWeek, SpendMonth}
 
 // BudgetsOn is p's budgets as routing holds it to them: none for a
 // subscription, whose budgets are never set (SetBudget) nor kept.
-func (p Provider) BudgetsOn() []SpendCap {
+func (p *Provider) BudgetsOn() []SpendCap {
 	if p.Account != nil {
 		return nil
 	}

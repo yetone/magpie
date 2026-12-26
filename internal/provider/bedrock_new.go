@@ -143,7 +143,7 @@ func readBedrock(id, host string) *bedrockKept {
 // takesNewBedrock reports whether p lists the models of Bedrock its preset
 // doesn't name: a bedrock-runtime provider of the preset's, whose list the
 // user neither switched off nor said the address or the catalog of.
-func (p Provider) takesNewBedrock() bool {
+func (p *Provider) takesNewBedrock() bool {
 	return p.Preset == "bedrock" && p.ownList() && !p.ListsOff() && strings.TrimSpace(p.ModelsURL) == "" && len(p.Catalogs()) == 0
 }
 
@@ -155,7 +155,7 @@ var bedrockRegion = lazyre.New(`^[a-z]{2}(?:-[a-z]+)+-\d$`)
 // anything else (a relay, a VPC endpoint, a proxy on this computer) or the
 // user has p's connection go somewhere of their own: the key is AWS's
 // alone, and AWS is only asked where p already asks it.
-func (p Provider) bedrockControl() string {
+func (p *Provider) bedrockControl() string {
 	if len(p.Resolve) > 0 || len(p.Addresses) > 0 || p.InsecureTLS || p.ServerPin != "" || p.ServerCA != "" || p.ClientCert != "" {
 		return ""
 	}
@@ -207,7 +207,7 @@ func splitBedrock(id string) (geo, bare string) {
 // alone, by an id that has none though the model has profiles (profiled).
 // Neither when they chose nothing, or a global. one as the preset's are.
 // Someone who chose eu. isn't offered global. as if it were the same.
-func (p Provider) bedrockWhere(profiled func(bare string) bool) (geos []string, inRegion bool) {
+func (p *Provider) bedrockWhere(profiled func(bare string) bool) (geos []string, inRegion bool) {
 	ids := slices.Clone(p.Models)
 	for i, id := range ids {
 		ids[i] = p.OwnModelID(id)
@@ -239,7 +239,7 @@ func (p Provider) bedrockWhere(profiled func(bare string) bool) (geos []string, 
 // or, with none for p's Region, of the models.dev catalog on this
 // computer. got is an answer just taken; nil for the one kept. What it
 // gives is shared: only for reading.
-func (p Provider) newBedrock(got *bedrockKept) []catalog.Model {
+func (p *Provider) newBedrock(got *bedrockKept) []catalog.Model {
 	if !p.takesNewBedrock() {
 		return nil
 	}
@@ -253,7 +253,7 @@ func (p Provider) newBedrock(got *bedrockKept) []catalog.Model {
 	return keptOf(key, func() []catalog.Model { return p.newBedrockOf(readBedrock(p.ID, host)) })
 }
 
-func (p Provider) newBedrockOf(got *bedrockKept) []catalog.Model {
+func (p *Provider) newBedrockOf(got *bedrockKept) []catalog.Model {
 	preset := Preset("bedrock").Models
 	// what models.dev says of each model, under any of its geographies
 	type known struct {
@@ -375,7 +375,7 @@ func (p Provider) newBedrockOf(got *bedrockKept) []catalog.Model {
 
 // FoundOnBedrock are the ids of the models p lists after its preset's
 // (newBedrock), its own ids.
-func (p Provider) FoundOnBedrock() map[string]bool {
+func (p *Provider) FoundOnBedrock() map[string]bool {
 	ms := p.newBedrock(nil)
 	if len(ms) == 0 {
 		return nil
@@ -389,7 +389,7 @@ func (p Provider) FoundOnBedrock() map[string]bool {
 
 // withoutFound is avail less the models found for Bedrock (FoundOnBedrock):
 // what p served with nothing picked before there were any.
-func (p Provider) withoutFound(avail []catalog.Model) []catalog.Model {
+func (p *Provider) withoutFound(avail []catalog.Model) []catalog.Model {
 	found := p.FoundOnBedrock()
 	if len(found) == 0 {
 		return avail
@@ -403,7 +403,7 @@ func (p Provider) withoutFound(avail []catalog.Model) []catalog.Model {
 // that the user didn't pick, as AWS's list says what a Region has, not
 // what an account is allowed. What magpie chooses by itself is such a one
 // only when there is no other.
-func (p Provider) AWSMayRefuse(model string) bool {
+func (p *Provider) AWSMayRefuse(model string) bool {
 	return p.NeedsAWSReview(model) || !slices.Contains(p.Models, model) && p.FoundOnBedrock()[p.OwnModelID(model)]
 }
 
@@ -417,7 +417,7 @@ const bedrockPages = 10
 
 // asksBedrock reports whether p's Region can be asked for its models: its
 // host is AWS's own (bedrockControl) and there is a key to ask with.
-func (p Provider) asksBedrock() bool {
+func (p *Provider) asksBedrock() bool {
 	return p.takesNewBedrock() && p.bedrockControl() != "" && (p.Key != "" || p.SignsWithAccessKey())
 }
 
@@ -427,7 +427,7 @@ func (p Provider) asksBedrock() bool {
 // which an account that may only ask models is refused: that is Failed, a
 // line in the log and nothing else, no error of the provider's. The model
 // list the preset gives and a chat both work without it.
-func (p Provider) askBedrock(ctx context.Context) *bedrockKept {
+func (p *Provider) askBedrock(ctx context.Context) *bedrockKept {
 	if !p.asksBedrock() {
 		return nil
 	}
@@ -451,7 +451,7 @@ func (p Provider) askBedrock(ctx context.Context) *bedrockKept {
 // bedrockModels are the ids p's Region serves text by: of its foundation
 // models (GET /foundation-models) those served on demand, and of its
 // inference profiles (GET /inference-profiles) those of such a model.
-func (p Provider) bedrockModels(ctx context.Context, host string) ([]bedrockRow, error) {
+func (p *Provider) bedrockModels(ctx context.Context, host string) ([]bedrockRow, error) {
 	var fm struct {
 		ModelSummaries []struct {
 			ModelID                 string   `json:"modelId"`
@@ -514,7 +514,7 @@ func (p Provider) bedrockModels(ctx context.Context, host string) ([]bedrockRow,
 // goes to u alone: an answer that sends it on is an answer without a list.
 // The error says the status and not AWS's sentence, which names the
 // account.
-func (p Provider) bedrockGet(ctx context.Context, u string, v any) error {
+func (p *Provider) bedrockGet(ctx context.Context, u string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
@@ -568,7 +568,7 @@ func saveBedrock(id string, k *bedrockKept) error {
 
 // refreshNewBedrock asks AWS for p's models and keeps the answer, for a
 // saved provider's fetch (fetchList).
-func (p Provider) refreshNewBedrock(ctx context.Context) {
+func (p *Provider) refreshNewBedrock(ctx context.Context) {
 	if p.ID == "" {
 		return
 	}

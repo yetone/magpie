@@ -69,7 +69,7 @@ func TestRefusedMidReadRestsByWindow(t *testing.T) {
 	acct := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: agent, User: "me@example.com"}}, model: "gpt-5.5", rest: agent + "#me@example.com"}
 	s := &Server{}
 	refused := []byte(`{"error":{"message":"You've hit your usage limit"}}`)
-	if r := s.restAfter(acct, 429, http.Header{}, refused); r.By != "quota" {
+	if r := s.restAfter(&acct, 429, http.Header{}, refused); r.By != "quota" {
 		t.Fatalf("first refusal, the window not known full: rests by %s", r.By)
 	}
 	once.Do(func() { close(release) })
@@ -79,7 +79,7 @@ func TestRefusedMidReadRestsByWindow(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		got = share()
 	}
-	r := s.restAfter(acct, 429, http.Header{}, refused)
+	r := s.restAfter(&acct, 429, http.Header{}, refused)
 	if d := time.Until(r.Until); r.By != "window" || d < 2*time.Hour {
 		t.Fatalf("second refusal rests %v by %s; the share read %v%%, readings %d", d.Round(time.Minute), r.By, got, readings.Load())
 	}

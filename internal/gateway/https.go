@@ -38,7 +38,7 @@ import (
 // and a WSL distro's agent, may still call plain http://.
 
 // HTTPSOn: other computers reach magpie over https:// (the setting).
-func HTTPSOn() bool { return settings.Shared().HTTPS }
+func HTTPSOn() bool { return settings.Ref().HTTPS }
 
 // CAPath is where the gateway serves magpie's CA, for another computer to
 // trust: .crt, which Windows opens to install and Debian's

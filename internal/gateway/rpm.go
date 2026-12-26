@@ -233,9 +233,9 @@ type rpmKey struct{}
 func meterWho(p provider.Provider) string {
 	switch {
 	case p.Account != nil && p.Account.User != "":
-		return candidate{p: p}.restKey()
+		return (&candidate{p: p}).restKey()
 	case p.Account == nil && p.Key != "":
-		return candidate{p: p}.who()
+		return (&candidate{p: p}).who()
 	}
 	return p.ID
 }

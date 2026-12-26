@@ -42,7 +42,7 @@ func googleAPIHost(host string) bool {
 // model from the path), OpenCode's (signed as its own SDK signs them) and
 // an account's or a plugin's requests, whose vendor's own client says
 // what they carry, are none.
-func (p Provider) GeminiRelay() bool {
+func (p *Provider) GeminiRelay() bool {
 	if p.Gemini == "" || p.Account != nil || p.IsVertex() || p.IsRemoteMagpie() || p.FactoryGemini() || p.IsOpenCode() {
 		return false
 	}
@@ -82,7 +82,7 @@ func geminiBearerKey(id string, u *url.URL) string {
 
 // geminiBearerAt reports that p's key goes to u as a Bearer token: u is
 // a relay's Gemini API that took it so before.
-func (p Provider) geminiBearerAt(u *url.URL) bool {
+func (p *Provider) geminiBearerAt(u *url.URL) bool {
 	if u == nil || !p.GeminiRelay() || googleAPIHost(u.Hostname()) {
 		return false
 	}
