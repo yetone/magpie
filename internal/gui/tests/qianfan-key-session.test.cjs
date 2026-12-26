@@ -58,8 +58,8 @@ function serve(lang, posts, many) {
 
 const want = {
   en: { edit: "Change key", adv: "Advanced", paste: "This key's account's console sign-in", save: "Save", remove: "Remove", signed: "Signed in to the Baidu Cloud console", ended: "Baidu Cloud ended this sign-in. Bring a new one:", note: "Team's plan is read with its own console sign-in", cleared: "Other's plan is read with the provider's console sign-in" },
-  zh: { edit: "更换密钥", adv: "高级", paste: "这个 Key 所属账号的控制台登录", save: "保存", remove: "移除", signed: "已登录百度智能云控制台", ended: "百度智能云已结束这次登录，请重新带入：", note: "Team 的套餐用量改用它自己账号的控制台登录查询", cleared: "Other 的套餐用量按供应商的控制台登录查询" },
-  "zh-TW": { edit: "更換金鑰", adv: "進階", paste: "這個 Key 所屬帳號的主控台登入", save: "儲存", remove: "移除", signed: "已登入百度智慧雲主控台", ended: "百度智慧雲已結束這次登入，請重新帶入：", note: "Team 的方案用量改用它自己帳號的主控台登入查詢", cleared: "Other 的方案用量按供應商的主控台登入查詢" },
+  zh: { edit: "更换密钥", adv: "高级", paste: "这个密钥所属账号的控制台登录", save: "保存", remove: "移除", signed: "已登录百度智能云控制台", ended: "百度智能云已结束这次登录，请重新带入：", note: "Team 的套餐用量改用它自己账号的控制台登录查询", cleared: "Other 的套餐用量按供应商的控制台登录查询" },
+  "zh-TW": { edit: "更換金鑰", adv: "進階", paste: "這個金鑰所屬帳號的主控台登入", save: "儲存", remove: "移除", signed: "已登入百度智慧雲主控台", ended: "百度智慧雲已結束這次登入，請重新帶入：", note: "Team 的方案用量改用它自己帳號的主控台登入查詢", cleared: "Other 的方案用量按供應商的主控台登入查詢" },
   ja: { edit: "キーを変更", adv: "詳細設定", paste: "このキーのアカウントのコンソールサインイン", save: "保存", remove: "削除", signed: "Baidu Cloud コンソールにサインイン済み", ended: "Baidu Cloud がこのサインインを終了しました。新しいサインインを渡してください：", note: "Team のプラン使用量は自身のアカウントのコンソールサインインで照会します", cleared: "Other のプラン使用量はプロバイダーのコンソールサインインで照会します" },
   de: { edit: "Schlüssel ändern", adv: "Erweitert", paste: "Konsolen-Anmeldung des Kontos dieses Schlüssels", save: "Speichern", remove: "Entfernen", signed: "Bei der Baidu-Cloud-Konsole angemeldet", ended: "Baidu Cloud hat diese Anmeldung beendet. Bringen Sie eine neue mit:", note: "Die Plannutzung von Team wird mit der Konsolen-Anmeldung seines eigenen Kontos abgefragt", cleared: "Die Plannutzung von Other wird mit der Konsolen-Anmeldung des Anbieters abgefragt" },
 };

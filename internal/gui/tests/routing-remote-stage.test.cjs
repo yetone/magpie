@@ -75,8 +75,8 @@ function serve(lang) {
 
 const words = {
   en: { lines: ["5h 40% used · resets in 2h", "7d 12% used · resets in 3d"], wins: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why", key: "one key" },
-  zh: { lines: ["5h 已用 40% · 2 小时后重置", "7d 已用 12% · 3 天后重置"], wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因", key: "一个 Key" },
-  "zh-TW": { lines: ["5h 已用 40% · 2 小時後重置", "7d 已用 12% · 3 天後重置"], wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因", key: "一個 Key" },
+  zh: { lines: ["5h 已用 40% · 2 小时后重置", "7d 已用 12% · 3 天后重置"], wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因", key: "一个密钥" },
+  "zh-TW": { lines: ["5h 已用 40% · 2 小時後重置", "7d 已用 12% · 3 天後重置"], wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因", key: "一個金鑰" },
   ja: { lines: ["5h 使用済み 40% · 2 時間後にリセット", "7d 使用済み 12% · 3 日後にリセット"], wins: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示", key: "キー 1 つ" },
   de: { lines: ["5h 40% verbraucht · Reset in 2 Std.", "7d 12% verbraucht · Reset in 3 T."], wins: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren", key: "ein Schlüssel" },
 };
