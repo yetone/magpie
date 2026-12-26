@@ -66,16 +66,16 @@ const W = {
     titleWhy: "Claude Desktop picked chatflowsai/claude-opus-5-5 by itself for a short request without tools, such as a chat's title; magpie served it on agentrouter/gpt-6.1-sol, the model of its latest chat turn, so it stays with the provider the chat is on.",
     privacy: "Masking would have changed this request, so magpie sent it as written to fake/m2, the model set for that in Settings › Privacy & Security.",
     codex: "Codex asked for fake/m1 for a call of its own, which magpie doesn't serve; magpie served it on fake/m2, the model its last turn was answered on." },
-  zh: { memory: "记忆", follow: "Codex 为它的记忆请求了它自己的默认模型 gpt-6.1-terra，而它的配置没有为记忆指定模型；magpie 让 fake/m2 来处理，即它这段对话所用的模型。",
+  zh: { memory: "记忆", follow: "Codex 未为记忆指定模型，请求了默认的 gpt-6.1-terra；改用 fake/m2，即会话所用的模型。",
     title: "标题", check: "连接检查", stood: "替代", review: "审查",
-    titleWhy: "Claude Desktop 自行选了 chatflowsai/claude-opus-5-5 来发一个不带工具的短请求（比如对话标题）；magpie 让 agentrouter/gpt-6.1-sol 来处理，即它最近一轮对话所用的模型，这样它留在对话所在的供应商。",
-    privacy: "脱敏会改动这个请求，所以 magpie 把它原样发给了 fake/m2，即在 设置 › 隐私与安全 里为此设定的模型。",
-    codex: "Codex 为它自己的调用请求了 fake/m1，但 magpie 不提供它；magpie 让 fake/m2 来处理，即它上一轮所用的模型。" },
-  "zh-TW": { memory: "記憶", follow: "Codex 為它的記憶請求了它自己的預設模型 gpt-6.1-terra，而它的設定沒有為記憶指定模型；magpie 讓 fake/m2 來處理，即它這段對話所用的模型。",
+    titleWhy: "Claude Desktop 为不带工具的短请求（如会话标题）选了 chatflowsai/claude-opus-5-5；magpie 改用 agentrouter/gpt-6.1-sol，即最近一轮会话所用的模型。",
+    privacy: "脱敏会改动此请求，因此原样发给 fake/m2，即在 设置 › 隐私与安全 中为此设置的模型。",
+    codex: "Codex 为后台调用请求了 magpie 未提供的 fake/m1；改用 fake/m2，即上一轮所用的模型。" },
+  "zh-TW": { memory: "記憶", follow: "Codex 未為記憶指定模型，請求了預設的 gpt-6.1-terra；改用 fake/m2，即會話所用的模型。",
     title: "標題", check: "連線檢查", stood: "替代", review: "審查",
-    titleWhy: "Claude Desktop 自行選了 chatflowsai/claude-opus-5-5 來發一個不帶工具的短請求（例如對話標題）；magpie 讓 agentrouter/gpt-6.1-sol 來處理，即它最近一輪對話所用的模型，這樣它留在對話所在的供應商。",
-    privacy: "去識別化會改動這個請求，所以 magpie 把它原樣送給了 fake/m2，即在 設定 › 隱私與安全 裡為此設定的模型。",
-    codex: "Codex 為它自己的呼叫請求了 fake/m1，但 magpie 不提供它；magpie 讓 fake/m2 來處理，即它上一輪所用的模型。" },
+    titleWhy: "Claude Desktop 為不帶工具的短請求（如會話標題）選了 chatflowsai/claude-opus-5-5；magpie 改用 agentrouter/gpt-6.1-sol，即最近一輪會話所用的模型。",
+    privacy: "脫敏會改動此請求，因此原樣傳給 fake/m2，即在 設定 › 隱私與安全 中為此設定的模型。",
+    codex: "Codex 為背景呼叫請求了 magpie 未提供的 fake/m1；改用 fake/m2，即上一輪所用的模型。" },
   ja: { memory: "メモリ", follow: "Codex はメモリのために自身のデフォルトモデル gpt-6.1-terra をリクエストしましたが、設定でメモリ用のモデルが指定されていません。magpie は fake/m2（会話のモデル）で応答しました。",
     title: "タイトル", check: "接続チェック", stood: "代替", review: "レビュー",
     titleWhy: "Claude Desktop はツールなしの短いリクエスト（チャットのタイトルなど）に chatflowsai/claude-opus-5-5 を自分で選びました。magpie は agentrouter/gpt-6.1-sol（直近のチャットのターンのモデル）で応答し、チャットと同じプロバイダーに留めました。",
@@ -90,8 +90,8 @@ const W = {
 
 const searchWhy = {
   en: "Claude Code in Claude Desktop asked for fake/m1 for WebSearch; magpie served it on fake/m2, the model picked for haiku.",
-  zh: "Claude Desktop 里的 Claude Code 为 WebSearch 请求了 fake/m1；magpie 让 fake/m2 来处理，即为 haiku 档位选的模型。",
-  "zh-TW": "Claude Desktop 裡的 Claude Code 為 WebSearch 請求了 fake/m1；magpie 讓 fake/m2 來處理，即為 haiku 檔位選的模型。",
+  zh: "Claude Desktop 中的 Claude Code 为 WebSearch 请求了 fake/m1；改用 fake/m2，即为 haiku 档位选择的模型。",
+  "zh-TW": "Claude Desktop 中的 Claude Code 為 WebSearch 請求了 fake/m1；改用 fake/m2，即為 haiku 檔位選擇的模型。",
   ja: "Claude Desktop の Claude Code が WebSearch に fake/m1 をリクエストしました。magpie は fake/m2（haiku ティアに選ばれたモデル）で応答しました。",
   de: "Claude Code in Claude Desktop hat für WebSearch fake/m1 angefordert; magpie hat die Anfrage mit fake/m2 beantwortet, dem für haiku gewählten Modell.",
 };
@@ -101,8 +101,8 @@ const searchWhy = {
 // (target_current_ on X).
 const t3Why = {
   en: "Claude Code in T3 Code made a call of its own for a thread; magpie served it on fake/m2, the thread's model, so it stays with the provider the thread is on.",
-  zh: "T3 Code 里的 Claude Code 为一个对话发出了它自己的调用；magpie 让 fake/m2 来处理，即这个对话所用的模型，这样它留在对话所在的供应商。",
-  "zh-TW": "T3 Code 裡的 Claude Code 為一個對話發出了它自己的呼叫；magpie 讓 fake/m2 來處理，即這個對話所用的模型，這樣它留在對話所在的供應商。",
+  zh: "T3 Code 中的 Claude Code 为会话发出后台调用；改用 fake/m2，即会话所用的模型。",
+  "zh-TW": "T3 Code 中的 Claude Code 為會話發出背景呼叫；改用 fake/m2，即會話所用的模型。",
   ja: "T3 Code の Claude Code がスレッドのために自身の呼び出しを行いました。magpie は fake/m2（スレッドのモデル）で応答し、スレッドと同じプロバイダーに留めました。",
   de: "Claude Code in T3 Code hat einen eigenen Aufruf für einen Thread gemacht; magpie hat ihn mit fake/m2 beantwortet, dem Modell des Threads, damit er beim Anbieter des Threads bleibt.",
 };

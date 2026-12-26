@@ -68,8 +68,8 @@ function serve(lang, route) {
 // breaking a tie, the order kept, and the row behind
 const words = {
   en: { pack: ["goes first: its credits expire in", "renews, and what is left of them then is lost"], lapse: ["goes first: it renews within the same hour as", "but its credits expire sooner"], tie: ["so the order given stays"], row: "one whose credits expire sooner goes first" },
-  zh: { pack: ["排第一：它的积分", "重置，到期时剩下的积分作废"], lapse: ["排第一：它和", "但它的积分更早到期"], tie: ["保持原顺序"], row: "先用积分更早到期的账号" },
-  "zh-TW": { pack: ["排第一：它的點數", "重置，到期時剩下的點數作廢"], lapse: ["排第一：它和", "但它的點數更早到期"], tie: ["保持原順序"], row: "先用點數更早到期的帳號" },
+  zh: { pack: ["排第一：它的积分", "重置，届时未用完的积分作废"], lapse: ["排第一：它与", "但积分更早到期"], tie: ["保持原顺序"], row: "先用积分更早到期的账号" },
+  "zh-TW": { pack: ["排第一：它的積分", "重置，屆時未用完的積分作廢"], lapse: ["排第一：它與", "但積分更早到期"], tie: ["保持原順序"], row: "先用點數更早到期的帳號" },
   ja: { pack: ["が先です：そのクレジットは", "の更新より早く"], lapse: ["と同じ時間帯に更新されますが", "クレジットの期限が早く"], tie: ["設定順のままです"], row: "クレジットの期限が早いアカウントを優先" },
   de: { pack: ["kommt zuerst: Sein Guthaben läuft in", "verfällt"], lapse: ["Es erneuert sich in derselben Stunde wie", "aber sein Guthaben läuft früher ab"], tie: ["bleibt die vorgegebene Reihenfolge"], row: "eines, dessen Guthaben früher abläuft, geht vor" },
 };

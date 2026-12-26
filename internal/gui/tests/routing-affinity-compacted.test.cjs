@@ -12,8 +12,8 @@ const { chromium, webkit } = require("playwright");
 // "compaction") is said to be routed afresh, and to whom.
 const words = {
   en: [["compacted into a plain-text summary", "another ChatGPT account"], ["the conversation this one came from", "the same ChatGPT account"], ["compacted it since", "routing decides afresh"]],
-  zh: [["已压缩成纯文字摘要", "另一个 ChatGPT 账号"], ["它所来自的会话", "同一个 ChatGPT 账号"], ["Agent 压缩了它", "重新选路"]],
-  "zh-TW": [["已壓縮成純文字摘要", "另一個 ChatGPT 帳號"], ["它所來自的會話", "同一個 ChatGPT 帳號"], ["Agent 壓縮了它", "重新選路"]],
+  zh: [["已压缩成纯文字摘要", "另一个 ChatGPT 账号"], ["来源会话在该账号上", "同一个 ChatGPT 账号"], ["Agent 压缩了会话", "重新选择后交给"]],
+  "zh-TW": [["已壓縮成純文字摘要", "另一個 ChatGPT 帳號"], ["來源會話在該帳號上", "同一個 ChatGPT 帳號"], ["Agent 壓縮了會話", "重新選擇後交給"]],
   ja: [["プレーンテキストの要約", "別の ChatGPT アカウント"], ["元の会話", "同じ ChatGPT アカウント"], ["エージェントが会話を圧縮し", "改めてルーティング"]],
   de: [["Klartext-Zusammenfassung", "anderes ChatGPT-Konto"], ["aus der diese stammt", "demselben ChatGPT-Konto"], ["ihr Agent hat sie seitdem komprimiert", "das Routing entscheidet neu"]],
   ko: [["일반 텍스트 요약", "다른 ChatGPT 계정"], ["원래 대화", "같은 ChatGPT 계정"], ["그 뒤 에이전트가 대화를 압축해서", "라우팅을 새로 정해"]],

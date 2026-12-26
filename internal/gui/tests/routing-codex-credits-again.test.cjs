@@ -62,7 +62,7 @@ function serve(lang) {
 // a few words of each line, in each language, enough to know it
 const words = {
   en: { first: "goes on on its credits, which the vendor spends", aside: "goes on on its credits — ahead of those used up", again: "so it is asked again at once", answered: "never saw the 1 that failed first" },
-  zh: { first: "额度用完后供应商会改扣其 Credits", aside: "但仍可用 Credits 继续", again: "因此立即重试", answered: "" },
+  zh: { first: "额度用完后供应商改扣其积分", aside: "但仍可用 Credits 继续", again: "因此立即重试", answered: "" },
   ja: { first: "利用枠を使い切るとベンダーがクレジットを使うので", aside: "クレジットで続けられます", again: "すぐもう一度依頼します", answered: "" },
   de: { first: "es macht mit seinen Credits weiter", aside: "macht aber mit seinen Credits weiter", again: "also wird es sofort erneut gefragt", answered: "" },
 };

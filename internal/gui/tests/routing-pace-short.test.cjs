@@ -53,8 +53,8 @@ function serve(lang) {
 // reason an account whose week decides is told by
 const words = {
   en: { short: /its short window counted — 40\s?% of that window left, resets in/, week: /per hour until reset/ },
-  zh: { short: /已算上短窗口），该窗口剩余 40\s?%/, week: /÷ 距重置小时数最高/ },
-  "zh-TW": { short: /已算上短窗口），該窗口剩餘 40\s?%/, week: /÷ 距重置小時數最高/ },
+  zh: { short: /已计入短窗口），剩余 40\s?%/, week: /按剩余额度和重置时间，先用/ },
+  "zh-TW": { short: /已計入短時段），剩餘 40\s?%/, week: /按剩餘額度和重置時間，先用/ },
   ja: { short: /短い枠も含めて.*その枠の残り 40\s?%/, week: /リセットまでの 1 時間あたりの残り利用枠/ },
   de: { short: /sein kurzes Fenster mitgerechnet – 40\s?% dieses Fensters übrig/, week: /Restkontingent pro Stunde bis zum Zurücksetzen/ },
 };

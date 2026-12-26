@@ -41,8 +41,8 @@ const words = {
   zh: {
     none: "Hunyuan 设为只通过路由组使用，而 hy4 不在任何路由组中，因此 Agent 无法使用。可为它建路由组，或在 Hunyuan 的模型中改掉「只通过路由组使用」。",
     via: "Hunyuan 设为只通过路由组使用：选 Mine 使用 hy3。",
-    make: "用它建路由分组", pick: "选 Mine", save: "添加",
-    lost: "不在任何路由分组中，暂无 Agent 能用：hy4。", makeOf: "用 hy4 建路由分组",
+    make: "用它建路由组", pick: "选 Mine", save: "添加",
+    lost: "不在任何路由组中，暂无 Agent 能用：hy4。", makeOf: "用 hy4 建路由组",
   },
 };
 

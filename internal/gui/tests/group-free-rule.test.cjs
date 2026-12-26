@@ -33,7 +33,7 @@ const LINE = "free: before a pattern keeps the models the last catalog marked fr
 
 const words = {
   en: { edit: "Edit", save: "Save", add: "Add pattern", advanced: "Advanced", three: "3 models", line: LINE },
-  zh: { edit: "编辑", save: "保存", add: "添加模式", advanced: "高级", three: "3 个模型", line: "模式前加 free: 只保留最近一次目录标为免费的模型，如 free:workbuddy/*。这是目录的标记，不保证不扣费。" },
+  zh: { edit: "编辑", save: "保存", add: "添加模式", advanced: "高级", three: "3 个模型", line: "在模式前加 free: 只匹配最近一次目录标为免费的模型，例如 free:workbuddy/*。标记来自目录，不保证不扣费。" },
 };
 
 function serve(lang, posts) {

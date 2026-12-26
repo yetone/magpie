@@ -33,7 +33,7 @@ const groups = () => ({
 
 const words = {
   en: { edit: "Edit", add: "Add a rule", more: "It can pick the model too: add a rule with an intent", told: "Intent told by", save: "Save" },
-  zh: { edit: "编辑", add: "添加规则", more: "它也能挑模型：添加一条带意图的规则", told: "意图判断模型", save: "保存" },
+  zh: { edit: "编辑", add: "添加规则", more: "也可用于选择模型：添加一条带意图的规则", told: "意图判断模型", save: "保存" },
 };
 
 function serve(lang, posts) {

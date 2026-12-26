@@ -44,8 +44,8 @@ const route = {
 const words = {
   en: { edit: "Edit", save: "Save", so: "ts/jev-latest on System One", sure: "Intent confidence",
     none: "When no classifier can say, the turn keeps the intent the turn before had" },
-  zh: { edit: "编辑", save: "保存", so: "ts/jev-latest（System One）", sure: "意图置信度", none: "所有意图判断模型都无法判断时" },
-  "zh-TW": { edit: "編輯", save: "儲存", so: "ts/jev-latest（System One）", sure: "意圖置信度", none: "所有意圖判斷模型都無法判斷時" },
+  zh: { edit: "编辑", save: "保存", so: "ts/jev-latest（System One）", sure: "意图置信度", none: "所有判断模型都无法判断时" },
+  "zh-TW": { edit: "編輯", save: "儲存", so: "ts/jev-latest（System One）", sure: "意圖置信度", none: "所有判斷模型都無法判斷時" },
   ja: { edit: "編集", save: "保存", so: "ts/jev-latest（System One）", sure: "インテントの確信度", none: "どの分類モデルも答えられない場合" },
   de: { edit: "Bearbeiten", save: "Speichern", so: "ts/jev-latest über System One", sure: "Absichtssicherheit", none: "Kann kein Klassifikator antworten" },
 };

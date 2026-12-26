@@ -54,8 +54,8 @@ const routes = {
 const words = {
   own: {
     en: "Turn 3 matches rule 2, which sends it to b/light, but the conversation is cached on a/strong (about ",
-    zh: "第 3 轮命中规则 2，本应换到 b/light；但会话在 a/strong 上的缓存还热（约 ",
-    "zh-TW": "第 3 輪命中規則 2，本應換到 b/light；但會話在 a/strong 上的快取還熱（約 ",
+    zh: "第 3 轮命中规则 2，本应换到 b/light；但会话在 a/strong 上的缓存还在（约 ",
+    "zh-TW": "第 3 輪命中規則 2，本應換到 b/light；但會話在 a/strong 上的快取還在（約 ",
     ja: "ターン 3 はルール 2 に一致し、b/light に送られるところですが、会話は a/strong にキャッシュされており（約 ",
     de: "Runde 3 trifft Regel 2 zu, die sie an b/light schickt, aber die Unterhaltung ist bei a/strong im Cache (etwa ",
   },

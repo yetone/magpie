@@ -54,8 +54,8 @@ const words = {
     ultra: "Ultrafast", ownUltra: 'Asked for service_tier "ultrafast" whatever the agent asks, where your provider serves it. One that turns it away is asked without it' },
   zh: { edit: "编辑", save: "保存", fast: "快速", std: "标准速度", label: "gpt-6.1-sol · high 推理强度 · 快速", ultraLabel: "gpt-6.2-sol · 极速", codexLabel: "gpt-6-astra · 极速", remove: "移除",
     ownOff: "按 Agent 的请求发送", noUltra: "这里没有账号在这个模型上提供极速", quick: "更快，价格更高",
-    ownOn: '无论 Agent 怎么请求，都向供应商请求 OpenAI 的快速模式（service_tier "priority"）：供应商支持时更快，价格更高。供应商拒绝这个字段时，会去掉它再请求一次',
-    ultra: "极速", ownUltra: '无论 Agent 要求什么，都向你的供应商请求极速（service_tier "ultrafast"），前提是它支持；不接受的会改为不带该字段重新请求' },
+    ownOn: '所有请求都使用 OpenAI 的快速模式（service_tier "priority"），供应商支持时更快，价格更高；不接受时去掉该字段重新发送',
+    ultra: "极速", ownUltra: '所有请求都使用极速（service_tier "ultrafast"）；供应商不接受时去掉该字段重新发送' },
 };
 
 // the other languages' words, as the page has them

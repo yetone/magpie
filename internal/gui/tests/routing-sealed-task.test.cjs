@@ -88,7 +88,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const excluded = lang === "zh" ? /其他供应商（如 Claude）不参与选择/ : /other providers \(such as Claude\) are excluded/;
       const parent = lang === "zh" ? /回答了主代理/ : /answered the parent agent/;
       const selected = lang === "zh" ? /由 magpie 在此路由组内选择模型/ : /magpie selects its model/;
-      const allowance = lang === "zh" ? /剩余额度 ÷ 距重置小时数/ : /remaining allowance per hour/;
+      const allowance = lang === "zh" ? /按剩余额度和重置时间，先用/ : /remaining allowance per hour/;
 
       const story = () => page.locator(".rt-steps").textContent();
       await page.locator(".rt-req").first().click();
@@ -125,7 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".rt-req").nth(5).click();
       await page.waitForFunction(() => document.querySelector(".rt-steps").textContent.includes("12"));
       assert.match(await story(), sealed);
-      assert.match(await story(), lang === "zh" ? /没有能接这次请求的账号或 Key/ : /no account or key that can take this request/);
+      assert.match(await story(), lang === "zh" ? /没有能接这次请求的账号或密钥/ : /no account or key that can take this request/);
       assert.doesNotMatch(await story(), lang === "zh" ? /候选/ : /eligible candidate/);
       await page.locator(".rt-req").nth(6).click();
       await page.waitForFunction((pattern) => !new RegExp(pattern).test(document.querySelector(".rt-steps").textContent), selected.source);

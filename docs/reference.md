@@ -2861,8 +2861,9 @@ each of these groups ordered by the share used.
   into its week with 100 hours to go (0.6 per hour) but 12% left of its 5
   hours renewing in 4.5 hours goes by 12 / 7 / 4.5 = 0.38, after one 50%
   into its week with fresh 5 hours (0.5). A window of under an hour is a
-  rate cap and doesn't count here. An account with no week goes by its 5
-  hours. Credits in a
+  rate cap and doesn't count here. An account with no week (Claude
+  Enterprise) goes by its 5 hours, divided by the at most 5 hours until
+  they renew, so it almost always goes first. Credits in a
   window that expire before it renews (WorkBuddy's check-in credits) count
   as lost then: their share of the window, divided by the hours until they
   expire (at least 1), is the window's pace when it is the higher, so 70 of

@@ -53,8 +53,8 @@ function serve(lang) {
 // the reason an account whose reset decides is told by
 const words = {
   en: { expiry: /most credits expiring per hour until they expire — 14\s?% of its allowance expires in/, week: /per hour until reset/ },
-  zh: { expiry: /快过期的积分 ÷ 距过期小时数最高，额度的 14\s?% 将在/, week: /÷ 距重置小时数最高/ },
-  "zh-TW": { expiry: /快過期的點數 ÷ 距過期小時數最高，額度的 14\s?% 將在/, week: /÷ 距重置小時數最高/ },
+  zh: { expiry: /按快过期的积分和过期时间，先用 .*：额度的 14\s?% 将在/, week: /按剩余额度和重置时间，先用/ },
+  "zh-TW": { expiry: /按快過期的積分和過期時間，先用 .*：額度的 14\s?% 將在/, week: /按剩餘額度和重置時間，先用/ },
   ja: { expiry: /期限切れ間近のクレジットが最も多いです — 枠の 14\s?% が/, week: /リセットまでの 1 時間あたりの残り利用枠/ },
   de: { expiry: /das meiste ablaufende Guthaben – 14\s?% seines Kontingents läuft in/, week: /Restkontingent pro Stunde bis zum Zurücksetzen/ },
 };

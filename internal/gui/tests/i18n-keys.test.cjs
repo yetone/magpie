@@ -33,6 +33,15 @@ test("a plugin's words are said in every language", () => {
   }
 });
 
+test("a routing group has one name in Chinese", () => {
+  // the page said 路由组 while ten hints still said 路由分组
+  const other = [];
+  for (const { file, dict } of strings().files)
+    for (const lang of ["zh", "zh-TW"])
+      for (const says of Object.values(dict[lang])) if (/路由分[组組]/.test(says)) other.push(`${file} ${lang}: ${says}`);
+  assert.deepEqual(other, []);
+});
+
 test("a line about a routing begins with its name", () => {
   // "Least used first: {who} goes first." was told by another name than the
   // one picked in Routing, in zh, zh-TW, ja and de (#11426)

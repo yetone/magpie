@@ -25,8 +25,8 @@ const group = (id, name, extra) => ({ id, name, members, routing: "order", ready
 
 const words = {
   en: { label: "Note", hint: "Optional, e.g. for the work key" },
-  zh: { label: "备注", hint: "可选，例如：给工作 Key 用" },
-  "zh-TW": { label: "備註", hint: "選填，例如：給工作 Key 用" },
+  zh: { label: "备注", hint: "可选，例如：给工作密钥用" },
+  "zh-TW": { label: "備註", hint: "選填，例如：給工作金鑰用" },
   ja: { label: "メモ", hint: "任意。例：仕事用のキー向け" },
   de: { label: "Notiz", hint: "Optional, z. B. für den Arbeitsschlüssel" },
 };

@@ -81,11 +81,20 @@ const wait = {
 const zeroOn = { en: "0 on", zh: "启用 0 个", "zh-TW": "啟用 0 個", ja: "0 個有効", de: "0 aktiv" };
 const lone = {
   en: "Only one account or key is on for this",
-  zh: "这里只开了一个账号或 Key",
-  "zh-TW": "這裡只開了一個帳號或 Key",
+  zh: "此处只启用了一个账号或密钥",
+  "zh-TW": "此處只啟用了一個帳號或金鑰",
   ja: "有効なアカウントやキーが 1 つだけ",
   de: "Hier ist nur ein Konto oder Schlüssel aktiv",
 };
+
+// they are looked for to be absent: words the page no longer has would pass
+test("the words that mustn't show are the page's own", async () => {
+  const dict = await fs.readFile(path.join(assets, "i18n.js"), "utf8") + await fs.readFile(path.join(assets, "plugins/routing/i18n.js"), "utf8");
+  for (const lang of Object.keys(lone)) {
+    assert.ok(dict.includes((lang === "en" ? '    "' : '": "') + lone[lang]), `${lang}: ${lone[lang]}`);
+    assert.ok(dict.includes(`"${zeroOn[lang].replace("0", "{n}")}"`), `${lang}: ${zeroOn[lang]}`);
+  }
+});
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
