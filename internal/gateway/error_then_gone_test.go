@@ -198,6 +198,11 @@ func TestCodexGoneOnTheBackendsErrorIsTheError(t *testing.T) {
 func TestRetryAfterTheStreamsErrorIsAnothers(t *testing.T) {
 	const said = "The provider is overloaded"
 	setup(t, provider.Anthropic, &fake{t: t})
+	// the rest set long: the package's retryPause of 1ms makes it 24 to
+	// 36ms, over before the retry came on a slow runner (#11571)
+	jitter := overloadJitter
+	overloadJitter = func() float64 { return 2000 }
+	t.Cleanup(func() { overloadJitter = jitter })
 	asked := map[string]int{}
 	for _, id := range []string{"one", "two"} {
 		serveOn(t, id, "k", []string{"m1"}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
