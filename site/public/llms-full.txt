@@ -12629,6 +12629,8 @@ Your prompts, replies, keys and accounts go only to the providers you use; magpi
 | Model catalog and exchange rate | `models.dev`, `open.er-api.com` | On | Not switchable; nothing of yours is sent |
 | Descriptions to translate | The provider of a model of yours | Off until you say yes | Settings → Models → Advanced → Translation |
 | OTLP export | A collector you name | Off | Leave it off |
+| Alerts to your phone and chats | Bark, Telegram, Discord, Pushover, DingTalk or ServerChan, those you set | Off | Remove the service in Settings → Usage |
+| Sync | A WebDAV, S3, Azure Blob or GitHub storage of yours | Off | Settings → Sync and backup |
 
 ## The daily count
 
@@ -12752,6 +12754,14 @@ With magpie in a language other than English, it can translate the descriptions 
 ## OTLP export
 
 magpie can export each gateway request to an OpenTelemetry collector of yours (Langfuse, for example). It is **off by default**, and goes only to the endpoint you set, never to us. When on, it sends per-request spans: agent, provider, model, the name you gave the gateway key it came with (never the key itself), token counts, status, timing and estimated cost. Optional switches add metrics, local agent conversations, and the request and reply bodies (secrets masked). Turn it on in Settings → Observability, or for `magpie serve` with `MAGPIE_OTEL_ENABLED`, `MAGPIE_OTEL_ENDPOINT`, `MAGPIE_OTEL_HEADERS`, `MAGPIE_OTEL_METRICS`, `MAGPIE_OTEL_SESSIONS`, `MAGPIE_OTEL_BODIES` and `MAGPIE_OTEL_BODIES_WHOLE`. An endpoint alone doesn’t turn it on. For Langfuse, pick Langfuse there and give its host and your project’s two keys; magpie makes the endpoint and sign-in from them. Each export’s resource is `service.name=magpie`, plus only what you set yourself in `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME` (a server name, for example); nothing about your machine is looked up. The [reference](https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export) has the details.
+
+## Alerts to your phone and chats
+
+magpie’s notifications stay on this computer. If you set up Bark, Telegram, Discord, Pushover, DingTalk or ServerChan in Settings → Usage, each notification goes to that service too, as you read it: the title and the text. Depending on the alert, that is a provider and how much of its allowance or balance is left or when it resets or expires, that a sign-in ends or a daily check-in failed and the vendor’s reason, how many values of each kind privacy masking masked and in which agents’ requests (never the values), or which agent is done, how long it took and the name of its folder. The daily summary, if you turn it on, has the day’s cost and number of requests. Where a provider has several accounts, the alert says which: by the name you gave the account, else as its card names it, which can be its email address. Phone numbers are shortened. No prompt, reply or key is in one. Give an account a name of your own if its email shouldn’t go out. They are off until you set one, and go straight to the service, not through us (Bark’s own server, `api.day.app`, unless you name another). The code is [internal/gui/bark_daily.go](https://github.com/yetone/magpie/blob/main/internal/gui/bark_daily.go).
+
+## Sync
+
+Sync keeps your computers alike through a storage of your own: a WebDAV folder, S3, Azure Blob or a private GitHub repository. It is off by default. What you tick under What syncs is encrypted on this computer with your passphrase before it goes up, so the storage holds only ciphertext, and nothing of it comes to us. [Sync and backup](https://usemagpie.ai/docs/sync) lists what goes.
 
 ## Masking what goes to providers
 
