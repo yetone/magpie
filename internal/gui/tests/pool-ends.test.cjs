@@ -3,7 +3,8 @@
 // ticks say how the pool ends at its caps: stop there (429, no fallback)
 // and check usage again near a cap. Each posts its own action and the
 // redraw keeps it ticked; a note names the accounts in use with no cap.
-// With no cap and neither on, there is no box. The page doesn't move. In
+// With no cap and neither on, there is no box; with one still on, that one
+// is there to be turned off. The page doesn't move. In
 // English, Chinese, Japanese and German, Chromium and WebKit, at 1100 and
 // 420 wide.
 const assert = require("node:assert/strict");
@@ -51,6 +52,9 @@ function serve(lang, first, posts) {
     await route.fulfill({ body: await fs.readFile(file), contentType });
   };
 }
+
+// each tick of the box: its words, and whether it is on
+const ticks = (at) => at.page.locator(".editor .accts .pool-ends label").evaluateAll((ls) => ls.map((l) => [l.innerText.trim(), l.querySelector("input").checked]));
 
 const label = {
   en: ["Don't go to fallbacks when every account is at its cap", "Check usage again near a cap", "No cap on spare@example.com: used to 100% of each window"],
@@ -123,10 +127,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await on.page.locator(".editor .accts .pool-ends input").evaluateAll((is) => is.map((i) => i.checked)), [true, true]);
         const none = await open(t, { capped: false });
         assert.equal(await none.page.locator(".editor .accts .pool-ends").count(), 0);
-        // no cap left but a tick still on: shown, so it can be turned off
+        // no cap left but a tick still on: shown, so it can be turned off. The
+        // usage check reads again near a cap, so off it goes with the last one.
         const left = await open(t, { capped: false, capStop: true });
-        assert.equal(await left.page.locator(".editor .accts .pool-ends input").count(), 2);
-        assert.deepEqual([...on.errors, ...none.errors, ...left.errors], []);
+        assert.deepEqual(await ticks(left), [[label[lang][0], true]]);
+        const near = await open(t, { capped: false, capCareful: true });
+        assert.deepEqual(await ticks(near), [[label[lang][0], false], [label[lang][1], true]]);
+        assert.deepEqual([...on.errors, ...none.errors, ...left.errors, ...near.errors], []);
       });
     }
   }
