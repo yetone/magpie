@@ -69,13 +69,13 @@ func TestGroupsDeleteOneInUse(t *testing.T) {
 	}
 	for _, body := range []string{`{"id":"pool"}`, `{"ids":["spare","pool"]}`} {
 		code, out := del(body)
-		if code == 200 || !strings.Contains(out["error"].(string), "Pool is used by Image recognition") {
+		if code == 200 || !strings.Contains(out["error"].(string), "Pool is used by Settings › Models › Image recognition") {
 			t.Errorf("%s: %d %v", body, code, out)
 		}
-		var why []provider.GroupUse
-		raw, _ := out["why"].(string)
+		var why []provider.Used
+		raw, _ := out["used"].(string)
 		if err := json.Unmarshal([]byte(raw), &why); err != nil || len(why) != 1 || why[0].Name != "Pool" || len(why[0].Places) != 1 || why[0].Places[0].Label != "Image recognition" {
-			t.Errorf("%s: why %q (%v)", body, raw, err)
+			t.Errorf("%s: used %q (%v)", body, raw, err)
 		}
 		if got := left(); len(got) != 2 {
 			t.Errorf("%s: left %v", body, got)
@@ -105,6 +105,62 @@ func TestGroupsDeleteOneInUse(t *testing.T) {
 	}
 	if got := left(); len(got) != 0 {
 		t.Errorf("left %v", got)
+	}
+}
+
+// The editor's Remove and the one of several, on a provider a setting is on
+// a model of (#11601): refused, with the setting's place told apart as for a
+// group; of several, the others go.
+func TestProviderDeleteOneInUse(t *testing.T) {
+	sandboxHome(t)
+	for _, id := range []string{"a", "b", "c"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: "Relay " + id, Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := settings.Load()
+	s.Vision, s.Translate = "a/m", "a/m"
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	providerRoutes(mux, nil)
+	post := func(path, body string) (int, []byte) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return w.Code, w.Body.Bytes()
+	}
+	named := func(what string, used []provider.Used) {
+		t.Helper()
+		if len(used) != 1 || used[0].Name != "Relay a" || len(used[0].Places) != 2 ||
+			used[0].Places[0].Label != "Image recognition" || used[0].Places[1].Label != "Translation" {
+			t.Errorf("%s: used %+v", what, used)
+		}
+	}
+	for _, r := range [][2]string{{"/api/provider/delete", `{"id":"a"}`}, {"/api/providers/delete", `{"ids":["a"]}`}} {
+		code, b := post(r[0], r[1])
+		var out struct{ Error, Used string }
+		if err := json.Unmarshal(b, &out); err != nil || code == 200 || !strings.Contains(out.Error, "Relay a is used by Settings › Models › Image recognition, Settings › Models › Advanced › Translation") {
+			t.Fatalf("%s: %d %s", r[0], code, b)
+		}
+		var used []provider.Used
+		if err := json.Unmarshal([]byte(out.Used), &used); err != nil {
+			t.Fatalf("%s: used %q: %v", r[0], out.Used, err)
+		}
+		named(r[0], used)
+	}
+	code, b := post("/api/providers/delete", `{"ids":["a","b"]}`)
+	var st providersJSON
+	if err := json.Unmarshal(b, &st); err != nil || code != 200 || len(st.Unremoved) != 1 || st.Unremoved[0].ID != "a" {
+		t.Fatalf("several: %d, unremoved %+v (%v)", code, st.Unremoved, err)
+	}
+	named("several", st.Unremoved[0].Used)
+	var left []string
+	for _, p := range provider.All() {
+		left = append(left, p.ID)
+	}
+	if slices.Sort(left); !slices.Equal(left, []string{"a", "c"}) {
+		t.Errorf("left %v", left)
 	}
 }
 

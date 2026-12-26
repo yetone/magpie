@@ -7304,6 +7304,8 @@ const I18N = {
     "1 image went as written: its text couldn't be read on this computer": "1 张图片按原样发送：本机无法识别其中的文字",
     "{n} images went as written: their text couldn't be read on this computer": "{n} 张图片按原样发送：本机无法识别其中的文字",
     "Unavailable": "不可用",
+    // why a group or a provider can't be removed (tUsed)
+    "{name} is used by {places}: pick another model there first": "{name} 正用于：{places}。请先在那里换一个模型",
     // why a provider can't be saved (REFUSALS, tRefusal)
     "Google Vertex AI takes one API key": "Google Vertex AI 只能用一个 API 密钥",
     "a base URL is for an API key: Google credentials are sent only to Google's own address": "API 地址只能配合 API 密钥使用：Google 凭据只发给 Google 自己的地址",
@@ -14675,6 +14677,8 @@ const I18N = {
     "1 image went as written: its text couldn't be read on this computer": "1 張圖片照原樣送出：本機無法辨識其中的文字",
     "{n} images went as written: their text couldn't be read on this computer": "{n} 張圖片照原樣送出：本機無法辨識其中的文字",
     "Unavailable": "無法使用",
+    // why a group or a provider can't be removed (tUsed)
+    "{name} is used by {places}: pick another model there first": "{name} 正用於：{places}。請先在那裡換一個模型",
     // why a provider can't be saved (REFUSALS, tRefusal)
     "Google Vertex AI takes one API key": "Google Vertex AI 只能用一個 API 金鑰",
     "a base URL is for an API key: Google credentials are sent only to Google's own address": "API 位址只能搭配 API 金鑰使用：Google 憑據只會傳給 Google 自己的位址",
@@ -22048,6 +22052,8 @@ const I18N = {
     "1 image went as written: its text couldn't be read on this computer": "1 枚の画像をそのまま送信しました：このコンピュータでは文字を読み取れませんでした",
     "{n} images went as written: their text couldn't be read on this computer": "{n} 枚の画像をそのまま送信しました：このコンピュータでは文字を読み取れませんでした",
     "Unavailable": "利用不可",
+    // why a group or a provider can't be removed (tUsed)
+    "{name} is used by {places}: pick another model there first": "{name} は {places} で使われています。先にそちらで別のモデルを選んでください",
     // why a provider can't be saved (REFUSALS, tRefusal)
     "Google Vertex AI takes one API key": "Google Vertex AI で使える API キーは 1 つだけです",
     "a base URL is for an API key: Google credentials are sent only to Google's own address": "ベース URL は API キーを使うときだけ指定できます。Google の認証情報は Google 自身のアドレスにしか送りません",
@@ -29421,6 +29427,8 @@ const I18N = {
     "1 image went as written: its text couldn't be read on this computer": "1 Bild unverändert gesendet: Sein Text ließ sich auf diesem Computer nicht lesen",
     "{n} images went as written: their text couldn't be read on this computer": "{n} Bilder unverändert gesendet: Ihr Text ließ sich auf diesem Computer nicht lesen",
     "Unavailable": "Nicht verfügbar",
+    // why a group or a provider can't be removed (tUsed)
+    "{name} is used by {places}: pick another model there first": "{name} wird noch verwendet: {places}. Dort zuerst ein anderes Modell wählen",
     // why a provider can't be saved (REFUSALS, tRefusal)
     "Google Vertex AI takes one API key": "Google Vertex AI nimmt nur einen API-Schlüssel",
     "a base URL is for an API key: Google credentials are sent only to Google's own address": "Eine Basis-URL gilt nur mit API-Schlüssel: Google-Anmeldedaten gehen nur an Googles eigene Adresse",
@@ -36785,6 +36793,8 @@ const I18N = {
     "1 image went as written: its text couldn't be read on this computer": "이미지 1개를 그대로 보냈어요. 이 컴퓨터에서 텍스트를 읽을 수 없었어요",
     "{n} images went as written: their text couldn't be read on this computer": "이미지 {n}개를 그대로 보냈어요. 이 컴퓨터에서 텍스트를 읽을 수 없었어요",
     "Unavailable": "사용할 수 없음",
+    // why a group or a provider can't be removed (tUsed)
+    "{name} is used by {places}: pick another model there first": "{name}을(를) 쓰는 곳: {places}. 먼저 그곳에서 다른 모델을 골라 주세요",
     // why a provider can't be saved (REFUSALS, tRefusal)
     "Google Vertex AI takes one API key": "Google Vertex AI에는 API 키를 하나만 쓸 수 있어요",
     "a base URL is for an API key: Google credentials are sent only to Google's own address": "기본 URL은 API 키를 쓸 때만 지정할 수 있어요. Google 자격 증명은 Google 주소로만 보내요",
@@ -37472,6 +37482,20 @@ const REFUSALS = [
   "{h} is never passed on: magpie writes it, or it would act on magpie's own address",
   "{h} is never passed on: it carries a key, or magpie or the connection writes it",
 ];
+// tUsed names the settings on what can't be removed for them (provider.InUse,
+// #11568), each by the way to its row: Settings › Models › Image recognition
+function tUsed(list) {
+  return list.map((u) => t("{name} is used by {places}: pick another model there first", { name: u.name,
+    places: u.places.map((p) => [...(p.in || []).map((x) => t(x)), (p.agent ? p.agent + " " : "") + t(p.label)].join(" › ")).join(t(", ")) })).join("\n");
+}
+// tRefused is why the server refused, in the reader's language when it says so
+// by a key of this file (said, fail in api.go), by the settings on what stays
+// (used) or by several of them and errors' own words (lines); "" for neither
+function tRefused(d) {
+  if (d?.lines) return JSON.parse(d.lines).map((l) => l.said ? t(l.said, l) : l.error).join("\n");
+  if (d?.used) return tUsed(JSON.parse(d.used));
+  return d?.said ? t(d.said, d) : "";
+}
 let refusalRes;
 // tRefusal says one in the reader's language. One may stand after the names
 // it is about ("myco: resolve: \"a b\": …"), which are kept, and may end in

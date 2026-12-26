@@ -34,7 +34,7 @@ func TestGroupTheReaderIsOnStays(t *testing.T) {
 		if err := save(s); err != nil {
 			t.Fatal(err)
 		}
-		if err := provider.DeleteGroup("pool"); err == nil || !strings.Contains(err.Error(), "used by "+tc.says+":") {
+		if err := provider.DeleteGroup("pool"); err == nil || !strings.Contains(err.Error(), "used by Library › Memory › "+tc.says+":") {
 			t.Errorf("%+v: %v", tc, err)
 		}
 	}

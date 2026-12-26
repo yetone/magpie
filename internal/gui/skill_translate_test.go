@@ -511,12 +511,14 @@ func TestSkillAboutsYesIsForItsProvider(t *testing.T) {
 	}
 	none("yes to the second")
 
-	// removed, and another one later under its id: asked about, with what
-	// it translated still there
+	// removed, with image recognition off it first (#11601), and another one
+	// later under its id: asked about, with what it translated still there
+	a.save(`{"vision":""}`)
 	if err := provider.Delete("sp"); err != nil {
 		t.Fatal(err)
 	}
 	c := anotherSkillAsks(t, "sp", "s")
+	a.save(`{"vision":"sp/s"}`)
 	got = a.asked(true, charts, "Mends a bicycle.")
 	if got.Texts[0] == "" || got.Texts[1] != "" || got.Ask == nil || got.Ask.To != "sp" {
 		t.Fatalf("another provider under the id: %+v", got)

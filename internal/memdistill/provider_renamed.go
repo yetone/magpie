@@ -13,7 +13,8 @@ func init() { provider.OnJobPicks(readerPick) }
 
 // readerPick is the model conversations are read with and memories tidied,
 // while either is on, by the switch the Library has it under: a routing
-// group picked for it isn't removed (provider.GroupInUse)
+// group picked for it isn't removed, nor its model's provider
+// (provider.InUse)
 func readerPick() ([]provider.JobPick, error) {
 	s, err := Load()
 	if err != nil || s.Model == "" || !s.On && !s.Dream {
@@ -23,7 +24,7 @@ func readerPick() ([]provider.JobPick, error) {
 	if !s.On {
 		label = "Tidy up every night"
 	}
-	return []provider.JobPick{{Label: label, Ref: s.Model}}, nil
+	return []provider.JobPick{{Label: label, In: []string{"Library", "Memory"}, Ref: s.Model}}, nil
 }
 
 // moveModel keeps the memory reader on the same model when its listed id

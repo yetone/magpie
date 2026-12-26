@@ -43,7 +43,7 @@ func TestRoutingPageRemovesAGroupInUse(t *testing.T) {
 		return press(t, m, "d", "d")
 	}
 	set("group/mine")
-	wantFlash(t, remove(), false, "Mine is used by Image recognition: pick another model there first")
+	wantFlash(t, remove(), false, "Mine is used by Settings › Models › Image recognition: pick another model there first")
 	if g := group(t, "mine"); g.Hidden {
 		t.Fatal("removed under a setting")
 	}
@@ -55,5 +55,40 @@ func TestRoutingPageRemovesAGroupInUse(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(claude); strings.Contains(string(b), "group/mine") {
 		t.Errorf("still on it: %s", b)
+	}
+}
+
+// d on the Providers page keeps a provider a setting is on a model of,
+// saying where (#11601).
+func TestProvidersPageKeepsAProviderInUse(t *testing.T) {
+	home(t)
+	if err := provider.Save(provider.Provider{ID: "pa", Name: "Relay", Key: "k", Models: []string{"luna"}, Chat: "http://127.0.0.1:1/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	remove := func() model {
+		t.Helper()
+		m := press(t, model{w: 160, h: 40}, "2")
+		m.prow = slices.IndexFunc(m.provs, func(p provider.Provider) bool { return p.ID == "pa" })
+		if m.prow < 0 {
+			t.Fatal("no row for the provider")
+		}
+		return press(t, m, "d", "d")
+	}
+	s := settings.Load()
+	s.Vision = "pa/luna"
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	wantFlash(t, remove(), false, "Relay is used by Settings › Models › Image recognition: pick another model there first")
+	if _, err := provider.Find("pa"); err != nil {
+		t.Fatal("removed under a setting")
+	}
+	s.Vision = ""
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	wantFlash(t, remove(), true, "removed Relay")
+	if _, err := provider.Find("pa"); err == nil {
+		t.Error("still there")
 	}
 }

@@ -10,7 +10,7 @@ import (
 
 // DeleteGroup removes a routing group and moves the agents on it as
 // Reseat does; it answers the moves. A group a setting is on is refused
-// before any agent is moved (provider.GroupInUse).
+// before any agent is moved (provider.InUse).
 func DeleteGroup(id string) ([]Move, error) {
 	return Reseat(func() error { return provider.DeleteGroup(id) })
 }
@@ -48,7 +48,7 @@ func memoryPicks() ([]provider.JobPick, error) {
 		if f == nil {
 			continue
 		}
-		p := provider.JobPick{Agent: a.Name, Label: f.Label, Ref: f.Get()}
+		p := provider.JobPick{Agent: a.Name, Label: f.Label, In: provider.InAgents, Ref: f.Get()}
 		if a.ID == "codex" {
 			p.Agent, p.Label = "", "Codex memories model"
 		}

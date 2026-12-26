@@ -5323,12 +5323,12 @@ func fail(rw http.ResponseWriter, err error) {
 		out["code"], out["lines"] = "no_answer", string(b)
 		out["error"] = redactProxyErr(out["error"])
 	}
-	// a routing group a setting is on: which settings, for the page to name
-	// as it shows them (#11568)
-	var inUse *provider.GroupInUse
+	// a routing group a setting is on, or a provider a setting is on a model
+	// of: which settings, for the page to name as it shows them (#11568)
+	var inUse *provider.InUse
 	if errors.As(err, &inUse) {
-		b, _ := json.Marshal(inUse.Groups)
-		out["why"] = string(b)
+		b, _ := json.Marshal(inUse.Of)
+		out["used"] = string(b)
 	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {

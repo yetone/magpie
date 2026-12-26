@@ -2625,8 +2625,12 @@ func ShowAccount(id string) error {
 
 // Delete removes a provider. An account, a built-in's or a plugin's, is
 // only hidden from magpie (its accounts and model picks kept, shown again
-// from Hidden or by signing in); signing out is each account's Remove.
+// from Hidden or by signing in); signing out is each account's Remove. One
+// a job is on a model of stays until that has another (InUse, #11601).
 func Delete(id string) error {
+	if err := providerInUse(id); err != nil {
+		return err
+	}
 	f, err := read()
 	if err != nil {
 		return err

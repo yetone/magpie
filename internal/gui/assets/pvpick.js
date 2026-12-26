@@ -146,7 +146,7 @@ window.removePicked = async function (b) {
   const okMsg = removed.length === 1 ? t("{name} removed", { name: removed[0].name }) : t("{n} providers removed", { n: removed.length });
   if (left.length) {
     const p = gone.find((x) => x.id === left[0].id);
-    status(okMsg + " · " + t("{name} wasn't removed: {error}", { name: p?.name || left[0].id, error: left[0].error }), "warn", 10000);
+    status(okMsg + " · " + (left[0].used ? tUsed(left.flatMap((u) => u.used || [])) : t("{name} wasn't removed: {error}", { name: p?.name || left[0].id, error: left[0].error })), "warn", 10000);
   } else saidMoved(okMsg);
   try { state = await api("state"); renderAgents(); } catch (e) { statusErr(e); }
 };

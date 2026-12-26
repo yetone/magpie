@@ -401,7 +401,7 @@ magpie provider auto-include relay 'gpt-*' 're:claude-.*'  # a newly listed mode
 magpie provider test deepseek           # one tiny request per API, with latency
 magpie provider key deepseek sk-…       # replace the key
 pbpaste | magpie provider key deepseek -   # read it from stdin, out of the shell's history (--stdin too; add takes - as well)
-magpie provider rm deepseek
+magpie provider rm deepseek             # refused while a setting is on one of its models, naming the setting and where it is
 magpie provider budget deepseek day 5    # past $5 a day (week, month; ¥140 in yuan; off) routing passes it over
 magpie provider budget deepseek day 100m tokens  # past 100M tokens a day, from any agent or key (--cache-reads; tokens off)
 magpie provider agents claude claude    # only these agents may use it (claude,codex; all: every agent)

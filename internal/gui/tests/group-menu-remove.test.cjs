@@ -44,7 +44,7 @@ function serve(lang, posts, why) {
     if (url.pathname === "/api/groups/delete") {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push(["delete", body]);
-      if (why && posts.length === 1) return r.fulfill({ status: 400, json: { error: "Two is used by Image recognition", why: JSON.stringify(why) } });
+      if (why && posts.length === 1) return r.fulfill({ status: 400, json: { error: "Two is used by Settings › Models › Image recognition", used: JSON.stringify(why) } });
       list = list.filter((g) => g.id !== body.id);
       return json({ ...groups(), moved: why ? [{ agent: "Codex", field: "model", from: "group/two", to: "a/m" }] : [] });
     }
@@ -59,11 +59,11 @@ function serve(lang, posts, why) {
 
 // The settings' names are the ones their rows have.
 const used = {
-  en: "Two is used by Image recognition, Codex compaction model: pick another model there first",
-  zh: "Two 正用于：识图模型、Codex 压缩模型。请先在那里换一个模型",
-  "zh-TW": "Two 正用於：識圖模型、Codex 壓縮模型。請先在那裡換一個模型",
-  ja: "Two は 画像認識、Codex 圧縮モデル で使われています。先にそちらで別のモデルを選んでください",
-  de: "Two wird noch verwendet: Bilderkennung, Codex Komprimierungsmodell. Dort zuerst ein anderes Modell wählen",
+  en: "Two is used by Settings › Models › Image recognition, Agents › Codex compaction model: pick another model there first",
+  zh: "Two 正用于：设置 › 模型 › 识图模型、Agent › Codex 压缩模型。请先在那里换一个模型",
+  "zh-TW": "Two 正用於：設定 › 模型 › 識圖模型、Agent › Codex 壓縮模型。請先在那裡換一個模型",
+  ja: "Two は 設定 › モデル › 画像認識、エージェント › Codex 圧縮モデル で使われています。先にそちらで別のモデルを選んでください",
+  de: "Two wird noch verwendet: Einstellungen › Modelle › Bilderkennung, Agenten › Codex Komprimierungsmodell. Dort zuerst ein anderes Modell wählen",
 };
 const movedTo = { en: "Codex moved to a/m", zh: "Codex", "zh-TW": "Codex", ja: "Codex", de: "Codex" };
 
@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const posts = [];
-      const why = [{ id: "two", name: "Two", places: [{ label: "Image recognition" }, { agent: "Codex", label: "compaction model" }] }];
+      const why = [{ id: "two", name: "Two", places: [{ label: "Image recognition", in: ["Settings", "Models"] }, { agent: "Codex", label: "compaction model", in: ["Agents"] }] }];
       await page.route("**/*", serve(lang, posts, why));
       await page.goto("http://magpie.test/?view=groups");
       await page.locator(".rt-groups > .rt-group").nth(1).waitFor();

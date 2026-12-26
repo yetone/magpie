@@ -1384,6 +1384,8 @@ type providersJSON struct {
 type unremovedJSON struct {
 	ID    string `json:"id"`
 	Error string `json:"error"`
+	// Used is the settings on its models, when they are why
+	Used []provider.Used `json:"used,omitempty"`
 }
 
 // agentModel is the model an agent is on, as magpie's catalog names it.
@@ -2826,7 +2828,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			var first error
 			for _, id := range ids {
 				if err := provider.Delete(id); err != nil {
-					unremoved = append(unremoved, unremovedJSON{ID: id, Error: err.Error()})
+					u := unremovedJSON{ID: id, Error: err.Error()}
+					var inUse *provider.InUse
+					if errors.As(err, &inUse) {
+						u.Used = inUse.Of
+					}
+					unremoved = append(unremoved, u)
 					first = cmp.Or(first, err)
 				}
 			}

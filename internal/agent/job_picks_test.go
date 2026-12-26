@@ -104,8 +104,8 @@ func TestDeleteGroupCodexMemoriesAreOn(t *testing.T) {
 	}
 	was := read()
 	moved, err := DeleteGroup("pool")
-	var used *provider.GroupInUse
-	if !errors.As(err, &used) || err.Error() != "Pool is used by Codex memories model: pick another model there first" {
+	var used *provider.InUse
+	if !errors.As(err, &used) || err.Error() != "Pool is used by Agents › Codex memories model: pick another model there first" {
 		t.Fatalf("removed under the memories: %v", err)
 	}
 	if len(moved) != 0 || read() != was {
@@ -144,14 +144,14 @@ func TestJobModelLabels(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	var used *provider.GroupInUse
+	var used *provider.InUse
 	if _, err := DeleteGroup("pool"); !errors.As(err, &used) {
 		t.Fatal(err)
 	}
-	if len(used.Groups[0].Places) != 4 {
+	if len(used.Of[0].Places) != 4 {
 		t.Errorf("places: %v", used)
 	}
-	for _, p := range used.Groups[0].Places {
+	for _, p := range used.Of[0].Places {
 		i := slices.IndexFunc(All(), func(a *Agent) bool { return a.Name == p.Agent })
 		if i < 0 {
 			t.Errorf("%s: no agent of that name", p)

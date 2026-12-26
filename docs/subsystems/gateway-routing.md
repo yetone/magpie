@@ -31,7 +31,7 @@ removed records stay and turning them on again restores the groups as they were.
 
 A group a setting is on isn't removed (QingLong-C, #11568): the removal says
 where it is used, by the names those rows have, and none of several goes
-while one of them is (`GroupInUse` in
+while one of them is (`InUse` in
 [`job_models.go`](../../internal/provider/job_models.go)). The settings are
 the ones a rename moves (`jobModels`: Image recognition, Translation, Codex's
 names and compaction, the subagent models, masking's route and the rest) and,
@@ -43,7 +43,14 @@ nothing is masked. The agents set to a removed group are moved, from the
 page, the CLI and the TUI alike, and named (`agent.DeleteGroup`,
 `agent.DeleteGroups`, over `Reseat`). A setting left on a group removed
 before that shows it as missing (`TestDeleteGroupASettingIsOn`,
-`TestDeleteGroupMovesTheAgentsOnIt`).
+`TestDeleteGroupMovesTheAgentsOnIt`). A provider stays the same way while one
+of those settings is on a model of it (`providerInUse`, asked by
+`provider.Delete`, #11601): of several picked on the Providers page the others
+go and it is named (`unremoved`). Web search's provider isn't one of these
+settings: it names who searches, not a model. The page has the settings apart
+from the English (`used` beside `error`) and names each by the way to its
+row, Settings › Models › Image recognition (`JobPick.In`, `tUsed` in
+[`i18n.js`](../../internal/gui/assets/i18n.js)).
 
 A found group the user changed is stored under its `auto-` id and is theirs
 from then on. `provider.RefindGroup` (the group's right-click "Restore
