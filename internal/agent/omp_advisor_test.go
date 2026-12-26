@@ -92,7 +92,7 @@ func TestOmpAdvisorPickTurnsItOn(t *testing.T) {
 func TestOmpAdvisorSettings(t *testing.T) {
 	home, path := ompAdvisorHome(t, "# mine\nadvisor:\n  maxNotesPerUpdate: 2\n")
 	a := omp(home)
-	for _, k := range []string{"advisor_review", "advisor_wait", "advisor_wake"} {
+	for _, k := range []string{"advisor_review", "advisor_interval", "advisor_wait", "advisor_wake"} {
 		f := a.Field(k)
 		if f == nil || !f.Quiet {
 			t.Fatalf("%s: %+v", k, f)
@@ -140,5 +140,64 @@ func TestOmpAdvisorSettings(t *testing.T) {
 	}
 	if v, _ := edit.GetYAML(path, "advisor.maxNotesPerUpdate"); v != "2" {
 		t.Fatalf("the user's maxNotesPerUpdate became %q", v)
+	}
+}
+
+// #11570 (TomXPRIME; T_t__biu on X): every how many of the updates it could
+// review the advisor does, omp's advisor.reviewInterval. omp takes a number
+// alone and any whole one from 1, so 4 or 7 written in omp's own page or by
+// hand reads as it is and is offered; the default leaves no key, and the
+// rest of the file as it was.
+func TestOmpAdvisorInterval(t *testing.T) {
+	const mine = "# mine\nadvisor:\n  enabled: true\n  maxNotesPerUpdate: 2\n"
+	home, path := ompAdvisorHome(t, mine)
+	a := omp(home)
+	read := func() string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	offered := func() (vs []string) {
+		for _, o := range a.Field("advisor_interval").Options(a.Values()) {
+			vs = append(vs, o.Value)
+		}
+		return vs
+	}
+	if got := strings.Join(offered(), " "); got != "1 2 3 5 10" || a.Values()["advisor_interval"] != "" {
+		t.Fatalf("unset: %q offered, reads %q", got, a.Values()["advisor_interval"])
+	}
+	if err := a.Apply("advisor_interval", "3"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(), "  reviewInterval: 3\n") || a.Values()["advisor_interval"] != "3" {
+		t.Fatalf("3 wasn't written as a number:\n%s", read())
+	}
+	for _, v := range []string{"0", "-1", "2.5", "two"} {
+		if err := a.Apply("advisor_interval", v); err == nil {
+			t.Fatalf("took %q", v)
+		}
+	}
+	if err := a.Apply("advisor_interval", ""); err != nil {
+		t.Fatal(err)
+	}
+	if read() != mine {
+		t.Fatalf("back to omp's default, config.yml is\n%s", read())
+	}
+	// one of the user's own, 7, stays through the other settings' picks
+	if err := os.WriteFile(path, []byte(mine+"  reviewInterval: 7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(offered(), " "); got != "1 2 3 5 10 7" || a.Values()["advisor_interval"] != "7" {
+		t.Fatalf("7 by hand: %q offered, reads %q", got, a.Values()["advisor_interval"])
+	}
+	for _, kv := range [][2]string{{"advisor_review", "agent-end"}, {"advisor_wait", "strict"}, {"advisor_review", "off"}} {
+		if err := a.Apply(kv[0], kv[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(read(), "  reviewInterval: 7\n") {
+		t.Fatalf("7 went:\n%s", read())
 	}
 }

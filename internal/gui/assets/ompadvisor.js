@@ -1,7 +1,8 @@
 // omp's advisor's rows (#6408, Awad_Yoo on X), in an omp's settings:
-// whether it reviews and when, how long the agent waits for its review,
-// and which note calls a finished agent back, as omp's config.yml has them
-// (omp_advisor.go). The last two only once it reviews. app.js imports this
+// whether it reviews and when, at every how many of those (TomXPRIME, T_t__biu
+// on X, #11570), how long the agent waits for its review, and which note
+// calls a finished agent back, as omp's config.yml has them
+// (omp_advisor.go). All but the first only once it reviews. app.js imports this
 // the first time an omp's settings show (ompAdvisorIn), so it weighs
 // nothing on the core.
 window.ompAdvisorRows = function (a) {
@@ -33,6 +34,13 @@ window.ompAdvisorRows = function (a) {
   const rows = [row("Advisor", "A second model, on the advisor role, reviews the agent's work and sends it notes. A WATCHDOG.yml with advisors sets each one's own review instead",
     [["off", "Off"], ["turn", "Every turn"], ["agent-end", "At the end"]], review, "advisor_review")];
   if (review === "off") return rows;
+  // omp's own steps, and one written by hand beside them; each time is
+  // omp's default, and leaves nothing written. omp reads what it can't use
+  // as each time, and a fraction without its rest (reviewInterval's getter)
+  const every = Math.max(1, Math.trunc(val("advisor_interval")) || 1);
+  const steps = [...new Set([1, 2, 3, 5, 10, every])].sort((x, y) => x - y);
+  rows.push(row("Review interval", "Every how many of the turns or ends above it reviews; what it passes over comes with its next review. A WATCHDOG.yml with advisors sets each one's own. omp 18.5.0 or later",
+    steps.map((n) => n === 1 ? ["", "Every time"] : [String(n), t("Every {n}", { n })]), every === 1 ? "" : String(every), "advisor_interval"));
   // 3 and 5 are omp's too, written by hand or in omp itself
   const wait = val("advisor_wait") || "off";
   const waits = [["off", "Don't wait"], ["1", "Up to 30s"], ["strict", "Until done"]];

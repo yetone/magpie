@@ -603,6 +603,7 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"memory thinking":                  "记忆思考",
 		"advisor wait":                     "顾问等待",
 		"advisor wakes on":                 "顾问唤醒时机",
+		"advisor interval":                 "顾问审查间隔",
 		ruleHint: `use=<模型>，再加任意几项：tokens=200k · images · effort=on|low|medium|high|xhigh|max · agents=codex,claude
 intent="一个简单问题"（由路由组的 classifier=<模型> 判断）· compact
 time=09:00-18:00（22:00-08:00 跨过午夜）· days=mon-fri · tz=Asia/Shanghai（不填则用这台电脑的时区）· folders=~/work/acme,~/oss · except-folders=~/old · at=<n> 指定它的位置

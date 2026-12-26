@@ -20806,7 +20806,7 @@ function telemetryRow(a) {
 // config.yml has them (omp_advisor.go), drawn by ompadvisor.js, imported
 // the first time an omp's settings show. Its model is a role in the roles
 // square
-const OMP_ADVISOR = ["advisor_review", "advisor_wait", "advisor_wake"], ompAdvisorKey = (f) => OMP_ADVISOR.includes(f.key), ompAdvisorHas = (a) => a.fields.some((f) => f.key === OMP_ADVISOR[0]);
+const ompAdvisorKey = (f) => f.key.startsWith("advisor_"), ompAdvisorHas = (a) => a.fields.some(ompAdvisorKey);
 function ompAdvisorIn(list, a) {
   if (!ompAdvisorHas(a)) return;
   const at = el("span"), put = () => at.replaceWith(...ompAdvisorRows(a));
