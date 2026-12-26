@@ -3406,6 +3406,9 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 					continue
 				}
 			}
+			if i+1 == len(counts) && !c.p.PassesErrors() && keysOwn401(&c, res.StatusCode) {
+				w.Header().Set("X-Should-Retry", "false") // as its turn is told (noRetryUnsigned)
+			}
 			keepRetryOut(w.Header(), res.Header, b)
 			passReplyHeaders(w.Header(), c.p, res)
 			writeError(w, provider.Anthropic, res.StatusCode, explained(c.p, model, res, b))
@@ -5235,6 +5238,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// and those accounts
 	var writerFailed *Try
 	var poolRefusers []string
+	mendable := false                       // one refused as signed out may answer the next request (refusedForGood)
 	var other *Try                          // the first failure that wasn't an allowance run out, nor a sign-in's or key's refused
 	var spent *Try                          // the first that was an allowance run out, or a cap: told for a last one signed out
 	var resort *Try                         // the failure that had the members roomy left out asked after all
@@ -7855,6 +7859,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		signInLost := hw.failed() && failureOf(&c, hw.code(), hw.errBody()) == failAuth
 		// or a plain provider's key, as an agent reads either for its own
 		unsigned := signInLost && !hw.passing || refusedAsUnsigned(hw)
+		mendable = mendable || unsigned && !refusedForGood(&c, hw, signInLost)
 		if last && signInLost && len(strictLeft) > 0 && hw.mayAskAgain() {
 			// the one a strict conversation is kept on is signed out: it
 			// can't answer the conversation however long it waits, so the
@@ -8654,6 +8659,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// Include candidates probeLeft did not ask again, as well as
 				// those added to the walk later. Each must be known spent.
 				back = quotaResetBack(time.Now(), all, cands)
+			}
+			if unsigned && !mendable && last && !pass && !hw.passing && !kept.sent {
+				noRetryUnsigned(w, append(slices.Clip(restLeft), strictLeft...))
 			}
 			hw.releaseWithQuotaReset(back)
 			if hw.passing {

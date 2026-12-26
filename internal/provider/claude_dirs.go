@@ -926,6 +926,19 @@ func claudeSignedOut(l savedLogin) string {
 	return claudeGoneLapse
 }
 
+// ClaudeAccountSignedOut is whether the saved Claude account user can't be
+// used until it is signed in again, as its row says (claudeSignedOut).
+// SignedOut leaves Claude's accounts out, their runs passing over one
+// themselves; an account not saved here is Claude Code's own to tell of.
+func ClaudeAccountSignedOut(user string) bool {
+	for _, l := range sharedLogins() {
+		if l.Agent == "claude" && strings.EqualFold(l.User, user) {
+			return claudeSignedOut(l) != ""
+		}
+	}
+	return false
+}
+
 // claudeStandInAccount is the Claude Code provider while Claude Code is
 // signed out, on claudeListed's account; false with no account saved.
 func claudeStandInAccount() (Provider, bool) {
