@@ -2310,8 +2310,7 @@ so in one line, there only.
     reaches. The browser is spoken to over a pipe
     ([artifacts_browser.go](../../internal/gateway/artifacts_browser.go)), so
     no other account of the computer can drive it and it ends when magpie
-    does; on Windows it still listens on a loopback debugging port
-    ([#11273](https://github.com/yetone/magpie/issues/11273));
+    does;
     persistent `artifact_comments` `unwatch`/`resume_replies`; real-visit error
     telemetry (`POST /a/{ref}/_api/telemetry`) surfaced in `artifact_check`;
     and `publish_artifact` `force`/`overwrite_unread`.

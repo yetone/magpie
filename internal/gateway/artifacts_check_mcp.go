@@ -588,7 +588,7 @@ func findHeadlessChrome() string {
 // and the preview isn't available there. It keeps no password, so it asks for
 // no keychain: one that can't answer (over ssh, locked) holds every page's
 // load.
-func previewChromeArgs(profileDir string) []string {
+func previewChromeArgs(profileDir string, pipes ...string) []string {
 	args := []string{
 		"--headless=new",
 		"--disable-gpu",
@@ -601,12 +601,7 @@ func previewChromeArgs(profileDir string) []string {
 		"--password-store=basic",
 		"--user-data-dir=" + profileDir,
 	}
-	if cdpByPipe {
-		args = append(args, "--remote-debugging-pipe")
-	} else {
-		args = append(args, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0")
-	}
-	return append(args, "about:blank")
+	return append(append(args, pipes...), "about:blank")
 }
 
 func runCDPPreview(ctx context.Context, pageURL string, widths []int, theme string, waitMs int, out *artifactOut) ([]previewViewportResult, error) {
