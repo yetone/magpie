@@ -5058,7 +5058,10 @@ magpie.plugin("library", (ctx) => {
     // the render builds its body off the page and puts it in after this:
     // restored once it is in, before it is painted
     if (was) fits.push(() => { bar.scrollLeft = was; });
-    bar.addEventListener("scroll", () => { partsScroll[of] = bar.scrollLeft; }, { passive: true });
+    // a scroll is heard a frame late: by then a redraw may have put another
+    // bar in this one's place, and one off the page is at 0
+    const keep = () => { if (bar.isConnected) partsScroll[of] = bar.scrollLeft; };
+    bar.addEventListener("scroll", keep, { passive: true });
     requestAnimationFrame(() => {
       if (!bar.isConnected) return;
       if (was && bar.scrollLeft !== was) bar.scrollLeft = was;
@@ -5069,6 +5072,7 @@ magpie.plugin("library", (ctx) => {
       const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect();
       if (r.right > b.right) bar.scrollLeft += r.right - b.right + 8;
       else if (r.left < b.left) bar.scrollLeft -= b.left - r.left + 8;
+      keep();
     });
     return part;
   }

@@ -34,7 +34,7 @@ const fixture = (st) => ({
     { name: "notes", description: "Take notes", agents: ["codex"] },
   ] : [],
   skills: st.empty ? [] : [
-    { name: "pdf", description: "Read PDFs", kind: "folder", agents: ["claude", "codex"] },
+    { name: "pdf", description: st.pdf || "Read PDFs", kind: "folder", agents: ["claude", "codex"] },
     { name: "deploy", description: "Ship it", kind: "folder", agents: ["claude"] },
     { name: "review", description: "Review a diff", kind: "folder", agents: ["codex"] },
   ],
@@ -96,11 +96,16 @@ const laidOut = (page) => page.evaluate(() => {
 });
 
 // the segment's thumb comes to rest under the part picked
-const settled = (page) => page.waitForFunction(() => {
-  const bar = document.querySelector("#view-library .lib-skillparts");
-  const on = bar?.querySelector(".opt.on")?.getBoundingClientRect(), th = bar?.querySelector(".thumb")?.getBoundingClientRect();
-  return on && (!th || (Math.abs(th.left - on.left) < 1.5 && Math.abs(th.width - on.width) < 1.5));
-});
+const settled = async (page) => {
+  // the part is brought into sight in the frame after a redraw, before it is
+  // painted: read once that frame has run
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+  await page.waitForFunction(() => {
+    const bar = document.querySelector("#view-library .lib-skillparts");
+    const on = bar?.querySelector(".opt.on")?.getBoundingClientRect(), th = bar?.querySelector(".thumb")?.getBoundingClientRect();
+    return on && (!th || (Math.abs(th.left - on.left) < 1.5 && Math.abs(th.width - on.width) < 1.5));
+  });
+};
 
 const parts = (page) => page.locator("#view-library .lib-skillparts .opt").evaluateAll((os) => os.map((o) => [o.dataset.seg, o.textContent.trim(), o.getAttribute("aria-pressed")]));
 
@@ -222,5 +227,41 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+    // the library changed meanwhile (an agent brought a skill in), so coming
+    // back to the page redraws it: when that is before the scroll that
+    // brought Discover into sight is heard, the segment stays there
+    await t.test("zh 390: a redraw before the scroll is heard", async () => {
+      const st = { found: true, empty: false, agentless: false, web: true };
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, reducedMotion: "reduce", colorScheme: "dark" });
+      await ctx.addInitScript(() => {
+        localStorage.setItem("magpie.libTab", "skills");
+        addEventListener("scroll", (e) => { if (!window.heard && e.target.matches?.(".lib-skillparts")) e.stopImmediatePropagation(); }, true);
+      });
+      t.after(() => ctx.close());
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(15000);
+      await page.route("**/*", server("zh", "dark", st));
+      const v = page.locator("#view-library");
+      const redraw = async (pdf) => {
+        st.pdf = pdf;
+        await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+        await page.waitForFunction(() => !first.isConnected && document.querySelector("#view-library .lib-skillparts"));
+        await settled(page);
+      };
+      await page.goto("http://magpie.test/");
+      await page.locator('button[data-view="library"]').click();
+      await v.locator('.lib-skillparts .opt[data-seg="discover"]').click();
+      await v.locator('.mk[data-market="skills"] .mk-card').first().waitFor();
+      await page.waitForFunction(() => {
+        window.first = document.querySelector("#view-library .lib-skillparts");
+        return first.scrollLeft > 0 && first.querySelector('.on[data-seg="discover"]');
+      });
+      await redraw("Read any PDF");
+      assert.deepEqual(await laidOut(page), [], "redrawn with the scroll unheard");
+      // the first bar's scroll, heard once it is gone
+      await page.evaluate(() => { heard = true; first.dispatchEvent(new Event("scroll")); heard = false; first = document.querySelector("#view-library .lib-skillparts"); });
+      await redraw("Read every PDF");
+      assert.deepEqual(await laidOut(page), [], "redrawn after a gone segment's scroll");
+    });
   });
 }

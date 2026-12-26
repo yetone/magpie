@@ -97,11 +97,16 @@ const laidOut = (page) => page.evaluate(() => {
 });
 
 // the segment's thumb comes to rest under the part picked
-const settled = (page) => page.waitForFunction(() => {
-  const bar = document.querySelector("#view-library .lib-mcpparts");
-  const on = bar?.querySelector(".opt.on")?.getBoundingClientRect(), th = bar?.querySelector(".thumb")?.getBoundingClientRect();
-  return on && (!th || (Math.abs(th.left - on.left) < 1.5 && Math.abs(th.width - on.width) < 1.5));
-});
+const settled = async (page) => {
+  // the part is brought into sight in the frame after a redraw, before it is
+  // painted: read once that frame has run
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+  await page.waitForFunction(() => {
+    const bar = document.querySelector("#view-library .lib-mcpparts");
+    const on = bar?.querySelector(".opt.on")?.getBoundingClientRect(), th = bar?.querySelector(".thumb")?.getBoundingClientRect();
+    return on && (!th || (Math.abs(th.left - on.left) < 1.5 && Math.abs(th.width - on.width) < 1.5));
+  });
+};
 
 const parts = (page) => page.locator("#view-library .lib-mcpparts .opt").evaluateAll((os) => os.map((o) => [o.dataset.seg, o.textContent.trim(), o.getAttribute("aria-pressed")]));
 
