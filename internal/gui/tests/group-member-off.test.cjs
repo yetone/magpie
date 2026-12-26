@@ -72,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=groups");
       const card = page.locator(".rt-group", { hasText: "Sol" });
       await card.waitFor();
-      assert((await card.locator(".mem").textContent()).includes(w.off), "the card says the member is off");
+      assert((await card.locator(".mem:not(.rt-gsave)").textContent()).includes(w.off), "the card says the member is off");
 
       await card.locator("button", { hasText: w.edit }).click();
       const ed = page.locator(".rt-gedit");

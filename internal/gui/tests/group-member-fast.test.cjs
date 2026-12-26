@@ -115,8 +115,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const card = page.locator('.rt-group[data-id="sol"]');
       await card.waitFor();
       const w = await wordsIn(page, lang);
-      assert((await card.locator(".mem").textContent()).includes(w.label), "the card says the member is sent fast");
-      const ultraCard = (await page.locator('.rt-group[data-id="astra"]').locator(".mem").textContent());
+      assert((await card.locator(".mem:not(.rt-gsave)").textContent()).includes(w.label), "the card says the member is sent fast");
+      const ultraCard = (await page.locator('.rt-group[data-id="astra"]').locator(".mem:not(.rt-gsave)").textContent());
       assert(ultraCard.includes(w.ultraLabel), `the card says the member is sent Ultrafast: ${ultraCard}`);
       assert(ultraCard.includes(w.codexLabel) && !ultraCard.includes(`gpt-6-astra · ${w.label.split(" · ").pop()}`), `the card says #6881's Codex member is sent Ultrafast: ${ultraCard}`);
 
