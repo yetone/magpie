@@ -20,7 +20,12 @@ import (
 //
 // It costs nothing idle: a frame is set on a timer only while the bird
 // beats, and the gateway tells the two edges, the first request in flight
-// and the last ended, so no clock runs between them.
+// and the last ended, so no clock runs between them. Beating, it is
+// AppKit that costs: it draws the menu bar's item again, for each screen,
+// at every image set, 3 to 5ms of CPU however the image is made (huipeng
+// on Discord, 15 to 20% of a core with several screens). So the bird is
+// still while nobody can see it, and with a second screen it shows every
+// other frame.
 const (
 	// busyShowAfter: a request ended sooner never shows
 	busyShowAfter = 300 * time.Millisecond
@@ -32,6 +37,10 @@ const (
 	// least, read as a beat starts: a beat is shorter, and a rate over a
 	// fraction of a second is the network's bursts
 	busyRateEvery = time.Second
+	// busyAwayEvery: while requests are in flight, whether anybody can see
+	// the bird (busyEnv.away) is asked this often at most, so it is still
+	// this long after the screen is locked and beats again as soon after
+	busyAwayEvery = 3 * time.Second
 )
 
 // busyPace is how fast the bird beats.
@@ -109,7 +118,8 @@ type busyOutput func() (tokens int64, rated bool)
 // each edge the gateway tells (gateway.OnBusyEdge) and each wake it asks
 // for; it reads no clock of its own.
 type trayBusyState struct {
-	frames int // the beat's frames, trayloop's
+	frames  int        // the beat's frames, trayloop's
+	screens func() int // the screens the menu bar is drawn on; nil is one
 
 	active bool      // the bird shows requests in flight: beating, or held
 	held   bool      // held, under Reduce Motion
@@ -118,14 +128,15 @@ type trayBusyState struct {
 	frame  int       // the beat's next frame; 0, the still bird's pose, starts one
 	due    time.Time // when it is shown
 	pace   busyPace  // the beat's
+	skip   int       // how many frames on the beat's next one is
 	// the output read as the pace was last measured, and when
 	readAt  time.Time
 	readTok int64
 }
 
 // step is what the bird does at now with n requests in flight, and when to
-// look again, zero for not until the next edge. out and reduce are read as
-// a beat starts, not on each frame.
+// look again, zero for not until the next edge. out, reduce and screens are
+// read as a beat starts, not on each frame.
 func (s *trayBusyState) step(now time.Time, n int, out busyOutput, reduce func() bool) (busyDo, time.Time) {
 	busy := n > 0
 	if busy {
@@ -181,10 +192,17 @@ func (s *trayBusyState) step(now time.Time, n int, out busyOutput, reduce func()
 			return busyDo{act: busyStill}, time.Time{}
 		}
 		s.measure(now, n, out)
+		s.skip = 1
+		if s.screens != nil && s.screens() > 1 {
+			s.skip = 2
+		}
 	}
+	// a frame shows for those skipped after it too, so a beat of fewer
+	// frames is as long
 	f := s.frame
-	s.frame = (s.frame + 1) % max(s.frames, 1)
-	s.due = now.Add(busyPaceFrame[s.pace])
+	on := min(s.skip, max(s.frames, 1)-f)
+	s.frame = (f + on) % max(s.frames, 1)
+	s.due = now.Add(time.Duration(on) * busyPaceFrame[s.pace])
 	return busyDo{act: busyFrame, frame: f}, s.due
 }
 
@@ -207,27 +225,44 @@ func (s *trayBusyState) measure(now time.Time, n int, out busyOutput) {
 }
 
 // busyEnv is what runTrayBusy reads and does: a clock and its timers, the
-// gateway's requests in flight and output, Reduce Motion, and the bird.
+// gateway's requests in flight and output, Reduce Motion, whether nobody
+// can see the menu bar and the screens it is on, and the bird.
 type busyEnv struct {
-	frames int
-	now    func() time.Time
-	timer  func(time.Duration) (<-chan time.Time, func())
-	n      func() int
-	out    busyOutput
-	reduce func() bool
-	act    func(busyDo)
+	frames  int
+	now     func() time.Time
+	timer   func(time.Duration) (<-chan time.Time, func())
+	n       func() int
+	out     busyOutput
+	reduce  func() bool
+	away    func() bool // nil is never
+	screens func() int  // nil is one
+	act     func(busyDo)
 }
 
 // runTrayBusy steps the bird on each poke (an edge) and each wake it asked
 // for, until stop, when a bird showing requests goes back to still.
 // Between them it waits: idle, nothing runs, and with requests in flight
-// only the beat's frame timer.
+// only the beat's frame timer, or, with nobody to see the bird, one every
+// busyAwayEvery.
 func runTrayBusy(e busyEnv, poke, stop <-chan struct{}) {
-	st := trayBusyState{frames: max(e.frames, 1)}
+	st := trayBusyState{frames: max(e.frames, 1), screens: e.screens}
 	var wake <-chan time.Time
 	cancel := func() {}
+	var away bool
+	var awayAt time.Time // when away was asked
 	look := func() {
-		do, next := st.step(e.now(), e.n(), e.out, e.reduce)
+		now, n := e.now(), e.n()
+		if n > 0 && e.away != nil && (awayAt.IsZero() || now.Sub(awayAt) >= busyAwayEvery) {
+			away, awayAt = e.away(), now
+		}
+		unseen := n > 0 && away
+		if unseen {
+			n = 0 // as if the last request had ended
+		}
+		do, next := st.step(now, n, e.out, e.reduce)
+		if unseen && next.IsZero() {
+			next = awayAt.Add(busyAwayEvery)
+		}
 		if do.act != busyNone {
 			e.act(do)
 		}

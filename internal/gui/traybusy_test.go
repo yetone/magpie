@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -339,6 +340,51 @@ func TestTrayBusyReduceMotionHoldsStill(t *testing.T) {
 	}
 }
 
+// With a second screen, where each image set costs AppKit another drawing
+// (huipeng on Discord), a beat shows every other frame for twice as long: as
+// long a beat, from the still bird's pose, half the images. The screens are
+// read as a beat starts.
+func TestTrayBusySkipsFramesOnMoreScreens(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		pace busyPace
+	}{{1, paceSlow}, {2, paceMedium}, {paceFastCount, paceFast}} {
+		screens, reads := 1, 0
+		st := newBusyState()
+		st.screens = func() int { reads++; return screens }
+		f := &busyFeed{n: c.n}
+		f.step(st, 0)
+		each := busyPaceFrame[c.pace]
+		beat := 12 * each
+		start := busyShowAfter
+
+		// one screen: every frame
+		did := f.run(t, st, start, start+beat-time.Millisecond)
+		if len(did) != 12 || reads != 1 {
+			t.Fatalf("%d in flight, one screen: %d frames, the screens read %d times; want 12 and once", c.n, len(did), reads)
+		}
+		// a second one plugged in: from the next beat, every other frame
+		screens = 2
+		start += beat
+		did = f.run(t, st, start, start+2*beat-time.Millisecond)
+		if len(did) != 12 || reads != 3 {
+			t.Fatalf("%d in flight, two screens: %d frames in two beats, the screens read %d times; want 12 and 3", c.n, len(did), reads)
+		}
+		for i, d := range did {
+			if want := i * 2 % 12; d.do.act != busyFrame || d.do.frame != want || d.at != start+time.Duration(i)*2*each {
+				t.Fatalf("%d in flight, two screens, act %d: %+v, want frame %d at %v", c.n, i, d, want, start+time.Duration(i)*2*each)
+			}
+		}
+		// the last request ends: the beat still finishes on the still bird
+		f.n = 0
+		start += 2 * beat
+		did = f.run(t, st, start, start+busySettle+2*beat)
+		if n := len(did); n < 7 || did[n-1].do.act != busyStill || did[n-2].do.frame != 10 {
+			t.Fatalf("%d in flight, ended: %+v, want whole beats, then still", c.n, did)
+		}
+	}
+}
+
 // Settings' choice: on by default on the Mac, off when turned off, and
 // never on a tray with no held pose drawn.
 func TestTrayBusyOn(t *testing.T) {
@@ -368,6 +414,8 @@ type fakeTrayBusy struct {
 	fire   chan time.Time     // the timer's channel (one at a time)
 	stops  chan struct{}      // each timer cancelled
 	acts   chan busyDo
+	away   atomic.Bool  // nobody can see the menu bar
+	asked  atomic.Int32 // the times that was asked
 }
 
 func newFakeTrayBusy() *fakeTrayBusy {
@@ -398,6 +446,7 @@ func (f *fakeTrayBusy) env() busyEnv {
 		n:      func() int { v := <-f.busy; f.busy <- v; return v },
 		out:    func() (int64, bool) { return 0, false },
 		reduce: func() bool { return f.reduce },
+		away:   func() bool { f.asked.Add(1); return f.away.Load() },
 		act:    func(d busyDo) { f.acts <- d },
 	}
 }
@@ -478,4 +527,71 @@ func TestRunTrayBusyFollowsEdges(t *testing.T) {
 		t.Fatalf("act on stop %+v, want still", a)
 	}
 	busyNothing(t, "timer after stop", f.armed)
+}
+
+// While nobody can see the menu bar (the screen locked, the display asleep)
+// the bird stops as if the requests had ended, however many are in flight,
+// and looks again every busyAwayEvery; seen again, it beats. Nobody is asked
+// with nothing in flight, nor more often than that with something.
+func TestRunTrayBusyStillWhileAway(t *testing.T) {
+	f := newFakeTrayBusy()
+	poke, stop, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() { defer close(done); runTrayBusy(f.env(), poke, stop) }()
+	defer func() { close(stop); <-done }()
+
+	poke <- struct{}{}
+	if n := f.asked.Load(); n != 0 {
+		t.Fatalf("asked %d times whether anybody is there with nothing in flight, want none", n)
+	}
+	at := time.Second
+	f.set(at, 1)
+	poke <- struct{}{}
+	// next fires the timer armed and says what the bird did, if anything
+	next := func() (did busyDo) {
+		at += busyRecv(t, "a timer", f.armed)
+		f.set(at, 1)
+		f.fire <- busyAt(at)
+		poke <- struct{}{} // taken once the wake's look is done
+		busyRecv(t, "the wake's timer", f.armed)
+		select {
+		case did = <-f.acts:
+		default:
+		}
+		return did
+	}
+	for i := range 5 {
+		if did := next(); did.act != busyFrame || did.frame != i {
+			t.Fatalf("beating: %+v, want frame %d", did, i)
+		}
+	}
+
+	f.away.Store(true)
+	left := at
+	for did := next(); did.act != busyStill; did = next() {
+		if did.act != busyFrame && did.act != busyNone || at > left+busyAwayEvery+busySettle+2*12*busyPaceFrame[paceSlow] {
+			t.Fatalf("%v after the screen was locked: %+v, want the beat to end", at-left, did)
+		}
+	}
+	// still, with a request in flight for ten minutes
+	still, asked := at, f.asked.Load()
+	for at < still+10*time.Minute {
+		if did := next(); did.act != busyNone {
+			t.Fatalf("away: %+v, want nothing", did)
+		}
+	}
+	if n := int(f.asked.Load() - asked); n < 100 || n > int((at-still)/busyAwayEvery)+1 {
+		t.Fatalf("asked %d times in %v, want every %v", n, at-still, busyAwayEvery)
+	}
+
+	f.away.Store(false)
+	back := at
+	did := next()
+	for ; did.act == busyNone; did = next() {
+		if at > back+busyAwayEvery+busyShowAfter {
+			t.Fatalf("still %v after the screen was unlocked, want the beat", at-back)
+		}
+	}
+	if did.act != busyFrame || did.frame != 0 {
+		t.Fatalf("back: %+v, want the beat from frame 0", did)
+	}
 }

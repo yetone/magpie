@@ -92,8 +92,8 @@ func (h *host) followTrayBusy() {
 }
 
 // busyEnv is the real clock, the gateway this process serves, Reduce
-// Motion and the menu bar's bird, which a frame is set on at most every
-// busyPaceFrame[paceFast] while it beats.
+// Motion, the screens and the menu bar's bird, which a frame is set on at
+// most every busyPaceFrame[paceFast] while it beats.
 func (h *host) busyEnv() busyEnv {
 	return busyEnv{
 		frames: len(trayLoopBirds),
@@ -116,7 +116,9 @@ func (h *host) busyEnv() busyEnv {
 			}
 			return gw.Output()
 		},
-		reduce: func() bool { return settings.Shared().ReduceMotion || systemReduceMotion() },
+		reduce:  func() bool { return settings.Shared().ReduceMotion || systemReduceMotion() },
+		away:    screenAway,
+		screens: screensOn,
 		act: func(d busyDo) {
 			h.birdActive.Store(d.act == busyHeld)
 			if d.act == busyFrame && d.frame < len(trayLoopBirds) {
