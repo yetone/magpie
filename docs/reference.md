@@ -3087,10 +3087,11 @@ which they don't ask again for. Any other 400 is never asked again.
 
 **A held stream.** A streamed request that may still go to another account
 is held while magpie tries. After 3 seconds the agent is sent the stream's
-start and kept alive, so a proxy in front doesn't hang up on it; from then
-a failure reaches the agent inside the stream, not as an error status.
+start and kept alive, so a proxy in front doesn't hang up on it; magpie
+goes on trying other accounts, but from then a failure reaches the agent
+inside the stream, not as an error status.
 Settings › Models › Advanced › *Start a held stream after* sets
-the wait: 10 or 30 seconds, or *Never*, for an agent that reads a
+the wait: 10 or 30 seconds, or *Don't start early*, for an agent that reads a
 failure's status to retry or fail over by itself (`keepHeldAfter` in
 settings.json, in seconds, -1 for never; #1421).
 
@@ -3563,6 +3564,15 @@ models are named `provider/model`.
   limit, reasoning levels, modalities, tools and `pricing`), without
   magpie's own (`magpie_label`, `magpie_via`, `native_endpoints`,
   `service_tiers` and the rest).
+- The `model` in a reply is the one the agent asked for, even when the
+  request went out under another name (a routing group's member, an alias, a
+  fallback). Settings › Models › Replies › *Model name in replies* changes it
+  for every agent, routing groups included: *The model asked for* (the
+  group, alias or `provider/model` in the request; a reply the vendor already
+  gave that name keeps the vendor's), *The member that answered*
+  (`workbuddy/glm-5.3-flash`) or *The vendor's own name*
+  (`glm-5.3-flash-202606`). A request can pick for itself with the header
+  `X-Magpie-Response-Model: asked`, `member` or `vendor`.
 
 Anything with a base-URL setting can use it:
 

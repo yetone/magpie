@@ -15,7 +15,7 @@ const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { name: "Lightweight mode", sub: "A closed window frees about 100 MB after a minute; the gateway and tasks keep running, only the page reloads", on: "On", off: "Off" },
-  zh: { name: "轻量模式", sub: "窗口关闭一分钟后释放约 100 MB；网关和后台任务照常运行，只重新加载页面", on: "开启", off: "关闭" },
+  zh: { name: "轻量模式", sub: "关闭窗口一分钟后释放约 100 MB 内存，网关照常运行", on: "开启", off: "关闭" },
 };
 
 function serve(lang, web, posted, st) {

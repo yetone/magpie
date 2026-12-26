@@ -4,7 +4,7 @@
 // (settings.KeepHeldAfter, #1421, LoneFireBlossom). Until then a failure
 // reaches the agent as an error status, which it can retry or fail over
 // on itself; after it, as the stream's error. 3 s is magpie's own
-// (unset); Never sends no early start. The fold opens the first time it
+// (unset); Don't start early sends none. The fold opens the first time it
 // is drawn with a value set, and stays as the reader leaves it after.
 // After it, the retry rules (retryRuleRows).
 // app.js imports this when Settings draws the Models page, so it weighs
@@ -15,9 +15,9 @@ window.keepHeldRow = function (box, s, keep) {
   const cur = n == null || n === 0 ? "3" : String(n);
   const items = [3, 10, 30].map((v) => [String(v), t("{n} s", { n: v })]);
   if (cur !== "-1" && !items.some(([id]) => id === cur)) items.push([cur, t("{n} s", { n: cur })]); // set by hand
-  items.push(["-1", t("Never")]);
+  items.push(["-1", t("Don't start early")]);
   const r = segRow("keepHeldAfterRow", t("Start a held stream after"),
-    t("A streamed request that may still go to another account. Until then a failure reaches the agent as an error status; after it, inside the stream. Never: always as a status"),
+    t("A streamed request that may still go to another account. Until then a failure reaches the agent as an error status; after it, inside the stream. Don't start early: always as a status"),
     items, cur, (v) => savePrefs({ ...keep, keepHeldAfter: v === "3" ? null : Number(v) }));
   // a redraw (another setting saved) never takes a field from under
   // whoever is typing in it

@@ -14,7 +14,7 @@ const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { name: "Concise output", head: "Replies", off: "Off", on: "On", sub: "without changing the model, route, reasoning or provider settings" },
-  zh: { name: "省流输出", head: "回复", off: "关闭", on: "开启", sub: "不改变模型、路由、推理或供应商设置" },
+  zh: { name: "简短回答", head: "回复", off: "关闭", on: "开启", sub: "要求模型把最终回答写得更短" },
   ja: { name: "簡潔な出力", head: "応答", off: "オフ", on: "オン", sub: "モデル、ルート、推論、プロバイダー設定を変えずに" },
   de: { name: "Knappe Ausgabe", head: "Antworten", off: "Aus", on: "An", sub: "ohne Modell, Route, Denkaufwand oder Anbieter-Einstellungen zu ändern" },
 };

@@ -57,8 +57,8 @@ function server(lang, cur) {
 // images are turned away is the misreading this guards
 const want = {
   en: { off: "Off", note: "no description for models that can't see" },
-  zh: { off: "关闭", note: "不为看不了图的模型描述图片" },
-  "zh-TW": { off: "關閉", note: "不為看不了圖的模型描述圖片" },
+  zh: { off: "关闭", note: "不识别" },
+  "zh-TW": { off: "關閉", note: "不識別" },
   ja: { off: "オフ", note: "画像を認識できないモデルへの説明なし" },
   de: { off: "Aus", note: "keine Bildbeschreibung für Textmodelle" },
 };

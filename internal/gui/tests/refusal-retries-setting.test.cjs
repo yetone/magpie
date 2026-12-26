@@ -16,8 +16,8 @@ const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { name: "Ask again after a refusal", head: "Routing", never: "Never ask again", all: "All", sub: "Claude Code then switches to its own fallback model" },
-  zh: { name: "被拒答后再问", head: "路由", never: "不再问", all: "全部", sub: "Claude Code 随后会像直连 Anthropic API 时一样" },
-  "zh-TW": { name: "被拒答後再問", head: "路由", never: "不再問", all: "全部", sub: "Claude Code 隨後會像直連 Anthropic API 時一樣" },
+  zh: { name: "被拒答后重试", head: "路由", never: "不重试", all: "全部", sub: "最多换几个账号或成员重试" },
+  "zh-TW": { name: "被拒答後重試", head: "路由", never: "不重試", all: "全部", sub: "最多換幾個帳號或成員重試" },
   ja: { name: "拒否のあと聞き直す", head: "ルーティング", never: "聞き直さない", all: "すべて", sub: "フォールバックモデルに切り替えます" },
   de: { name: "Nach einer Ablehnung erneut fragen", head: "Weiterleitung", never: "Nie", all: "Alle", sub: "wechselt dann selbst zu seinem Ausweichmodell" },
 };

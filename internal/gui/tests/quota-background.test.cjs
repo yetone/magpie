@@ -88,8 +88,8 @@ async function openUsagePrefs(page) {
 
 const LANGS = [
   ["en", "Background refresh", "Off", (n) => n + " min"],
-  ["zh", "后台刷新额度", "关闭", (n) => n + " 分钟"],
-  ["zh-TW", "背景重新整理額度", "關閉", (n) => n + " 分鐘"],
+  ["zh", "后台读取额度", "关闭", (n) => n + " 分钟"],
+  ["zh-TW", "背景讀取額度", "關閉", (n) => n + " 分鐘"],
   ["ja", "バックグラウンド更新", "オフ", (n) => n + " 分"],
   ["de", "Im Hintergrund abrufen", "Aus", (n) => n + " min"],
 ];

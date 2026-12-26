@@ -87,8 +87,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     for (const [lang, name, auto, asked] of [
       ["en", "Claude allowance", "Automatic", "When I ask"],
-      ["zh", "Claude 额度刷新", "自动", "仅手动"],
-      ["zh-TW", "Claude 額度重新整理", "自動", "僅手動"],
+      ["zh", "读取 Claude 额度", "自动", "仅手动"],
+      ["zh-TW", "讀取 Claude 額度", "自動", "僅手動"],
       ["ja", "Claude の利用枠の読み込み", "自動", "手動のみ"],
       ["de", "Claude-Kontingent", "Automatisch", "Nur auf Anfrage"],
     ]) {

@@ -121,7 +121,7 @@ function anthropicMark() {
 const TRAY_WORDS = {
   "Allowances in the menu bar": "Allowances in the tray",
   "Menu bar windows": "Tray windows",
-  "Menu bar refresh": "Tray refresh",
+  "Menu bar allowance reads": "Tray allowance reads",
   "Menu bar Claude logo": "Tray Claude logo",
   "Menu bar pace": "Tray pace",
   "Menu bar cost": "Tray cost",

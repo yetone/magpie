@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Settings › Usage names the place beside the clock as each OS does: the
 // menu bar on a Mac, the tray on Windows and Linux, in every row's name and
-// description there. And "Menu bar refresh" goes when allowances are read
+// description there. And "Menu bar allowance reads" goes when allowances are read
 // only when asked and only cards are shown: the cards then keep the last
 // reading, so how often it is shown again changes nothing. Every language,
 // both engines; no backend, the API is faked here.
@@ -21,14 +21,14 @@ const quotas = [
 
 // the row names checked, and the word each language has for the Mac's bar
 const want = {
-  en: { bar: /menu bar/i, mac: ["Allowances in the menu bar", "Menu bar refresh", "Menu bar cost", "Menu bar currency"],
-    tray: ["Allowances in the tray", "Tray refresh", "Tray cost", "Tray currency"] },
-  zh: { bar: /菜单栏/, mac: ["菜单栏显示额度", "菜单栏刷新频率", "菜单栏金额", "菜单栏币种"], tray: ["托盘显示额度", "托盘刷新频率", "托盘金额", "托盘币种"] },
-  "zh-TW": { bar: /選單列/, mac: ["選單列顯示額度", "選單列重新整理頻率", "選單列金額", "選單列幣種"], tray: ["托盤顯示額度", "托盤重新整理頻率", "托盤金額", "托盤幣種"] },
-  ja: { bar: /メニューバー/, mac: ["メニューバーに利用枠を表示", "メニューバーの更新間隔", "メニューバーの金額", "メニューバーの通貨"],
-    tray: ["トレイに利用枠を表示", "トレイの更新間隔", "トレイの金額", "トレイの通貨"] },
-  de: { bar: /Menüleiste/, mac: ["Kontingente in der Menüleiste", "Aktualisierung der Menüleiste", "Kosten in der Menüleiste", "Währung in der Menüleiste"],
-    tray: ["Kontingente im Tray", "Aktualisierung des Trays", "Kosten im Tray", "Währung im Tray"] },
+  en: { bar: /menu bar/i, mac: ["Allowances in the menu bar", "Menu bar allowance reads", "Menu bar cost", "Menu bar currency"],
+    tray: ["Allowances in the tray", "Tray allowance reads", "Tray cost", "Tray currency"] },
+  zh: { bar: /菜单栏/, mac: ["菜单栏显示额度", "菜单栏额度读取间隔", "菜单栏金额", "菜单栏币种"], tray: ["托盘显示额度", "托盘额度读取间隔", "托盘金额", "托盘币种"] },
+  "zh-TW": { bar: /選單列/, mac: ["選單列顯示額度", "選單列額度讀取間隔", "選單列金額", "選單列幣種"], tray: ["托盤顯示額度", "托盤額度讀取間隔", "托盤金額", "托盤幣種"] },
+  ja: { bar: /メニューバー/, mac: ["メニューバーに利用枠を表示", "メニューバーの利用枠の更新間隔", "メニューバーの金額", "メニューバーの通貨"],
+    tray: ["トレイに利用枠を表示", "トレイの利用枠の更新間隔", "トレイの金額", "トレイの通貨"] },
+  de: { bar: /Menüleiste/, mac: ["Kontingente in der Menüleiste", "Kontingentabruf für die Menüleiste", "Kosten in der Menüleiste", "Währung in der Menüleiste"],
+    tray: ["Kontingente im Tray", "Kontingentabruf für den Tray", "Kosten im Tray", "Währung im Tray"] },
 };
 
 function settingsPayload(over) {
@@ -103,7 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (mac) assert(said.length >= 4, "the Mac's rows say the menu bar: " + said.length);
           else assert.deepEqual(said, [], "no row says the menu bar on " + platform);
 
-          // Menu bar refresh: shown while allowances are read by themselves
+          // Menu bar allowance reads: shown while allowances are read by themselves
           assert.equal(await page.locator("#trayEveryRow").isVisible(), true, "refresh shown, reads automatic");
           await page.locator("#quotaReadsSegs button").nth(1).click();
           await page.waitForFunction(() => document.querySelector("#trayEveryRow").hidden);

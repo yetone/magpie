@@ -68,8 +68,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     for (const [lang, name, auto, asked] of [
       ["en", "Allowance reads", "Automatic", "When I ask"],
-      ["zh", "额度刷新", "自动", "仅手动"],
-      ["zh-TW", "額度重新整理", "自動", "僅手動"],
+      ["zh", "读取额度", "自动", "仅手动"],
+      ["zh-TW", "讀取額度", "自動", "僅手動"],
       ["ja", "利用枠の読み込み", "自動", "手動のみ"],
       ["de", "Kontingente abrufen", "Automatisch", "Nur auf Anfrage"],
     ]) {
