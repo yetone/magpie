@@ -66,8 +66,8 @@ function server(lang, posts, refuse) {
 const said = {
   en: { fast: "GPT-5.5 is sent fast for Codex: quicker, at a higher price. Click to send it Ultrafast, where the account offers it",
     ultra: "GPT-5.5 is sent Ultrafast for Codex where the account offers it, and fast where it doesn't. Click to send it at the usual speed", status: "GPT-5.5 is sent Ultrafast for Codex", name: "Ultrafast" },
-  zh: { fast: "Codex 用 GPT-5.5 时走快速模式：更快，价格更高。点一下改为极速（账号支持时）",
-    ultra: "Codex 用 GPT-5.5 时，账号支持极速就走极速，不支持则走快速模式。点一下改回标准速度", status: "Codex 用 GPT-5.5 时走极速", name: "极速" },
+  zh: { fast: "Codex 使用 GPT-5.5 时用快速模式：更快，价格更高。点击改为极速（需账号支持）",
+    ultra: "Codex 使用 GPT-5.5 时用极速，账号不支持时用快速。点击改回标准速度", status: "Codex 使用 GPT-5.5 时用极速", name: "极速" },
   ja: { fast: "Codex の GPT-5.5 は高速モードで送ります：速く、料金は高め。クリックで超高速にします（アカウントが対応している場合）",
     ultra: "Codex の GPT-5.5 は、アカウントが対応していれば超高速、していなければ高速モードで送ります。クリックで標準速度に戻します", status: "Codex の GPT-5.5 は超高速で送ります", name: "超高速" },
   de: { fast: "GPT-5.5 geht für Codex im Schnellmodus: schneller, zu einem höheren Preis. Klicken für Ultrafast, wo das Konto es anbietet",

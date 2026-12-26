@@ -69,7 +69,7 @@ const W = {
   },
   zh: {
     asks: "跟随 Claude Code 请求的推理强度", effort: (tier) => tier + " 推理强度", title: "haiku 推理强度", def: "默认", low: "低", high: "高",
-    follows: "跟随会话", wins: "不受会话推理强度和 /effort 影响", own: "设了自己推理强度的档位按它自己的运行",
+    follows: "跟随会话", wins: "不受会话推理强度和 /effort 影响", own: "单独设置了推理强度的档位不受影响",
     sep: (l, v) => `${l}：${v}`,
   },
 };

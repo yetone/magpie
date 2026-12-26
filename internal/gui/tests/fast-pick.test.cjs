@@ -68,8 +68,8 @@ function server(lang, posts, refuse) {
 const said = {
   en: { on: "GPT-5.5 is sent fast for Codex: quicker, at a higher price. Click to send it at the usual speed", off: "Send GPT-5.5 fast for Codex: quicker, at a higher price",
     ownOff: 'Ask your provider for OpenAI\'s fast mode (service_tier "priority") on o4-mini for Codex: quicker, at a higher price, where it serves it' },
-  zh: { on: "Codex 用 GPT-5.5 时走快速模式：更快，价格更高。点一下改回标准速度", off: "Codex 用 GPT-5.5 时走快速模式：更快，价格更高",
-    ownOff: 'Codex 用 o4-mini 时向你的供应商请求 OpenAI 的快速模式（service_tier "priority"）：供应商支持时更快，价格更高' },
+  zh: { on: "Codex 使用 GPT-5.5 时用快速模式：更快，价格更高。点击改回标准速度", off: "Codex 使用 GPT-5.5 时用快速模式：更快，价格更高",
+    ownOff: 'Codex 使用 o4-mini 时请求 OpenAI 的快速模式（service_tier "priority"），供应商支持时更快，价格更高' },
   ja: { on: "Codex の GPT-5.5 は高速モードで送ります：速く、料金は高め。クリックで標準速度に戻します", off: "Codex の GPT-5.5 を高速モードで送る：速く、料金は高め",
     ownOff: 'Codex の o4-mini で、プロバイダーに OpenAI の高速モード（service_tier "priority"）を求める：対応していれば速く、料金は高め' },
   de: { on: "GPT-5.5 geht für Codex im Schnellmodus: schneller, zu einem höheren Preis. Klicken für die normale Geschwindigkeit", off: "GPT-5.5 für Codex im Schnellmodus senden: schneller, zu einem höheren Preis",

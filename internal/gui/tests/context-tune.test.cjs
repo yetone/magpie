@@ -662,7 +662,7 @@ const asyncOn = { en: "In the background at 120K", zh: "后台压缩于 120K", "
 const asyncUndo = { en: "Undo background", zh: "撤销后台压缩", "zh-TW": "復原背景壓縮", ja: "バックグラウンドを取り消す", de: "Hintergrund rückgängig", ko: "백그라운드 컴팩션 되돌리기" };
 const asyncTip = {
   en: "Codex compacts in the background past 30% of the model's window, about 120K of 400K, while the turn goes on; 384K stays as the foreground limit, for when the background one isn't ready. A Codex feature still under development, 0.163 or later.",
-  zh: "对话超过模型窗口的 30%（400K 中约 120K）时，Codex 在后台压缩，当前回合照常进行；384K 仍是前台压缩阈值，后台压缩没完成时兜底。这是 Codex 仍在开发中的功能，需要 0.163 或更新。",
+  zh: "会话超过模型上下文窗口的 30%（400K 中的约 120K）时，Codex 在后台压缩，不中断当前回合；后台压缩未完成时，达到 384K 仍在前台压缩。此功能 Codex 仍在开发中，需要 0.163 或更新版本。",
 };
 // the Codex app's own experiment comes before config.toml in its threads
 // (LemonFish233 on X), said under the chip where the app reads the config

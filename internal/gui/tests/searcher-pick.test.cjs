@@ -62,7 +62,7 @@ const helpWords = {
   zh: {
     help: "当模型无法直接联网搜索时，由所选供应商代为搜索并返回结果。代搜可能消耗所用服务的额度或产生费用；magpie 自动选择的供应商失败时会尝试其他可用来源，在此手动选中的供应商失败时会按顺序换成你在它后面添加的供应商；若它完全搜不了（额度用完或被限流），再尝试其他可用来源，最后改用你配置的搜索 API。",
     relays: "以下中转服务需手动指定，不参与自动选择或自动回退：MyRelay。",
-    left: "以下供应商在当前配置下不可选为代搜供应商：MiniMax, Kimi For Coding。它们的模型仍可通过其他可用的代搜供应商或已配置的搜索 API 获取搜索结果。",
+    left: "当前配置下，以下供应商不能用于代搜：MiniMax, Kimi For Coding。它们的模型仍可使用其他代搜供应商或已配置的搜索 API。",
   },
   ja: {
     help: "モデルが直接ウェブ検索できない場合、選択したプロバイダが代わりに検索し、結果を返します。検索にはサービスの利用枠を消費したり、料金が発生したりする場合があります。magpie が自動で選んだプロバイダが失敗すると他の利用可能な検索元を試しますが、ここで選んだプロバイダが失敗すると、その後ろに追加したプロバイダをその順番で試し、利用枠切れやレート制限でまったく検索できないときは他の利用可能な検索元も試し、最後に設定済みの検索 API を使います。",
@@ -334,7 +334,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row.locator(".searcher-own, .searcher-unused, .searcher-relays, .searcher-left-out").count(), 0);
       assert.equal(await page.locator("#searchFirstRow").count(), 0);
       assert.equal(await row.locator(".sub").innerText(), lang === "zh"
-        ? "关闭供应商代搜后，仅使用已配置的搜索 API；未配置时，magpie 不添加搜索工具。供应商自带的联网搜索不受影响。"
+        ? "关闭后，只使用已配置的搜索 API；未配置时不提供搜索工具。供应商自带的联网搜索不受影响。"
         : "When provider search is off, only configured Search APIs are used. Without a Search API, magpie does not add a search tool. Providers' native web search is unchanged.");
 
       // back to Automatic

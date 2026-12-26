@@ -57,7 +57,7 @@ const words = {
     service: "MAGPIE_ADDR=0.0.0.0:3999 has the gateway listen on the network whatever is set here: set it to 127.0.0.1:3999, or unset it, and restart magpie to keep the gateway on this computer",
   },
   zh: {
-    container: "MAGPIE_ADDR=0.0.0.0:3425 让网关在这个容器的所有地址上监听：发布端口时写 -p 127.0.0.1:3425:3425，网关就只在这台电脑上",
+    container: "网关在此容器的所有地址上监听（MAGPIE_ADDR=0.0.0.0:3425）。发布端口时使用 -p 127.0.0.1:3425:3425，则只有这台电脑可以访问",
     service: "MAGPIE_ADDR=0.0.0.0:3999 让网关在网络上监听，与这里的设置无关：把它设为 127.0.0.1:3999 或去掉，再重启 magpie，网关就只在这台电脑上",
   },
   "zh-TW": {}, ja: {}, de: {},

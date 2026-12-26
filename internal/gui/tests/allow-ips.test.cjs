@@ -202,12 +202,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // taken away with its Remove, wheeled into view first as a reader
         // would: the list grew under the field, and in Chinese the button
         // sat under the window's foot, where a click lands on the foot (a
-        // scroll that isn't the reader's is put back, #1554)
+        // scroll that isn't the reader's is put back, #1554). The status line
+        // of the save before can lie over it too, and the click then scrolls
+        // by itself: go on till the button is what a press would meet
         const remove = box.locator(".allow-ip-row").filter({ hasText: "10.0.0.0/8" }).locator("button", { hasText: w.remove });
         const viewBox = await view.boundingBox();
         for (let i = 0; i < 20; i++) {
           const r = await remove.boundingBox();
-          if (r && r.y > viewBox.y && r.y + r.height < viewBox.y + viewBox.height) break;
+          const met = r && await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent.trim(), [r.x + r.width / 2, r.y + r.height / 2]);
+          if (r && r.y > viewBox.y && r.y + r.height < viewBox.y + viewBox.height && met === w.remove) break;
           await page.mouse.wheel(0, 40);
           await scroll();
         }

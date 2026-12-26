@@ -60,8 +60,8 @@ function server(lang, sets) {
 // the words as i18n.js has them
 const W = {
   en: { tag: "direct, not via magpie", routing: "don't show on the Routing page" },
-  zh: { tag: "直连，不经 magpie", routing: "不会出现在路由页" },
-  "zh-TW": { tag: "直連，不經 magpie", routing: "不會出現在路由頁" },
+  zh: { tag: "直连，不经 magpie", routing: "路由页不显示这些请求" },
+  "zh-TW": { tag: "直連，不經 magpie", routing: "路由頁不顯示這些請求" },
   ja: { tag: "直接接続、magpie を経由しない", routing: "ルーティングページに表示されません" },
   de: { tag: "direkt, nicht über magpie", routing: "nicht auf der Seite Weiterleitung" },
 };

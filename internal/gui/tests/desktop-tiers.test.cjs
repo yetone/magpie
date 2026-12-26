@@ -56,7 +56,7 @@ function server(lang, sets) {
 
 const W = {
   en: { unset: "the chat's model; for a Claude chat, its provider's model of the tier", reset: "Not set", summary: "tiers: haiku", foot: "Claude Desktop reads the tiers as it starts: restart it after a change." },
-  zh: { unset: "对话的模型；对话用 Claude 模型时，用其供应商的该档位模型", reset: "未设置", summary: "分档：haiku", foot: "Claude Desktop 在启动时读取分档：改动后请重启它。" },
+  zh: { unset: "与会话相同的模型；会话使用 Claude 模型时，使用同一供应商该档位的模型", reset: "未设置", summary: "分档：haiku", foot: "Claude Desktop 在启动时读取分档：改动后请重启它。" },
 };
 
 const cd = '.row.agent[data-id="claude-desktop"]';
