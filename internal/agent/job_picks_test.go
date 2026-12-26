@@ -48,6 +48,48 @@ func TestDeleteGroupMovesTheAgentsOnIt(t *testing.T) {
 	}
 }
 
+// #8913 (X-SCI-TECH): one group removed by its own delete stayed as
+// magpie/group/<id> in the agents' own settings, and in magpie's record of
+// what it set on them (applied.json), with the gateway serving it no more.
+func TestDeleteGroupIsTakenOffTheRecord(t *testing.T) {
+	reseatHome(t)
+	if err := provider.SaveGroup(provider.Group{ID: "mine", Name: "Mine", Members: []string{"cop/gpt-5", "ds/gpt-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	h, c := mustFind(t, "hermes"), mustFind(t, "claude")
+	mustApplyAs(t, h, "model", "magpie/group/mine", "magpie/group/mine")
+	mustApplyAs(t, c, "model", "group/mine", "group/mine")
+	record := func() string {
+		b, err := os.ReadFile(appliedPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if n := strings.Count(record(), "group/mine"); n != 2 {
+		t.Fatalf("the record names the group %d times before:\n%s", n, record())
+	}
+	moved, err := DeleteGroup("mine")
+	if err != nil || len(moved) != 2 {
+		t.Fatalf("moved %+v, %v", moved, err)
+	}
+	for _, a := range []*Agent{h, c} {
+		got := a.Field("model").Get()
+		if _, _, ok := provider.Resolve(strings.TrimPrefix(got, "magpie/")); !ok || !a.Wired() {
+			t.Errorf("%s is on %q (wired %v)", a.ID, got, a.Wired())
+		}
+		if b, err := os.ReadFile(a.Path); err != nil || strings.Contains(string(b), "group/mine") {
+			t.Errorf("%s's own settings: %v\n%s", a.ID, err, b)
+		}
+		if d := appliedOf(a.ID).Fields["model"]; d != got {
+			t.Errorf("%s: the record has %q, its settings %q", a.ID, d, got)
+		}
+	}
+	if strings.Contains(record(), "group/mine") {
+		t.Errorf("the record still names it:\n%s", record())
+	}
+}
+
 // Codex's [memories] model is in Codex's own config, which no setting of
 // magpie's names: it holds its group too, and nothing is moved when the
 // removal is refused.
