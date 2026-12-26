@@ -488,6 +488,7 @@ func InstallMissing(ctx context.Context) (int, error) {
 // npm plugin at its version installed first (CheckInstalled).
 func KeepUpdated(ctx context.Context) {
 	sweepFetches()
+	sweepBunZips()
 	lookForMalware(ctx)
 	t := time.NewTimer(30 * time.Second)
 	defer t.Stop()

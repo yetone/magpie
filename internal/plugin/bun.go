@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/ghtoken"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/libc"
@@ -331,24 +333,31 @@ func downloadBun(ctx context.Context, version, exe string) error {
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
 		return err
 	}
-	zf, err := os.CreateTemp(filepath.Dir(exe), ".bun-*.zip")
+	zf, lasting, err := openBunZip(filepath.Dir(exe), target)
 	if err != nil {
 		return err
 	}
+	keep := false
 	defer func() {
+		if keep {
+			zf.Close()
+			return
+		}
+		// before it is let go, so that no other magpie takes it up; Windows
+		// removes no open file
+		if os.Remove(zf.Name()) != nil {
+			zf.Close()
+			os.Remove(zf.Name())
+			return
+		}
 		zf.Close()
-		os.Remove(zf.Name())
 	}()
-	n, err := getURLTo(ctx, base+target+".zip", 200<<20, zf)
+	n, err := bunZip(ctx, base+target+".zip", want, zf)
 	if err != nil {
+		if fi, serr := zf.Stat(); lasting && serr == nil && fi.Size() > 0 && !errors.Is(err, errBunSum) {
+			keep = true
+		}
 		return err
-	}
-	h := sha256.New()
-	if _, err := io.Copy(h, io.NewSectionReader(zf, 0, n)); err != nil {
-		return err
-	}
-	if hex.EncodeToString(h.Sum(nil)) != want {
-		return errors.New("the download's checksum doesn't match the release's")
 	}
 	zr, err := zip.NewReader(zf, n)
 	if err != nil {
@@ -381,6 +390,119 @@ func downloadBun(ctx context.Context, version, exe string) error {
 	return fmt.Errorf("%s.zip has no %s", target, bunExe())
 }
 
+// openBunZip opens the file the zip of Bun's build target is fetched into,
+// in dir. It has one name for each build, so what a download that broke
+// off brought is gone on from by the next (lasting): a 60 MB zip over
+// 35 KB/s that went silent began again from nothing each time
+// (wangrognjie, #11615). The one fetching into it holds its lock, which
+// ends with its process; while another magpie does, or where files can't
+// be locked, it is a new file for this download alone.
+func openBunZip(dir, target string) (f *os.File, lasting bool, err error) {
+	path := filepath.Join(dir, "."+target+".zip")
+	for range 3 {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			break
+		}
+		if ok, err := filelock.TryLock(f); err != nil || !ok {
+			f.Close()
+			break
+		}
+		// whoever held it may be done, and have taken it away, since it
+		// was opened here
+		mine, err1 := f.Stat()
+		now, err2 := os.Stat(path)
+		if err1 == nil && err2 == nil && os.SameFile(mine, now) {
+			return f, true, nil
+		}
+		f.Close()
+	}
+	f, err = os.CreateTemp(dir, ".bun-*.zip")
+	return f, false, err
+}
+
+// errBunSum is a whole download that isn't the release's.
+var errBunSum = errors.New("the download's checksum doesn't match the release's")
+
+// bunZip has f hold the zip at url, whose SHA-256 is want, going on from
+// what an earlier download left in f, and says how long it is. One put
+// together from several answers that isn't want is fetched once more,
+// whole: what was kept may not have been this file's.
+func bunZip(ctx context.Context, url, want string, f *os.File) (int64, error) {
+	sum := func(n int64) (bool, error) {
+		h := sha256.New()
+		if _, err := io.Copy(h, io.NewSectionReader(f, 0, n)); err != nil {
+			return false, err
+		}
+		return hex.EncodeToString(h.Sum(nil)) == want, nil
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if had := fi.Size(); had > 0 {
+		// all of it, when magpie ended before it was unpacked
+		if ok, err := sum(had); err != nil || ok {
+			return had, err
+		}
+		log.Printf("plugins: going on with Bun's download from %.1f MB", float64(had)/(1<<20))
+	}
+	for again := false; ; again = true {
+		n, pieced, err := getURLTo(ctx, url, 200<<20, f)
+		if err != nil {
+			return 0, err
+		}
+		ok, err := sum(n)
+		if err != nil || ok {
+			return n, err
+		}
+		if !pieced || again {
+			return 0, errBunSum
+		}
+		if err := f.Truncate(0); err != nil {
+			return 0, err
+		}
+	}
+}
+
+// bunLeft and bunZipLeft are how long ago a file of a Bun download was last
+// written to be taken for left behind: one only its own download uses, and
+// the zip the next one goes on from (openBunZip).
+const (
+	bunLeft    = time.Hour
+	bunZipLeft = 7 * 24 * time.Hour
+)
+
+// sweepBunZips takes out what downloads of Bun left: zips of a magpie that
+// was killed, whose names nobody asks for again, a Bun unpacked in part,
+// and a zip not gone on with for a week.
+func sweepBunZips() {
+	dirs, _ := os.ReadDir(bunRoot())
+	for _, d := range dirs {
+		if !d.IsDir() || !bunVersionRe.MatchString(d.Name()) {
+			continue
+		}
+		dir := filepath.Join(bunRoot(), d.Name())
+		es, _ := os.ReadDir(dir)
+		for _, e := range es {
+			name := e.Name()
+			id, zipped := strings.CutPrefix(name, ".bun-")
+			id, isZip := strings.CutSuffix(id, ".zip")
+			left := bunLeft
+			switch {
+			case zipped && isZip && strings.Trim(id, "0123456789") != "":
+				left = bunZipLeft
+			case zipped && isZip, strings.HasSuffix(name, ".part"):
+			default:
+				continue
+			}
+			if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > left {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+		}
+	}
+}
+
 func getURL(ctx context.Context, url string, limit int64) ([]byte, error) {
 	return getURLFrom(ctx, url, limit, true)
 }
@@ -406,22 +528,98 @@ func getURLFrom(ctx context.Context, url string, limit int64, mirror bool) ([]by
 	return b, err
 }
 
-// getURLTo is getURL into f, written from its start on each try, and
-// the bytes written.
-func getURLTo(ctx context.Context, url string, limit int64, f *os.File) (int64, error) {
+// goOnGain and goOnMost bound how a download that broke off is asked for
+// its rest at once: while each try brings goOnGain more than there ever
+// was, goOnMost times. After them the caller hears of it, and may have
+// another Bun to use (bunFromPath).
+const (
+	goOnGain = 1 << 20
+	goOnMost = 5
+)
+
+// getURLTo is getURL into f, going on from the bytes f has, and says how
+// many f then has, and whether they came in more than one answer. What a
+// failure leaves in f can be gone on from; f is empty after one that says
+// it can't be (too large, or a disk that took no more).
+func getURLTo(ctx context.Context, url string, limit int64, f *os.File) (n int64, pieced bool, err error) {
 	ctx = netproxy.Downloads(ctx)
-	var n int64
-	err := netproxy.AgainOverHTTP1(ctx, func(ctx context.Context) (err error) {
-		if _, err = f.Seek(0, io.SeekStart); err != nil {
+	size := func() int64 {
+		if fi, err := f.Stat(); err == nil {
+			return fi.Size()
+		}
+		return 0
+	}
+	most := size()
+	for try := 0; ; try++ {
+		err = netproxy.AgainOverHTTP1(ctx, func(ctx context.Context) (err error) {
+			pieced, err = getRestOnce(ctx, url, limit, f)
+			return err
+		})
+		n = size()
+		if err == nil || ctx.Err() != nil || try == goOnMost || n < most+goOnGain {
+			return n, pieced, err
+		}
+		log.Printf("plugins: %s broke off at %.1f MB, going on: %v", url, float64(n)/(1<<20), err)
+		most = n
+	}
+}
+
+// getRestOnce asks url for what f doesn't have yet and adds it. goneOn is
+// whether f's first bytes stayed: a server that sends the file whole, or
+// can't go on from there, has f written from its start.
+func getRestOnce(ctx context.Context, url string, limit int64, f *os.File) (goneOn bool, err error) {
+	ctx, w := stall.Start(ctx, downloadStall)
+	defer w.Stop()
+	defer func() { err = w.Err(err) }()
+	have, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return false, err
+	}
+	over := func() error {
+		have = 0
+		if err := f.Truncate(0); err != nil {
 			return err
 		}
-		if err = f.Truncate(0); err != nil {
-			return err
-		}
-		n, err = getURLOnce(ctx, url, limit, true, f)
+		_, err := f.Seek(0, io.SeekStart)
 		return err
-	})
-	return n, err
+	}
+	res, err := askURL(ctx, url, true, have)
+	if err != nil {
+		return false, err
+	}
+	goesOn := res.StatusCode == http.StatusPartialContent && strings.HasPrefix(res.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", have))
+	if have > 0 && !goesOn && (res.StatusCode == http.StatusPartialContent || res.StatusCode == http.StatusRequestedRangeNotSatisfiable) {
+		// what f has isn't the start of the file there, or the server
+		// doesn't say where its answer starts: once more, whole
+		res.Body.Close()
+		if err := over(); err != nil {
+			return false, err
+		}
+		if res, err = askURL(ctx, url, true, 0); err != nil {
+			return false, err
+		}
+	}
+	defer res.Body.Close()
+	switch {
+	case have > 0 && goesOn:
+	case res.StatusCode == http.StatusOK:
+		if err := over(); err != nil {
+			return false, err
+		}
+	default:
+		return false, fmt.Errorf("%s: %s", url, res.Status)
+	}
+	goneOn = have > 0
+	n, err := io.Copy(f, io.LimitReader(w.Reader(res.Body), limit+1-have))
+	var disk *fs.PathError
+	switch {
+	case err == nil && have+n > limit:
+		err = fmt.Errorf("%s: too large", url)
+	case err == nil || !errors.As(err, &disk):
+		return goneOn, err
+	}
+	_ = over()
+	return false, err
 }
 
 // downloadStall is how long a download from Bun's release waits for its
@@ -435,18 +633,7 @@ func getURLOnce(ctx context.Context, url string, limit int64, mirror bool, to io
 	ctx, w := stall.Start(ctx, downloadStall)
 	defer w.Stop()
 	defer func() { err = w.Err(err) }()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, err
-	}
-	// Bun's newest release is asked of GitHub's API: with the user's
-	// GitHub token, as every request magpie makes to it is (#1942)
-	res, _, err := ghtoken.Do(req, githubAPI, func(r *http.Request) (*http.Response, error) {
-		if mirror {
-			return source.Do(http.DefaultClient, r)
-		}
-		return source.DoOfficial(http.DefaultClient, r)
-	})
+	res, err := askURL(ctx, url, mirror, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -462,6 +649,26 @@ func getURLOnce(ctx context.Context, url string, limit int64, mirror bool, to io
 		return n, fmt.Errorf("%s: too large", url)
 	}
 	return n, nil
+}
+
+// askURL asks for url, from its byte from on.
+func askURL(ctx context.Context, url string, mirror bool, from int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if from > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
+	}
+	// Bun's newest release is asked of GitHub's API: with the user's
+	// GitHub token, as every request magpie makes to it is (#1942)
+	res, _, err := ghtoken.Do(req, githubAPI, func(r *http.Request) (*http.Response, error) {
+		if mirror {
+			return source.Do(http.DefaultClient, r)
+		}
+		return source.DoOfficial(http.DefaultClient, r)
+	})
+	return res, err
 }
 
 // bunCommand runs bun with args in dir, the environment's proxy settings
