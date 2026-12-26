@@ -17,7 +17,7 @@ import (
 func sentGenOf(m map[sentKey][]span) sentGen {
 	sentMemo.Lock()
 	defer sentMemo.Unlock()
-	g := sentGen{texts: make(map[sentKey]uint32, len(m))}
+	var g sentGen
 	for k, sp := range m {
 		pl, ok := sentPlaces(sp)
 		if !ok || !g.put(k, pl) {
@@ -42,8 +42,8 @@ func decodeSpans(b []byte) (map[sentKey][]span, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[sentKey][]span, len(g.texts))
-	for k := range g.texts {
+	out := make(map[sentKey][]span, g.texts.len())
+	for k := range g.texts.all {
 		pl, _ := g.get(k)
 		out[k] = sentSpansOf(pl)
 	}
@@ -225,7 +225,8 @@ func TestSentFileV2MigratesOnlyWithoutRulePacks(t *testing.T) {
 }
 
 // What the memo holds of a live magpie's texts, read from its file: 5.8
-// MB as a map of whole hashes to slices of spans.
+// MB as a map of whole hashes to slices of spans, 1.9 MB as one of half
+// hashes to where the spans are.
 func TestSentMemoHeldSmall(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "redact-sent")
 	if err := os.WriteFile(path, sentFileV1(51928), 0o600); err != nil {
@@ -246,13 +247,13 @@ func TestSentMemoHeldSmall(t *testing.T) {
 	SetSentPath(path)
 	sentMemo.Lock()
 	loadSent()
-	n := len(sentMemo.old.texts)
+	n := sentMemo.old.texts.len()
 	sentMemo.Unlock()
 	held := int64(heapInUse()) - int64(before)
 	if n != 51928 {
 		t.Fatalf("%d texts read", n)
 	}
-	if held > 3<<20 {
+	if held > 1_600_000 {
 		t.Fatalf("51,928 texts hold %.2f MB", float64(held)/1e6)
 	}
 	t.Logf("51,928 texts hold %.2f MB", float64(held)/1e6)

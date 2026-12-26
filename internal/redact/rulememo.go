@@ -29,12 +29,12 @@ var ruleMemo struct {
 // all of them, so a text is only a number: 0 for nothing found, or one
 // more than where in found its places are.
 type ruleGen struct {
-	texts map[ruleKey]uint32
+	texts hashTable
 	found [][]span
 }
 
 func (g *ruleGen) get(k ruleKey) ([]span, bool) {
-	i, ok := g.texts[k]
+	i, ok := g.texts.get(k)
 	if i == 0 {
 		return nil, ok
 	}
@@ -43,11 +43,11 @@ func (g *ruleGen) get(k ruleKey) ([]span, bool) {
 
 func (g *ruleGen) put(k ruleKey, sp []span) {
 	if len(sp) == 0 {
-		g.texts[k] = 0
+		g.texts.put(k, 0)
 		return
 	}
 	g.found = append(g.found, sp)
-	g.texts[k] = uint32(len(g.found))
+	g.texts.put(k, uint32(len(g.found)))
 }
 
 // ruleRuns counts the texts the rules have run over (a test reads it).
@@ -90,8 +90,9 @@ func memoRules(s string, o Options, find func() []span) []span {
 // ruleAdd is called with ruleMemo held. Two generations, as sentMemo
 // keeps: when the newer is full it becomes the older.
 func ruleAdd(k ruleKey, sp []span) {
-	if ruleMemo.cur.texts == nil || len(ruleMemo.cur.texts) >= ruleMemoEntries {
-		ruleMemo.old, ruleMemo.cur = ruleMemo.cur, ruleGen{texts: make(map[ruleKey]uint32)}
+	if ruleMemo.cur.texts.len() >= ruleMemoEntries {
+		ruleMemo.cur.texts.done()
+		ruleMemo.old, ruleMemo.cur = ruleMemo.cur, ruleGen{}
 	}
 	ruleMemo.cur.put(k, sp)
 }

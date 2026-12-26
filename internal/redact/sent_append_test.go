@@ -102,7 +102,7 @@ func TestSentFileGrowsByWhatWasSent(t *testing.T) {
 	sentMemo.Lock()
 	for k := range added {
 		pl, _ := sentMemo.cur.get(k)
-		want += len(appendSentEntry(nil, &k, pl))
+		want += len(appendSentEntry(nil, k, pl))
 	}
 	sentMemo.Unlock()
 	FlushSent()
@@ -184,7 +184,7 @@ func TestSentFileUncountedAddIsLeft(t *testing.T) {
 	}
 	k := sentKeyOf(77)
 	pl, _ := sentPlaces([]span{{start: 1, end: 5, kind: "SECRET", by: ByRule}})
-	if err := os.WriteFile(path, append(b, appendSentEntry(nil, &k, pl)...), 0o600); err != nil {
+	if err := os.WriteFile(path, append(b, appendSentEntry(nil, k, pl)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sentMemo.Lock()
@@ -194,7 +194,7 @@ func TestSentFileUncountedAddIsLeft(t *testing.T) {
 	SetSentPath(path)
 	sentMemo.Lock()
 	loadSent()
-	n := len(sentMemo.old.texts)
+	n := sentMemo.old.texts.len()
 	_, uncounted := sentMemo.old.get(k)
 	sentMemo.Unlock()
 	if n != len(readSentFileBytes(t, b)) || uncounted {
@@ -233,9 +233,9 @@ func TestSentFileWrittenWholeAfterATurnover(t *testing.T) {
 		sentMemo.Lock()
 		if i%5 == 4 {
 			// a turnover: the older generation let go of
-			sentMemo.old, sentMemo.cur = sentMemo.cur, sentGen{texts: make(map[sentKey]uint32)}
+			sentMemo.old, sentMemo.cur = sentMemo.cur, sentGen{}
 		}
-		live := len(sentMemo.cur.texts) + len(sentMemo.old.texts)
+		live := sentMemo.cur.texts.len() + sentMemo.old.texts.len()
 		sentMemo.Unlock()
 		FlushSent()
 		if c := len(readSentFile(t, path)); c > live+live/4+256 {

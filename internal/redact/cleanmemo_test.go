@@ -540,7 +540,7 @@ func sentMemoKeys() map[string]bool {
 	defer sentMemo.Unlock()
 	got := map[string]bool{}
 	for _, g := range []sentGen{sentMemo.old, sentMemo.cur} {
-		for k := range g.texts {
+		for k := range g.texts.all {
 			at, _ := g.get(k)
 			got[fmt.Sprintf("%x", k)] = len(at) > 0
 		}

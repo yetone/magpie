@@ -102,8 +102,11 @@ func TestRuleGenKeepsPlaces(t *testing.T) {
 		ruleAdd(key(i), places(i))
 	}
 	ruleAdd(key(n-1), []span{{start: 1, end: 2, kind: "PHONE"}}) // a second look at once
-	if got := len(ruleMemo.cur.texts); got != 500 {
+	if got := ruleMemo.cur.texts.len(); got != 500 {
 		t.Fatalf("the newer generation holds %d texts, want 500", got)
+	}
+	if last := ruleMemo.old.texts.last; last != nil {
+		t.Errorf("the older generation keeps a map of %d texts", len(last))
 	}
 	for i := range n - 1 {
 		g := &ruleMemo.old

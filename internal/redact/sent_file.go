@@ -129,7 +129,7 @@ func loadSent() {
 		return
 	}
 	g, used, err := decodeSentAt(b)
-	if err != nil || len(g.texts) == 0 {
+	if err != nil || g.texts.len() == 0 {
 		return
 	}
 	if n, w, ok := sentHead(b); ok && used == len(b) {
@@ -146,22 +146,17 @@ func loadSent() {
 	}
 	// the older generation: what is used again moves to the newer one
 	// (sentSpans), and what isn't goes at the next turnover
-	if sentMemo.old.texts == nil && len(sentMemo.cur.texts) == 0 {
+	if sentMemo.old.texts.len() == 0 && sentMemo.cur.texts.len() == 0 {
 		sentMemo.old = g // as read: nothing to merge it with
 	} else {
-		for k, v := range g.texts {
-			if _, ok := sentMemo.cur.texts[k]; ok {
+		for k, v := range g.texts.all {
+			if _, ok := sentMemo.cur.texts.get(k); ok {
 				continue
 			}
-			if _, ok := sentMemo.old.texts[k]; !ok {
+			if _, ok := sentMemo.old.texts.get(k); !ok {
 				sentMemo.old.put(k, g.placesOf(v))
 			}
 		}
-	}
-	if sentMemo.cur.texts == nil {
-		// a nil newer generation is a turnover at the next sentAdd, which
-		// would let go of what was just read
-		sentMemo.cur.texts = make(map[sentKey]uint32)
 	}
 }
 
@@ -245,7 +240,7 @@ func flushSentLocked() {
 				pl, ok = sentMemo.old.get(k)
 			}
 			if ok {
-				add = appendSentEntry(add, &k, pl)
+				add = appendSentEntry(add, k, pl)
 				n++
 			}
 		}
@@ -283,7 +278,7 @@ func flushSentLocked() {
 // the memo does: what a turnover let go of goes at the next whole
 // write. Called with sentMemo held, and sentSaving.
 func sentRoomFor(n int) bool {
-	live := len(sentMemo.cur.texts) + len(sentMemo.old.texts)
+	live := sentMemo.cur.texts.len() + sentMemo.old.texts.len()
 	c := sentDisk.count + n
 	return c <= 2*sentEntries && c <= live+live/4+256 && c < 1<<(7*sentDisk.width)
 }
@@ -406,18 +401,18 @@ func encodeSentGens(cur, old *sentGen, size int) []byte {
 func encodeSentGensN(cur, old *sentGen, size int) ([]byte, int) {
 	const room = len(sentMagic) + sentCountWidth
 	if size < room {
-		size = room + 20*(len(cur.texts)+len(old.texts)) + 40*(len(cur.places)+len(old.places))
+		size = room + 20*(cur.texts.len()+old.texts.len()) + 40*(len(cur.places)+len(old.places))
 	}
 	b := make([]byte, room, size+size/16)
 	n := 0
-	for k, v := range old.texts {
-		if _, ok := cur.texts[k]; !ok {
-			b = appendSentEntry(b, &k, old.placesOf(v))
+	for k, v := range old.texts.all {
+		if _, ok := cur.texts.get(k); !ok {
+			b = appendSentEntry(b, k, old.placesOf(v))
 			n++
 		}
 	}
-	for k, v := range cur.texts {
-		b = appendSentEntry(b, &k, cur.placesOf(v))
+	for k, v := range cur.texts.all {
+		b = appendSentEntry(b, k, cur.placesOf(v))
 		n++
 	}
 	copy(b, sentMagic)
@@ -425,7 +420,7 @@ func encodeSentGensN(cur, old *sentGen, size int) ([]byte, int) {
 	return b, n
 }
 
-func appendSentEntry(b []byte, k *sentKey, pl []sentPlace) []byte {
+func appendSentEntry(b []byte, k sentKey, pl []sentPlace) []byte {
 	b = append(b, k[:]...)
 	b = binary.AppendUvarint(b, uint64(len(pl)))
 	for _, p := range pl {
@@ -515,16 +510,19 @@ func decodeSentAt(whole []byte) (sentGen, int, error) {
 		return i
 	}
 	n := num()
-	if bad || n > 2*sentEntries {
+	if bad || n > 2*sentEntries || uint64(len(whole)) > math.MaxUint32 {
 		return sentGen{}, 0, errSentFile
 	}
-	g := sentGen{texts: make(map[sentKey]uint32, n)}
+	var g sentGen
+	// where each text's key is in the file, and its value: the keys are
+	// taken from there into g's table at the end
+	keyAt, vals := make([]uint32, 0, n), make([]uint32, 0, n)
 	var pl []sentPlace
 	for range n {
 		if len(b) < keyLen {
 			return sentGen{}, 0, errSentFile
 		}
-		k := sentKey(b[:16])
+		keyAt = append(keyAt, uint32(len(whole)-len(b)))
 		b = b[keyLen:]
 		c := num()
 		if bad || c > len(b) {
@@ -545,10 +543,13 @@ func decodeSentAt(whole []byte) (sentGen, int, error) {
 				cat: cat, score: math.Float64frombits(binary.LittleEndian.Uint64(b)), bare: b[8] == 1})
 			b = b[9:]
 		}
-		if !g.put(k, pl) {
+		v, ok := g.keep(pl)
+		if !ok {
 			return sentGen{}, 0, errSentFile
 		}
+		vals = append(vals, v)
 	}
+	g.texts = hashTableOf(vals, func(i uint32) *[16]byte { return (*[16]byte)(whole[keyAt[i]:]) })
 	// grown by doubling as read: held at its size
 	if cap(g.places)-len(g.places) > len(g.places)/8 {
 		g.places = slices.Clone(g.places)
