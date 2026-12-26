@@ -305,6 +305,7 @@ async function showWhatsNew(releases, auto, more = {}) {
 // never as HTML; #123 links the issue.
 function noteBlocks(md) {
   const box = el("div", "wn-notes");
+  box.dataset.noPii = ""; // public: the people named in them are thanked, no account of this user's
   const lines = String(md || "").split(/\r?\n/);
   let list = null;
   for (let i = 0; i < lines.length; i++) {
@@ -471,6 +472,7 @@ function mergedNotes(releases, total = 0) {
   }
   const rank = (k) => { const i = NOTE_ORDER.findIndex((o) => t(o) === k); return i < 0 ? NOTE_ORDER.length : i; };
   const box = el("div", "wn-notes wn-merged");
+  box.dataset.noPii = "";
   const vs = releases.map((r) => r.version);
   const span = total > vs.length
     ? t("{n} releases · the newest {m} shown, {from} – {to}", { n: total, m: vs.length, from: "v" + vs.at(-1), to: "v" + vs[0] })

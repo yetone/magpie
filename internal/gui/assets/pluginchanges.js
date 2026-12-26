@@ -18,6 +18,10 @@
   const day = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(d + "T12:00:00").toLocaleDateString(intlLang(), { year: "numeric", month: "short", day: "numeric" }) : "";
   const entry = (c) => {
     const li = el("div", "pm-chg");
+    // public words out of the plugins' repository: a name in them is who
+    // reported it, not an account of this user's that is called the same
+    // (chen on Discord)
+    li.dataset.noPii = "";
     const h = el("div", "pm-chg-h");
     h.append(el("span", "pm-ver", "v" + c.version));
     const d = day(c.date);

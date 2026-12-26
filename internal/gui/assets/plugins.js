@@ -76,10 +76,16 @@
   };
   const lang = () => (document.documentElement.lang || "en").slice(0, 2);
   const summary = (l) => l.summary?.[lang()] || l.summary?.en || l.npm?.description || "";
+  // asPublished: what npm or GitHub shows of a plugin to anyone (its author,
+  // summary, README) is no account's to hide, though a word in it is an
+  // account's name (chen on Discord). A folder's or a git address's may be
+  // the user's own, and is hidden as anything else on the page.
+  const ownPlace = (l) => !l.github && (isPath(l.package) || isGit(l.package));
+  const asPublished = (e, l) => { if (!ownPlace(l)) e.dataset.noPii = ""; return e; };
   // a listing's summary in the GUI's language when it has none in it
   // (aboutIn, plugins/library/abouts.js); a folder's or a git plugin's
   // words may be the user's own, and stay as they are
-  const sumIn = (p, l) => (l.summary?.[lang()] || !l.github && (isPath(l.package) || isGit(l.package)) ? p : window.aboutIn?.(p, l.name, summary(l)) || p);
+  const sumIn = (p, l) => asPublished(l.summary?.[lang()] || ownPlace(l) ? p : window.aboutIn?.(p, l.name, summary(l)) || p, l);
   const count = (n) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n || 0);
   // a repository tagged magpie-plugin is installed by whichever spec
   // names it (github:owner/repo, its page's or a git URL), never by its
@@ -889,6 +895,7 @@
   // its author and that nobody reviewed it
   function byline(l) {
     const by = el("div", "pm-by");
+    asPublished(by, l);
     if (l.community) {
       const v = el("span", "pm-verified");
       v.append(glyph(SHIELD, 11, 1.5), el("span", "", t("magpie community")));
@@ -1906,7 +1913,7 @@
     window.pluginRisk?.(nm, l);
     const by = el("div", "pm-by"); // the words in a span of their own, or a flex row cuts them without the ellipsis
     by.append(el("span", "", l.community ? t("magpie community") + " · " + l.package : [l.npm?.publisher, l.package].filter(Boolean).join(" · ")));
-    who.append(nm, by);
+    who.append(nm, asPublished(by, l));
     waitLine(nm, l.package);
     const actBox = el("div", "pm-dact");
     // redrawn only when what it would say changes: a button made afresh
@@ -1967,7 +1974,7 @@
     // market doesn't list
     main.append(l.github && pl?.unofficial(l, isGit(l.package), topic) || "", l.note || "");
     if (l.replaces) main.append(el("p", "pm-note", t("magpie's own sign-in to this subscription is deprecated: this plugin takes its place, and accounts signed in there move to it.")));
-    const readme = el("div", "pm-readme");
+    const readme = asPublished(el("div", "pm-readme"), l);
     const pageKey = l.package + "\n" + (document.documentElement.lang || "en");
     const had = pages.get(pageKey);
     const day = (p) => {

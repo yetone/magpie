@@ -9599,6 +9599,13 @@ magpie.plugin("library", (ctx) => {
     return s ? t("Imported as {name}", { name: setName(s) }) : "";
   }
 
+  // forAll: what a market shows of a thing to anyone (who made it, what it is
+  // for, its text) is no account's to hide, though a word in it is an
+  // account's name (chen on Discord); what is asked of the user beside it is
+  // hidden as anywhere, and so is what stands in a card's foot (the user's
+  // own name for it, the agents that have it)
+  function forAll(...es) { for (const e of es) e.dataset.noPii = ""; return es[0]; }
+
   function libCard(kind, c) {
     const here = libHere(kind, c);
     const card = el("div", "mk-card click lib-mktcard" + (here ? " have" : ""));
@@ -9622,6 +9629,7 @@ magpie.plugin("library", (ctx) => {
     ic.append(svg(kind === "rules" ? GLYPH.rule : GLYPH.doc, 18, 1.4));
     top.append(ic, who);
     const d = el("p", "mk-desc", c.description || c.excerpt || "");
+    forAll(who, d);
     const foot = el("div", "mk-foot");
     if (c.uses) {
       const n = el("span", "mk-installs");
@@ -9672,7 +9680,7 @@ magpie.plugin("library", (ctx) => {
     const head = el("div", "mk-sheethead");
     const ic = el("span", "mk-icon mono");
     ic.append(svg(kind === "rules" ? GLYPH.rule : GLYPH.doc, 22, 1.4));
-    const who = el("div", "mk-who");
+    const who = forAll(el("div", "mk-who"));
     who.append(el("div", "mk-name big", c.title));
     const meta = el("div", "mk-meta");
     meta.append(el("span", "mk-pub", c.author ? t("by {name}", { name: c.author }) : t("Anonymous")));
@@ -9680,12 +9688,12 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     head.append(ic, who, libLike(c));
     ed.append(head);
-    if (c.description) ed.append(el("p", "mk-about", c.description));
+    if (c.description) ed.append(forAll(el("p", "mk-about", c.description)));
     // what the skill check found in its text (gandli on X)
     const check = el("div", "lib-scanbox");
     ed.append(check);
     const paths = el("div", "mono lib-mktpaths");
-    const body = el("div", "lib-mktbody");
+    const body = forAll(el("div", "lib-mktbody"));
     const text = el("pre", "lib-mkttext", "…");
     body.append(text);
     if (kind === "rules") ed.append(...field(t("Only for files"), paths));
@@ -15608,6 +15616,7 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     top.append(logo(x.icon, x.title || x.name), who);
     const d = descIn("mk-desc", x, true);
+    forAll(who, d);
     const foot = el("div", "mk-foot");
     const n = usersOf(x);
     if (n) {
@@ -15654,7 +15663,7 @@ magpie.plugin("library", (ctx) => {
     const values = {};
     const ed = el("div", "editor lib-editor mk-sheet");
     const head = el("div", "mk-sheethead");
-    const who = el("div", "mk-who");
+    const who = forAll(el("div", "mk-who"));
     who.append(el("div", "mk-name big", x.title || x.name));
     const meta = el("div", "mk-meta");
     if (x.publisher) meta.append(el("span", "mk-pub", x.publisher));
@@ -15663,7 +15672,7 @@ magpie.plugin("library", (ctx) => {
     head.append(logo(x.icon, x.title || x.name), who);
     if (x.homepage) head.append(extLink(x.homepage, t("Homepage")));
     ed.append(head);
-    if (x.description) ed.append(descIn("mk-about", x));
+    if (x.description) ed.append(forAll(descIn("mk-about", x)));
     if (x.signIn) ed.append(el("p", "mk-hint", t("Each agent asks you to sign in, in the browser, the first time it uses it.")));
     if (x.name === "magpie-browser") {
       ed.append(el("p", "mk-hint", t("Pick the agents that may use your browser: they act in your tabs, signed in as you are.")));
@@ -15875,6 +15884,7 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     top.append(logo(x.icon, x.source), who);
     const d = descIn("mk-desc" + (x.description ? "" : " wait"), x, true);
+    forAll(who, d);
     const foot = el("div", "mk-foot");
     // magpie's own skill has no count until skills.sh lists it
     // a trending skill's recent count isn't all its installs: none is told
@@ -15938,6 +15948,7 @@ magpie.plugin("library", (ctx) => {
     const names = g.skills.map((x) => x.name).join(", ");
     const d = el("p", "mk-desc mk-names", names);
     d.title = names;
+    forAll(who, d);
     const foot = el("div", "mk-foot");
     const installs = installsOf(g);
     if (installs) {
@@ -15968,7 +15979,7 @@ magpie.plugin("library", (ctx) => {
     const r = { agents: chosenOf(all).map((a) => a.id), found: null, error: "", filter: "", pick: new Set(g.skills.filter((x) => !x.have).map((x) => "m:" + x.skillId)) };
     const ed = el("div", "editor lib-editor mk-sheet mk-reposheet");
     const head = el("div", "mk-sheethead");
-    const who = el("div", "mk-who");
+    const who = forAll(el("div", "mk-who"));
     who.append(el("div", "mk-name big", g.repo));
     const meta = el("div", "mk-meta");
     const installs = installsOf(g);
@@ -15976,7 +15987,7 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     head.append(logo(g.icon, g.repo), who, extLink("https://github.com/" + g.repo, "GitHub"));
     ed.append(head);
-    const box = el("div", "mk-repopicks");
+    const box = forAll(el("div", "mk-repopicks"));
     ed.append(box);
     const agentsBox = el("div");
     const drawAgents = () => agentsBox.replaceChildren(agentChips(installAgents(r), r.agents, sheetPick(agentsBox, "skills", (n) => { r.agents = n; drawAgents(); }), { names: true, all: true }));
@@ -16155,6 +16166,7 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     top.append(logo(x.icon, x.name), who);
     const d = descIn("mk-desc", x, true);
+    if (x !== market.pi.direct) forAll(who, d); // one asked for by its address may be the user's own
     const foot = el("div", "mk-foot");
     if (x.downloads) {
       const n = el("span", "mk-installs");
@@ -16220,6 +16232,7 @@ magpie.plugin("library", (ctx) => {
     who.append(meta);
     top.append(logo(x.icon, x.title || x.name), who);
     const d = descIn("mk-desc", x, true);
+    forAll(who, d);
     const foot = el("div", "mk-foot");
     if (x.repo) foot.append(extLink(x.repo, t("Source")));
     else if (x.homepage) foot.append(extLink(x.homepage, t("Website")));
@@ -16268,7 +16281,7 @@ magpie.plugin("library", (ctx) => {
     const s = { dir: "", agents: chosenOf(skillAgents()).map((a) => a.id) };
     const ed = el("div", "editor lib-editor mk-sheet");
     const head = el("div", "mk-sheethead");
-    const who = el("div", "mk-who");
+    const who = forAll(el("div", "mk-who"));
     who.append(el("div", "mk-name big", x.name));
     const meta = el("div", "mk-meta");
     meta.append(el("span", "mk-pub", x.source));
@@ -16278,7 +16291,7 @@ magpie.plugin("library", (ctx) => {
     head.append(logo(x.icon, x.source), who);
     if (!x.featured) head.append(extLink("https://skills.sh/" + x.source + "/" + x.skillId, "skills.sh"));
     ed.append(head);
-    const about = x.description ? descIn("mk-about", x) : el("p", "mk-about", "…");
+    const about = forAll(x.description ? descIn("mk-about", x) : el("p", "mk-about", "…"));
     ed.append(about);
     if (!x.description) api("library/market/about", { ids: [x.id] }).then((r) => { x.description = r[x.id] || ""; if (x.description) aboutIn(about, x.name, x.description); else about.textContent = t("No description."); }).catch(() => { about.textContent = ""; });
     const src = el("div", "mk-hint");
