@@ -92,7 +92,8 @@ for (const engine of engines) {
       assert.equal(await row("other@example.com").locator(".acc-line > .plan").textContent(), "Claude Pro", `${at}: a Pro account still says Pro`);
       const meters = me.locator(".aq .aq-w");
       assert.equal(await meters.count(), 3, `${at}: the 5-hour, weekly and Fable windows, as the tray draws them`);
-      const fable = await page.evaluate(() => t("7 days · Fable"));
+      // the length is said in the language, the model's name as it is (winWord)
+      const fable = await page.evaluate(() => t("7 days") + " · Fable");
       assert.equal(await meters.nth(2).locator(".aq-n").textContent(), fable, `${at}: the third is Fable's`);
       const m = await me.evaluate((r) => {
         const b = r.getBoundingClientRect();
