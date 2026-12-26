@@ -55,7 +55,7 @@ function server(lang, asked) {
 
 const L = {
   en: { installed: "Installed", signIn: "Sign in", cn: "Qoder CN", other: "Sign in to Qoder CN", signedIn: "Signed in", tip: /Qoder CN is a subscription of its own; Qoder \(international\) works without it/ },
-  zh: { installed: "已安装", signIn: "登录", cn: "Qoder 中国版 (qoder.cn)", other: "登录 Qoder 中国版 (qoder.cn)", signedIn: "已登录", tip: /Qoder 中国版 \(qoder\.cn\) 是独立订阅，Qoder 国际版 \(qoder\.com\) 无需它也能使用/ },
+  zh: { installed: "已安装", signIn: "登录", cn: "Qoder 中国版 (qoder.cn)", other: "登录 Qoder 中国版 (qoder.cn)", signedIn: "已登录", tip: /Qoder 中国版 \(qoder\.cn\) 是单独的订阅，使用 Qoder 国际版 \(qoder\.com\) 不需要它/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

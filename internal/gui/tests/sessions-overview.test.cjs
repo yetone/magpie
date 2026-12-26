@@ -232,7 +232,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       await t.test("top skills", async () => {
         const skills = page.locator("#sessSkills");
-        assert.equal(await skills.locator(".label").innerText(), lang === "en" ? "TOP SKILLS" : "常用 Skills".toUpperCase());
+        assert.equal(await skills.locator(".label").innerText(), lang === "en" ? "TOP SKILLS" : "常用技能");
         assert.equal(await skills.locator(".tz").innerText(), lang === "en" ? "30 calls · 12 skills" : "30 次调用 · 12 个技能");
         assert.equal(await skills.locator(".sess-skill").count(), 2);
         assert.equal(await skills.locator(".sess-skill .n").first().innerText(), "artifact-design");

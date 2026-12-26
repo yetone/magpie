@@ -57,7 +57,7 @@ const said = {
     removed: "notes removed",
   },
   zh: {
-    notes: ["将从 Claude Code, Codex 中移除，文件夹移到 magpie 的备份。", "Gemini CLI 中有另一个同名 Skill，那个保持不动。"],
+    notes: ["将从 Claude Code, Codex 中移除，文件夹移到 magpie 的备份。", "Gemini CLI 中有另一个同名技能，那个保持不动。"],
     dev: ["将从 Claude Code 中移除。它链接到的原文件夹保持不动。"],
     grilling: ["将从 Goose 中移除，文件夹移到 magpie 的备份。", `它在 ${HOME}/.agents/skills/grilling 中的条目也会移到备份，不会再有 Agent 从那里读取。`],
   },

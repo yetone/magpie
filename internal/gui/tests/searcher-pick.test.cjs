@@ -60,7 +60,7 @@ const helpWords = {
     left: "These providers can't be selected to search for other models with the current configuration: MiniMax, Kimi For Coding. Their models can still get search results through other available search providers or configured search APIs.",
   },
   zh: {
-    help: "当模型无法直接联网搜索时，由所选供应商代为搜索并返回结果。代搜可能消耗所用服务的额度或产生费用；magpie 自动选择的供应商失败时会尝试其他可用来源，在此手动选中的供应商失败时会按顺序换成你在它后面添加的供应商；若它完全搜不了（额度用完或被限流），再尝试其他可用来源，最后改用你配置的搜索 API。",
+    help: "模型不支持联网搜索时，由所选供应商代为搜索，可能消耗所用服务的额度或产生费用。自动选择的供应商失败时，尝试其他可用来源。手动选择的失败时，依次改用你在它后面添加的供应商；额度用完或被限流时，还会尝试其他可用来源，最后使用已配置的搜索 API。",
     relays: "以下中转服务需手动指定，不参与自动选择或自动回退：MyRelay。",
     left: "当前配置下，以下供应商不能用于代搜：MiniMax, Kimi For Coding。它们的模型仍可使用其他代搜供应商或已配置的搜索 API。",
   },

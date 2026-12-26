@@ -105,7 +105,7 @@ const L = {
   },
   zh: {
     speed: "速度", gatewayFloor: "≥500 token/秒", floor: "≥98 token/秒", desktop: "≥125 token/秒", codexFloor: "≥25 token/秒", timed: "75 token/秒", codex: "150 token/秒",
-    floorTip: "下限：从发出请求的那一行到最后一行，26 秒 输出 2,558 个 token。会话文件没有首字时间，等首字的时间也算在里面",
+    floorTip: "实际速度不低于此值：按会话文件中从发出请求到最后一行计算，26 秒 输出 2,558 个 token。文件中没有首字时间，因此计入了等待首字的时间",
     noFirst: "会话文件没有首字时间，算不出速度", notStreamed: "非流式：没有首字时间，算不出速度",
   },
 };

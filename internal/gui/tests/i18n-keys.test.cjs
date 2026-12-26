@@ -42,6 +42,17 @@ test("a routing group has one name in Chinese", () => {
   assert.deepEqual(other, []);
 });
 
+test("a skill has one name in Chinese", () => {
+  // 技能 in most texts, Skill in some fifty; the file, the folders and the
+  // command keep their names
+  const other = [];
+  for (const { file, dict } of strings().files)
+    for (const lang of ["zh", "zh-TW"])
+      for (const says of Object.values(dict[lang]))
+        if (/(?<![\w./{-])skills?(?![\w./}:-])/i.test(says)) other.push(`${file} ${lang}: ${says}`);
+  assert.deepEqual(other, []);
+});
+
 test("a line about a routing begins with its name", () => {
   // "Least used first: {who} goes first." was told by another name than the
   // one picked in Routing, in zh, zh-TW, ja and de (#11426)

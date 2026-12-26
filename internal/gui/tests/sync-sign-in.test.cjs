@@ -59,8 +59,8 @@ const imported = { Added: 3, Replaced: 0, Profiles: 0, Agents: 0, NeedKey: ["Acm
 // time stays on the computer it came from; the sync names it here.
 const stayWords = {
   en: "MiniMax Code, Qoder: signed in on another computer and not synced",
-  zh: "MiniMax Code, Qoder：在另一台电脑上登录，不会同步过来",
-  "zh-TW": "MiniMax Code, Qoder：在另一台電腦上登入，不會同步過來",
+  zh: "MiniMax Code, Qoder 已在另一台电脑上登录，同一时间只能在一台电脑上使用，因此不会同步",
+  "zh-TW": "MiniMax Code, Qoder 已在另一台電腦上登入，同一時間只能在一台電腦上使用，因此不會同步",
   ja: "MiniMax Code, Qoder：別のコンピューターでサインインしていて、同期されません。",
   de: "MiniMax Code, Qoder: auf einem anderen Computer angemeldet und nicht synchronisiert",
 };

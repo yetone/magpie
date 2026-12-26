@@ -49,8 +49,8 @@ function serve(lang, calls) {
 
 const words = {
   en: { nav: "Sessions", button: "Move to magpie…", move: "Move", said: "an old chat can't be moved: Codex keeps its history by byte and has no record of it in its database to move it by. It stays on zai, unchanged, and Codex lists it when it uses zai again. To clear it from here, delete it: it goes to magpie's trash and can be restored." },
-  zh: { nav: "会话", button: "迁移到 magpie…", move: "迁移", said: "「an old chat」无法迁移：Codex 按字节位置保存它的历史，而它的数据库里没有这个会话的记录可供迁移。它保持在 zai 上，不做任何改动；Codex 再次使用 zai 时会列出它。如果想把它从这里清掉，可以删除它：它会进入 magpie 的回收站，可以恢复。" },
-  "zh-TW": { nav: "會話", button: "遷移到 magpie…", move: "遷移", said: "「an old chat」無法遷移：Codex 按位元組位置保存它的歷史，而它的資料庫裡沒有這個會話的紀錄可供遷移。它保持在 zai 上，不做任何改動；Codex 再次使用 zai 時會列出它。如果想把它從這裡清掉，可以刪除它：它會進入 magpie 的回收站，可以恢復。" },
+  zh: { nav: "会话", button: "迁移到 magpie…", move: "迁移", said: "「an old chat」无法迁移：Codex 的数据库中没有此会话的记录。它仍保留在 zai 上，未做改动；Codex 再次使用 zai 时会显示它。如不再需要，可以删除，会移到回收站，可恢复。" },
+  "zh-TW": { nav: "會話", button: "遷移到 magpie…", move: "遷移", said: "「an old chat」無法遷移：Codex 的資料庫中沒有此會話的記錄。它仍保留在 zai 上，未做改動；Codex 再次使用 zai 時會顯示它。如不再需要，可以刪除，會移到回收站，可恢復。" },
   ja: { nav: "セッション", button: "magpie に移行…", move: "移行", said: "「an old chat」は移動できません：Codex はこの履歴をバイト位置で保持しており、データベースに移動の手がかりとなる記録がありません。zai のまま変更されず、Codex が再び zai を使うと一覧に表示されます。ここから消すには削除してください。magpie のゴミ箱に移され、復元できます。" },
   de: { nav: "Sitzungen", button: "Zu magpie umziehen…", move: "Umziehen", said: "„an old chat“ kann nicht verschoben werden: Codex speichert den Verlauf nach Byte-Position und hat in seiner Datenbank keinen Eintrag, über den er sich verschieben ließe. Die Sitzung bleibt unverändert bei zai, und Codex listet sie wieder, sobald es zai verwendet. Um sie hier zu entfernen, löschen Sie sie: Sie kommt in den Papierkorb von magpie und lässt sich wiederherstellen." },
 };

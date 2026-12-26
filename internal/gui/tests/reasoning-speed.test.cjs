@@ -94,7 +94,7 @@ function serve(lang) {
 const L = {
   "zh-TW": { s: (n) => `${n} token/秒`, whole: (n) => `算上等首字的時間 ${n} token/秒`, speed: "速度", note: /首個正文後/, rule: /推理和工具呼叫/ },
   en: { s: (n) => `${n} tok/s`, whole: (n) => `${n} tok/s counting the wait for the first token`, speed: "Speed", note: /200 answer tokens in 1\.5 s after the first text, the 2,000 reasoning tokens before it left out/, rule: /[Rr]easoning and tool calls/ },
-  zh: { s: (n) => `${n} token/秒`, whole: (n) => `算上等首字的时间 ${n} token/秒`, speed: "速度", note: /首个正文后 1\.5 秒 输出 200 个正文 token，之前的 2,000 个推理 token 不计/, rule: /推理和工具调用/ },
+  zh: { s: (n) => `${n} token/秒`, whole: (n) => `算上等首字的时间 ${n} token/秒`, speed: "速度", note: /首个正文后 1\.5 秒 输出 200 个正文 token，不计之前的 2,000 个推理 token/, rule: /推理和工具调用/ },
   ja: { s: (n) => `${n} トークン/秒`, whole: (n) => `最初のトークンを待つ時間を含めると ${n} トークン/秒`, speed: "速度", note: /回答 200 トークン（その前の推論 2,000 トークンは含めず）/, rule: /推論とツール呼び出し/ },
   de: { s: (n) => `${n} Token/s`, whole: (n) => `${n} Token/s mit der Wartezeit auf das erste Token`, speed: "Tempo", note: /200 Antwort-Token in .* nach dem ersten Text, ohne die 2\.000 Reasoning-Token davor/, rule: /Reasoning und Tool-Aufrufe/ },
 };

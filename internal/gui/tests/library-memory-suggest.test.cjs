@@ -85,7 +85,7 @@ function server(lang, state, lib, sent) {
 const view = "#view-library";
 const words = {
   en: { learned: "Learned in", everywhere: "Use everywhere", skill: "Make a skill", searched: /Searched 7 times/, later: "Not now" },
-  zh: { learned: "在 magpie, site 中学到", everywhere: "在所有项目中使用", skill: "做成 Skill", searched: /被搜索 7 次/, later: "暂不" },
+  zh: { learned: "在 magpie, site 中学到", everywhere: "在所有项目中使用", skill: "做成技能", searched: /被搜索 7 次/, later: "暂不" },
   "zh-TW": { learned: "magpie, site", everywhere: null, skill: null, searched: /7/, later: "暫不" },
   ja: { learned: "magpie, site", everywhere: null, skill: null, searched: /7/, later: "後で" },
   de: { learned: "magpie, site", everywhere: null, skill: null, searched: /7/, later: null },
