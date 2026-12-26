@@ -2,6 +2,7 @@ package davsync
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,7 +71,13 @@ func TestSyncSkillsBySourceAndLeftOut(t *testing.T) {
 	// A: pdf from the repository, and a skill of its own too big to go
 	a.use(t)
 	withGit(a)
-	if _, err := library.InstallSkills(addr, []string{"skills/pdf"}, []string{"claude"}); err != nil {
+	// big.txt is past what the safety check reads, a warning: it is held
+	// until it was shown, and then asked for
+	var unseen *library.UnseenError
+	if _, err := library.InstallSkills(addr, []string{"skills/pdf"}, []string{"claude"}); !errors.As(err, &unseen) {
+		t.Fatalf("pdf with a file too big to check: %v, want it held", err)
+	}
+	if _, err := library.InstallSkillsSeen(ctx, addr, []string{"skills/pdf"}, "", []string{"claude"}, unseen.Seen()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := library.CreateSkill("mine", "my own", []string{"claude"}); err != nil {
