@@ -96,7 +96,17 @@ static void behind(void *p, double *out) {
 	out[16] = NSMaxY(f) - NSMaxY(in);
 }
 
-static int windows(void) { return (int)NSApp.windows.count; }
+static const char *windows(void) {
+	NSMutableArray *all = [NSMutableArray array];
+	for (NSWindow *w in NSApp.windows) {
+		// macOS puts windows of its own in a program that is typed in
+		// (TextInputUI's TUINSWindow), a moment after its field has the keys
+		const char *from = class_getImageName(w.class);
+		if (from && !strncmp(from, "/System/", 8) && strcmp(from, class_getImageName(NSWindow.class))) continue;
+		[all addObject:[NSString stringWithFormat:@"%@ %.0fx%.0f", NSStringFromClass(w.class), w.frame.size.width, w.frame.size.height]];
+	}
+	return [all componentsJoinedByString:@", "].UTF8String;
+}
 
 static BOOL moreContrast;
 static BOOL increaseContrast(id self, SEL _cmd) { return moreContrast; }
@@ -209,9 +219,9 @@ func Behind(w unsafe.Pointer) Ground {
 		Spread: [4]float64{float64(out[13]), float64(out[14]), float64(out[15]), float64(out[16])}}
 }
 
-// Windows is how many windows the app has, shown or not. Call it on the main
-// thread.
-func Windows() int { return int(C.windows()) }
+// Windows names the windows the app has made, shown or not, "" for none. Call
+// it on the main thread.
+func Windows() string { return C.GoString(C.windows()) }
 
 // BeginSheet shows a sheet height points tall on w. Call it on the main
 // thread, and EndSheet once done.
