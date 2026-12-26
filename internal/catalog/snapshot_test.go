@@ -252,7 +252,8 @@ func TestAnswerIsOneCatalogs(t *testing.T) {
 
 // The loaded catalog, its tables and what was indexed of it are let go
 // together once idle: nothing but the one pointer holds any of them. Tables
-// kept beside it were left out of what goes (inputs, wholes and dates).
+// kept beside it were left out of what goes (inputs, wholes and dates, then maps of
+// their own).
 func TestIdleCatalogIsLetGoWhole(t *testing.T) {
 	useCatalogs(t, claudeAPI10_27, claudeLabs10_27)
 	for _, ask := range lookups() {
@@ -266,6 +267,11 @@ func TestIdleCatalogIsLetGoWhole(t *testing.T) {
 			for i := range v.NumField() {
 				watch(name+"."+v.Type().Field(i).Name, v.Field(i))
 			}
+		case reflect.Pointer:
+			if strings.HasSuffix(name, ".t") && !v.IsNil() {
+				held[name] = weak.Make((*byte)(v.UnsafePointer()))
+				watch(name, v.Elem())
+			}
 		case reflect.Map:
 			if !v.IsNil() {
 				held[name] = weak.Make((*byte)(v.UnsafePointer()))
@@ -278,7 +284,7 @@ func TestIdleCatalogIsLetGoWhole(t *testing.T) {
 	}
 	watch("catalog", reflect.ValueOf(loadedSnap.Load()).Elem())
 	held["catalog"] = weak.Make((*byte)(unsafe.Pointer(loadedSnap.Load())))
-	for _, name := range []string{"catalog", "catalog.mdev", "catalog.inputs", "catalog.wholes", "catalog.dates", "catalog.media.prices", "catalog.priceIndexes.by", "catalog.pricedMemo.by", "catalog.kept.by", "catalog.levelIndexes.by", "catalog.made.out", "catalog.releases.on", "catalog.unprefixedIndexes.by"} {
+	for _, name := range []string{"catalog", "catalog.mdev", "catalog.at", "catalog.facts", "catalog.t.strs", "catalog.wholes", "catalog.media.prices", "catalog.priceIndexes.by", "catalog.pricedMemo.by", "catalog.kept.by", "catalog.levelIndexes.by", "catalog.made.out", "catalog.releases.on", "catalog.unprefixedIndexes.by"} {
 		if p, ok := held[name]; !ok || p.Value() == nil {
 			t.Fatalf("%s wasn't made: nothing was tried", name)
 		}

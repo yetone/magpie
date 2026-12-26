@@ -106,7 +106,7 @@ func (c *loadedCatalog) labKinEfforts() {
 	// most loads have a lab model or two to look for, of a family each
 	want := map[string]bool{}
 	for b, x := range c.labs {
-		if len(c.efforts[b]) == 0 && c.thinks[b] && x.Family != "" {
+		if c.factsOf(b).efforts == 0 && c.is(b, factThinks) && x.Family != "" {
 			want[x.Family] = true
 		}
 	}
@@ -114,19 +114,19 @@ func (c *loadedCatalog) labKinEfforts() {
 		return
 	}
 	for _, p := range c.mdev {
-		for id, x := range p.Models {
+		for id, x := range p.Models.all() {
 			if want[x.Family] {
 				byFamily[x.Family] = append(byFamily[x.Family], kin{bareID(id), x.ReleaseDate})
 			}
 		}
 	}
 	for b, x := range c.labs {
-		if len(c.efforts[b]) > 0 || !c.thinks[b] || x.Family == "" {
+		if c.factsOf(b).efforts != 0 || !c.is(b, factThinks) || x.Family == "" {
 			continue
 		}
 		var best kin
 		for _, k := range byFamily[x.Family] {
-			if len(c.efforts[k.id]) == 0 || !c.thinks[k.id] || x.ReleaseDate != "" && k.date > x.ReleaseDate {
+			if c.factsOf(k.id).efforts == 0 || !c.is(k.id, factThinks) || x.ReleaseDate != "" && k.date > x.ReleaseDate {
 				continue
 			}
 			if best.id == "" || k.date > best.date || k.date == best.date && k.id > best.id {
@@ -134,7 +134,7 @@ func (c *loadedCatalog) labKinEfforts() {
 			}
 		}
 		if best.id != "" {
-			c.efforts[b] = slices.Clone(c.efforts[best.id])
+			c.facts[c.at[b]].efforts = c.factsOf(best.id).efforts
 		}
 	}
 }
@@ -161,7 +161,7 @@ func Describe(id, name string) Model {
 	thinks, _ := lookup(c, id, c.thinks)
 	m.Reasoning = thinks || len(m.Efforts) > 0
 	m.Images, _ = lookup(c, id, c.images)
-	if x, ok := lookup(c, id, c.labs); ok {
+	if x, ok := lookup(c, id, inMap(c.labs)); ok {
 		m.ImageInput = imageInput(x.Modalities.Input)
 		m.Released, m.Temperature = x.ReleaseDate, x.Temperature
 		m.InputModalities, m.OutputModalities = Kinds(x.Modalities.Input), Kinds(x.Modalities.Output)

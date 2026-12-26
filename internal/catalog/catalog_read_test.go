@@ -64,6 +64,28 @@ func (s *scraps) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// plainProvider is a provider with its models as models.dev writes them.
+type plainProvider struct {
+	mdProvider
+	Models map[string]mdModel
+}
+
+// plain is v with each provider's models as the map they are written as:
+// two sets of the same models needn't have their rows' numbers alike.
+func plain(v any) any {
+	all, ok := v.(map[string]mdProvider)
+	if !ok || all == nil {
+		return v
+	}
+	out := make(map[string]plainProvider, len(all))
+	for id, p := range all {
+		q := plainProvider{p, p.Models.asMap()}
+		q.mdProvider.Models = nil
+		out[id] = q
+	}
+	return out
+}
+
 // asJSON holds what read makes of b, whole and in scraps through a buffer
 // of a few bytes, to encoding/json's: the same, or left to it.
 func asJSON[T any](t *testing.T, b []byte, read func(*catalogReader, io.Reader) (T, error)) (sure bool) {
@@ -72,7 +94,7 @@ func asJSON[T any](t *testing.T, b []byte, read func(*catalogReader, io.Reader) 
 	d := newCatalogReader(newShared())
 	d.buf = make([]byte, 8)
 	scrapped, err2 := read(d, &scraps{b: b, n: 7})
-	if (err == nil) != (err2 == nil) || !reflect.DeepEqual(got, scrapped) {
+	if (err == nil) != (err2 == nil) || !reflect.DeepEqual(plain(got), plain(scrapped)) {
 		t.Fatalf("read in scraps it is another catalog (%v, %v):\n%s", err, err2, b)
 	}
 	if err != nil {
@@ -82,8 +104,8 @@ func asJSON[T any](t *testing.T, b []byte, read func(*catalogReader, io.Reader) 
 	if err := json.Unmarshal(b, &want); err != nil {
 		t.Fatalf("read a catalog encoding/json says is none (%v):\n%s", err, b)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("read\n%+v\nwant encoding/json's\n%+v\nof %s", got, want, b)
+	if !reflect.DeepEqual(plain(got), plain(want)) {
+		t.Fatalf("read\n%+v\nwant encoding/json's\n%+v\nof %s", plain(got), plain(want), b)
 	}
 	return true
 }
@@ -172,9 +194,12 @@ func TestCatalogLeftToJSONIsRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			whole := wholeRead.Load()
 			writeCatalog(t, body)
-			all := load().mdev
-			if got := all["p"].Models["m"].Name; got != "M" {
+			c := load()
+			if got := c.mdev["p"].Models.one("m").Name; got != "M" {
 				t.Errorf("name = %q, want M", got)
+			}
+			if c.mdev["p"].Models.t != c.t {
+				t.Error("its models are over tables of their own, not the catalog's")
 			}
 			if wholeRead.Load() == whole {
 				t.Error("it was read a piece at a time: nothing here is left to encoding/json")
@@ -213,7 +238,7 @@ func TestCatalogLoadAllocatesLittle(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	n := 0
 	for _, p := range all {
-		n += len(p.Models)
+		n += p.Models.len()
 	}
 	if n < 5000 {
 		t.Fatalf("%d models loaded", n)
@@ -235,13 +260,13 @@ func TestSharedPriceKeepsClaudesApart(t *testing.T) {
 	writeCatalog(t, `{"p":{"models":{"claude-x":{`+cost+`},"other":{`+cost+`},"another":{`+cost+`}}}}`)
 	all := load().mdev
 	m := all["p"].Models
-	if got := m["claude-x"].Cost.CacheWrite1h; got != 6 {
+	if got := m.one("claude-x").Cost.CacheWrite1h; got != 6 {
 		t.Errorf("claude-x's 1-hour cache write is %v, want 6", got)
 	}
-	if got := m["other"].Cost.CacheWrite1h; got != 0 {
+	if got := m.one("other").Cost.CacheWrite1h; got != 0 {
 		t.Errorf("other's 1-hour cache write is %v, want none", got)
 	}
-	if m["other"].Cost != m["another"].Cost {
+	if m.one("other").Cost != m.one("another").Cost {
 		t.Error("two models priced alike each have their own price")
 	}
 }

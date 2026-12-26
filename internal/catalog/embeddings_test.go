@@ -181,9 +181,10 @@ func TestEmbeddingModelsKeptWhenV2Fails(t *testing.T) {
 // embedding model both price is priced the same.)
 func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 	in := func(p float64) *float64 { return &p }
-	all := map[string]mdProvider{"x": {ID: "x", Models: map[string]mdModel{
+	held := newShared()
+	all := map[string]mdProvider{"x": {ID: "x", Models: held.models.setOfMap(map[string]mdModel{
 		"e1": {ID: "e1", Cost: &Price{Input: 0.5}},
-	}}}
+	})}}
 	v2 := map[string]v2Provider{
 		"x": {Models: map[string]v2Model{
 			"e1":    {ID: "e1", Type: "embedding"},
@@ -198,17 +199,17 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 		m.Cost = &v2Cost{Text: &v2IO{Input: &v2Part{Price: in(0.1)}}}
 		v2["x"].Models[id] = m
 	}
-	addV2(all, v2, newShared())
-	if got := all["x"].Models["e1"].Cost.Input; got != 0.5 {
+	addV2(all, v2, held)
+	if got := all["x"].Models.one("e1").Cost.Input; got != 0.5 {
 		t.Errorf("v1's price %v changed to v2's", got)
 	}
-	if got := all["x"].Models["e2"]; got.Cost == nil || got.Cost.Input != 0.1 || !slices.Equal(got.Modalities.Output, []string{"embedding"}) {
+	if got := all["x"].Models.one("e2"); got.Cost == nil || got.Cost.Input != 0.1 || !slices.Equal(got.Modalities.Output, []string{"embedding"}) {
 		t.Errorf("e2 = %+v", got)
 	}
-	if _, ok := all["x"].Models["tts-1"]; ok {
+	if _, ok := all["x"].Models.get("tts-1"); ok {
 		t.Error("a speech model was added")
 	}
-	if y, ok := all["y"]; !ok || y.Name != "Y" || len(y.Models) != 1 || y.Models["e3"].ID != "e3" {
+	if y, ok := all["y"]; !ok || y.Name != "Y" || y.Models.len() != 1 || y.Models.one("e3").ID != "e3" {
 		t.Errorf("a provider v1 doesn't list, with an embedding model: %+v", y)
 	}
 	if _, ok := all["z"]; ok {

@@ -18,10 +18,12 @@ type shared struct {
 	known map[*string]bool
 	sdks  map[string]*mdSDK
 	key   []byte
+	// models are the tables the models' sets are made over (modelSet)
+	models *tableIndex
 }
 
 func newShared() *shared {
-	return &shared{strs: map[string]string{}, lists: map[string][]string{}, known: map[*string]bool{}, sdks: map[string]*mdSDK{}}
+	return &shared{strs: map[string]string{}, lists: map[string][]string{}, known: map[*string]bool{}, sdks: map[string]*mdSDK{}, models: newTableIndex()}
 }
 
 func (h *shared) string(s string) string {
@@ -99,7 +101,8 @@ func (h *shared) sdk(s *mdSDK) *mdSDK {
 func (h *shared) catalog(m map[string]mdProvider) {
 	for pid, p := range m {
 		p.Env = h.list(p.Env)
-		for id, x := range p.Models {
+		ms := make([]readModel, 0, p.Models.len())
+		for id, x := range p.Models.all() {
 			if x.ID == id {
 				x.ID = id // the map's key already holds it
 			}
@@ -107,7 +110,10 @@ func (h *shared) catalog(m map[string]mdProvider) {
 			h.modalities(&x.Modalities)
 			h.reasoning(&x.Reasoning)
 			x.Provider = h.sdk(x.Provider)
-			p.Models[id] = x
+			ms = append(ms, readModel{id, x})
+		}
+		if p.Models != nil {
+			p.Models = h.models.setOf(ms)
 		}
 		m[pid] = p
 	}

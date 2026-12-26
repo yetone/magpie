@@ -183,7 +183,7 @@ func (c *loadedCatalog) keptPriced(prefer []string, b string) (pr Price, now, ok
 		b = r
 	}
 	for _, want := range []string{given, b, cutAt(b, '('), cutAt(b, ':')} {
-		if want != given && want != b && c.listed[b] {
+		if want != given && want != b && c.isListed(b) {
 			continue // a model of its own, as OpenRouter's …:free
 		}
 		id, by := c.keptOf(want)
@@ -232,7 +232,7 @@ func (c *loadedCatalog) sells(pid, id string) (Price, bool) {
 		key, ok = x.dashed[dashed(id)]
 	}
 	if ok {
-		return *c.mdev[pid].Models[key].Cost, true
+		return *c.mdev[pid].Models.one(key).Cost, true
 	}
 	return c.canonicallyPriced([]string{pid}, id)
 }
@@ -273,8 +273,8 @@ func ownPrices(all map[string]mdProvider, known keptModels) keptModels {
 			}
 			by[id] = pr
 		}
-		for _, key := range slices.Sorted(maps.Keys(p.Models)) {
-			m, b := p.Models[key], bareID(key)
+		for key, m := range p.Models.all() {
+			b := bareID(key)
 			if m.Cost == nil || m.Cost.Same(Price{}) {
 				continue
 			}
@@ -308,7 +308,7 @@ func ownPrices(all map[string]mdProvider, known keptModels) keptModels {
 // lab's model, by those of its entries that say whose they are.
 func onlyOwn(pid string, p mdProvider) bool {
 	own := false
-	for _, m := range p.Models {
+	for _, m := range p.Models.all() {
 		if maker, _, ok := strings.Cut(m.Canonical, "/"); ok {
 			if !ownAPI(pid, maker) {
 				return false

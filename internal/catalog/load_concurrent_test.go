@@ -31,7 +31,7 @@ func TestLoadFastPathDoesNotContendOnLoadMu(t *testing.T) {
 	go func() {
 		defer close(done)
 		got = load()
-		gotModels = len(got.mdev["openai"].Models) + len(ProviderShared("openai"))
+		gotModels = got.mdev["openai"].Models.len() + len(ProviderShared("openai"))
 	}()
 	select {
 	case <-done:

@@ -56,7 +56,7 @@ func (c *loadedCatalog) unprefixedOf(pid string) map[string]string {
 		return x
 	}
 	x := map[string]string{}
-	for key, m := range c.mdev[pid].Models {
+	for key, m := range c.mdev[pid].Models.all() {
 		if _, _, ok := strings.Cut(m.Canonical, "/"); !ok {
 			continue
 		}

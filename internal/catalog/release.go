@@ -75,7 +75,7 @@ func (c *loadedCatalog) releasedOn() map[string]map[string]bool {
 	c.releases.once.Do(func() {
 		on := map[string]map[string]bool{}
 		for _, p := range c.mdev {
-			for _, m := range p.Models {
+			for _, m := range p.Models.all() {
 				if _, _, ok := strings.Cut(m.Canonical, "/"); !ok || m.ReleaseDate == "" {
 					continue
 				}
@@ -104,7 +104,7 @@ func (c *loadedCatalog) releasesOf(pid string) map[string]string {
 		return v
 	}
 	v, torn := map[string]string{}, map[string]bool{}
-	for key, m := range c.mdev[pid].Models {
+	for key, m := range c.mdev[pid].Models.all() {
 		if _, _, ok := strings.Cut(m.Canonical, "/"); !ok {
 			continue
 		}

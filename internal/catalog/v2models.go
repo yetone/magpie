@@ -317,18 +317,19 @@ func addV2(all map[string]mdProvider, v2 map[string]v2Provider, held *shared) {
 			have = mdProvider{ID: pid, Name: p.Name}
 		}
 		if have.Models == nil {
-			have.Models = map[string]mdModel{}
+			have.Models = held.models.setOf(nil)
 			all[pid] = have
 		}
+		var ms []readModel
 		for id, x := range p.Models {
 			if !slices.Contains(v2Kinds, x.Type) {
 				continue
 			}
 			pr, priced := x.price()
-			if was, ok := have.Models[id]; ok {
+			if was, ok := have.Models.get(id); ok {
 				if was.Cost == nil && priced {
 					was.Cost = pr
-					have.Models[id] = was
+					ms = append(ms, readModel{id, was})
 				}
 				continue
 			}
@@ -341,8 +342,18 @@ func addV2(all map[string]mdProvider, v2 map[string]v2Provider, held *shared) {
 			if priced {
 				m.Cost = pr
 			}
-			have.Models[id] = m
+			ms = append(ms, readModel{id, m})
 		}
+		if len(ms) == 0 {
+			continue
+		}
+		// of two rows of one id, the set keeps the later
+		were := make([]readModel, 0, have.Models.len()+len(ms))
+		for id, m := range have.Models.all() {
+			were = append(were, readModel{id, m})
+		}
+		have.Models = held.models.setOf(append(were, ms...))
+		all[pid] = have
 	}
 }
 

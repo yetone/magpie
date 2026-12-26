@@ -102,6 +102,8 @@ type votes struct {
 
 type modelCounts struct {
 	spelt, thinks, images, talks int
+	// is has whether the model is listed, and named as an entry's model
+	is factBits
 }
 
 func newVotes() *votes {
@@ -242,16 +244,15 @@ func (v *votes) wholesOf(who int32) map[int]int {
 func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 	m := c.mdev
 	v := newVotes()
-	c.listed = map[string]bool{}
-	c.canonical = map[string]bool{}
 	by := int32(0)
 	for _, p := range m {
 		by++
-		for id, x := range p.Models {
+		for id, x := range p.Models.all() {
 			who := v.entry(id)
-			c.listed[v.ids[who]] = true
+			v.counts[who].is |= factListed
 			if strings.Contains(x.Canonical, "/") {
-				c.canonical[v.ids[v.entry(x.Canonical)]] = true
+				is := v.entry(x.Canonical)
+				v.counts[is].is |= factCanonical
 			}
 			OneHourFor(id, x.Cost)
 			v.vote(who, id, by, &x)
@@ -264,11 +265,11 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 	// changes.
 	for _, p := range m {
 		by++
-		for id, x := range p.Models {
+		for id, x := range p.Models.all() {
 			if !strings.Contains(x.Canonical, "/") {
 				continue
 			}
-			if who := v.entry(x.Canonical); !c.listed[v.ids[who]] {
+			if who := v.entry(x.Canonical); v.counts[who].is&factListed == 0 {
 				v.vote(who, id, by, &x)
 			}
 		}
@@ -283,7 +284,7 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 	for id, x := range labFile {
 		who := v.entry(id)
 		b := v.ids[who]
-		if c.listed[b] || c.canonical[b] {
+		if v.counts[who].is&(factListed|factCanonical) != 0 {
 			continue
 		}
 		if x.ID == "" {
@@ -296,58 +297,52 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 		v.vote(who, b, by, &x)
 	}
 	for b := range c.labs {
-		c.listed[b] = true
+		v.counts[v.at[b]].is |= factListed
 	}
 
-	c.windows, c.wholes, c.outputs = map[string]int{}, map[string]map[int]int{}, map[string]int{}
-	c.inputs, c.efforts = map[string][]string{}, map[string][]string{}
-	c.names, c.dates = map[string]string{}, map[string]string{}
-	c.thinks, c.images, c.mute = map[string]bool{}, map[string]bool{}, map[string]bool{}
-	lists := map[string][]string{}
-	split := func(l string) []string {
+	c.at, c.facts, c.wholes = v.at, make([]modelFacts, len(v.ids)), map[string]map[int]int{}
+	t := held.models
+	lists := map[string]uint32{}
+	split := func(l string) uint32 {
 		out, ok := lists[l]
 		if !ok {
-			out = held.list(strings.Split(l, ","))
+			out = t.list(held.list(strings.Split(l, ",")))
 			lists[l] = out
 		}
 		return out
 	}
 	for i, id := range v.ids {
-		who := int32(i)
-		if w, ok := v.sizes.most(who, smaller); ok {
-			c.windows[id] = w
-		}
+		who, n, f := int32(i), &v.counts[i], &c.facts[i]
+		f.window, _ = v.sizes.most(who, smaller)
 		if in := v.wholesOf(who); in != nil {
 			c.wholes[id] = in
 		}
-		if o, ok := v.outs.most(who, smaller); ok {
-			c.outputs[id] = o
-		}
+		f.output, _ = v.outs.most(who, smaller)
 		if l, _ := v.kinds.most(who, listedBefore); l != "" {
-			c.inputs[id] = split(l)
+			f.inputs = split(l)
 		}
 		if l, ok := v.levels.most(who, listedBefore); ok {
-			c.efforts[id] = split(l)
+			f.efforts = split(l)
 		}
-		if n, ok := v.named.most(who, namedBefore); ok {
-			c.names[id] = n
-		} else if n, ok := v.stale.most(who, namedBefore); ok {
-			c.names[id] = n
+		name, ok := v.named.most(who, namedBefore)
+		if !ok {
+			name, _ = v.stale.most(who, namedBefore)
 		}
-		if d, ok := v.dated.most(who, earlier); ok {
-			c.dates[id] = d
+		f.name = t.str(name)
+		d, _ := v.dated.most(who, earlier)
+		f.date = t.str(d)
+		f.is = n.is
+		if n.thinks > 0 {
+			f.is |= factThinks
 		}
-		if v.counts[i].thinks > 0 {
-			c.thinks[id] = true
+		if n.images > 0 {
+			f.is |= factImages
 		}
-		if v.counts[i].images > 0 {
-			c.images[id] = true
-		}
-		if v.counts[i].talks < 0 {
-			c.mute[id] = true
+		if n.talks < 0 {
+			f.is |= factMute
 		}
 	}
-	labMedia(c.inputs, labFile)
+	c.labMedia(labFile, held)
 
 	// the lab's name is its maker's, over what the providers serving the
 	// model call it: OpenAI's "o3", not a host's "OpenAI o3"; Mistral's
@@ -375,9 +370,9 @@ func (c *loadedCatalog) count(labFile map[string]mdModel, held *shared) {
 			if cut, ok := overdated(id, n); ok {
 				n = cut
 			}
-			c.names[id] = n
+			c.facts[i].name = t.str(n)
 		} else if ok {
-			delete(c.names, id)
+			c.facts[i].name = 0
 		}
 	}
 	c.labKinEfforts()

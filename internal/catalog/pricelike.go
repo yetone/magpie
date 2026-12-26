@@ -42,15 +42,14 @@ func MadeModels(prefer []string) []Model {
 		out = append(out, Model{ID: b, Name: m.Name, Provider: pid, Released: m.ReleaseDate, Price: &pr})
 	}
 	for _, pid := range prefer {
-		for _, id := range slices.Sorted(mapKeys(all[pid].Models)) {
-			if m := all[pid].Models[id]; m.Cost != nil && !m.Cost.Same(Price{}) {
+		for id, m := range all[pid].Models.all() {
+			if m.Cost != nil && !m.Cost.Same(Price{}) {
 				add(pid, id, m)
 			}
 		}
 	}
 	for _, pid := range slices.Sorted(mapKeys(all)) {
-		for _, id := range slices.Sorted(mapKeys(all[pid].Models)) {
-			m := all[pid].Models[id]
+		for id, m := range all[pid].Models.all() {
 			maker, _, ok := strings.Cut(m.Canonical, "/")
 			if !ok || !ownAPI(pid, maker) || m.Cost == nil || m.Cost.Same(Price{}) {
 				continue

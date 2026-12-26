@@ -50,3 +50,14 @@ func TestChats(t *testing.T) {
 		}
 	}
 }
+
+// A model as many providers list as one to talk with as not is one: a voice
+// model's row among two is as likely to be the wrong one.
+func TestChatsWhenProvidersAreEvenlySplit(t *testing.T) {
+	writeCatalog(t, `{
+	 "a":{"id":"a","models":{"wizard-9":{"id":"wizard-9","modalities":{"input":["text"],"output":["audio"]}}}},
+	 "b":{"id":"b","models":{"wizard-9":{"id":"wizard-9","modalities":{"input":["text"],"output":["text"]}}}}}`)
+	if !Chats("wizard-9") {
+		t.Error("a model one of two providers gives as a voice is no model to talk with")
+	}
+}

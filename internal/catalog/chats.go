@@ -28,10 +28,10 @@ func chatsByName(b string) bool {
 // chats is Chats for a bare id as models.dev writes it, and whether it
 // lists the model at all.
 func (c *loadedCatalog) chats(b string) (chats, listed bool) {
-	if !c.listed[b] && !c.canonical[b] {
+	if !c.isListed(b) && !c.canonical(b) {
 		return false, false
 	}
-	return !c.mute[b] && chatsByName(b), true
+	return !c.mute(b) && chatsByName(b), true
 }
 
 // talks is whether a models.dev row says the model takes text and gives

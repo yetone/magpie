@@ -566,7 +566,7 @@ type catalogReader struct {
 	// 1-hour cache write in place (OneHourFor), the same for the same price
 	prices  [2]map[string]*Price
 	yes, no *bool
-	// models is one provider's, before its map is made to their number
+	// models are one provider's, before their set is made to their number
 	models []readModel
 }
 
@@ -638,7 +638,7 @@ func (d *catalogReader) providers(src io.Reader) (map[string]mdProvider, error) 
 				d.string(&p.API)
 			case "models":
 				d.once(&seen, 1<<4)
-				p.Models = d.modelMap()
+				p.Models = d.modelSet()
 			default:
 				d.passed(key)
 			}
@@ -658,19 +658,31 @@ func (d *catalogReader) labs(src io.Reader) (map[string]mdModel, error) {
 	if d.peek() != '{' {
 		return nil, errUnsure
 	}
-	m := d.modelMap()
+	d.readModels()
 	d.end()
 	if d.bad {
 		return nil, errUnsure
 	}
+	m := make(map[string]mdModel, len(d.models))
+	for i := range d.models {
+		m[d.models[i].id] = d.models[i].m
+	}
 	return m, nil
 }
 
-// modelMap reads an object of models, or a null as none.
-func (d *catalogReader) modelMap() map[string]mdModel {
+// modelSet reads an object of models, or a null as none.
+func (d *catalogReader) modelSet() *modelSet {
 	if d.null() {
 		return nil
 	}
+	if d.readModels(); d.bad {
+		return nil
+	}
+	return d.held.models.setOf(d.models)
+}
+
+// readModels reads an object of models into d.models.
+func (d *catalogReader) readModels() {
 	clear(d.models)
 	d.models = d.models[:0]
 	d.object(func(key []byte) {
@@ -678,14 +690,6 @@ func (d *catalogReader) modelMap() map[string]mdModel {
 		d.models = append(d.models, readModel{id: id})
 		d.model(id, &d.models[len(d.models)-1].m)
 	})
-	if d.bad {
-		return nil
-	}
-	m := make(map[string]mdModel, len(d.models))
-	for i := range d.models {
-		m[d.models[i].id] = d.models[i].m
-	}
-	return m
 }
 
 func (d *catalogReader) model(id string, m *mdModel) {
