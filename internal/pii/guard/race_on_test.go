@@ -2,6 +2,6 @@
 
 package guard
 
-// raceOn says the tests run under -race, where sync.Pool lets a quarter of
-// what is put in it go, so a test of what a pool saves is skipped.
+// raceOn says the tests run under -race, where the detector's own memory
+// counts too, so a test of what a call allocates is skipped.
 const raceOn = true

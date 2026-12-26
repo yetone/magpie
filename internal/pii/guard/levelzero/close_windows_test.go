@@ -407,7 +407,8 @@ func TestCloseDestroysInOrderOnce(t *testing.T) {
 	}
 	x := make([]float32, fakeS*fakeH)
 	x[0] = 5
-	out, err := m.Run(x, make([]float32, fakeS), fakeS, fakeH, fakeK)
+	out := make([]float32, fakeS*fakeK)
+	err = m.Run(out, x, make([]float32, fakeS), fakeS, fakeH, fakeK)
 	if err != nil || out[0] != 5 || out[3] != 8 {
 		t.Fatalf("Run = %v, %v", out, err)
 	}
@@ -420,7 +421,7 @@ func TestCloseDestroysInOrderOnce(t *testing.T) {
 	if !slices.Equal(f.destroys, want) {
 		t.Errorf("destroyed %v, want %v", f.destroys, want)
 	}
-	if _, err := m.Run(x, make([]float32, fakeS), fakeS, fakeH, fakeK); !errors.Is(err, ErrClosed) {
+	if err := m.Run(out, x, make([]float32, fakeS), fakeS, fakeH, fakeK); !errors.Is(err, ErrClosed) {
 		t.Errorf("Run after Close: %v, want ErrClosed", err)
 	}
 	f.check(t)
@@ -453,7 +454,7 @@ func TestCloseWaitsForRun(t *testing.T) {
 	f.mu.Unlock()
 	ran := make(chan error, 1)
 	go func() {
-		_, err := m.Run(make([]float32, fakeS*fakeH), make([]float32, fakeS), fakeS, fakeH, fakeK)
+		err := m.Run(make([]float32, fakeS*fakeK), make([]float32, fakeS*fakeH), make([]float32, fakeS), fakeS, fakeH, fakeK)
 		ran <- err
 	}()
 	<-held // the Run is in zeCommandQueueSynchronize
@@ -497,7 +498,7 @@ func TestCollectedModelsCallNoDriver(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.Run(make([]float32, fakeS*fakeH), make([]float32, fakeS), fakeS, fakeH, fakeK); err != nil {
+		if err := m.Run(make([]float32, fakeS*fakeK), make([]float32, fakeS*fakeH), make([]float32, fakeS), fakeS, fakeH, fakeK); err != nil {
 			t.Fatal(err)
 		}
 		runtime.AddCleanup(m, func(struct{}) { gone <- struct{}{} }, struct{}{})

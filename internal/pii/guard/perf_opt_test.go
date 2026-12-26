@@ -2,6 +2,7 @@ package guard
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -26,12 +27,13 @@ func BenchmarkTokenizerUnigram(b *testing.B) {
 		word = append(word, nchar{r: r, s: i, e: i + n})
 		i += n
 	}
-	var out []token
+	var enc encoding
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		out = tk.unigram(out[:0], word)
-		if len(out) == 0 {
+		enc.t, enc.word, enc.out = tk, append(enc.word[:0], word...), enc.out[:0]
+		enc.split()
+		if len(enc.out) == 0 {
 			b.Fatal("empty")
 		}
 	}
@@ -129,7 +131,9 @@ func TestTokenizerUnigramMatchesReference(t *testing.T) {
 			word = append(word, nchar{r: r, s: i, e: i + n})
 			i += n
 		}
-		got := tk.unigram(nil, word)
+		enc := encoding{t: tk, word: slices.Clone(word)}
+		enc.split()
+		got := enc.out
 		want := ref(word)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("sample %q:\n got %+v\nwant %+v", sample, got, want)

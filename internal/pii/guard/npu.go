@@ -207,20 +207,8 @@ func npuHash(info levelzero.Info, nt *net) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-func npuLogits(m *levelzero.Model, nt *net, ids []int) ([]float32, error) {
-	n := len(ids)
-	if n > maxPos {
-		return nil, errors.New("more tokens than a window")
-	}
-	mask := make([]float32, maxPos)
-	for t := n; t < maxPos; t++ {
-		mask[t] = -1e4
-	}
-	out, err := m.Run(nt.embed(ids, maxPos), mask, maxPos, hidden, nt.labels)
-	if err != nil {
-		return nil, err
-	}
-	return out[:n*nt.labels], nil
+func npuLogits(m *levelzero.Model, nt *net, ids []int, to []float32) ([]float32, error) {
+	return windowLogits(m.Run, nt, ids, to)
 }
 
 // npuProbe is read on the NPU and on the CPU each time the model loads,
@@ -241,7 +229,7 @@ func (m *Model) npuAgrees() error {
 		ids = append(ids, t.id)
 	}
 	ids = append(ids, 2)
-	got, err := npuRead(m.npu, m.net, ids)
+	got, err := npuRead(m.npu, m.net, ids, nil)
 	if err != nil {
 		return err
 	}

@@ -100,9 +100,12 @@ var (
 	// quantFast sets a[i] to x[i]/scale rounded to even, plus zp, held to
 	// 0..255, less zp again, and gives their sum. len(x) is a multiple of 16.
 	quantFast func(x []float32, scale float32, zp int32, a []int16) int32
-	// rangeFast widens lh to the smallest and largest of x, a multiple of
-	// 8 of them, and says whether one is NaN.
-	rangeFast func(x []float32, lh *[2]float32) (nan bool)
+	// rangeFast is lo and hi widened to the smallest and largest of x, a
+	// multiple of 8 long; nan is whether one of x is NaN. It gives them
+	// back rather than writing them where a pointer says: what a pointer
+	// given to a func variable points at is made on the heap, 8 bytes for
+	// each row of scores.
+	rangeFast func(x []float32, lo, hi float32) (l, h float32, nan bool)
 	// scaleFast multiplies p by f, and addFast adds b to p, a multiple of
 	// 8 of them.
 	scaleFast func(p []float32, f float32)
@@ -177,11 +180,11 @@ func sumRows(p []float32, step, n int, out []float32) {
 func maxOf(p []float32) float32 {
 	mx := float32(math.Inf(-1))
 	if n := len(p) &^ 7; rangeFast != nil && n > 0 {
-		lh := [2]float32{mx, mx}
-		if rangeFast(p[:n], &lh) {
+		_, h, nan := rangeFast(p[:n], mx, mx)
+		if nan {
 			return float32(math.NaN())
 		}
-		mx, p = lh[1], p[n:]
+		mx, p = h, p[n:]
 	}
 	for _, s := range p {
 		if s > mx {
@@ -195,12 +198,12 @@ func maxOf(p []float32) float32 {
 
 func rangeOf(x []float32) (lo, hi float32) {
 	if n := len(x) &^ 7; rangeFast != nil && n > 0 {
-		var lh [2]float32
-		if rangeFast(x[:n], &lh) {
+		l, h, isNaN := rangeFast(x[:n], 0, 0)
+		if isNaN {
 			nan := float32(math.NaN())
 			return nan, nan
 		}
-		lo, hi, x = lh[0], lh[1], x[n:]
+		lo, hi, x = l, h, x[n:]
 	}
 	for _, v := range x {
 		if v < lo {

@@ -72,7 +72,7 @@ func TestCoreMLMatchesGo(t *testing.T) {
 	ids = append(ids, 2)
 	want := m.net.logits(ids, Cores())
 	t1 := time.Now()
-	got, err := coremlLogits(m.ml, m.net, ids)
+	got, err := coremlLogits(m.ml, m.net, ids, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,20 +171,22 @@ func TestFailedCoreMLReadIsSaid(t *testing.T) {
 		ids[i] = 5
 	}
 	ids[0], ids[len(ids)-1] = 0, 2
-	m.logits(ids, 1)
+	m.logits(ids, 1, nil)
 	if via, _, err := m.Backend(); via != "CoreML" || err != nil {
 		t.Fatalf("after a good read: %q %v", via, err)
 	}
 	t.Cleanup(func() { coremlRead = coremlLogits })
-	coremlRead = func(*coreml.Model, *net, []int) ([]float32, error) { return nil, errors.New("prediction failed") }
-	if lg := m.logits(ids, 1); len(lg) != len(ids)*len(labels) {
+	coremlRead = func(*coreml.Model, *net, []int, []float32) ([]float32, error) {
+		return nil, errors.New("prediction failed")
+	}
+	if lg := m.logits(ids, 1, nil); len(lg) != len(ids)*len(labels) {
 		t.Fatalf("bert.go read %d logits", len(lg))
 	}
 	if via, d, err := m.Backend(); via != "" || d != "CPU" || err == nil || err.Error() != "prediction failed" {
 		t.Fatalf("after a failed read: %q %q %v", via, d, err)
 	}
 	coremlRead = coremlLogits
-	m.logits(ids, 1)
+	m.logits(ids, 1, nil)
 	if via, _, err := m.Backend(); via != "CoreML" || err != nil {
 		t.Fatalf("after CoreML read again: %q %v", via, err)
 	}

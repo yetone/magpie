@@ -35,6 +35,6 @@ var ErrClosed = errors.New("the NPU model was closed")
 func (*Model) Close() {}
 
 // Run is unavailable where Level Zero isn't used.
-func (*Model) Run([]float32, []float32, int, int, int) ([]float32, error) {
-	return nil, errors.New("no Intel NPU here")
+func (*Model) Run(out, x, mask []float32, s, h, k int) error {
+	return errors.New("no Intel NPU here")
 }

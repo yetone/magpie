@@ -27,4 +27,4 @@ var ErrClosed = errors.New("the CoreML model was closed")
 
 func (*Model) Close() {}
 
-func (*Model) Run(x, mask []float32, s, h, k int) ([]float32, error) { return nil, errNone }
+func (*Model) Run(out, x, mask []float32, s, h, k int) error { return errNone }

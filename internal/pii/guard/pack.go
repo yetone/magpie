@@ -2,7 +2,8 @@ package guard
 
 import (
 	"math"
-	"sync"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // A packed matrix is laid out for a kernel that multiplies a tile of
@@ -73,7 +74,7 @@ type packWork struct {
 	zp   []int32
 }
 
-var packWorks = sync.Pool{New: func() any { return new(packWork) }}
+var packWorks = shelf.Of[packWork]{New: func() *packWork { return new(packWork) }}
 
 // grown is s with n values, its own memory where it has room for them.
 func grown[T any](s []T, n int) []T {
@@ -91,7 +92,7 @@ func (m *qmat) matmulPacked(out, x []float32, rows, t int) {
 		m.matmulByCol(out, x, rows, t)
 		return
 	}
-	pw := packWorks.Get().(*packWork)
+	pw := packWorks.Get()
 	defer packWorks.Put(pw)
 	// the last tile's rows past x's keep what was in a and sums before:
 	// their products are dropped below

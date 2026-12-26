@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"math/bits"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -36,7 +36,10 @@ type tokenizer struct {
 	unkCost float64
 	special []special
 	trie    []uint32 // the charsmap's double array
-	norm    []byte   // and the strings it points at
+	norm    string   // and the strings it points at
+	// ascii is what each ASCII character by itself becomes; 0 is one the
+	// charsmap is asked about
+	ascii [utf8.RuneSelf]rune
 	// dropSpace is a pre-tokenizer that starts with WhitespaceSplit (the
 	// embedder's): every run of whitespace is dropped, after a digit too
 	dropSpace bool
@@ -156,7 +159,8 @@ func loadTokenizer(path string, size int) (*tokenizer, error) {
 	for i := range t.trie {
 		t.trie[i] = binary.LittleEndian.Uint32(raw[4+4*i:])
 	}
-	t.norm = raw[4+n:]
+	t.norm = string(raw[4+n:])
+	t.mapASCII()
 	return t, nil
 }
 
@@ -258,20 +262,68 @@ func (v vocabSpan) each(scores bool, f func(piece []byte, quoted bool, score flo
 
 // encode is text's tokens, without <s> and </s>.
 func (t *tokenizer) encode(text string) []token {
-	var out []token
+	var w encoding
+	return w.read(t, text)
+}
+
+// encoding is what a text is encoded in. A text is read a character at a
+// time, and only the word being read is kept of it: its characters, in
+// lists made once for all of them. Kept between texts (findings), it
+// costs one no garbage. The normalized text, its pieces and their words
+// were lists of their own before, ~200 bytes for each byte of the text.
+type encoding struct {
+	t    *tokenizer
+	out  []token
+	word []nchar // the word being read, up to its last character so far
+	last rune    // the character before, 0 at the text's start
+	kept bool    // the whitespace being read comes after a digit: see put
+	// what split works in: the word's text, where each character starts
+	// in it, the best way to each, and the pieces of the best, last first
+	buf  []byte
+	at   []int
+	best []node
+	rev  []token
+	g    *graphemes.Iterator[string]
+}
+
+// node is the best way to a place in a word: the piece that ends there,
+// from another place.
+type node struct {
+	score float64
+	from  int
+	id    int
+	set   bool
+}
+
+// read is text's tokens by t, good until the next read.
+func (w *encoding) read(t *tokenizer, text string) []token {
+	w.t, w.out = t, w.out[:0]
 	at := 0
 	for at < len(text) {
 		s, e, id := t.nextSpecial(text, at)
 		if s < 0 {
 			s, e = len(text), len(text)
 		}
-		out = t.encodePlain(out, text[at:s], at)
+		w.plain(text[at:s], at)
 		if id >= 0 {
-			out = append(out, token{id, s, e})
+			w.out = append(w.out, token{id, s, e})
 		}
 		at = e
 	}
-	return out
+	w.t = nil
+	return w.out
+}
+
+// encodingRoom is the longest word, and the most tokens, w keeps room for
+// between texts: guardChunk's 4 KB are never more. An embedder is given
+// texts of any length.
+const encodingRoom = 8 << 10
+
+// rest is w with no more room than encodingRoom's.
+func (w *encoding) rest() {
+	if cap(w.word) > encodingRoom || cap(w.out) > encodingRoom {
+		*w = encoding{}
+	}
 }
 
 // nextSpecial is the first special token in text from at on (the longest
@@ -307,113 +359,173 @@ type nchar struct {
 	s, e int
 }
 
-func (t *tokenizer) encodePlain(out []token, text string, base int) []token {
-	if text == "" {
-		return out
-	}
-	norm := t.normalize(text, base)
-	for _, piece := range pretokenize(norm, t.dropSpace) {
-		// Metaspace: spaces become ▁, the piece starts with one, and each
-		// ▁ starts a word of its own
-		for i := range piece {
-			if piece[i].r == ' ' {
-				piece[i].r = '▁'
+// plain reads text, which has no special token in it and starts at base in
+// the whole one: the charsmap's normalizer first, a grapheme of under 6
+// bytes at a time and else a character at a time, as the tokenizers
+// library applies it, and put gets each character of what comes out.
+func (w *encoding) plain(text string, base int) {
+	w.last, w.kept = 0, false
+	for i := 0; i < len(text); {
+		c := text[i]
+		r, n := rune(c), 1
+		if c >= utf8.RuneSelf {
+			r, n = utf8.DecodeRuneInString(text[i:])
+		}
+		if w.byItself(text, i+n, r) {
+			if c < utf8.RuneSelf && w.t.ascii[c] != 0 {
+				w.put(w.t.ascii[c], base+i, base+i+1)
+			} else {
+				w.char(text[i:i+n], base+i)
 			}
-		}
-		if piece[0].r != '▁' {
-			piece = append([]nchar{{'▁', piece[0].s, piece[0].e}}, piece...)
-		}
-		w := 0
-		for i := 1; i <= len(piece); i++ {
-			if i == len(piece) || piece[i].r == '▁' {
-				out = t.unigram(out, piece[w:i])
-				w = i
-			}
-		}
-	}
-	return out
-}
-
-// pretokenize splits at whitespace: a run of it is dropped, unless it
-// follows a digit and not drop, when each of its characters is a piece
-// of its own.
-func pretokenize(cs []nchar, drop bool) [][]nchar {
-	var out [][]nchar
-	w := -1
-	flush := func(i int) {
-		if w >= 0 {
-			out = append(out, cs[w:i])
-			w = -1
-		}
-	}
-	for i := 0; i < len(cs); {
-		if !unicode.IsSpace(cs[i].r) {
-			if w < 0 {
-				w = i
-			}
-			i++
+			i += n
 			continue
 		}
-		flush(i)
-		j := i
-		for j < len(cs) && unicode.IsSpace(cs[j].r) {
-			j++
+		if w.g == nil {
+			w.g = graphemes.FromString("")
 		}
-		if !drop && i > 0 && cs[i-1].r >= '0' && cs[i-1].r <= '9' {
-			for k := i; k < j; k++ {
-				out = append(out, cs[k:k+1:k+1])
-			}
-		}
-		i = j
-	}
-	flush(len(cs))
-	return out
-}
-
-// normalize is SentencePiece's precompiled normalization of text, as the
-// tokenizers library does it: each grapheme of under 6 bytes looked up
-// whole, and else each of its characters.
-func (t *tokenizer) normalize(text string, base int) []nchar {
-	out := make([]nchar, 0, len(text))
-	add := func(part string, at int, to string) {
-		// the first characters of to are the first of part's, in turn;
-		// any more are put after the last. Step by the decoded width: a
-		// malformed byte comes out as RuneError but takes up one byte,
-		// not utf8.RuneLen(RuneError)'s three.
-		var orig [][2]int
-		for i := 0; i < len(part); {
-			_, size := utf8.DecodeRuneInString(part[i:])
-			orig = append(orig, [2]int{base + at + i, base + at + i + size})
-			i += size
-		}
-		k := 0
-		for _, r := range to {
-			o := orig[min(k, len(orig)-1)]
-			out = append(out, nchar{r, o[0], o[1]})
-			k++
-		}
-	}
-	g := graphemes.FromString(text)
-	for g.Next() {
-		gr, at := g.Value(), g.Start()
+		w.g.SetText(text[i:])
+		w.g.Next()
+		gr := w.g.Value()
 		if len(gr) < 6 {
-			if to, ok := t.transform(gr); ok {
-				add(gr, at, to)
+			if to, ok := w.t.transform(gr); ok {
+				w.mapped(gr, base+i, to)
+				i += len(gr)
 				continue
 			}
 		}
-		for i := 0; i < len(gr); {
-			r, size := utf8.DecodeRuneInString(gr[i:])
-			part := gr[i : i+size]
-			if to, ok := t.transform(part); ok {
-				add(part, at+i, to)
-			} else {
-				out = append(out, nchar{r, base + at + i, base + at + i + len(part)})
-			}
-			i += size
+		for j := 0; j < len(gr); {
+			_, n := utf8.DecodeRuneInString(gr[j:])
+			w.char(gr[j:j+n], base+i+j)
+			j += n
 		}
+		i += len(gr)
 	}
-	return out
+	if w.g != nil {
+		w.g.SetText("") // it holds on to no text between reads
+	}
+	w.split()
+}
+
+// byItself is whether r, which text[next:] follows, is a grapheme of its
+// own by what the two characters are alone; false is one for graphemes to
+// tell. It answers for nearly all of what is read here (ASCII, Chinese and
+// Japanese, box drawing), which then doesn't look up each character's
+// class.
+func (w *encoding) byItself(text string, next int, r rune) bool {
+	switch {
+	case r < utf8.RuneSelf:
+		if r == '\r' {
+			return next == len(text) || text[next] < utf8.RuneSelf && text[next] != '\n'
+		}
+		if r < ' ' {
+			return true // a control character joins nothing
+		}
+	case !joinsNone(r):
+		return false
+	}
+	if next == len(text) || text[next] < utf8.RuneSelf {
+		return true
+	}
+	f, _ := utf8.DecodeRuneInString(text[next:])
+	return joinsNone(f)
+}
+
+// joinsNone is whether r is of the blocks, or the parts of them, with no
+// character in them that joins the one before it or the one after it in a
+// grapheme (UAX #29's Any). Not every such character is here.
+func joinsNone(r rune) bool {
+	switch {
+	case r < 0xC0:
+		return false
+	case r <= 0x24F: // Latin
+		return true
+	case r < 0x2010:
+		return r >= 0x391 && r <= 0x482 // Greek, Cyrillic
+	case r <= 0x2027: // dashes, quotation marks, the ellipsis
+		return true
+	case r < 0x3001:
+		return r >= 0x2500 && r <= 0x259F // box drawing, blocks
+	case r <= 0x3029: // CJK punctuation
+		return true
+	case r < 0x3400:
+		return r >= 0x3041 && r <= 0x3096 || r >= 0x309B && r <= 0x30FF // kana
+	case r <= 0x9FFF: // ideographs
+		return true
+	}
+	return r >= 0xFF01 && r <= 0xFF9D // full-width and half-width forms
+}
+
+// char puts what the charsmap makes of c, one character (or one malformed
+// byte) of the text, at at in it.
+func (w *encoding) char(c string, at int) {
+	to, ok := w.t.transform(c)
+	if !ok {
+		r, _ := utf8.DecodeRuneInString(c)
+		w.put(r, at, at+len(c))
+		return
+	}
+	for _, r := range to {
+		w.put(r, at, at+len(c))
+	}
+}
+
+// mapped puts to, which the charsmap makes of the grapheme gr at at: each
+// of its characters is for the one of gr in its place, and those past
+// gr's are for its last.
+func (w *encoding) mapped(gr string, at int, to string) {
+	s, e, next := 0, 0, 0
+	for _, r := range to {
+		if next < len(gr) {
+			_, n := utf8.DecodeRuneInString(gr[next:])
+			s, e = next, next+n
+			next = e
+		}
+		w.put(r, at+s, at+e)
+	}
+}
+
+// put reads r, the next character of the normalized text, which is for the
+// bytes [s, e) of the text. It is the pre-tokenizer: whitespace ends a
+// word and is dropped, but for whitespace after a digit (unless dropSpace),
+// each character of which is a word; a word starts with ▁, and each ▁
+// starts one.
+func (w *encoding) put(r rune, s, e int) {
+	last := w.last
+	w.last = r
+	if unicode.IsSpace(r) {
+		w.split()
+		if !unicode.IsSpace(last) {
+			w.kept = !w.t.dropSpace && last >= '0' && last <= '9'
+		}
+		if w.kept {
+			w.word = append(w.word, nchar{'▁', s, e})
+			if r != ' ' {
+				w.word = append(w.word, nchar{r, s, e})
+			}
+			w.split()
+		}
+		return
+	}
+	if r == '▁' {
+		w.split()
+	} else if len(w.word) == 0 {
+		w.word = append(w.word, nchar{'▁', s, e})
+	}
+	w.word = append(w.word, nchar{r, s, e})
+}
+
+// mapASCII fills t.ascii.
+func (t *tokenizer) mapASCII() {
+	for c := range t.ascii {
+		r := rune(c)
+		if to, ok := t.transform(string(r)); ok {
+			var n int
+			if r, n = utf8.DecodeRuneInString(to); n == 0 || n < len(to) || r == utf8.RuneError {
+				r = 0
+			}
+		}
+		t.ascii[c] = r
+	}
 }
 
 // transform is what the charsmap maps the shortest key at the start of s
@@ -456,45 +568,30 @@ func (t *tokenizer) transform(s string) (string, bool) {
 			for end < len(t.norm) && t.norm[end] != 0 {
 				end++
 			}
-			return string(t.norm[at:end]), true
+			return t.norm[at:end], true
 		}
 	}
 	return "", false
 }
 
-// unigram is the Viterbi best split of word into pieces, as the
-// tokenizers library finds it (on a tie the split found first), with a
-// run of characters no piece has as one <unk>.
-func (t *tokenizer) unigram(out []token, word []nchar) []token {
+// split adds the tokens of w.word to w.out, and leaves no word: the Viterbi
+// best split of it into pieces, as the tokenizers library finds it (on a
+// tie the split found first), with a run of characters no piece has as one
+// <unk>.
+func (w *encoding) split() {
+	word, t := w.word, w.t
 	n := len(word)
 	if n == 0 {
-		return out
+		return
 	}
-	var atStack [64]int
-	at := atStack[:0]
-	if n+1 > len(atStack) {
-		at = make([]int, 0, n+1)
-	}
-	var bufStack [128]byte
-	buf := bufStack[:0]
+	at, buf := w.at[:0], w.buf[:0]
 	for _, c := range word {
 		at = append(at, len(buf))
 		buf = utf8.AppendRune(buf, c.r)
 	}
 	at = append(at, len(buf))
-	type node struct {
-		score float64
-		from  int
-		id    int
-		set   bool
-	}
-	var bestStack [64]node
-	var best []node
-	if n+1 <= len(bestStack) {
-		best = bestStack[:n+1]
-	} else {
-		best = make([]node, n+1)
-	}
+	best := slices.Grow(w.best[:0], n+1)[:n+1]
+	clear(best)
 	best[0].set = true
 	for ci := 0; ci < n; ci++ {
 		if !best[ci].set {
@@ -503,8 +600,16 @@ func (t *tokenizer) unigram(out []token, word []nchar) []token {
 		from := at[ci]
 		base := best[ci].score
 		single := false
+		h := uint64(pieceHash)
 		for cj := ci + 1; cj <= n && at[cj]-from <= t.maxLen; cj++ {
-			id, ok := t.pieces.find(buf[from:at[cj]])
+			for _, b := range buf[at[cj-1]:at[cj]] {
+				h = (h ^ uint64(b)) * pieceHashBy
+			}
+			m := pieceMix(h)
+			if !t.pieces.begins(m) {
+				break // no piece starts so, and none is longer
+			}
+			id, ok := t.pieces.at(m, buf[from:at[cj]])
 			if !ok {
 				continue
 			}
@@ -523,8 +628,7 @@ func (t *tokenizer) unigram(out []token, word []nchar) []token {
 			}
 		}
 	}
-	var revStack [64]token
-	rev := revStack[:0]
+	rev, out := w.rev[:0], w.out
 	for cj := n; cj > 0; {
 		nd := best[cj]
 		rev = append(rev, token{nd.id, word[nd.from].s, word[cj-1].e})
@@ -538,7 +642,7 @@ func (t *tokenizer) unigram(out []token, word []nchar) []token {
 		}
 		out = append(out, tk)
 	}
-	return out
+	w.word, w.at, w.buf, w.best, w.rev, w.out = word[:0], at, buf, best, rev, out
 }
 
 // pieceIndex is a tokenizer's pieces, each to its id: every piece's bytes
@@ -552,18 +656,60 @@ type pieceIndex struct {
 	text   string
 	starts []uint32 // piece i is text[starts[i]:starts[i+1]]
 	slots  []uint32 // an id + 1; 0 is an empty slot
-	seed   maphash.Seed
+	// heads has a bit for each hash a piece's text has up to the end of
+	// any of its characters, 4 bits a slot: a text whose bit isn't set
+	// starts no piece, however it goes on. One in a few that start none
+	// has the bit of another.
+	heads []uint64
+	shift uint // of a hash to its bit
+}
+
+// A piece's hash is made a byte at a time (FNV-1a, h = (h ^ b) *
+// pieceHashBy from pieceHash on), so a text's one character more costs
+// that character's bytes; pieceMix is what the tables are looked up by.
+const (
+	pieceHash   = 14695981039346656037
+	pieceHashBy = 1099511628211
+)
+
+func pieceMix(h uint64) uint64 {
+	h *= 0x9E3779B97F4A7C15
+	return h ^ h>>32
+}
+
+// begins is whether a piece may start with the text of m.
+func (x *pieceIndex) begins(m uint64) bool {
+	if len(x.heads) == 0 {
+		return false
+	}
+	i := m >> x.shift
+	return x.heads[i>>6]>>(i&63)&1 == 1
 }
 
 func newPieceIndex(text string, starts []uint32) pieceIndex {
 	n := len(starts) - 1
-	x := pieceIndex{text: text, starts: starts, seed: maphash.MakeSeed()}
+	x := pieceIndex{text: text, starts: starts}
 	// at most three quarters full, so a miss ends after a few slots
 	x.slots = make([]uint32, 1<<bits.Len(uint(max(n+n/3, 1))))
+	x.heads = make([]uint64, max(len(x.slots)/16, 1))
+	x.shift = uint(64 - bits.TrailingZeros(uint(len(x.heads)*64)))
+	mark := func(m uint64) {
+		i := m >> x.shift
+		x.heads[i>>6] |= 1 << (i & 63)
+	}
 	mask := uint64(len(x.slots) - 1)
 	for id := range n {
 		p := text[starts[id]:starts[id+1]]
-		for i := maphash.String(x.seed, p) & mask; ; i = (i + 1) & mask {
+		h := uint64(pieceHash)
+		for i := range len(p) {
+			if i > 0 && utf8.RuneStart(p[i]) {
+				mark(pieceMix(h))
+			}
+			h = (h ^ uint64(p[i])) * pieceHashBy
+		}
+		m := pieceMix(h)
+		mark(m)
+		for i := m & mask; ; i = (i + 1) & mask {
 			if x.slots[i] == 0 {
 				x.slots[i] = uint32(id + 1)
 				break
@@ -580,11 +726,20 @@ func (x *pieceIndex) piece(id int) string { return x.text[x.starts[id]:x.starts[
 
 // find is the id of the piece whose bytes are b.
 func (x *pieceIndex) find(b []byte) (int, bool) {
+	h := uint64(pieceHash)
+	for _, c := range b {
+		h = (h ^ uint64(c)) * pieceHashBy
+	}
+	return x.at(pieceMix(h), b)
+}
+
+// at is find for the b of m.
+func (x *pieceIndex) at(m uint64, b []byte) (int, bool) {
 	if len(x.slots) == 0 {
 		return 0, false
 	}
 	mask := uint64(len(x.slots) - 1)
-	for i := maphash.Bytes(x.seed, b) & mask; ; i = (i + 1) & mask {
+	for i := m & mask; ; i = (i + 1) & mask {
 		s := x.slots[i]
 		if s == 0 {
 			return 0, false

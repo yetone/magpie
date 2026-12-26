@@ -794,16 +794,16 @@ func Open(path string, s, h, k int) (*Model, error) {
 	return &Model{hd: hd, s: s, h: h, k: k, Device: info.Device}, nil
 }
 
-// Run computes logits [s, k] for x [s, h] and mask [s] on the NPU.
-func (m *Model) Run(x, mask []float32, s, h, k int) ([]float32, error) {
-	if len(x) != s*h || len(mask) != s || s != m.s || h != m.h || k != m.k {
-		return nil, errors.New("inputs of another size")
+// Run writes the logits [s, k] for x [s, h] and mask [s] to out, computed
+// on the NPU.
+func (m *Model) Run(out, x, mask []float32, s, h, k int) error {
+	if len(x) != s*h || len(mask) != s || len(out) != s*k || s != m.s || h != m.h || k != m.k {
+		return errors.New("inputs of another size")
 	}
-	out := make([]float32, s*k)
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return nil, ErrClosed
+		return ErrClosed
 	}
 	copy(unsafe.Slice(m.hd.xPtr, s*h), x)
 	copy(unsafe.Slice(m.hd.mPtr, s), mask)
@@ -816,7 +816,7 @@ func (m *Model) Run(x, mask []float32, s, h, k int) ([]float32, error) {
 	}
 	m.mu.Unlock()
 	if r != 0 {
-		return nil, zeErr("NPU execute", r)
+		return zeErr("NPU execute", r)
 	}
-	return out, nil
+	return nil
 }

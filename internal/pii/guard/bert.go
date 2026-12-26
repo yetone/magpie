@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"sync"
+
+	"github.com/yetone/magpie/internal/shelf"
 )
 
 // The network: a 12-layer BERT (Multilingual-MiniLM, 384 wide, 12
@@ -189,16 +191,16 @@ func loadNet(path string) (*net, error) {
 	return nt, nil
 }
 
-// quant is DynamicQuantizeLinear: x as uint8 over its range (0 always in
-// it), with its scale and zero point, as ONNX Runtime computes them.
-func quant(x []float32) (q []uint8, scale float32, zp int32) {
-	scale, zp = quantOver(x)
-	q = make([]uint8, len(x))
-	for i, v := range x {
-		r := int32(math.RoundToEven(float64(v/scale))) + zp
-		q[i] = uint8(min(255, max(0, r)))
+// quantRow is DynamicQuantizeLinear of a row, over the scale and zero
+// point of the whole of it (quantOver), as ONNX Runtime computes them: its
+// uint8 q in s as q-128, for the kernels that take int8. sum is Σ q.
+func quantRow(s []int8, row []float32, scale float32, zp int32) (sum int32) {
+	for i, v := range row {
+		q := min(255, max(0, int32(math.RoundToEven(float64(v/scale)))+zp))
+		sum += q
+		s[i] = int8(q - 128)
 	}
-	return q, scale, zp
+	return sum
 }
 
 // matmul is x [rows, m.k] quantized, times m: float32(Σ (x-xz)(w-wz)) *
@@ -214,19 +216,25 @@ func (m *qmat) matmul(out, x []float32, rows, t int) []float32 {
 	return out
 }
 
+// colWork is what a product by columns works in: x quantized, and each
+// row's sum.
+type colWork struct {
+	s    []int8
+	xsum []int32
+}
+
+var colWorks = shelf.Of[colWork]{New: func() *colWork { return new(colWork) }}
+
 // matmulByCol is matmul a column at a time. The kernels take int8 on both
 // sides, so x's uint8 q goes as q-128, and Σ q·w = Σ (q-128)·w + 128·Σ w.
 func (m *qmat) matmulByCol(out, x []float32, rows, t int) {
-	q, xs, xz := quant(x)
-	s := make([]int8, len(q))
-	xsum := make([]int32, rows)
-	for r := 0; r < rows; r++ {
-		var sum int32
-		for i, v := range q[r*m.k : r*m.k+m.k] {
-			sum += int32(v)
-			s[r*m.k+i] = int8(int32(v) - 128)
-		}
-		xsum[r] = sum
+	xs, xz := quantOver(x)
+	cw := colWorks.Get()
+	defer colWorks.Put(cw)
+	s, xsum := grown(cw.s, rows*m.k), grown(cw.xsum, rows)
+	cw.s, cw.xsum = s, xsum
+	for r := range rows {
+		xsum[r] = quantRow(s[r*m.k:][:m.k], x[r*m.k:][:m.k], xs, xz)
 	}
 	groups := (m.n + 3) / 4
 	parallel(t, groups, func(g0, g1 int) {
@@ -346,7 +354,17 @@ func normRow(row *[hidden]float32, mean, vr float32, w, b []float32) {
 // maxPos tokens with its <s> and </s>: [len(ids), labels], read over procs
 // goroutines.
 func (nt *net) logits(ids []int, procs int) []float32 {
-	return nt.encode(nt.embed(ids, 0), len(ids), procs)
+	return nt.logitsIn(nil, ids, procs)
+}
+
+// logitsIn is logits in to's memory where it has room.
+func (nt *net) logitsIn(to []float32, ids []int, procs int) []float32 {
+	lw := layerWorks.Get()
+	defer layerWorks.Put(lw)
+	n := len(ids)
+	lw.x = nt.embedIn(grown(lw.x, n*hidden), ids)
+	lw.o = nt.layersIn(lw.o, lw, lw.x, n, procs)
+	return nt.classify(to, lw.o, n, procs)
 }
 
 // embed is the layer-normed embeddings of ids, [len(ids), hidden], in a
@@ -371,11 +389,10 @@ func (nt *net) embedIn(x []float32, ids []int) []float32 {
 	return x
 }
 
-// encode is the classifier's scores for embeddings x of n tokens, over
-// procs goroutines.
-func (nt *net) encode(x []float32, n, procs int) []float32 {
-	x = nt.hidden(x, n, procs)
-	out := nt.cls.matmul(nil, x, n, procs)
+// classify is the classifier's scores for the hidden states x of n tokens,
+// over procs goroutines, in out's memory where it has room.
+func (nt *net) classify(out, x []float32, n, procs int) []float32 {
+	out = nt.cls.matmul(out, x, n, procs)
 	for t := 0; t < n; t++ {
 		row := out[t*nt.labels : t*nt.labels+nt.labels]
 		for i := range row {
@@ -385,20 +402,27 @@ func (nt *net) encode(x []float32, n, procs int) []float32 {
 	return out
 }
 
-// layerWork is what the layers work in: about 6 MB for a whole window,
-// made anew for each layer before, 100 MB a window to clear and collect.
+// layerWork is what a window is read in, its embeddings x and hidden
+// states o with it: about 8 MB for a whole one, made anew for each layer
+// before, 100 MB a window to clear and collect.
 type layerWork struct {
-	qkv, ctx, a, h, q, kt, v []float32
+	x, o, qkv, ctx, a, h, q, kt, v []float32
 }
 
-var layerWorks = sync.Pool{New: func() any { return new(layerWork) }}
+// A shelf and not a sync.Pool: that one is a list a processor, so windows
+// one after another each found theirs empty in turn.
+var layerWorks = shelf.Of[layerWork]{New: func() *layerWork { return new(layerWork) }}
 
 // hidden is the encoder's last hidden state for embeddings x of n tokens,
-// [n, hidden], over procs goroutines.
+// [n, hidden], over procs goroutines. It is the caller's to keep.
 func (nt *net) hidden(x []float32, n, procs int) []float32 {
-	lw := layerWorks.Get().(*layerWork)
+	lw := layerWorks.Get()
 	defer layerWorks.Put(lw)
-	var o []float32
+	return nt.layersIn(nil, lw, x, n, procs)
+}
+
+// layersIn is hidden worked out in lw, in o's memory where it has room.
+func (nt *net) layersIn(o []float32, lw *layerWork, x []float32, n, procs int) []float32 {
 	for i := range nt.layers {
 		l := &nt.layers[i]
 		lw.qkv = l.qkv.matmul(lw.qkv, x, n, procs)
@@ -430,6 +454,10 @@ func skipNorm(out, skip []float32, rows int, bias, w, b []float32) {
 	layerNorm(out, rows, w, b)
 }
 
+// rowsOf keeps the rows of scores that attention's goroutines work in, one
+// each: 16 KB for a whole window, made anew by each in each layer before.
+var rowsOf = shelf.Of[[]float32]{New: func() *[]float32 { return new([]float32) }}
+
 // attention is the self-attention of lw.qkv [n, 3*hidden] (Q, K, V side
 // by side, each head's 32 columns together), every token seeing every
 // other, in lw.ctx. It runs over procs goroutines.
@@ -457,7 +485,10 @@ func attention(lw *layerWork, n, procs int) []float32 {
 	}
 	parallel(procs, heads*n, func(a, b int) {
 		const together = 8 // rows whose softmax sums are added at once
-		p := make([]float32, together*np)
+		rows := rowsOf.Get()
+		defer rowsOf.Put(rows)
+		p := grown(*rows, together*np)
+		*rows = p
 		var sums [together]float32
 		var qs, c [d]float32
 		for ; a < b; a += together {

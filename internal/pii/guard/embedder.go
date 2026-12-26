@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 )
 
 // paraphrase-multilingual-MiniLM-L12-v2 (sentence-transformers, Apache
@@ -49,13 +50,11 @@ func LoadEmbedder(dir string) (*Embedder, error) {
 // for a search and what it searches. A text past maxPos tokens is read to
 // there.
 func (e *Embedder) Embed(text string) []float32 {
-	toks := e.tok.encode(text)
-	ids := make([]int, 0, min(len(toks), maxPos-2)+2)
-	ids = append(ids, 0)
-	for _, t := range toks[:min(len(toks), maxPos-2)] {
-		ids = append(ids, t.id)
-	}
-	ids = append(ids, 2)
+	f := findings.Get()
+	toks := f.enc.read(e.tok, text)
+	ids := slices.Clone(f.window(toks[:min(len(toks), maxPos-2)]))
+	f.enc.rest()
+	findings.Put(f)
 	n := len(ids)
 	procs := take(Cores())
 	defer give(procs)

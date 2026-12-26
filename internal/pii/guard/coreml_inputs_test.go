@@ -50,7 +50,7 @@ func TestCoreMLInputsKeptAsFresh(t *testing.T) {
 		return out
 	}
 	for _, n := range []int{300, 5, maxPos, 1, 40, 41, 2, maxPos - 1} {
-		in := coremlInputs(nt, ids(n))
+		in := windowInputs(nt, ids(n))
 		want := nt.embed(ids(n), maxPos)
 		mask := make([]float32, maxPos)
 		for t := n; t < maxPos; t++ {
@@ -62,8 +62,8 @@ func TestCoreMLInputsKeptAsFresh(t *testing.T) {
 		if !slices.Equal(in.mask, mask) {
 			t.Fatalf("%d tokens: mask differs from a fresh one", n)
 		}
-		// as coremlLogits does: back to the pool as Run returns
-		coremlIns.Put(in)
+		// as coremlLogits does: back on the shelf as Run returns
+		windowIns.Put(in)
 	}
 }
 
@@ -71,12 +71,12 @@ func TestCoreMLInputsKeptAsFresh(t *testing.T) {
 // were 768 KB each, however short the text.
 func TestCoreMLInputsNotMadePerRun(t *testing.T) {
 	if raceOn {
-		t.Skip("under -race sync.Pool drops a quarter of what is put back")
+		t.Skip("under -race the allocations are the detector's too")
 	}
 	nt := fakeNet()
 	ids := []int{0, 5, 9, 2}
-	coremlIns.Put(coremlInputs(nt, ids))
-	if a := testing.AllocsPerRun(50, func() { coremlIns.Put(coremlInputs(nt, ids)) }); a >= 1 {
+	windowIns.Put(windowInputs(nt, ids))
+	if a := testing.AllocsPerRun(50, func() { windowIns.Put(windowInputs(nt, ids)) }); a >= 1 {
 		t.Fatalf("%.2f allocations a run", a)
 	}
 }
@@ -91,7 +91,7 @@ func BenchmarkCoreMLInputs(b *testing.B) {
 		b.Run(map[int]string{24: "short", 512: "window"}[n], func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				coremlIns.Put(coremlInputs(nt, ids))
+				windowIns.Put(windowInputs(nt, ids))
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -288,7 +289,7 @@ func TestEncoderSameWithEveryKernel(t *testing.T) {
 // to clear and to collect again.
 func TestEncoderMemoryKept(t *testing.T) {
 	if raceOn {
-		t.Skip("under -race sync.Pool drops a quarter of what is put back")
+		t.Skip("under -race the allocations are the detector's too")
 	}
 	nt := randNet(t)
 	fillMats(filepath.Join(t.TempDir(), "m"), nt.mats())
@@ -307,14 +308,47 @@ func TestEncoderMemoryKept(t *testing.T) {
 	}
 	// the result, 96 KB, is the caller's to keep, and little is made
 	// beside it: the smallest of a layer's buffers made for each layer is
-	// over 1 MB. A CPU without the kernels quantizes in new memory still.
-	limit := uint64(512 << 10)
-	if mulFast == nil {
-		limit = 5 << 20
-	}
-	if least > limit {
+	// over 1 MB
+	if limit := uint64(512 << 10); least > limit {
 		t.Fatalf("%d KB made for %d tokens, over %d", least>>10, n, limit>>10)
 	}
+}
+
+// The CPU reads a window in the memory of the one before: its embeddings,
+// its hidden states and scores, the rows attention works in, and x
+// quantized, packed or by columns. By columns, 4 KB of text made 130 MB
+// before, most of it x, quantized into two new lists for each product. With
+// AVX2 each row of attention made 8 bytes too, for a pointer it passed.
+func TestCPUReadsInKeptMemory(t *testing.T) {
+	if raceOn {
+		t.Skip("under -race the allocations are the detector's too")
+	}
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2)) // one goroutine a window
+	tk := madeTokenizer()
+	toks := tk.encode(strings.Repeat("the password: 4 ", 30))
+	if len(toks) > window {
+		t.Fatalf("%d tokens are more than a window", len(toks))
+	}
+	made := func(t *testing.T) {
+		m := &Model{tok: tk, net: findNet(t, tk)} // packed where the CPU can
+		f := findings.New()
+		least := uint64(math.MaxUint64)
+		for range 5 {
+			var a, b runtime.MemStats
+			runtime.ReadMemStats(&a)
+			f.begin(len(toks))
+			m.findCPU(f, toks)
+			runtime.ReadMemStats(&b)
+			least = min(least, b.TotalAlloc-a.TotalAlloc)
+		}
+		t.Log(least, "bytes made for", len(toks), "tokens")
+		// the window's scores alone are 40 KB
+		if least > 48<<10 {
+			t.Fatalf("%d bytes made for %d tokens", least, len(toks))
+		}
+	}
+	plain(func() { t.Run("by columns", made) })
+	t.Run("as this CPU does", made)
 }
 
 func BenchmarkEncoder(b *testing.B) {

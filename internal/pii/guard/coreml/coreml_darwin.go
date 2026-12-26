@@ -250,22 +250,21 @@ func (m *Model) Close() {
 	}
 }
 
-// Run is the logits [s, k] for x [s, h] and mask [s].
-func (m *Model) Run(x, mask []float32, s, h, k int) ([]float32, error) {
-	if len(x) != s*h || len(mask) != s {
-		return nil, errors.New("inputs of another size")
+// Run writes the logits [s, k] for x [s, h] and mask [s] to out.
+func (m *Model) Run(out, x, mask []float32, s, h, k int) error {
+	if len(x) != s*h || len(mask) != s || len(out) != s*k {
+		return errors.New("inputs of another size")
 	}
-	out := make([]float32, s*k)
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return nil, ErrClosed
+		return ErrClosed
 	}
 	ce := C.gmlRun(m.m, (*C.float)(&x[0]), (*C.float)(&mask[0]), C.long(s), C.long(h), (*C.float)(&out[0]), C.long(k))
 	m.mu.Unlock()
 	if ce != nil {
 		defer C.free(unsafe.Pointer(ce))
-		return nil, errors.New(C.GoString(ce))
+		return errors.New(C.GoString(ce))
 	}
-	return out, nil
+	return nil
 }

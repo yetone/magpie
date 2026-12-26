@@ -124,7 +124,11 @@ func pickKernels() {
 		_ = a[len(x)-1]
 		return quantAVX2(&x[0], len(x), scale, zp, &a[0])
 	}
-	rangeFast = func(x []float32, lh *[2]float32) bool { return rangeAVX2(&x[0], len(x), lh) }
+	rangeFast = func(x []float32, lo, hi float32) (float32, float32, bool) {
+		lh := [2]float32{lo, hi}
+		nan := rangeAVX2(&x[0], len(x), &lh)
+		return lh[0], lh[1], nan
+	}
 	scaleFast = func(p []float32, f float32) { scaleAVX2(&p[0], len(p), f) }
 	addFast = func(p, b []float32) {
 		_ = b[len(p)-1]
