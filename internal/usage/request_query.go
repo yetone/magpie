@@ -402,10 +402,21 @@ func readRequestState(now time.Time) requestState {
 
 // hashCodexIdentities writes ids into h in the order of their keys. They
 // were json.Marshal()ed first, ~20k threads' identities encoded into a new
-// buffer of several MB on every page and effort ask.
-func hashCodexIdentities(h hash.Hash, ids map[string]sessions.CodexIdentity) {
+// buffer of several MB on every page and effort ask. The threads youngThread
+// says were made at from or later are left out; "" leaves out none.
+func hashCodexIdentities(h hash.Hash, ids map[string]sessions.CodexIdentity, from string) {
 	keys := make([]string, 0, len(ids))
-	for k := range ids {
+	parents := map[string]bool{}
+	for k, id := range ids {
+		if !youngThread(k, from) {
+			keys = append(keys, k)
+			// a row names its thread's parent too (codexIdentityRow)
+			if _, ok := ids[id.ParentSession]; ok && youngThread(id.ParentSession, from) {
+				parents[id.ParentSession] = true
+			}
+		}
+	}
+	for k := range parents {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)

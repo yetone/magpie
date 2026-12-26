@@ -245,6 +245,9 @@ type heatOld struct {
 type heatSum struct {
 	n          int
 	at, tokens int64
+	// young is how many are of a chunk with a thread made since
+	// (youngThread): a settled key names every thread then
+	young int
 }
 
 // heatBefore is the sum of the recent chunks' rows before cut: a recent
@@ -285,6 +288,7 @@ func heatBefore(cut time.Time, recent [3][]*rowChunk) heatSum {
 	defer rows.release()
 	made := map[uint64]heatSum{}
 	settled := settledBefore(time.Now())
+	from := youngFrom(cut)
 	for n, c := range open {
 		if heatBeforeOpening != nil {
 			heatBeforeOpening(c)
@@ -299,6 +303,9 @@ func heatBefore(cut time.Time, recent [3][]*rowChunk) heatSum {
 					part.tokens += int64(t)
 				}
 			}
+		}
+		if c.youngActor(from) {
+			part.young = part.n
 		}
 		s.plus(part)
 		if c.serial != 0 {
@@ -328,6 +335,7 @@ func (s *heatSum) plus(o heatSum) {
 	s.n += o.n
 	s.at += o.at
 	s.tokens += o.tokens
+	s.young += o.young
 }
 
 // heatBeforeOf is a chunk's rows before cut, kept as hintsOf keeps a

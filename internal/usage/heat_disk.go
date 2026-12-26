@@ -116,7 +116,11 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 	h := sha256.New()
 	fmt.Fprintf(h, "heat-v1\x00%s\x00%s\x00%s\x00%d\x00%d\x00%s\x00%#v\x00%s\x00%d:%d:%d\x00",
 		sessions.CallCacheVersion()+"\x00"+settledCountVersion, d.root, d.meta, cut.UnixNano(), since.UnixNano(), cut.Location(), f, zone, before.n, before.at, before.tokens)
-	hashCodexIdentities(h, identities)
+	from := youngFrom(cut)
+	if before.young > 0 || youngIn(settled, from) {
+		from = ""
+	}
+	hashCodexIdentities(h, identities, from)
 	var b []byte
 	rows := lentRows()
 	defer rows.release()
@@ -155,6 +159,44 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 	}
 	sourceDigestsSave()
 	return fmt.Sprintf("%x", h.Sum(nil)), true
+}
+
+// The key named every Codex thread there is, so one new thread (a session
+// begun, a subagent) named the settled days anew: each start since the last
+// with one paired the whole history again, ~4 s of CPU and a peak of ~320 MB
+// where a start with none took ~150, and so did an open page ten minutes
+// after. A thread made after the days counted has no call in them, and is
+// left out unless a row there is its own.
+
+// youngFrom is the least id, up to its time, of a thread made a day or more
+// past cut: a clock a few hours off leaves no older one out.
+func youngFrom(cut time.Time) string {
+	ms := cut.Add(24 * time.Hour).UnixMilli()
+	return fmt.Sprintf("%08x-%04x", ms>>16, ms&0xffff)
+}
+
+// youngThread says id is a UUIDv7, as Codex names its threads, made at from
+// (youngFrom) or later: its first 48 bits are when, in milliseconds. Any
+// other id isn't.
+func youngThread(id, from string) bool {
+	return from != "" && len(id) == 36 && id[8] == '-' && id[13] == '-' && id[14] == '7' && id[:13] >= from
+}
+
+// youngIn says a row of sets can be a young thread's: a rollout can hold
+// calls from before its thread was made (a fork's, a clock set back).
+func youngIn(sets [3][]*rowChunk, from string) bool {
+	for _, set := range sets {
+		for _, c := range set {
+			if c.youngActor(from) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *rowChunk) youngActor(from string) bool {
+	return slices.ContainsFunc(c.codexActors.names, func(a string) bool { return youngThread(a, from) })
 }
 
 // appendChunkName appends what a settled key names c by, in the set k:

@@ -3011,6 +3011,17 @@ app's warm-up ends with only the Usage page having asked, the parses alone go
 `TestCodexRowsReadWhatStateReads` holds the fields it reads to the whole
 record's, and `TestCodexIdentitiesWithoutParses` its identities to the parses'.
 
+The Requests page, the heatmap and Codex's effort keep the days settled two
+days ago under a key that names those identities too (`heatSettledKey`,
+[`heat_disk.go`](../../internal/usage/heat_disk.go)), as a row shows its
+thread's role, root and parent. A thread made a day or more after those days
+(its UUIDv7 tells, `youngThread`) is left out, or each new session and
+subagent would have every start count the whole history again. All are named
+when a call from before those days' end is such a thread's own, as a fork's
+may be, and so is one an older thread has as its parent
+(`TestNewThreadKeepsSettledDays`, `TestThreadOfSettledCallNamed`,
+`TestThreadOfSettledCallToldElsewhere`, `TestYoungParentNamed`).
+
 The parses also knew of files whose last line is after their own time (NTFS
 leaves it behind, a copy may have another's), which a read of the calls since
 some time must not skip. Those a second or more late are noted by themselves

@@ -14,7 +14,7 @@ import (
 func TestCodexIdentitiesHashed(t *testing.T) {
 	sum := func(ids map[string]sessions.CodexIdentity) string {
 		h := sha256.New()
-		hashCodexIdentities(h, ids)
+		hashCodexIdentities(h, ids, "")
 		return fmt.Sprintf("%x", h.Sum(nil))
 	}
 	many := func(n int, from int) map[string]sessions.CodexIdentity {
