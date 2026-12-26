@@ -5856,6 +5856,9 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 :where(#syncList) .row.pref:not(.auto-backup) > .val { max-width: 100%; margin-left: auto; }
 :where(#syncList) .row.pref:not(.auto-backup) .segs { max-width: 100%; flex-wrap: wrap; }
 :where(#syncList) .row.pref:not(.auto-backup) .name { white-space: normal; overflow-wrap: anywhere; }
+/* the rows of Preview, Sync by itself and what is beside them come in a box
+   of their own (askPreviewRows): the line between rows goes on across it */
+:where(#syncList) > .row + div:not([class]) > .row:first-child, :where(#syncList) > div:not([class]) + .row { border-top: 1px solid var(--line-2); }
 /* the address a refused allow list would shut out, added in one click */
 .row.pref.rule-row .who .allow-fix { display: block; max-width: 100%; margin: 4px 0 0 -7px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; color: var(--accent); }
 .row.pref.cors-origin .name { white-space: normal; overflow-wrap: anywhere; }

@@ -85,6 +85,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const out = [], px = (v) => parseFloat(v) || 0;
             const rows = [...document.querySelectorAll("#syncList .row.pref:not(.auto-backup)")].filter((r) => r.getClientRects().length);
             if (rows.length < 3) out.push(`${rows.length} rows`);
+            // a line between every two, the ones in askPreviewRows' box too
+            const drawn = [...document.querySelectorAll("#syncList .row")].filter((r) => r.getClientRects().length);
+            for (const r of drawn.slice(1)) if (px(getComputedStyle(r).borderTopWidth) !== 1) out.push(`${r.textContent.slice(0, 30)}: no line over it`);
             for (const r of rows) {
               const who = r.querySelector(":scope > .who"), val = r.querySelector(":scope > .val"), name = who.querySelector(".name");
               const what = (name || who).textContent.slice(0, 40), s = getComputedStyle(r), b = r.getBoundingClientRect();
