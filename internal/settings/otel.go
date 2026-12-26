@@ -56,9 +56,12 @@ func (o OTel) Check() error {
 }
 
 // OTelExport applies explicit MAGPIE_OTEL_* overrides without changing the
-// saved preferences. Merely setting an endpoint never enables export.
+// saved preferences. Merely setting an endpoint never enables export. Its
+// Headers are only for reading, as Shared's are: every call through the
+// gateway asks this a few times over, and a copy of all the settings each
+// time was a sixth of what a short request allocated.
 func OTelExport() (OTel, error) {
-	o := Load().OTel
+	o := Shared().OTel
 	for _, x := range []struct {
 		name string
 		dst  *bool

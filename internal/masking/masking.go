@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/imgmask"
 	"github.com/yetone/magpie/internal/pii"
@@ -91,6 +92,15 @@ func WithUnread(ctx context.Context) (context.Context, func() int) {
 
 // optionsCtx is options with the model's wait ending with ctx, for the
 // route ctx has (WithRoute).
+// modelThere is whether the model masking asks is on disk, looked at once a
+// request: its options are made more than once, and the masked session's key
+// is made of the same (Fingerprint), each time a stat of every file of it.
+var modelThere filememo.Once[bool]
+
+func installed(m pii.Model) bool {
+	return modelThere.Get(m.ID()+" "+pii.Root(), m.Installed)
+}
+
 func optionsCtx(ctx context.Context) redact.Options {
 	st := settings.Shared()
 	forced, _ := ctx.Value(forcedKey{}).(bool)
@@ -121,7 +131,7 @@ func optionsOf(ctx context.Context, st settings.Settings) redact.Options {
 		// whose plugin is off or whose files are gone is the same, with
 		// nothing to download (Settings → Privacy & Security says so)
 		m := picked(st)
-		if m.Installed() {
+		if installed(m) {
 			o.MinScore = pii.Threshold(st.RedactModelScore, m)
 			o.Model = model(ctx, m, o.MinScore, st.RedactModel)
 			gens = append(gens, m.Generation())

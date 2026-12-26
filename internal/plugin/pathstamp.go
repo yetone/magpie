@@ -67,6 +67,14 @@ func forgetFiles() {
 // their path.
 func seenStamp() string { s, _ := seenStampParts(); return s }
 
+// seenStampHeld is seenStamp with plugins.json and what is installed looked
+// at once a request (listStampHeld).
+func seenStampHeld() string {
+	ls := listStampHeld()
+	ps, _ := pathsStampPartsAt(ls)
+	return ls + "|" + ps
+}
+
 // seenStampParts is seenStamp and each path plugin's part of it.
 func seenStampParts() (string, map[string]string) {
 	// plugins.json and bun's files are looked at once for both halves:

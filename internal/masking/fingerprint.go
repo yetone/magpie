@@ -57,7 +57,7 @@ func Fingerprint(st settings.Settings) string {
 	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
 		// the model optionsCtx asks, without picked's download: one not
 		// on disk masks nothing yet, so it isn't part of it
-		if m := chosen(st); m.Installed() {
+		if m := chosen(st); installed(m) {
 			f.Model = &modelPart{ID: m.ID(), Score: pii.Threshold(st.RedactModelScore, m), Generation: m.Generation()}
 		}
 	}

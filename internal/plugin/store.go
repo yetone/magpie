@@ -538,6 +538,9 @@ var listSeen struct {
 // A write between the reads must not be recorded as the host's state
 // under an older stamp: the next checkList must replace that host
 func seeList(set bool) {
+	// magpie changed them, bun's own files with no Forget: a request under
+	// way that looked before looks again
+	filememo.Again()
 	st := seenStamp()
 	hp := hostPartOf()
 	if seenStamp() != st {
@@ -575,8 +578,20 @@ func hostPart() string {
 // package.json and lockfile in Dir(), which `magpie plugin update` changes
 // without touching plugins.json (#952: a terminal's update to 0.1.18 left
 // the app's host answering with 0.1.17 until it was killed).
-func listStamp() string {
+func listStamp() string { return listStampAt(Dir()) }
+
+// listStampHeld is listStamp for a request's own asking, looked at once in
+// it (filememo.Once): the host, the masking, the rule packs and the
+// agents' plugins each asked, four stats a time. What compares the list
+// before a step of its own with the list after it asks listStamp.
+func listStampHeld() string {
 	dir := Dir()
+	return listHeld.Get(dir, func() string { return listStampAt(dir) })
+}
+
+var listHeld filememo.Once[string]
+
+func listStampAt(dir string) string {
 	var buf [128]byte
 	b := buf[:0]
 	for _, p := range [...]string{listPath(), appdir.Join(dir, "package.json"), appdir.Join(dir, "bun.lock"), appdir.Join(dir, "bun.lockb")} {
@@ -608,7 +623,21 @@ var hostStale atomic.Bool
 // listed last, here or by the other magpie (keepListedMeanwhile). It says
 // whether they changed.
 func checkList() bool {
-	st := seenStamp()
+	st := seenStampHeld()
+	listSeen.Lock()
+	same := listSeen.set && listSeen.stamp == st
+	listSeen.Unlock()
+	if !same {
+		// what the request looked at may be from before a change that is
+		// noted already (KeepNoticing's, seeList's): taken for another
+		// change, it would start the host again for nothing
+		st = seenStamp()
+	}
+	return noticeList(st)
+}
+
+// noticeList is checkList with the plugins' stamp, st, read already.
+func noticeList(st string) bool {
 	listSeen.Lock()
 	first := !listSeen.set
 	moved := listSeen.set && listSeen.stamp != st
@@ -658,7 +687,7 @@ func KeepNoticing(ctx context.Context, every func() time.Duration) {
 	for {
 		// taken before the look, so a write made during it isn't missed
 		written := filememo.Written()
-		if checkList() || noticeOptions(ctx) {
+		if noticeList(seenStamp()) || noticeOptions(ctx) {
 			// listed again now, as the Plugins page asks its host at once
 			Cached()
 		}

@@ -41,6 +41,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/pii/guard"
 	"github.com/yetone/magpie/internal/redact"
 )
@@ -219,6 +220,7 @@ func Remove() error {
 	dl.mu.Lock()
 	dl.err = ""
 	dl.mu.Unlock()
+	defer filememo.Again() // a request under way masks by the rules from here
 	return os.RemoveAll(dir())
 }
 

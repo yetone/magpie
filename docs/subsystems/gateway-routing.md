@@ -2311,6 +2311,18 @@ schedule rather than asking it each second. `modelsOnceChanged` and
 `TestModelsWaitGuardedAsTheList` and `TestModelsListConditional` in
 [`models_wait_test.go`](../../internal/gateway/models_wait_test.go).
 
+What a request asks of the disk over and over is looked at once in it.
+`holdCatalog` holds what was read for the request (`provider.Hold`,
+`filememo.Hold`), and three looks that are no file's contents are kept with
+it (`filememo.Once`): whether the key store changed (`access.Named`, asked
+some ten times), whether the plugins did (`plugin.ListStamp`, `SeenStamp`,
+some eight) and whether the masking model is on disk (`masking.installed`).
+A look lasts the request, at most a second, and every request that begins,
+every write of magpie's (`filememo.Forget`) and `filememo.Again` end it, so
+the next request goes by another process's change as before
+(`TestNamedLooksOnceARequest`, `TestListLookedAtOnceARequest`,
+`TestModelLookedForOnceARequest`).
+
 A read-only gateway key (`access.Key.ReadOnly`, set by `add-key` or
 `access-key`; `magpie gateway-key add <name> --read-only`, `gateway-key
 access <id> read-only|full`, or the key's menu in Gateway → Gateway keys)

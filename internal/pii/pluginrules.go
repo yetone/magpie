@@ -234,7 +234,7 @@ func refreshRulePacks() []*RulePack {
 	rulePacks.Lock()
 	previous, stamp, failed, ver := rulePacks.list, rulePacks.stamp, rulePacks.loadFailed, rulePacks.ver
 	rulePacks.Unlock()
-	seen := plugin.SeenStamp()
+	seen := plugin.SeenStampNow()
 	if !failed {
 		watch := rulePackWatchStamp(previous, false)
 		rulePacks.Lock()
@@ -268,7 +268,7 @@ func refreshRulePacks() []*RulePack {
 		// (#10941). A file actually modified mid-build gets ctime >= now
 		// (never settled relative to now) and a new content hash/mtime.
 		now := ruleNow()
-		seen = plugin.SeenStamp()
+		seen = plugin.SeenStampNow()
 		l, err := plugin.LoadChecked()
 		if err != nil {
 			return failRulePacks(ver, err)
@@ -328,7 +328,7 @@ func refreshRulePacks() []*RulePack {
 			return -1
 		})
 		afterRulePackBuild()
-		afterSeen := plugin.SeenStamp()
+		afterSeen := plugin.SeenStampNow()
 		lAfter, err := plugin.LoadChecked()
 		if err != nil {
 			unstable = err

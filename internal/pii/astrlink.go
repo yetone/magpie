@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/applog"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/pii/guard"
 	"github.com/yetone/magpie/internal/redact"
 )
@@ -452,5 +453,6 @@ func (g guardModel) Remove() error {
 	gdl.mu.Lock()
 	gdl.err = ""
 	gdl.mu.Unlock()
+	defer filememo.Again()
 	return os.RemoveAll(guardRoot())
 }

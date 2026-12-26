@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -59,14 +60,30 @@ var own struct {
 	secrets map[string]struct{}
 }
 
+// storeAt is the key store's size and time, looked at once a request: its
+// caller is asked after some ten times over.
+var storeAt filememo.Once[storeStamp]
+
+type storeStamp struct {
+	size, mod int64
+	there     bool
+}
+
 func ownSecrets() map[string]struct{} {
-	fi, err := os.Stat(Path())
-	if err != nil {
+	path := Path()
+	st := storeAt.Get(path, func() storeStamp {
+		fi, err := os.Stat(path)
+		if err != nil {
+			return storeStamp{}
+		}
+		return storeStamp{fi.Size(), fi.ModTime().UnixNano(), true}
+	})
+	if !st.there {
 		return nil
 	}
 	own.Lock()
 	defer own.Unlock()
-	if own.secrets != nil && own.size == fi.Size() && own.mod == fi.ModTime().UnixNano() {
+	if own.secrets != nil && own.size == st.size && own.mod == st.mod {
 		return own.secrets
 	}
 	mu.Lock()
@@ -81,7 +98,7 @@ func ownSecrets() map[string]struct{} {
 			m[k.Secret] = struct{}{}
 		}
 	}
-	own.size, own.mod, own.secrets = fi.Size(), fi.ModTime().UnixNano(), m
+	own.size, own.mod, own.secrets = st.size, st.mod, m
 	return m
 }
 
