@@ -58,14 +58,15 @@ window.wholeHint = function (q, short) {
   fit.observe(q);
 };
 
-// signInSeen: a sign-in started in the Providers add sheet is drawn under
-// the last tile of its section, where a press of one seemed to do nothing:
-// the press takes the reader there when it is cut off, with room around it
-// for what the sign-in asks next. go: scrollOnPurpose of that press, e
+// signInSeen: a sign-in started in the Providers add sheet, or from the same
+// tiles under the list, is drawn under the last tile of its section, where a
+// press of one seemed to do nothing: the press takes the reader there when it
+// is cut off, with room around it for what the sign-in asks next. go:
+// scrollOnPurpose of that press, e
 window.signInSeen = async function (e, go, id, o) {
   const was = signing, p = startSignIn(id, false, undefined, o), v = $("#view-providers");
   if (!go) return;
-  const box = () => $("#addSheet .signing"), cut = () => box() && cutOff(box(), v);
+  const box = () => $("#addSheet .signing, #pvBelow .signing"), cut = () => box() && cutOff(box(), v);
   const take = () => { if (cut()) box().scrollIntoView({ block: "center" }); arrived(v); };
   // one that asks something first is drawn once its script is in
   if (signing === was) await p;

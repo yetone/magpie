@@ -6159,12 +6159,13 @@ and models to look after first, by magpie's own ids only:
   `<provider>/other`. One on a provider of your own is only `custom`, a
   routing group only `group`;
 - how many of each, and how many routing groups you have.
-- for each partner (a sponsor listed first in the add sheet, or in the
-  Plugins page's Discover), by its id, how many times a day it was shown,
-  its row was opened, its key page was opened and a provider was added
-  from it or its plugin installed (at most 20 of each, 5 adds), with where
-  it is listed (`slot`: `providers` or `plugins`), and how many times a
-  day the Plugins page was opened (at most 20), kept in
+- for each partner (a sponsor listed first in the add sheet, which the end
+  of the Providers page has too, or in the Plugins page's Discover), by its
+  id, how many times a day it was shown, its row was opened, its key page
+  was opened and a provider was added from it or its plugin installed (at
+  most 20 of each, 5 adds), with where it is listed (`slot`: `providers` or
+  `plugins`), and how many times a day the Plugins page was opened (at most
+  20), kept in
   `~/.cache/magpie/partner-counts.json` for at most 14 days and sent the
   day after as `magpie partner` and `magpie page` events;
 - to usemagpie.ai, not PostHog, which of the plugins Discover lists are

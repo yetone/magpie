@@ -142,11 +142,6 @@ let advanced = null; // { of, open }: the editor's Advanced as it was opened or 
 // what the editor edits (editing), not its draft: a move to the plugin or a
 // refresh made under it starts a new draft, and the fold stays as left
 let adding = false; // the preset sheet is open
-// the partners counted as shown since the sheet opened: once an opening,
-// however often it is drawn (countPartner)
-let partnersCounted = null;
-// the Partners heading's light has run since the sheet opened (shinePartners)
-let partnersShone = false;
 // a magpie://import link waiting for a yes: { provider, error, replaces }
 let importing = null;
 let importingApps = null; // the Import from other apps dialog: { sources, picks }
@@ -6491,9 +6486,10 @@ function renderProviders(quiet) {
   // an editor waits for advgroups.js, so its rows never move after it draws
   // (#7051), and the rows for agentmodelpick.js, in the same wait: a second
   // wait of their own drew an open editor again after whoever opened it had
-  // put the focus in it (Routing's Set a fallback)
+  // put the focus in it (Routing's Set a fallback), and the page for the
+  // catalog under its list (addcatalog.js), which would come in late
   advMod();
-  if (!advMod.done && (editing || !window.agentModelUses)) return void advMod.p.then(() => renderProviders(quiet)).catch(statusErr);
+  if (!advMod.done && (editing || !window.agentModelUses || !window.drawCatalog)) return void advMod.p.then(() => renderProviders(quiet)).catch(statusErr);
   if (providers.providerGroups?.length && !pvg.done) return void pvg().then(() => renderProviders(quiet));
   if (accountArranging || providerArranging) { accountRenderPending = true; return; }
   providersBehind = false;
@@ -6505,7 +6501,7 @@ function renderProviders(quiet) {
   view.classList.toggle("pv-empty", !providers.providers.length);
   markNewPartners();
   // with groups, the list of the ones in none is in #pvGroups: once, or two rows share a logo
-  keepIcons($("#pvGroups") || $("#providers"), $("#offProviders"), $("#addSheet"), $("#excluded"));
+  keepIcons($("#pvGroups") || $("#providers"), $("#offProviders"), $("#addSheet"), $("#pvBelow"), $("#excluded"));
   view.classList.remove("loading");
   view.removeAttribute("aria-busy");
   // a menu on a row or in the editor goes with it. One on another page, or
@@ -6742,6 +6738,7 @@ function findProviders() {
   none.hidden = !pvQuery || n > 0;
   none.textContent = none.hidden ? "" : t("No provider matches “{q}”", { q: q.value.trim() });
   self.pvGroupHeads?.();
+  self.findBelow?.();
 }
 {
   const q = $("#pvQ");
@@ -7315,30 +7312,8 @@ function renderArchive() {
   } else err?.remove();
 }
 
-// shinePartners: a hairline of light runs once round the Partners heading
-// and, at the same time, round its tiles, when the sheet opens, as the
-// reader reaches it (the owner picked it, of three; 标题跟这一块要一起播放).
-// Once an opening: a search or a reload drawing it again doesn't.
-function shinePartners(k, grid) {
-  if (partnersShone || calm()) return;
-  for (const x of [k, grid]) {
-    x.classList.add("shine");
-    x.append(el("i", "glow"), el("i", "ring"));
-  }
-  const seen = new IntersectionObserver(([en]) => {
-    // a redraw's new heading takes over from this one
-    if (!k.isConnected) return seen.disconnect();
-    if (!en.isIntersecting || !adding) return;
-    seen.disconnect();
-    if (partnersShone) return;
-    partnersShone = true;
-    k.classList.add("lit");
-    grid.classList.add("lit");
-  }, { root: $("#view-providers"), threshold: 1 });
-  seen.observe(k);
-}
-
-// The add sheet: presets, and a custom provider beside its search (jackutan on X).
+// The add sheet: the catalog (addcatalog.js), and a custom provider beside
+// its search (jackutan on X). The same catalog is under the page's own list.
 let presetQuery = "", addReturnPick = null;
 function renderAdd() {
   const sheet = $("#addSheet");
@@ -7358,7 +7333,7 @@ function renderAdd() {
     setRoom(view, 0);
   }
   sheet.hidden = !adding;
-  if (!adding) { partnersCounted = null; partnersShone = false; }
+  self.drawBelow?.(); // the catalog under the list, or none under the sheet
   // Duplicate and Add another open a new provider's editor with no sheet
   if (!adding) return editing && typeof editing === "object" ? renderEditor(null, editing.preset) : null;
   const head = el("div", "row-head");
@@ -7391,170 +7366,23 @@ function renderAdd() {
   // its hint never cut off (addfloat.js wholeHint)
   // at once when it can: signInSeen measures the sheet right after a redraw
   addFloat(() => wholeHint(q, t("Find a provider")));
-  const c = el("button", "text custom" + (editing?.custom ? " on" : ""));
-  c.append(svg(PLUS, 11, 1.8), t("Custom provider"));
-  c.dataset.pick = "custom";
-  c.title = t("any OpenAI or Anthropic compatible URL");
-  c.onclick = () => reEdit({ custom: true });
-  const imp = el("button", "text", t("Import…"));
-  imp.title = t("Bring over providers set up in other apps");
-  imp.onclick = openImportApps;
   // the sheet's tools, one group: scrolled out of sight beside the sidebar
   // they show in the title bar (addToolsFloat), the same nodes, so the
   // search keeps its words and the focus
   const tools = el("span", "add-tools");
-  tools.append(q, c, imp);
+  tools.append(q, ...self.catalogTools?.() || []);
   head.append(tools);
   sheet.append(head);
   const tiles = el("div", "tiles");
   sheet.append(tiles);
-  const drawTiles = () => {
-    tiles.replaceChildren();
-    const f = presetQuery.trim().toLowerCase();
-    // the note is found in the words it is shown in, too (远程 for Remote magpie)
-    const hit = (pr) => !f || pr.name.toLowerCase().includes(f) || pr.id.includes(f) || hostOf(pr.chat || pr.responses || pr.anthropic).includes(f) || (pr.note || "").toLowerCase().includes(f) || (pr.note ? t(pr.note).toLowerCase().includes(f) : false);
-    // a section: its name, what it is in a word, and its rows, three to a line
-    const section = (title, hint) => {
-      const k = el("div", "kind");
-      k.append(el("b", "", t(title)));
-      if (hint) k.append(el("span", "", t(hint)));
-      const grid = el("div", "grid");
-      tiles.append(k, grid);
-      return grid;
-    };
-    let any = false;
-    // one moved onto its plugin stays where it was, signing in through it;
-    // a deprecated one whose plugin is installed is that plugin's row alone
-    // (ARNO on Discord: Qoder CN twice), and one with no account isn't
-    const named = (x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "subscription".includes(f);
-    const subs = SUBS.filter((x) => !(replacedSub(x.agent) || unusedSub(x.agent)) || signing?.agent === x.agent).map((x) => subOf(x.agent)).filter(named);
-    const inPlugins = f && SUBS.some((x) => unusedSub(x.agent) && signing?.agent !== x.agent && named(subOf(x.agent)));
-    // partners pay to be listed first, under a heading that says so; who
-    // they are comes from usemagpie.ai (internal/provider/partners.go), and
-    // each may name the languages it is shown in
-    const partners = providers.presets.filter((p) => p.kind === "partner" && partnerShown(p) && (hit(p) || partnerNote(p).toLowerCase().includes(f)));
-    if (partners.length) {
-      any = true;
-      const grid = section("Partners", "magpie's sponsors");
-      const k = grid.previousElementSibling;
-      // the heading's row ends in the way to join them, the address
-      // usemagpie.ai's own "Become a sponsor" writes to
-      const head = el("div", "kind-row");
-      const join = el("button", "sponsor-me");
-      join.type = "button";
-      join.append(svg(HEART, 12, 1.4), el("span", "", t("Become a sponsor")));
-      join.onclick = () => (web ? (location.href = SPONSOR_MAIL) : api("open", { url: SPONSOR_MAIL }));
-      k.replaceWith(head);
-      head.append(k, join);
-      shinePartners(k, grid);
-      // a new one's tile keeps a dot until opened (partnerTile)
-      newPartnerTiles ??= new Set();
-      for (const p of partners) if (p.new && !p.added) newPartnerTiles.add(p.id);
-      for (const pr of partners) grid.append(partnerTile(pr));
-      partnersCounted ??= new Set();
-      const fresh = partners.filter((p) => !partnersCounted.has(p.id));
-      for (const p of fresh) partnersCounted.add(p.id);
-      countPartner("shown", fresh.map((p) => p.id));
-      // shown, they are new no more (provider.NoticePartners)
-      for (const p of partners) p.new = false;
-      markNewPartners();
-    }
-    if (subs.length || inPlugins) {
-      any = true;
-      const grid = section("Subscriptions", "sign in, no key");
-      for (const x of subs) grid.append(subTile(x));
-      if (!f || inPlugins) grid.append(morePluginsTile(f));
-      const w = subs.find((x) => signing?.agent === x.agent);
-      if (w) tiles.append(renderSigning(w));
-    }
-    const plugged = pluginSubs().filter((x) => !(movedSub(x.agent) && SUBS.some((y) => y.agent === x.agent))).filter((x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "plugin".includes(f));
-    if (plugged.length) {
-      any = true;
-      const grid = section("From plugins", "signed in by an OpenCode plugin or a pi package");
-      for (const x of plugged) grid.append(subTile(x));
-      const w = plugged.find((x) => signing?.agent === x.agent);
-      if (w) tiles.append(renderSigning(w));
-    }
-    // the removed ones the user asked not to be reminded of, each with its
-    // two ways out side by side: added back as it was, or signed out for
-    // good (#694, mintonight: no menu to open first, and no "Don't show
-    // here": hiding one left its sign-in where it was). One hidden before
-    // (#116) is listed with the rest.
-    const gone = (providers.excluded || []).filter((x) => x.quiet && x.provider && (!f || x.agentName.toLowerCase().includes(f) || x.agent.includes(f)));
-    if (gone.length) {
-      any = true;
-      const grid = section("Removed from magpie", "still signed in");
-      for (const x of gone) {
-        const r = el("div", "tile removed");
-        r.dataset.pick = "removed:" + x.provider; // not the subscription's own row, named alike
-        const nm = el("span", "nm");
-        nm.append(el("span", "n", x.agentName));
-        const back = el("button", "text action", t("Add it back"));
-        back.title = t("its accounts and model picks as they were");
-        back.onclick = (e) => { e.stopPropagation(); providerAction("show", { id: x.provider }, t("{name} added back", { name: x.agentName })); };
-        const out = el("button", "text action danger", t("Sign out…"));
-        out.title = t("magpie forgets its accounts; adding it again signs in afresh");
-        out.onclick = (e) => { e.stopPropagation(); forgetAsk("askForgetAccount", x); };
-        const acts = el("span", "acts");
-        acts.append(back, out);
-        r.append(icon(x.agentIcon), nm, acts);
-        grid.append(r);
-      }
-    }
-    // another computer's magpie is no relay: a heading of its own, after
-    // this machine's (Avalon on Discord didn't find it among the relays)
-    for (const [kind, title, hint] of [["vendor", "Vendors", "the makers' own APIs"], ["relay", "Relays", "one key, many vendors"], ["local", "On this machine", ""], ["remote", "Another computer's magpie", "shared on its network"]]) {
-      // a vendor's China endpoint is a preset of its own: one row with the global one
-      const rows = providers.presets.filter((p) => p.kind === kind && !globalOf(p))
-        .map((p) => [p, chinaOf(p)]).filter(([p, cn]) => hit(p) || (cn && hit(cn)));
-      if (!rows.length) continue;
-      any = true;
-      const grid = section(title, hint);
-      for (const [pr, cn] of rows) grid.append(cn ? pairTile(pr, cn) : tile(pr));
-    }
-    if (!any) {
-      const none = el("div", "none");
-      none.append(t("Nothing called “{q}”. ", { q: presetQuery.trim() }));
-      const b = el("button", "link", t("Add it as a custom provider"));
-      b.onclick = c.onclick;
-      const pl = el("button", "link", t("look for a plugin"));
-      pl.onclick = () => openPlugins(presetQuery.trim());
-      none.append(b, t(", or "), pl);
-      tiles.append(none);
-    }
-  };
+  // the catalog's sections and tiles are addcatalog.js's
+  const drawTiles = () => self.drawCatalog?.(tiles, presetQuery);
   drawTiles();
   if (hadFocus && $("#modal").hidden) {
     (focusPick && sheet.querySelector(`[data-pick="${CSS.escape(focusPick)}"]`) || q).focus(NO_SCROLL);
     if (selection) q.setSelectionRange(...selection);
   }
   return editing && typeof editing === "object" ? renderEditor(null, editing.preset) : null;
-}
-
-// pickRow is one row of the add sheet: an icon and a name, nothing framing
-// them; what more there is to say goes in its title.
-function pickRow(ic, name, cls = "") {
-  const b = el("button", "tile" + cls);
-  b.dataset.pick = name; // the dialog it opens folds back into it, re-rendered
-  const nm = el("span", "nm");
-  nm.append(el("span", "n", name));
-  b.append(icon(ic), nm);
-  return b;
-}
-
-// morePluginsTile: the add sheet's way to the Plugins tab, where more
-// subscriptions are, each signed in to by a plugin
-function morePluginsTile(q) {
-  const b = el("button", "tile more-plugins");
-  b.dataset.pick = "plugins";
-  const nm = el("span", "nm");
-  nm.append(el("span", "n", t("More in Plugins")));
-  const ic = el("span", "puzzle");
-  ic.append(svg(PUZZLE, 15, 1.4));
-  b.append(ic, nm, svg(CHEV_R, 11, 1.6));
-  b.title = t("Subscriptions magpie doesn't sign in to itself: install a plugin for one in the Plugins tab");
-  b.onclick = () => openPlugins(q);
-  return b;
 }
 
 // openPlugins: the Plugins tab, looking for q when there is one
@@ -7601,83 +7429,13 @@ async function openProvider(id, { advanced: open } = {}) {
   syncURL();
 }
 
-// a row already added: a green dot after its name, and how many accounts
-// when a subscription has more than one
-function markAdded(b, n = 1) {
-  b.classList.add("added");
-  const nm = b.querySelector(".nm");
-  nm.append(el("span", "have"));
-  if (n > 1) nm.append(el("span", "cnt", String(n)));
-}
-
-// the add sheet names a row without what its title tells: a subscription's
-// plan in brackets, a preset's long name
-const shortName = (name) => name.replace(/\s*[(（][^()（）]*[)）]\s*$/, "") || name;
-
 // a vendor's China endpoint is a preset of its own, id-cn beside the global id
 const chinaOf = (pr) => providers.presets.find((x) => x.id === pr.id + "-cn");
 const globalOf = (pr) => pr.id.endsWith("-cn") ? providers.presets.find((x) => x.id === pr.id.slice(0, -3)) : null;
 
-// pairTile is a vendor's global and China presets as one row; the editor
-// switches between them. A click adds the one not added yet, or opens the
-// provider when both are.
-function pairTile(pr, cn) {
-  const both = [pr, cn];
-  const b = pickRow(pr.icon || "generic", shortName(pr.short || pr.name), both.some((x) => editing?.preset === x.id) ? " on" : "");
-  const added = both.filter((x) => x.added);
-  b.title = both.map((x) => t(x === pr ? "Global" : "China") + " " + hostOf(x.chat || x.responses || x.anthropic) + (x.added ? " · " + t("Added") : "")).join("\n");
-  if (added.length) markAdded(b);
-  const next = both.find((x) => !x.added);
-  b.onclick = () => {
-    if (next) { editing = { preset: next.id }; draft = null; }
-    else { editing = presetProvider(pr)?.id ?? pr.id; draft = null; }
-    renderProviders();
-  };
-  return b;
-}
-
 // regionAt is the region of a preset a draft's endpoints are at, by its
 // chat URL (a new one's are the preset's own: its first region)
 const regionAt = (pr, d) => pr?.regions?.find((r) => r.chat && r.chat === (d?.chat || pr.chat));
-
-// the first provider made from a preset, which may not have the preset's id
-const presetProvider = (pr) => providers.providers.find((p) => p.preset === pr.id) || providers.providers.find((p) => p.id === pr.id);
-
-// subTile adds a subscription: one more account when the agent has some.
-function subTile(x) {
-  const have = providers.providers.find((p) => p.account?.agent === x.agent);
-  const n = have ? (have.account.logins?.length || 1) : 0;
-  const b = pickRow(x.icon, shortName(x.name), signing?.agent === x.agent ? " on" : "");
-  b.title = t("{name} subscription", { name: x.name }) + " · " + x.plans;
-  if (x.hint) b.title += "\n" + t(x.hint);
-  // deprecated: badged (one with no account isn't offered here)
-  if (!x.plugin && deprecatedSub(x.agent) && n) {
-    b.querySelector(".nm").append(deprecatedBadge());
-    b.title += "\n" + t("Deprecated") + " · " + t(DEPRECATED_WHY);
-  }
-  window.riskMark?.(b.querySelector(".nm"), x.agent);
-  if (n) {
-    markAdded(b, x.single ? 1 : n);
-    b.title += "\n" + (x.single ? t("Signed in") : t(n === 1 ? "1 account" : "{n} accounts", { n })) + " · " + t(x.single ? "signed in · click to switch account" : "click to add another account");
-  }
-  b.onclick = (e) => signInFrom(e, scrollOnPurpose(e, 3000), x.agent, { where: 1 });
-  return b;
-}
-
-function tile(pr) {
-  const b = pickRow(pr.icon || "generic", pr.short || pr.name, editing?.preset === pr.id ? " on" : "");
-  if (pr.sponsored) b.querySelector(".nm").append(el("span", "badge", t("sponsored")));
-  b.title = (pr.short ? pr.name + " · " : "") + (pr.note ? t(pr.note) : hostOf(pr.chat || pr.responses || pr.anthropic));
-  if (pr.added) {
-    markAdded(b);
-    b.title = t("{name} is already added — open it", { name: pr.name });
-    const have = presetProvider(pr);
-    b.onclick = () => reEdit(have?.id ?? pr.id);
-  } else {
-    b.onclick = () => reEdit({ preset: pr.id });
-  }
-  return b;
-}
 
 // the page's language and its base ("zh-TW", "zh")
 function pageLangs() {
@@ -7722,41 +7480,6 @@ function markNewPartners() {
   }
   // and Plugins' for a plugin partner (plugindot.js)
   window.pluginPartnerDot?.();
-}
-
-// partners new when the sheet showed them, each dotted until opened, this
-// run; a dot scales in once
-let newPartnerTiles = null;
-const newPartnerDotsIn = new Set();
-
-// a partner's row: its own section says it is sponsored, so no badge; its
-// tagline goes on a quiet line under the name, where it is read, not only
-// in the title (yetone: 上 A 方案)
-function partnerTile(pr) {
-  const b = tile({ ...pr, sponsored: false, note: "" });
-  const note = partnerNote(pr);
-  if (note) {
-    const n = b.querySelector(".nm .n");
-    const col = el("span", "col");
-    n.replaceWith(col);
-    col.append(n, el("span", "sub", note));
-    b.classList.add("two");
-  }
-  if (!pr.added) {
-    const open = b.onclick;
-    b.onclick = (e) => { newPartnerTiles?.delete(pr.id); countPartner("opened", [pr.id]); open(e); };
-  }
-  if (!pr.added && newPartnerTiles?.has(pr.id)) {
-    const d = el("span", "new-dot" + (newPartnerDotsIn.has(pr.id) ? "" : " in"));
-    newPartnerDotsIn.add(pr.id);
-    // a hidden dot's animation starts over when shown again
-    d.addEventListener("animationend", (e) => { if (e.animationName === "new-dot-ring") d.classList.remove("in"); });
-    d.setAttribute("role", "img");
-    d.setAttribute("aria-label", t("New"));
-    b.querySelector(".nm").append(d);
-  }
-  if (!pr.added) b.title = pr.name + (partnerNote(pr) ? " · " + partnerNote(pr) : "") + "\n" + hostOf(pr.chat || pr.responses || pr.anthropic);
-  return b;
 }
 
 let fieldIDs = 0;
@@ -8386,8 +8109,9 @@ document.addEventListener("click", (e) => {
 }, true); // before the editor, which keeps its clicks to itself
 // groupAdvanced: the editor's Advanced rows under small headings
 // (advgroups.js, fetched as Providers first draws, so an editor opens with
-// them in place), and its Sessions at once (provlimits.js) with them
-const advMod = () => (advMod.p ||= Promise.all([import("./advgroups.js"), import("./provlimits.js"), import("./riskmark.js"), agentModelPick()].map((m) => m.catch(() => {}))).finally(() => advMod.done = true));
+// them in place), and its Sessions at once (provlimits.js) with them, and
+// the catalog of the add sheet and of the page's end (addcatalog.js)
+const advMod = () => (advMod.p ||= Promise.all([import("./advgroups.js"), import("./provlimits.js"), import("./riskmark.js"), import("./addcatalog.js"), agentModelPick()].map((m) => m.catch(() => {}))).finally(() => advMod.done = true));
 const groupAdvanced = (b) => self.advGroups?.(b);
 // advancedSet says whether a setting under the editor's Advanced is set,
 // which opens it: none hides behind a fold
@@ -9540,9 +9264,10 @@ function closeModal() {
     for (const a of [...m.getAnimations(), ...d.getAnimations()]) a.cancel();
     d.style.opacity = d.style.transform = d.style.clipPath = "";
     unveil(m);
-    // an editor opened from the add sheet gives the focus back to its option
-    const sheet = $("#addSheet");
-    if (adding && !sheet.hidden && !$("#view-providers").hidden) {
+    // an editor opened from the add sheet, or from the same tiles under the
+    // list, gives the focus back to its option
+    const sheet = $(adding ? "#addSheet" : "#pvBelow");
+    if (!sheet.hidden && !$("#view-providers").hidden) {
       const option = addReturnPick && sheet.querySelector(`[data-pick="${CSS.escape(addReturnPick)}"]`);
       (option || sheet.querySelector(".find"))?.focus(NO_SCROLL);
     }
@@ -15913,7 +15638,8 @@ function closeAddSheet() {
   renderProviders();
   $("#addProvider").focus(NO_SCROLL);
 }
-$("#addSheet").addEventListener("click", (e) => {
+// the tile an editor is opened from; opened from anything else, none
+$("#view-providers").addEventListener("click", (e) => {
   addReturnPick = e.target.closest("[data-pick]")?.dataset.pick || null;
 }, true);
 

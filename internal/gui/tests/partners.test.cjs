@@ -32,7 +32,10 @@ const presets = [
   { id: "openai", name: "OpenAI", icon: "openai", kind: "vendor", chat: "https://api.openai.example.com/v1" },
   { id: "openrouter", name: "OpenRouter", icon: "openai", kind: "relay", chat: "https://openrouter.example.com/v1", sponsored: true },
 ];
-const providers = [{ id: "taken", name: "Taken", icon: "generic", preset: "taken", models: [], agents: [], key: { set: true, masked: "sk-…ab12" } }];
+const taken = { id: "taken", name: "Taken", icon: "generic", preset: "taken", models: [], agents: [], key: { set: true, masked: "sk-…ab12" } };
+// and more of them than the window has room for: the same partners are under
+// the list too (add-below.test.cjs), out of sight here until the sheet opens
+const providers = [taken, ...Array.from({ length: 24 }, (_, i) => ({ ...taken, id: "p" + i, name: "Provider " + i, preset: "" }))];
 
 function server(lang, list, counted) {
   return async (route) => {

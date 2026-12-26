@@ -3468,7 +3468,7 @@ body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-
 #view-providers .pv-sel input, #view-providers .pv-pickbox { margin: 0; flex: none; accent-color: var(--fg); }
 #view-providers .row.pv-pick { cursor: default; user-select: none; -webkit-user-select: none; }
 #view-providers .row.pv-pick.picked { background: var(--card-2); }
-#view-providers.pv-picking .after-list, #view-providers.pv-picking #addSheet, #view-providers.pv-picking #providerDiscovery, #view-providers.pv-picking #addProvider { display: none; }
+#view-providers.pv-picking .after-list, #view-providers.pv-picking :is(#addSheet, #pvBelow), #view-providers.pv-picking #providerDiscovery, #view-providers.pv-picking #addProvider { display: none; }
 /* a confirmation's list of what it removes, by name */
 .action-confirm .confirm-names { margin: 12px 0 0; padding: 8px 12px; max-height: 168px; overflow-y: auto; list-style: none; border-radius: 8px; background: var(--card-2); color: var(--fg); font-size: 12.5px; line-height: 1.7; white-space: normal; }
 .action-confirm .confirm-names li { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -4809,6 +4809,14 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
   .sheet .add-tools { order: 2; flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
   #addSheet .add-tools > .find { flex: 1 1 var(--hint-s, 0px); width: auto; min-width: min(100%, var(--hint-s, 0px)); }
 }
+/* the same catalog under the page's own list (addcatalog.js drawBelow),
+   reached by scrolling on: its head in the flow, as Turned off's, its two
+   tools at the end of the line, or on one of their own where they don't fit */
+#pvBelow { margin-top: 26px; }
+#pvBelow > .row-head { flex-wrap: wrap; height: auto; min-height: 26px; row-gap: 4px; }
+#pvBelow > .row-head::after { content: none; }
+#pvBelow .add-tools { order: 0; flex: 0 1 auto; margin-left: auto; }
+#pvBelow .tiles > :is(.kind, .kind-row):first-child, #pvBelow .kind-row:first-child .kind { padding-top: 12px; }
 /* the list's head (#pvHead: the search, Select, Hide accounts, Add
    provider) and the add sheet's (Back to added, the single search, Custom
    provider, Import…) stay pinned at the top of #view-providers on every
@@ -4828,7 +4836,7 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
    under the held head (--head-h, app.js headRoom); on the rows, not the
    view's scroll-padding, which had a click in the head's own search scroll
    the page */
-#view-providers:not(.pv-adding) :is(#providers, #offProviders) * { scroll-margin-top: calc(var(--head-h, 0px) + 12px); }
+#view-providers:not(.pv-adding) :is(#providers, #offProviders, #pvBelow) * { scroll-margin-top: calc(var(--head-h, 0px) + 12px); }
 .stuck:is(#pvHead, #addSheet > .row-head)::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
 @supports not (color: color-mix(in srgb, red 50%, blue)) { :is(#pvHead, #addSheet > .row-head)::before { background: var(--ground); } }
 /* the provider editor, in a dialog */

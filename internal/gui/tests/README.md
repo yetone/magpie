@@ -1859,6 +1859,19 @@ Duplicate and Add another opening a new editor with no sheet, cancelled back
 to the list; the search's Escape emptying it and never hiding the tray; in
 English and Chinese.
 
+`add-below.test.cjs` checks that the same catalog is under the Providers
+page's own list, reached by scrolling on (the owner: Partners were seen
+only behind Add provider): its heading, sections in the sheet's order with
+Partners first, Custom provider and Import… inside it, no second search
+and no sideways scroll; no partner counted or its news ended before its
+tile is scrolled to, each counted once then, not again when drawn again,
+and again on another visit to the page. A tile opens its editor with the
+page where it was and gets the focus back; the page's search narrows it,
+and it goes when nothing matches, while selecting, with the sheet open and
+with no provider added. Every language, at 1280px, 900px and 420px, in
+Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
+`BROWSER` narrows a run.
+
 `own-signin-remove.test.cjs` opens the Kiro subscription's accounts with
 kiro-cli's own sign-in behind one of magpie's, then alone and first: its
 Remove is there both times, its title saying magpie only hides it and it
