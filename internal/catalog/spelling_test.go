@@ -89,10 +89,6 @@ func TestOtherSpellingLimits(t *testing.T) {
 	if !Knows("kimi-k3-1-pro-261024") {
 		t.Error("Knows: the other spelling is a model models.dev knows")
 	}
-	// the usage report sends only an id models.dev knows as written
-	if KnowsAsWritten("kimi-k3-1-pro-261024") || !KnowsAsWritten("kimi-k3.1-pro") || !KnowsAsWritten("kimi-k3-1-pro") {
-		t.Error("KnowsAsWritten took another spelling")
-	}
 	// the id itself is kept: only what is known of it is borrowed
 	if got := NameOf("kimi-k3-1-pro-261024"); got != "" {
 		t.Errorf("NameOf = %q: the other spelling's name stands for a dated id", got)

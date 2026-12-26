@@ -80,10 +80,6 @@ func TestDashedSnapshotDateLimits(t *testing.T) {
 	if !Knows("gpt-6.1-sol-2026-09-29") || !Thinks("gpt-6.1-sol-2026-09-29") {
 		t.Error("Knows/Thinks: the dated id is a model models.dev knows")
 	}
-	// the usage report sends only an id models.dev knows as written
-	if KnowsAsWritten("gpt-6.1-sol-2026-09-29") {
-		t.Error("KnowsAsWritten took the dated id for gpt-6.1-sol")
-	}
 	// the id itself is kept: only what is known of it is borrowed
 	if got := NameOf("gpt-6.1-sol-2026-09-29"); got != "" {
 		t.Errorf("NameOf = %q: the model's name stands for a dated id", got)

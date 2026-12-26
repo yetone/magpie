@@ -2007,7 +2007,7 @@ func idLike(name string) bool {
 // A model it lists under another spelling alone (normalFor) counts.
 func Knows(id string) bool {
 	c := load()
-	if c.contextAs(id, true) > 0 {
+	if c.contextOf(id) > 0 {
 		return true
 	}
 	if e, _ := lookup(c, id, c.efforts); len(e) > 0 {
@@ -2035,24 +2035,8 @@ func IsOneOf(id string, ids map[string]bool) bool {
 // so reaches a model newer than any list: provider.OffersUltra's every GPT
 // Sol, Astra and Terra.
 func IsOneLike(id string, like func(bare string) bool) bool {
-	_, ok := lookupBy(load(), bareID(id), func(b string) (bool, bool) { return true, like(b) }, true, true)
+	_, ok := lookupBy(load(), bareID(id), func(b string) (bool, bool) { return true, like(b) }, true)
 	return ok
-}
-
-// KnowsAsWritten is Knows without another spelling (normalFor): the
-// usage report sends a model's id only when models.dev knows it as
-// written, so an id a user typed that only folds into a known one
-// ("Kimi K3.1 Pro 261024") is not sent.
-func KnowsAsWritten(id string) bool {
-	c := load()
-	if c.contextAs(id, false) > 0 {
-		return true
-	}
-	if e, _ := lookupAs(c, id, c.efforts, false); len(e) > 0 {
-		return true
-	}
-	v, _ := lookupAs(c, id, c.thinks, false)
-	return v
 }
 
 // Lists reports whether models.dev lists a model by this very id (its
@@ -2166,7 +2150,7 @@ func kindOrder(ks []string) []string {
 // Last, a model it lists under another spelling (normalFor): Volcengine
 // Ark's kimi-k3-1-pro-261024 has kimi-k3.1-pro's window. A window the
 // vendor's own list gives is read before this, by the caller, and stays.
-func ContextOf(id string) int { return load().contextAs(id, true) }
+func ContextOf(id string) int { return load().contextOf(id) }
 
 // WholeOf is the context window, prompt and reply together, that
 // models.dev gives model id beside an input limit of window: 1050000 for
@@ -2204,22 +2188,17 @@ func (c *loadedCatalog) wholeIn(b string, window int, spellings bool) int {
 	return 0
 }
 
-// contextAs is ContextOf, with another spelling (normalFor), the model
-// the user said it is the same as (UserSame) and a tag in brackets taken
-// off (untagged) only when spellings is true.
-func (c *loadedCatalog) contextAs(id string, spellings bool) int {
-	return c.contextIn(bareID(id), spellings, spellings)
-}
+func (c *loadedCatalog) contextOf(id string) int { return c.contextIn(bareID(id), true) }
 
-// contextIn is contextAs for a bare id, the user's word (UserSame) heard
+// contextIn is contextOf for a bare id, the user's word (UserSame) heard
 // only with user: the model it names is looked up as any other, but not
 // sent to the user's word again.
-func (c *loadedCatalog) contextIn(b string, spellings, user bool) int {
+func (c *loadedCatalog) contextIn(b string, user bool) int {
 	if w, ok := found(b, c.windows); ok {
 		return w
 	}
 	if s, ok := userSame(b, user); ok {
-		if w := c.contextIn(s, true, false); w > 0 {
+		if w := c.contextIn(s, false); w > 0 {
 			return w
 		}
 	}
@@ -2231,17 +2210,12 @@ func (c *loadedCatalog) contextIn(b string, spellings, user bool) int {
 			return w
 		}
 	}
-	// the other spellings only when asked: each is a SameModel copy of
-	// b, and every model of every list is looked up on each poll
-	if !spellings {
-		return 0
-	}
 	if n, ok := c.normalFor(b); ok {
 		w, _ := found(n, c.windows)
 		return w
 	}
 	if t, ok := untagged(b); ok {
-		return c.contextIn(t, true, user)
+		return c.contextIn(t, user)
 	}
 	return c.geminiKinWindow(b)
 }
@@ -2307,20 +2281,7 @@ func EffortsOf(id string) []string {
 // or none. c is the catalog the id's other spellings are looked for in, the
 // table's own.
 func lookup[T any](c *loadedCatalog, id string, table map[string]T) (T, bool) {
-	return lookupAs(c, id, table, true)
-}
-
-// lookupAs is lookup, with another spelling (normalFor), the model the
-// user said it is the same as (UserSame) and a tag in brackets taken off
-// (untagged) only when spellings is true.
-func lookupAs[T any](c *loadedCatalog, id string, table map[string]T, spellings bool) (T, bool) {
-	return lookupIn(c, bareID(id), table, spellings, spellings)
-}
-
-// lookupIn is lookupAs for a bare id, the user's word heard only with
-// user, as contextIn.
-func lookupIn[T any](c *loadedCatalog, b string, table map[string]T, spellings, user bool) (T, bool) {
-	return lookupBy(c, b, inMap(table), spellings, user)
+	return lookupBy(c, bareID(id), inMap(table), true)
 }
 
 // inMap is a table's lookup of a bare id as it is written, for foundBy.
@@ -2331,14 +2292,15 @@ func inMap[T any](table map[string]T) func(string) (T, bool) {
 	}
 }
 
-// lookupBy is lookupIn for a table read through get, which may be a rule
-// rather than a map (IsOneLike).
-func lookupBy[T any](c *loadedCatalog, b string, get func(string) (T, bool), spellings, user bool) (T, bool) {
+// lookupBy is lookup for a bare id and a table read through get, which may
+// be a rule rather than a map (IsOneLike), the user's word heard only with
+// user, as contextIn.
+func lookupBy[T any](c *loadedCatalog, b string, get func(string) (T, bool), user bool) (T, bool) {
 	if v, ok := foundBy(b, get); ok {
 		return v, true
 	}
 	if s, ok := userSame(b, user); ok {
-		if v, ok := lookupBy(c, s, get, true, false); ok {
+		if v, ok := lookupBy(c, s, get, false); ok {
 			return v, true
 		}
 	}
@@ -2347,15 +2309,11 @@ func lookupBy[T any](c *loadedCatalog, b string, get func(string) (T, bool), spe
 			return v, true
 		}
 	}
-	if !spellings {
-		var zero T
-		return zero, false
-	}
 	if n, ok := c.normalFor(b); ok {
 		return foundBy(n, get)
 	}
 	if t, ok := untagged(b); ok {
-		return lookupBy(c, t, get, true, user)
+		return lookupBy(c, t, get, user)
 	}
 	var zero T
 	return zero, false

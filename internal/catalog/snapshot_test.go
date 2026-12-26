@@ -42,7 +42,6 @@ func lookups() map[string]func() any {
 		"IsOneOf":          func() any { return IsOneOf(id, map[string]bool{id: true}) },
 		"KinEfforts":       func() any { return two(KinEfforts(of, "claude-fable-5-1")) },
 		"Knows":            func() any { return Knows(id) },
-		"KnowsAsWritten":   func() any { return KnowsAsWritten(id) },
 		"LastCharged":      func() any { p, s, ok := LastCharged(own, "claude-gone-1"); return []any{p, s, ok} },
 		"ListedBy":         func() any { return two(ListedBy(of, "claude-fable-5-1")) },
 		"ListedByBorrowed": func() any { return two(ListedByBorrowed(of, "claude-fable-5-1")) },

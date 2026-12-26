@@ -65,10 +65,6 @@ func TestUserSameGivesTheSpecs(t *testing.T) {
 	if got := ContextOf("loop-a"); got != 0 {
 		t.Errorf("a loop of words found %d", got)
 	}
-	// the usage report sends only an id models.dev knows as written
-	if KnowsAsWritten("ds.4.1(WB)") {
-		t.Error("KnowsAsWritten took the user's word")
-	}
 	// a price is the user's word through the provider (SamePriceIn), never
 	// borrowed here
 	if pr, ok := PricedBy([]string{"deepseek"}, "ds.4.1(WB)"); ok {
@@ -110,9 +106,6 @@ func TestTaggedIDHasTheModelsSpecs(t *testing.T) {
 	}
 	if !SeesImages("gpt-5.5 (team)") {
 		t.Error("SeesImages lost the tagged model")
-	}
-	if KnowsAsWritten("deepseek-v4.1-flash (WB)") {
-		t.Error("KnowsAsWritten took a tagged id")
 	}
 	if pr, ok := PricedBy([]string{"deepseek"}, "deepseek-v4.1-flash (WB)"); ok {
 		t.Errorf("a tagged id is priced: %+v", pr)

@@ -1053,8 +1053,11 @@ spelling, keeps its own (`gpt-4o-2024-05-13`'s 4096 reply limit).
 `ListedBy`, `Decorate` and `Spelling` don't drop it.
 The id stays the upstream's. Its name is borrowed only when the ids differ by spelling alone, not by a snapshot's date (`NameOf`, `snapshotted`): Claude Code's `claude-mythos-5-2` is the `claude-mythos-5.2` kilo lists, while Ark's `kimi-k3-1-pro-261024` doesn't take `kimi-k3.1-pro`'s name. A price never is:
 `PricedBy` matches only as before (`TestOtherSpellingIsNotPriced`). The
-usage report sends a model id only when models.dev knows it as written
-(`KnowsAsWritten`).
+usage report and Skydive's diagnostic file name a model only when a public
+list has its very id (`Provider.PublicModel`): models.dev's, or the vendor's
+own for the subscriptions and plugins in `vendorLists` and `pluginLists`.
+Before a new one is named there, read in its code that the user's config or
+own ids can't get into its saved list (`TestVendorListsAreNamed`).
 
 Synthetic's own host (`api.synthetic.new`) lists its levels in
 `reasoning_parameters.efforts`, its reasoning switch in `supported_features`,

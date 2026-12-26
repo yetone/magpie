@@ -154,7 +154,7 @@ func Describe(id, name string) Model {
 			m.Name = n
 		}
 	}
-	m.Context = c.contextAs(id, true)
+	m.Context = c.contextOf(id)
 	m.Output, _ = lookup(c, id, c.outputs)
 	efforts, _ := lookup(c, id, c.efforts)
 	m.Efforts = slices.Clone(efforts)

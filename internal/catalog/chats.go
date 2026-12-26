@@ -17,7 +17,7 @@ func Chats(id string) bool {
 		return false
 	}
 	c := load()
-	chats, _ := lookupBy(c, bareID(id), c.chats, true, true)
+	chats, _ := lookupBy(c, bareID(id), c.chats, true)
 	return chats
 }
 
