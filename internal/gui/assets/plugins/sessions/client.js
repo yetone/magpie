@@ -103,6 +103,7 @@ magpie.plugin("sessions", (ctx) => {
   const openTo = new Set();   // folders to open down to at the next draw, with every folder over them, by cwd
   const folderBoxes = new Map(); // each folder's box as drawn, by cwd
   const folderFolds = new Map(); // each folder's fold as drawn, by its key
+  const inSight = new Set();  // the folders of the tree as last drawn whole, by keyOf
   let openedFor = "";         // the agent the folders were first unfolded for
   let detail = "";            // the session opened to its details, by agent/id
   const talkOpen = new Set(); // conversations whose sheet was opened, by agent/id
@@ -250,7 +251,7 @@ magpie.plugin("sessions", (ctx) => {
       try { d = await api(manageURL(was, data.sessions.length)); } catch { return fillSoon(); }
       if (n !== loading || !data || data.agent !== was || d?.agent !== was) return;
       data = { ...data, ...d, agents: d?.agents || [], sessions: sessionsOf(d), trash: d?.trash || [], agent: was };
-      if (view === "sessions" && !trashOn) redrawList(); // the pages shown stay
+      if (view === "sessions" && !trashOn) inPlace(redrawList); // the pages shown stay
       fillSoon();
     }, 1500);
   }
@@ -304,14 +305,26 @@ magpie.plugin("sessions", (ctx) => {
       }
       data = { ...data, agents: d.agents || data.agents, sessions, total: d.total, more: !!d.more };
     }
-    if (view === "sessions" && !trashOn) redrawList();
+    if (view === "sessions" && !trashOn) inPlace(redrawList);
     fillSoon();
   }
 
-  // the end of the list coming into sight as the reader scrolls loads more
-  function olderNear() {
-    const b = !olderBusy && data?.more && page?.querySelector(".sm-older");
-    if (b && b.getBoundingClientRect().top < innerHeight + 400) older();
+  // inPlace draws the list again with the first row in view that is still
+  // there where it was on screen: a folder that comes in over it moves the
+  // view, not the row. A page at its top stays at its top.
+  function inPlace(draw) {
+    const marks = () => [...folderFolds].map(([k, e]) => ["f" + keyOf(k), e])
+      .concat([...page.querySelectorAll(".row.sm-sess")].map((e) => ["s" + e.dataset.id, e]));
+    const y = (e) => e.getBoundingClientRect().top;
+    const from = y(page), to = from + page.clientHeight;
+    const was = page.scrollTop < 1 ? [] : marks().map(([k, e]) => [k, y(e)]).filter(([, at]) => at >= from && at < to).sort((a, b) => a[1] - b[1]);
+    draw();
+    const now = was.length ? new Map(marks()) : null;
+    const kept = was.find(([k]) => now.has(k));
+    if (!kept) return;
+    if (held?.v === page) held = null; // the press that asked for more held its button, now gone
+    page.scrollTop += y(now.get(kept[0])) - kept[1];
+    readerLeaves(page);
   }
 
   // reveal: the Sessions page, from the Usage page's list (#752):
@@ -1281,6 +1294,7 @@ magpie.plugin("sessions", (ctx) => {
     if (openedFor !== data.agent) {
       openedFor = data.agent;
       opened.clear();
+      inSight.clear();
       drawnIn.clear();
       const first = !everyone() && (list.find((s) => !scratch(groupOf(s)) && groupOf(s) !== DRAFTS) || list[0]);
       if (first) { opened.add(groupOf(first)); openTo.add(groupOf(first)); }
@@ -1322,6 +1336,8 @@ magpie.plugin("sessions", (ctx) => {
     const temp = groups.get(DRAFTS);
     const rowsOf = flat ? folderFlat : folderTree;
     const tops = rowsOf(all), restTops = rowsOf(rest);
+    if (flat) inSight.clear();
+    else if (!q) [...tops, ...restTops].forEach(keepInSight);
     openTo.clear();
     if (all.length || temp) {
       const box = el("div", "list sm-folders");
@@ -1332,6 +1348,10 @@ magpie.plugin("sessions", (ctx) => {
     if (rest.length) tree.append(othersBox(rest, restTops, q));
     if (others) tree.append(others);
     tree.append(...olderMore());
+    if (!flat && !q) {
+      inSight.clear();
+      for (const k of folderFolds.keys()) inSight.add(keyOf(k));
+    }
     toFocus();
   }
 
@@ -1405,6 +1425,15 @@ magpie.plugin("sessions", (ctx) => {
   const frameOf = (k, home) => k === "/" || /^\/\/[^/]*(?:\/[^/]+)?$/.test(k) || /^[a-z]:\/?$/i.test(k)
     || (!!home && (home === k || home.startsWith(k + "/")))
     || /^(?:[a-z]:|\/mnt\/[a-z]|\/\/[^/]+\/[^/]+)?\/(?:users|home)(?:\/[^/]+)?$/i.test(k) || /^\/mnt(?:\/[a-z])?$/i.test(k) || k === "/root";
+  // Sessions loaded later can put a new folder over those on screen (~/code
+  // over ~/code/a and ~/code/b, once one is elsewhere). It comes unfolded:
+  // shut, what the reader was looking at would be gone. A folder that was
+  // there already is left as the reader has it.
+  function keepInSight(f) {
+    if (inSight.has(keyOf(f.key)))
+      for (let u = f.up; u; u = u.up) if (!inSight.has(keyOf(u.key))) opened.add(u.key);
+    f.kids.forEach(keepInSight);
+  }
   function leafOf(cwd, items, order) {
     return { key: cwd, path: cwd, items, kids: [], members: items, order, up: null, depth: 0 };
   }
@@ -2772,7 +2801,6 @@ magpie.plugin("sessions", (ctx) => {
     title: "Sessions",
     mount(main) {
       page = main;
-      main.addEventListener("scroll", olderNear, { passive: true });
     },
     open: () => load(),
     relang: () => load(),
