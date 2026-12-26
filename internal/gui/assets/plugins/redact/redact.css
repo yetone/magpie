@@ -416,6 +416,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
    the row's words, then the list across its width */
 .row.pref.word-rows { flex-wrap: wrap; row-gap: 8px; }
 .row.pref.word-rows .who { flex: 1 1 0; }
+:where(#view-settings) .row.pref.word-rows .who { flex-basis: max-content; }
 .row.pref.word-rows .sub { white-space: normal; }
 /* Import…, Export and Show wrap in a narrow window rather than run past it */
 .row.pref.word-rows .val { flex-wrap: wrap; justify-content: flex-end; align-items: center; }

@@ -166,7 +166,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".proto-menu").count(), 0, "the menu stays open");
       await rest();
       const after = await where();
-      assert.ok(Math.abs(after.inPage - before.inPage) <= 1, `the rows above the language moved: ${JSON.stringify([before, after])}`);
+      // in a narrow window a name too long to stand beside its choices takes a
+      // line more in one language than in another (#11605), so only the wide
+      // one keeps its rows' heights; the button stays put in both
+      if (width === 1000) assert.ok(Math.abs(after.inPage - before.inPage) <= 1, `the rows above the language moved: ${JSON.stringify([before, after])}`);
+      else assert.ok(after.scrolled > 0, `the view is at its top, so the button's place isn't checked: ${JSON.stringify([before, after])}`);
       // a view at its top can't scroll up to hold it as the header above shrinks
       if (after.scrolled > 0) assert.ok(Math.abs(after.top - before.top) <= 1, `the click moved the language button: ${JSON.stringify([before, after])}`);
       assert.deepEqual(errors, []);

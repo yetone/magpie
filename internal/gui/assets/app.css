@@ -5914,7 +5914,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
    it. A touch screen, with no hover, keeps them all. */
 @media (hover: hover) {
   :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .model-ends, .sync-sign-in, .sync-sign-in-stay, .sync-parked, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
-    --hint: 1; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    --hint: 1; position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   /* the line held out of sight stays in its row's box: placed against the
      page it sat at the window's top-left, and a row opened far down
@@ -6045,14 +6045,23 @@ input.words.remote-key { width: 160px; }
 .warm-at .warm-time { display: inline-flex; align-items: center; gap: 2px; }
 .bark-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
 .bark-box input.words { width: 180px; }
-/* the alerts' rows: in a narrow window a channel's fields go on more lines, a
-   row's choices on one of their own under it, and the name stays whole (#11536) */
-:where(#alertList > .row, #telegramApiRow, #ntfyServerRow).row.pref > .who { min-width: min-content; }
-:where(#usageAlertRow, #balanceAlertRow, #resetReminderRow, #checkinAlertRow, #turnDoneRow, #barkDailyRow).row.pref { flex-wrap: wrap; row-gap: 8px; }
-:where(#usageAlertRow, #balanceAlertRow, #resetReminderRow, #checkinAlertRow, #turnDoneRow, #barkDailyRow).row.pref > .who { flex-basis: min-content; }
-:where(#resetReminderSegs, #checkinAlertSegs, #turnDoneSegs) { margin-left: auto; max-width: 100%; }
-:where(#alertList) .row.pref .segs { max-width: 100%; flex-wrap: wrap; }
-:where(#alertList) .row.pref .segs > .opt { flex: 1 1 auto; }
+/* Settings in a narrow window: what doesn't fit beside a row's name goes on a
+   line of its own under it, at the row's end, and the name stays whole, on
+   more lines where the row is too short for it. A strip of choices too long
+   for one line fills each of its lines; an alert channel's fields wrap beside
+   the name (#11536, #11605) */
+:where(#view-settings) .row.pref { flex-wrap: wrap; row-gap: 8px; }
+:where(#view-settings) .row.pref > .who > .name { white-space: normal; overflow-wrap: anywhere; }
+:where(#view-settings) .row.pref > .who > .sub { width: 0; min-width: 100%; }
+:where(#view-settings .row.pref) > :is(.segs, .compact-at, [id$=Segs]) { max-width: 100%; margin-left: auto; }
+:where(#view-settings) .row.pref .segs { max-width: 100%; flex-wrap: wrap; }
+:where(#view-settings) .row.pref > .val:where(:not(:has(code))) { max-width: 100%; }
+:where(#view-settings) .row.pref > .val:where(:has(> .segs)) { flex-wrap: wrap; row-gap: 6px; }
+:where(#view-settings) .row.pref > .rule-add > .rule-match { flex-basis: 100px; }
+#contextCapVal > div { flex-wrap: wrap; }
+:where(#view-settings) .row.pref .compact-at { flex-wrap: wrap; justify-content: flex-end; }
+:where(#view-settings) .row.pref .segs > .opt { flex: 1 1 auto; }
+:where(#view-settings) .row.pref > .bark-box { flex: 1000 1 150px; }
 .bark-box code { font-size: 12.5px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; max-width: 220px; }
 .warm-at .warm-rm, .warm-at .warm-add { min-width: 24px; height: 26px; padding: 0 6px; font-size: 14px; line-height: 1; }
 .row.pref .sub .warn { color: var(--amber); }
