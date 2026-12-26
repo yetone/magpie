@@ -2361,6 +2361,7 @@ func Reset() {
 	resetCalls()
 	forgetKeptReads()
 	forgetGoneSeen()
+	forgetKeptMarks()
 	droidCallers.reset()
 	grokKinds.reset()
 	kiroCrewDialogue.reset()

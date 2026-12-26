@@ -2601,8 +2601,8 @@ sessions listed, don't count it. See
 A session file that goes on its own (Claude Code's cleanup of old
 sessions, a session removed in the agent or by hand) keeps what its calls
 spent the same way, untagged. The sweep in `pruneCalls`, before it removes
-a shard no listed file owns, and for each packed session not listed (once
-a process, `goneSeen`), keeps the calls the cache holds (`keepGone` in
+a shard no listed file owns, and for each packed session not listed (once,
+`goneSeen` and `goneIsKept`), keeps the calls the cache holds (`keepGone` in
 [`kept_gone.go`](../../internal/sessions/kept_gone.go)); nothing is read
 again from the agent's files, so only what magpie read before is kept. A
 file counts as gone only when it surely is (`surelyGone`): its agent is
@@ -2624,6 +2624,22 @@ A call-cache version raise that drops every shard keeps nothing of files
 already gone. See `TestGoneFileKeepsItsCalls`,
 `TestMovedFileCountsOnce`, `TestGoneInWSLKeepsNothing` and
 `TestGoneUnknownKeepsNothing`.
+
+A pack goes on holding a session gone until the last of its sessions is
+gone, so what was matched is kept across starts, in `kept-marks.json`
+beside the packs ([`kept_marks.go`](../../internal/sessions/kept_marks.go)):
+the packed sessions whose calls are kept, and the listed files matched
+against the kept calls. Without it each start kept the calls again, read
+every live file of the session to drop them again, and left month files
+written anew, for which the Requests page counted its whole history
+again. The marks are of the month files as magpie left them (`keptStamp`):
+when something else changed them (a backup restored, the folder removed),
+all of it is done again, and what a pack still holds comes back. A session
+listed again loses its mark. `dropRelisted` runs once for the listings
+that ask at the same time, reads one file at a time and holds only the
+calls that are kept. See `TestGoneMatchedOnceAcrossStarts`,
+`TestGoneKeptAgainOnceLost`, `TestGoneAgainKeptAgain`,
+`TestRelistedReadOnceAtOnce` and `TestRelistedHoldsOnlyKeptCalls`.
 
 ### Calls an app reports itself
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log"
 	"math"
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,15 +79,27 @@ func numbersOnly(c Call) Call {
 // moved elsewhere being the same: a Claude message id with its request id
 // (two requests can share a message id, #9382), else the response id,
 // else its session, time, model and tokens.
-func keptKey(c *Call) string {
+func keptKey(c *Call) string { return string(appendKeptKey(nil, c)) }
+
+// appendKeptKey appends keptKey of c to b.
+func appendKeptKey(b []byte, c *Call) []byte {
+	b = append(b, c.Agent...)
 	switch {
 	case c.Msg != "":
-		return c.Agent + "\x00m\x00" + c.Msg + "\x00" + c.RequestID
+		b = append(append(b, "\x00m\x00"...), c.Msg...)
+		return append(append(b, 0), c.RequestID...)
 	case c.ResponseID != "":
-		return c.Agent + "\x00r\x00" + c.ResponseID
+		return append(append(b, "\x00r\x00"...), c.ResponseID...)
 	}
-	return fmt.Sprintf("%s\x00s\x00%s\x00%d\x00%s\x00%d/%d/%d/%d/%d", c.Agent, c.Session, c.Time.UnixNano(), c.Model,
-		c.Input, c.Output, c.CacheRead, c.CacheWrite, c.Reasoning)
+	b = append(append(b, "\x00s\x00"...), c.Session...)
+	b = strconv.AppendInt(append(b, 0), c.Time.UnixNano(), 10)
+	b = append(append(b, 0), c.Model...)
+	sep := byte(0)
+	for _, n := range [...]int{c.Input, c.Output, c.CacheRead, c.CacheWrite, c.Reasoning} {
+		b = strconv.AppendInt(append(b, sep), int64(n), 10)
+		sep = '/'
+	}
+	return b
 }
 
 // keptMonthOf is the month file c goes in.
@@ -265,11 +277,13 @@ func keptChange(path string, change func([]keptCall) ([]keptCall, bool)) error {
 }
 
 // keptLock takes this magpie's and every other magpie's hold on the
-// month files.
+// month files, for a change of them (kept_marks.go follows each).
 func keptLock() func() {
 	keptWrite.Lock()
 	unlock, _ := filelock.Lock(filepath.Join(keptCallsDir(), ".lock"), filelock.Wait)
+	keptChanging()
 	return func() {
+		keptChanged()
 		unlock()
 		keptWrite.Unlock()
 	}
@@ -415,7 +429,7 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	if len(live) > n {
 		sortCalls(live)
 	}
-	keptDrop(again)
+	keptDrop(again, 0)
 	return live
 }
 
@@ -442,9 +456,10 @@ func keptSessionsIn(months []keptListed) map[string]map[string]bool {
 
 // keptDrop takes out the kept calls that are one of calls (keptKey): calls
 // read from a live file again. A month file none of them is in is left
-// unread and unwritten. It says whether every month file was looked at and
-// none had one of calls to take out.
-func keptDrop(calls []Call) (none bool) {
+// unread and unwritten. It gives the month files' stamp (keptStamp) as it
+// left them, and whether what it took out is all that changed since they
+// were at stamp.
+func keptDrop(calls []Call, stamp uint64) (left uint64, only bool) {
 	by := map[string]map[string]bool{}
 	for i := range calls {
 		c := &calls[i]
@@ -467,10 +482,11 @@ func keptDrop(calls []Call) (none bool) {
 		}
 	}
 	if len(some) == 0 {
-		return true
+		return stamp, keptNow() == stamp
 	}
 	slices.Sort(some)
 	defer keptLock()()
+	only = keptNow() == stamp
 	for _, p := range some {
 		keys := by[p]
 		err := keptChange(p, func(had []keptCall) ([]keptCall, bool) {
@@ -479,9 +495,10 @@ func keptDrop(calls []Call) (none bool) {
 		})
 		if err != nil {
 			log.Printf("sessions: kept calls read again from their files stay in %s: %v", p, err)
+			only = false
 		}
 	}
-	return false
+	return keptChanged(), only
 }
 
 // keptSources are the month files as call sources, read by ReadCallSource.

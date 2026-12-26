@@ -48,6 +48,14 @@ type packRef struct {
 	mem  []byte
 }
 
+// size is that of the session's section.
+func (r *packRef) size() int64 {
+	if r.file == "" {
+		return int64(len(r.mem))
+	}
+	return r.e.N
+}
+
 var callPacks struct {
 	sync.Mutex
 	root    string // the calls dir byPath is of

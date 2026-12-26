@@ -66,7 +66,7 @@ func TestRelistedReadOnce(t *testing.T) {
 	}
 	CallSources()
 	CallSources()
-	if reads != 3 {
-		t.Fatalf("read %d times, want 3: once more after its drop, then not", reads)
+	if reads != 2 {
+		t.Fatalf("read %d times, want 2: its own drop leaves it matched", reads)
 	}
 }

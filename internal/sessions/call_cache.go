@@ -158,7 +158,7 @@ func resetCalls() {
 	callRoot = ""
 	callSwept = time.Time{}
 	callGeneration++
-	relistedSeen.mark(nil, 0)
+	relistedSeen.forget()
 	resetOCCalls()
 	// ZCode's listing names another HOME's files: a read after a Reset()
 	// would otherwise hand back sources that are not here. It is stamped,
@@ -172,6 +172,7 @@ func resetCalls() {
 
 func pruneCalls(files []file) {
 	root := callCacheDir()
+	loadKeptMarks(root)
 	callsMu.Lock()
 	moved := callRoot != root
 	if moved {
@@ -223,6 +224,7 @@ func pruneCalls(files []file) {
 		callSwept = time.Now()
 	}
 	callsMu.Unlock()
+	unmarkGone(on)
 	if moved {
 		// an older version's shards are never read again
 		olds, _ := filepath.Glob(filepath.Join(filepath.Dir(root), "calls-v*"))
