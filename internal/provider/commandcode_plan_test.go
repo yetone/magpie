@@ -35,7 +35,7 @@ func TestCommandCodeSubscriptionUnread(t *testing.T) {
 	oldAPI := cmdAPI
 	cmdAPI = srv.URL
 	defer func() { cmdAPI = oldAPI }()
-	if _, plan, _, _, ok := cmdSubscription(context.Background(), cmdAuth{APIKey: "k"}); ok || plan != "" {
+	if _, plan, _, _, _, ok := cmdSubscription(context.Background(), cmdAuth{APIKey: "k"}); ok || plan != "" {
 		t.Fatalf("plan %q, ok %v: want it unread", plan, ok)
 	}
 }

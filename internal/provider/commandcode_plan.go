@@ -114,8 +114,10 @@ func cmdLogins() []cmdLogin {
 
 type cmdSeen struct {
 	plan string
-	// until is, on a key's plan (cmdKeyPlanID), when the plan's period
-	// ends: the month's credits come back then, on the Credits window.
+	// start and until are, on a key's plan (cmdKeyPlanID), the plan's
+	// period bounds: the month's credits run from start and come back at
+	// until, on the Credits window.
+	start *time.Time
 	until *time.Time
 	at    time.Time
 }
@@ -266,7 +268,7 @@ func cmdLeft(c cmdCredits) (monthly, left float64, ok bool) {
 // credits are usage-value units (Go, GOAT, Pro) the bar is the month's
 // credits alone, said as credits, and the bought and free ones, dollars
 // at model cost, are said beside it, not added to a pool of another unit.
-func cmdQuotaOf(q SubscriptionQuota, c cmdCredits, until *time.Time) SubscriptionQuota {
+func cmdQuotaOf(q SubscriptionQuota, c cmdCredits, start, until *time.Time) SubscriptionQuota {
 	name, planMonthly, units := cmdPlanOf(c.Credits.PlanID)
 	if name != "" {
 		q.Plan = name
@@ -282,11 +284,11 @@ func cmdQuotaOf(q SubscriptionQuota, c cmdCredits, until *time.Time) Subscriptio
 			display += " + " + money("$", extra) + " extra"
 		}
 		q.Windows = append(q.Windows, QuotaWindow{Name: "Credits", Used: min(100, 100*(pool-monthly)/pool),
-			Display: display, ResetsAt: until})
+			Display: display, StartsAt: start, ResetsAt: until})
 	case planMonthly > 0:
 		pool := max(planMonthly, monthly) + left - monthly
 		q.Windows = append(q.Windows, QuotaWindow{Name: "Credits", Used: min(100, 100*(pool-left)/pool),
-			Display: money("$", pool-left) + " / " + money("$", pool), ResetsAt: until})
+			Display: money("$", pool-left) + " / " + money("$", pool), StartsAt: start, ResetsAt: until})
 	case len(q.Windows) == 0:
 		q.Balance = money("$", left)
 	}
@@ -300,26 +302,27 @@ const cmdNoPlan = "No plan"
 // cmdSubscription is the account's plan (its id, and its name), when its period ends and whether
 // it renews then, as billing/subscriptions says; cmdNoPlan when it has
 // none. ok is false when that can't be read.
-func cmdSubscription(ctx context.Context, a cmdAuth) (id, plan string, until *time.Time, renew string, ok bool) {
+func cmdSubscription(ctx context.Context, a cmdAuth) (id, plan string, start, until *time.Time, renew string, ok bool) {
 	var r struct {
 		Success *bool `json:"success"` // false when Command Code couldn't tell ("write CONNECTION_CLOSED …"), though a 200
 		Data    *struct {
-			PlanID           string `json:"planId"`
-			Status           string `json:"status"`
-			CurrentPeriodEnd any    `json:"currentPeriodEnd"`
-			CancelAtEnd      *bool  `json:"cancelAtPeriodEnd"`
+			PlanID             string `json:"planId"`
+			Status             string `json:"status"`
+			CurrentPeriodStart any    `json:"currentPeriodStart"`
+			CurrentPeriodEnd   any    `json:"currentPeriodEnd"`
+			CancelAtEnd        *bool  `json:"cancelAtPeriodEnd"`
 		} `json:"data"`
 	}
 	if accountJSON(ctx, cmdAPI+"/alpha/billing/subscriptions", a.APIKey, nil, &r) != nil || (r.Success != nil && !*r.Success) {
-		return "", "", nil, "", false
+		return "", "", nil, nil, "", false
 	}
 	if d := r.Data; d != nil && d.PlanID != "" && d.Status != "canceled" && d.Status != "incomplete_expired" {
 		if d.CancelAtEnd != nil {
 			renew = map[bool]string{true: "off", false: "auto"}[*d.CancelAtEnd]
 		}
-		return d.PlanID, firstNonEmpty(cmdPlanName(d.PlanID), d.PlanID), cmdTime(d.CurrentPeriodEnd), renew, true
+		return d.PlanID, firstNonEmpty(cmdPlanName(d.PlanID), d.PlanID), cmdTime(d.CurrentPeriodStart), cmdTime(d.CurrentPeriodEnd), renew, true
 	}
-	return "", cmdNoPlan, nil, "", true
+	return "", cmdNoPlan, nil, nil, "", true
 }
 
 // cmdKeyWindows is a Command Code key's plan card (#2451): the plan's
@@ -341,17 +344,20 @@ func cmdKeyWindows(ctx context.Context, src planQuotaSource, key string) (string
 	if len(cmdWindows(c)) == 0 {
 		return cmdPlanName(c.Credits.PlanID), []QuotaWindow{}, nil
 	}
-	var until *time.Time
+	var start, until *time.Time
 	if c.Credits.PlanID == "" {
-		c.Credits.PlanID, until = cmdKeyPlanID(ctx, key)
+		c.Credits.PlanID, start, until = cmdKeyPlanID(ctx, key)
 	}
 	if until != nil && !until.After(time.Now()) {
 		// a period end already past (the pair kept while the endpoint
 		// can't be read, or a renewal not yet in its reply) says nothing
 		// about when the credits come back
-		until = nil
+		start, until = nil, nil
 	}
-	q := cmdQuotaOf(SubscriptionQuota{}, c, until)
+	if start != nil && until != nil && !start.Before(*until) {
+		start = nil
+	}
+	q := cmdQuotaOf(SubscriptionQuota{}, c, start, until)
 	return q.Plan, q.Windows, nil
 }
 
@@ -360,32 +366,32 @@ var cmdKeyPlans = struct {
 	m map[string]cmdSeen // plan is the subscription's id here
 }{m: map[string]cmdSeen{}}
 
-// cmdKeyPlanID is the key's subscription's plan id, and the end of its
-// period, for the Credits window's reset: asked at most every ten minutes,
-// and the pair read before kept while it can't be read.
-func cmdKeyPlanID(ctx context.Context, key string) (string, *time.Time) {
-	id, until, _ := cmdKeyPlan(ctx, key)
-	return id, until
+// cmdKeyPlanID is the key's subscription's plan id, and its period's start
+// and end, for the Credits window's elapsed tick and reset: asked at most
+// every ten minutes, and the values read before kept while it can't be read.
+func cmdKeyPlanID(ctx context.Context, key string) (string, *time.Time, *time.Time) {
+	id, start, until, _ := cmdKeyPlan(ctx, key)
+	return id, start, until
 }
 
 // cmdKeyPlan is cmdKeyPlanID with whether the plan is known at all: false
 // when the subscription has never been read for this key, so an empty id
 // is "unknown", not "no plan".
-func cmdKeyPlan(ctx context.Context, key string) (id string, until *time.Time, known bool) {
+func cmdKeyPlan(ctx context.Context, key string) (id string, start, until *time.Time, known bool) {
 	cmdKeyPlans.Lock()
 	seen, had := cmdKeyPlans.m[key]
 	cmdKeyPlans.Unlock()
 	if had && time.Since(seen.at) < 10*time.Minute {
-		return seen.plan, seen.until, true
+		return seen.plan, seen.start, seen.until, true
 	}
-	id, _, until, _, ok := cmdSubscription(ctx, cmdAuth{APIKey: key})
+	id, _, start, until, _, ok := cmdSubscription(ctx, cmdAuth{APIKey: key})
 	if !ok {
-		return seen.plan, seen.until, had
+		return seen.plan, seen.start, seen.until, had
 	}
 	cmdKeyPlans.Lock()
-	cmdKeyPlans.m[key] = cmdSeen{plan: id, until: until, at: time.Now()}
+	cmdKeyPlans.m[key] = cmdSeen{plan: id, start: start, until: until, at: time.Now()}
 	cmdKeyPlans.Unlock()
-	return id, until, true
+	return id, start, until, true
 }
 
 // ---- signing in ---------------------------------------------------------------

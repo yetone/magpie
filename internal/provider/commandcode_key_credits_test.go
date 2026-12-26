@@ -86,7 +86,9 @@ func TestCommandCodeKeyCardHasCredits(t *testing.T) {
 // end is in the same billing/subscriptions reply the plan id is read
 // from, and the card's other two windows each say when they start again.
 func TestCommandCodeKeyCreditsRenewAtPeriodEnd(t *testing.T) {
-	const end = int64(4102444800000) // 2100-01-01, in ms as cmdTime reads it
+	const start = int64(4099766400000) // 2099-12-01, in ms as cmdTime reads it
+	const end = int64(4102444800000)   // 2100-01-01, in ms as cmdTime reads it
+	periodStart := start
 	periodEnd := end
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Header.Get("X-Host") + r.URL.Path {
@@ -96,7 +98,7 @@ func TestCommandCodeKeyCreditsRenewAtPeriodEnd(t *testing.T) {
    "fiveHour":{"used":1,"cap":14,"resetAt":4102444800000},
    "weekly":{"used":2,"cap":35,"resetAt":4102444800000}}}`))
 		case "api.commandcode.ai/alpha/billing/subscriptions":
-			w.Write([]byte(`{"success":true,"data":{"planId":"individual-go-monthly","status":"active","currentPeriodEnd":` + strconv.FormatInt(periodEnd, 10) + `}}`))
+			w.Write([]byte(`{"success":true,"data":{"planId":"individual-go-monthly","status":"active","currentPeriodStart":` + strconv.FormatInt(periodStart, 10) + `,"currentPeriodEnd":` + strconv.FormatInt(periodEnd, 10) + `}}`))
 		default:
 			t.Errorf("asked %s%s", r.Header.Get("X-Host"), r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -113,18 +115,19 @@ func TestCommandCodeKeyCreditsRenewAtPeriodEnd(t *testing.T) {
 	if err != nil || len(ws) != 3 {
 		t.Fatalf("%v %+v", err, ws)
 	}
-	if c := ws[2]; c.Name != "Credits" || c.ResetsAt == nil || c.ResetsAt.UnixMilli() != end {
-		t.Errorf("the key card's credits have no reset: %+v", c)
+	if c := ws[2]; c.Name != "Credits" || c.StartsAt == nil || c.StartsAt.UnixMilli() != start || c.ResetsAt == nil || c.ResetsAt.UnixMilli() != end {
+		t.Errorf("the key card's credits period is missing: %+v", c)
 	}
 
 	// a period end already past says nothing about when they come back
+	periodStart = time.Now().Add(-30 * 24 * time.Hour).UnixMilli()
 	periodEnd = time.Now().Add(-time.Hour).UnixMilli()
 	p.Key = "cmd-reset-past"
 	_, ws, _, err = planKeyWindows(context.Background(), p, src, p.Key)
 	if err != nil || len(ws) != 3 {
 		t.Fatalf("%v %+v", err, ws)
 	}
-	if c := ws[2]; c.Name != "Credits" || c.ResetsAt != nil {
+	if c := ws[2]; c.Name != "Credits" || c.StartsAt != nil || c.ResetsAt != nil {
 		t.Errorf("the key card's credits reset in the past: %+v", c)
 	}
 }

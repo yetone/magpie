@@ -1210,7 +1210,7 @@ func cmdKeyBalance(ctx context.Context, key string, b []byte) (string, error) {
 		return "", err
 	}
 	if monthly, ok := number(c.Credits.Monthly); ok && monthly > 0 && c.Credits.PlanID == "" {
-		id, _, known := cmdKeyPlan(ctx, key)
+		id, _, _, known := cmdKeyPlan(ctx, key)
 		if !known {
 			return "", errCmdPlanUnread
 		}
