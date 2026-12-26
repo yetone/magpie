@@ -34,7 +34,7 @@ const (
 	cdpMaxLines   = 50
 	cdpMaxLine    = 8 << 10
 	// how long a browser may take to start, and a page to have a document
-	cdpStartFor = 10 * time.Second
+	cdpStartFor = 20 * time.Second
 	cdpPageFor  = 3 * time.Second
 )
 
