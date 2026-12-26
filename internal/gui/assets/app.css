@@ -5998,8 +5998,14 @@ input.words.remote-key { width: 160px; }
 .warm-at .warm-time { display: inline-flex; align-items: center; gap: 2px; }
 .bark-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
 .bark-box input.words { width: 180px; }
-/* ntfy's rows: in a narrow window what they hold goes on more lines, and the name stays whole */
-:is(#ntfyRow, #ntfyServerRow) .who { flex: 1 0 auto; }
+/* the alerts' rows: in a narrow window a channel's fields go on more lines, a
+   row's choices on one of their own under it, and the name stays whole (#11536) */
+:where(#alertList > .row, #telegramApiRow, #ntfyServerRow).row.pref > .who { min-width: min-content; }
+:where(#usageAlertRow, #balanceAlertRow, #resetReminderRow, #checkinAlertRow, #turnDoneRow, #barkDailyRow).row.pref { flex-wrap: wrap; row-gap: 8px; }
+:where(#usageAlertRow, #balanceAlertRow, #resetReminderRow, #checkinAlertRow, #turnDoneRow, #barkDailyRow).row.pref > .who { flex-basis: min-content; }
+:where(#resetReminderSegs, #checkinAlertSegs, #turnDoneSegs) { margin-left: auto; max-width: 100%; }
+:where(#alertList) .row.pref .segs { max-width: 100%; flex-wrap: wrap; }
+:where(#alertList) .row.pref .segs > .opt { flex: 1 1 auto; }
 .bark-box code { font-size: 12.5px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; max-width: 220px; }
 .warm-at .warm-rm, .warm-at .warm-add { min-width: 24px; height: 26px; padding: 0 6px; font-size: 14px; line-height: 1; }
 .row.pref .sub .warn { color: var(--amber); }
