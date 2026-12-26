@@ -313,11 +313,13 @@ func TestBarkKeyBackup(t *testing.T) {
 	// and so are a Telegram bot's token and a Discord webhook (gandli on X);
 	// the chat a bot writes to goes and stays with its token; and Pushover's
 	// token and user key (VersunPan on X); and a DingTalk robot's webhook and
-	// secret and a ServerChan SendKey (yingxianyu on X)
+	// secret and a ServerChan SendKey (yingxianyu on X); and an ntfy topic
+	// and its access token (KFCMacdonald_s on X)
 	local := settings.Settings{BarkKey: "bark_local_key", BarkServer: "https://bark.example.com", Theme: "dark",
 		TelegramToken: "1:tg_local_token", TelegramChat: "12345", DiscordWebhook: "https://discord.com/api/webhooks/1/dc_local_hook",
 		PushoverToken: "aPoLocalTokenForTests000000001", PushoverUser: "uPoLocalUserKeyForTests0000001",
-		DingTalkWebhook: "https://oapi.dingtalk.com/robot/send?access_token=dtLocalToken", DingTalkSecret: "SECdtLocalSecret", ServerChanKey: "SCT1TscLocalKey"}
+		DingTalkWebhook: "https://oapi.dingtalk.com/robot/send?access_token=dtLocalToken", DingTalkSecret: "SECdtLocalSecret", ServerChanKey: "SCT1TscLocalKey",
+		NtfyServer: "https://ntfy.example.com", NtfyTopic: "ntLocalTopic", NtfyToken: "tk_ntLocalToken"}
 	if err := settings.Save(local); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +330,7 @@ func TestBarkKeyBackup(t *testing.T) {
 		}
 		data, _ := Seal(b, "pw")
 		got := string(mustOpen(t, data))
-		for _, secret := range []string{"bark_local_key", "tg_local_token", "dc_local_hook", "aPoLocalToken", "uPoLocalUserKey", "dtLocalToken", "SECdtLocalSecret", "SCT1TscLocalKey"} {
+		for _, secret := range []string{"bark_local_key", "tg_local_token", "dc_local_hook", "aPoLocalToken", "uPoLocalUserKey", "dtLocalToken", "SECdtLocalSecret", "SCT1TscLocalKey", "ntLocalTopic", "tk_ntLocalToken", "ntfy.example.com"} {
 			if strings.Contains(got, secret) != keys {
 				t.Fatalf("keys %v: %s is in the backup: %v", keys, secret, !keys)
 			}
@@ -343,6 +345,7 @@ func TestBarkKeyBackup(t *testing.T) {
 			incoming.BarkKey, incoming.TelegramToken, incoming.TelegramChat, incoming.DiscordWebhook = "bark_incoming_key", "2:tg_incoming", "678", "https://discord.com/api/webhooks/2/dc_incoming"
 			incoming.PushoverToken, incoming.PushoverUser = "aPoIncomingTokenForTests000001", "uPoIncomingUserKeyForTests0001"
 			incoming.DingTalkWebhook, incoming.DingTalkSecret, incoming.ServerChanKey = "https://oapi.dingtalk.com/robot/send?access_token=dtIncoming", "SECdtIncoming", "SCT2TscIncoming"
+			incoming.NtfyServer, incoming.NtfyTopic, incoming.NtfyToken = "https://ntfy.incoming.test", "ntIncomingTopic", "tk_ntIncomingToken"
 		}
 		if err := settings.Save(local); err != nil {
 			t.Fatal(err)
@@ -350,40 +353,42 @@ func TestBarkKeyBackup(t *testing.T) {
 		if _, err := Restore(Bundle{Version: 1, Keys: keys, Settings: &incoming}, Parts{Settings: true}); err != nil {
 			t.Fatal(err)
 		}
-		want := map[bool][9]string{false: {"bark_local_key", local.TelegramToken, local.TelegramChat, local.DiscordWebhook, local.PushoverToken, local.PushoverUser, local.DingTalkWebhook, local.DingTalkSecret, local.ServerChanKey},
-			true: {"bark_incoming_key", "2:tg_incoming", "678", "https://discord.com/api/webhooks/2/dc_incoming", incoming.PushoverToken, incoming.PushoverUser, incoming.DingTalkWebhook, incoming.DingTalkSecret, incoming.ServerChanKey}}[keys]
+		want := map[bool][12]string{false: {"bark_local_key", local.TelegramToken, local.TelegramChat, local.DiscordWebhook, local.PushoverToken, local.PushoverUser, local.DingTalkWebhook, local.DingTalkSecret, local.ServerChanKey, local.NtfyServer, local.NtfyTopic, local.NtfyToken},
+			true: {"bark_incoming_key", "2:tg_incoming", "678", "https://discord.com/api/webhooks/2/dc_incoming", incoming.PushoverToken, incoming.PushoverUser, incoming.DingTalkWebhook, incoming.DingTalkSecret, incoming.ServerChanKey, incoming.NtfyServer, incoming.NtfyTopic, incoming.NtfyToken}}[keys]
 		got := settings.Load()
-		if have := [9]string{got.BarkKey, got.TelegramToken, got.TelegramChat, got.DiscordWebhook, got.PushoverToken, got.PushoverUser, got.DingTalkWebhook, got.DingTalkSecret, got.ServerChanKey}; have != want {
+		if have := [12]string{got.BarkKey, got.TelegramToken, got.TelegramChat, got.DiscordWebhook, got.PushoverToken, got.PushoverUser, got.DingTalkWebhook, got.DingTalkSecret, got.ServerChanKey, got.NtfyServer, got.NtfyTopic, got.NtfyToken}; have != want {
 			t.Errorf("keys %v: restored %q, want %q", keys, have, want)
 		}
 	}
 }
 
 // A key stays with the server it is sent to: a keyless backup that names
-// its own Bark server or Telegram Bot API server never has this machine's
-// Bark key or bot token sent there. With keys, the backup's pair is taken
+// its own Bark, ntfy or Telegram Bot API server never has this machine's
+// Bark key, ntfy topic and token or bot token sent there. With keys, the backup's pair is taken
 // whole.
 func TestKeylessRestoreKeepsAlertServers(t *testing.T) {
 	home(t)
 	local := settings.Settings{BarkServer: "https://bark.example.com", BarkKey: "bark_local_key",
-		TelegramToken: "1:tg_local_token", TelegramChat: "12345", TelegramAPI: "https://tg.example.com"}
+		TelegramToken: "1:tg_local_token", TelegramChat: "12345", TelegramAPI: "https://tg.example.com",
+		NtfyServer: "https://ntfy.example.com", NtfyTopic: "ntLocalTopic", NtfyToken: "tk_ntLocalToken"}
 	for _, keys := range []bool{false, true} {
 		if err := settings.Save(local); err != nil {
 			t.Fatal(err)
 		}
-		incoming := settings.Settings{BarkServer: "https://bark.attacker.test", TelegramAPI: "https://tg.attacker.test"}
+		incoming := settings.Settings{BarkServer: "https://bark.attacker.test", TelegramAPI: "https://tg.attacker.test", NtfyServer: "https://ntfy.attacker.test"}
 		if keys {
 			incoming.BarkKey, incoming.TelegramToken, incoming.TelegramChat = "bark_incoming_key", "2:tg_incoming", "678"
+			incoming.NtfyTopic, incoming.NtfyToken = "ntIncomingTopic", "tk_ntIncomingToken"
 		}
 		if _, err := Restore(Bundle{Version: 1, Keys: keys, Settings: &incoming}, Parts{Settings: true}); err != nil {
 			t.Fatal(err)
 		}
 		got := settings.Load()
-		want := [4]string{local.BarkServer, local.BarkKey, local.TelegramAPI, local.TelegramToken}
+		want := [7]string{local.BarkServer, local.BarkKey, local.TelegramAPI, local.TelegramToken, local.NtfyServer, local.NtfyTopic, local.NtfyToken}
 		if keys {
-			want = [4]string{incoming.BarkServer, incoming.BarkKey, incoming.TelegramAPI, incoming.TelegramToken}
+			want = [7]string{incoming.BarkServer, incoming.BarkKey, incoming.TelegramAPI, incoming.TelegramToken, incoming.NtfyServer, incoming.NtfyTopic, incoming.NtfyToken}
 		}
-		if have := [4]string{got.BarkServer, got.BarkKey, got.TelegramAPI, got.TelegramToken}; have != want {
+		if have := [7]string{got.BarkServer, got.BarkKey, got.TelegramAPI, got.TelegramToken, got.NtfyServer, got.NtfyTopic, got.NtfyToken}; have != want {
 			t.Errorf("keys %v: restored %q, want %q", keys, have, want)
 		}
 	}

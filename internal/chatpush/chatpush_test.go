@@ -15,15 +15,18 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
-// fake is a Telegram, Discord, Pushover, DingTalk or ServerChan server: it records each request and
-// answers with code and say.
+// fake is a Telegram, Discord, Pushover, DingTalk, ServerChan or ntfy
+// server: it records each request and answers with code and say.
 type fake struct {
 	mu   sync.Mutex
 	got  []map[string]any
 	reqs []string
 	ct   []string
+	auth []string
+	size []int
 	code int
 	say  string
 	*httptest.Server
@@ -37,6 +40,7 @@ func newFake(t *testing.T, code int, say string) *fake {
 		json.Unmarshal(b, &m)
 		f.mu.Lock()
 		f.got, f.reqs, f.ct = append(f.got, m), append(f.reqs, r.Method+" "+r.URL.String()), append(f.ct, r.Header.Get("Content-Type"))
+		f.auth, f.size = append(f.auth, r.Header.Get("Authorization")), append(f.size, len(b))
 		f.mu.Unlock()
 		if f.code == http.StatusNoContent {
 			w.WriteHeader(f.code)
@@ -48,13 +52,13 @@ func newFake(t *testing.T, code int, say string) *fake {
 	}))
 	t.Cleanup(f.Close)
 	old, api, po := client, TelegramAPI, PushoverAPI
-	sc, sc3, scm := ServerChanAPI, ServerChan3API, ServerChanMaxAPI
+	sc, sc3, scm, nt := ServerChanAPI, ServerChan3API, ServerChanMaxAPI, NtfyServer
 	client = &http.Client{} // the test's own: never the system proxy, never the network
-	TelegramAPI, PushoverAPI = f.URL, f.URL+"/1/messages.json"
+	TelegramAPI, PushoverAPI, NtfyServer = f.URL, f.URL+"/1/messages.json", f.URL
 	ServerChanAPI, ServerChan3API, ServerChanMaxAPI = f.URL+"/", f.URL+"/sc3/%s/send/", f.URL+"/max/%s/"
 	t.Cleanup(func() {
 		client, TelegramAPI, PushoverAPI = old, api, po
-		ServerChanAPI, ServerChan3API, ServerChanMaxAPI = sc, sc3, scm
+		ServerChanAPI, ServerChan3API, ServerChanMaxAPI, NtfyServer = sc, sc3, scm, nt
 	})
 	return f
 }
@@ -76,6 +80,10 @@ const (
 	sctKey  = "SCT123456TfakeSendKeyForTestsOnly"
 	sctpKey = "sctp4321tfakeSendKeyForTestsOnly"
 	scxKey  = "scx-77-fakeSendKeyForTestsOnly"
+	// an ntfy topic, and an access token of the shape its server makes
+	ntTopic = "alerts_fake-topic-ForTestsOnly"
+	ntToken = "tk_fakeTokenForTestsOnly0123456789"
+	ntOK    = `{"id":"xE73Iyuabi","time":1764300000,"expires":1764343200,"event":"message","topic":"t","message":"x"}`
 )
 
 // A message goes to Telegram as the Bot API documents sendMessage: a POST
@@ -499,5 +507,143 @@ func TestServerChanRefusalHidesKey(t *testing.T) {
 	f.Close()
 	if err := PushServerChan(context.Background(), c, "t", "b"); err == nil || strings.Contains(err.Error(), sctKey) {
 		t.Fatalf("unreachable: %v", err)
+	}
+}
+
+// An alert is published as ntfy's "Publish as JSON" documents it
+// (KFCMacdonald_s on X): a POST to the server's address itself, never the
+// topic's, with the topic, the title and the message in the JSON, and the
+// access token, where there is one, as a bearer.
+func TestNtfyPublish(t *testing.T) {
+	f := newFake(t, 200, ntOK)
+	own := newFake(t, 200, ntOK)
+	NtfyServer = f.URL
+	for _, c := range []struct {
+		n                    Ntfy
+		to                   *fake
+		title, body          string
+		auth, wTitle, wWords string
+	}{
+		{Ntfy{Topic: " " + ntTopic + " "}, f, "Allowance", "Claude 5h is at 90%", "", "Allowance", "Claude 5h is at 90%"},
+		{Ntfy{Topic: ntTopic, Token: " " + ntToken + " "}, f, " 额度 ", "Claude 5h <90% & \"low\"\n", "Bearer " + ntToken, "额度", "Claude 5h <90% & \"low\""},
+		{Ntfy{Server: own.URL + "/", Topic: ntTopic, Token: ntToken}, own, "Allowance", "at 90%", "Bearer " + ntToken, "Allowance", "at 90%"},
+		// an empty message would arrive as "triggered"
+		{Ntfy{Topic: ntTopic}, f, "Only a title", " ", "", "", "Only a title"},
+	} {
+		if err := PushNtfy(context.Background(), c.n, c.title, c.body); err != nil {
+			t.Fatal(err)
+		}
+		i := len(c.to.reqs) - 1
+		if i < 0 || c.to.reqs[i] != "POST /" || !strings.HasPrefix(c.to.ct[i], "application/json") || c.to.auth[i] != c.auth {
+			t.Fatalf("%q: requests %v %v %v", c.title, c.to.reqs, c.to.ct, c.to.auth)
+		}
+		g := c.to.got[i]
+		title, _ := g["title"].(string)
+		if g["topic"] != ntTopic || title != c.wTitle || g["message"] != c.wWords || len(g) > 3 {
+			t.Errorf("sent %v", g)
+		}
+	}
+	if len(f.reqs) != 3 || len(own.reqs) != 1 {
+		t.Errorf("sent %v and %v", f.reqs, own.reqs)
+	}
+	if err := PushNtfy(context.Background(), Ntfy{Server: f.URL, Token: ntToken}, "a", "b"); err == nil || len(f.reqs) != 3 {
+		t.Errorf("sent with no topic: %v", err)
+	}
+}
+
+// ntfy counts bytes: a title over 1024 is refused, and a message over 4096,
+// or JSON over 8192, isn't shown as one. What is cut stays whole characters.
+func TestNtfyCutToBytes(t *testing.T) {
+	f := newFake(t, 200, ntOK)
+	for name, c := range map[string]struct{ title, body string }{
+		"three bytes each":    {strings.Repeat("额", 700), strings.Repeat("度", 3000)},
+		"four bytes each":     {strings.Repeat("🐦", 500), "a" + strings.Repeat("🐦", 2000)},
+		"quotes and newlines": {strings.Repeat(`"`, 2000), strings.Repeat("\"\n", 3000)},
+		"control characters":  {"t", strings.Repeat("\x01", 5000)},
+		"angle brackets":      {"t", strings.Repeat("<&>", 1300)},
+		"not UTF-8":           {"t\xff", strings.Repeat("\xffa", 5000)},
+	} {
+		if err := PushNtfy(context.Background(), Ntfy{Topic: ntTopic}, c.title, c.body); err != nil {
+			t.Fatal(err)
+		}
+		i := len(f.got) - 1
+		title, _ := f.got[i]["title"].(string)
+		msg, _ := f.got[i]["message"].(string)
+		if len(title) > 1024 || len(msg) > 4096 || f.size[i] > 8192 {
+			t.Errorf("%s: a title of %d bytes, a message of %d, %d in all", name, len(title), len(msg), f.size[i])
+		}
+		if !utf8.ValidString(title) || !utf8.ValidString(msg) || (name != "not UTF-8" && strings.Contains(title+msg, "\uFFFD")) {
+			t.Errorf("%s: a character was cut in two", name)
+		}
+		// no more is cut than has to be
+		if name == "angle brackets" {
+			if msg != c.body {
+				t.Errorf("%s: cut to %d of %d bytes", name, len(msg), len(c.body))
+			}
+		} else if !strings.HasSuffix(msg, "…") || (len(msg) < 4000 && f.size[i] < 8000) {
+			t.Errorf("%s: cut to %d bytes, %d in all", name, len(msg), f.size[i])
+		}
+	}
+	// one at the limit goes whole
+	if err := PushNtfy(context.Background(), Ntfy{Topic: ntTopic}, strings.Repeat("x", 1024), strings.Repeat("y", 4096)); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.got[len(f.got)-1]; g["title"] != strings.Repeat("x", 1024) || g["message"] != strings.Repeat("y", 4096) {
+		t.Error("a message at the limit was cut")
+	}
+}
+
+// Why ntfy refused is said in its own words, the topic and the token never.
+func TestNtfyRefusalHidesSecrets(t *testing.T) {
+	f := newFake(t, 200, "")
+	for _, c := range []struct {
+		code      int
+		say, want string
+	}{
+		{401, `{"code":40101,"http":401,"error":"unauthorized","link":"https://ntfy.sh/docs/publish/#authentication"}`, "ntfy answered 401: unauthorized"},
+		{403, `{"code":40301,"http":403,"error":"no ` + ntToken + ` for ` + ntTopic + `"}`, "ntfy answered 403: no … for …"},
+		{429, `{"code":42901,"http":429,"error":"limit reached: too many requests"}`, "ntfy answered 429: limit reached: too many requests"},
+		{502, "<html>" + ntTopic + "</html>", "ntfy answered 502: Bad Gateway"},
+		// a web page or another service at the address took nothing
+		{200, "<!doctype html><title>Welcome</title>", "ntfy answered 200, but not as an ntfy server does: check the server's address"},
+		{200, `{"ok":true}`, "ntfy answered 200, but not as an ntfy server does: check the server's address"},
+	} {
+		f.code, f.say = c.code, c.say
+		if err := PushNtfy(context.Background(), Ntfy{Topic: ntTopic, Token: ntToken}, "a", "b"); err == nil || err.Error() != c.want {
+			t.Errorf("%d %s: %v", c.code, c.say, err)
+		}
+	}
+	f.Close()
+	if err := PushNtfy(context.Background(), Ntfy{Topic: ntTopic, Token: ntToken}, "a", "b"); err == nil || strings.Contains(err.Error(), ntTopic) || strings.Contains(err.Error(), ntToken) || !strings.Contains(err.Error(), "ntfy") {
+		t.Errorf("unreachable: %v", err)
+	}
+}
+
+// A server that redirects gets the topic and the token itself and no one
+// else does: not the address it names, nor its own by way of a GET, which
+// ntfy answers 200 with its web page. The error says where it moved.
+func TestNtfyFollowsNoRedirect(t *testing.T) {
+	other := newFake(t, 200, ntOK)
+	for _, code := range []int{301, 302, 307, 308} {
+		for _, to := range []string{other.URL + "/" + ntTopic + "?auth=" + ntToken, "/elsewhere"} {
+			reqs := 0
+			moved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				w.Header().Set("Location", to)
+				w.WriteHeader(code)
+			}))
+			err := PushNtfy(context.Background(), Ntfy{Server: moved.URL, Topic: ntTopic, Token: ntToken}, "a", "b")
+			moved.Close()
+			want := moved.URL
+			if strings.HasPrefix(to, "http") {
+				want = other.URL
+			}
+			if err == nil || !strings.Contains(err.Error(), "moved to "+want+";") || strings.Contains(err.Error(), ntTopic) || strings.Contains(err.Error(), ntToken) {
+				t.Errorf("%d to %s: %v", code, to, err)
+			}
+			if reqs != 1 || len(other.reqs) != 0 {
+				t.Errorf("%d to %s: %d requests, and %v went to the other server", code, to, reqs, other.reqs)
+			}
+		}
 	}
 }

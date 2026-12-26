@@ -1330,6 +1330,15 @@ type Settings struct {
 	DingTalkWebhook string `json:"dingtalkWebhook,omitempty"`
 	DingTalkSecret  string `json:"dingtalkSecret,omitempty"`
 	ServerChanKey   string `json:"serverChanKey,omitempty"`
+	// NtfyTopic is the topic alerts are published to on an ntfy server
+	// (KFCMacdonald_s on X), NtfyServer that server's address ("" is
+	// https://ntfy.sh) and NtfyToken an access token (tk_…) of that server's,
+	// for a topic that asks for one. Whoever knows a topic can read it, so it
+	// is a secret as the token is, kept as the Telegram token is; the server
+	// is none, and stays with the token made for it.
+	NtfyServer string `json:"ntfyServer,omitempty"`
+	NtfyTopic  string `json:"ntfyTopic,omitempty"`
+	NtfyToken  string `json:"ntfyToken,omitempty"`
 	// PlainNames has the model lists magpie gives agents name each model
 	// by its name alone, without its provider's or "routing group" after it
 	// (#335) — but for two in one list that would read the same, which keep
@@ -4025,6 +4034,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	if err := CheckServerChan(s.ServerChanKey); err != nil {
 		return err
 	}
+	if err := CheckNtfy(s.NtfyServer, s.NtfyTopic, s.NtfyToken); err != nil {
+		return err
+	}
 	if math.IsNaN(s.BalanceAlert) || math.IsInf(s.BalanceAlert, 0) || s.BalanceAlert < 0 {
 		return fmt.Errorf("a balance alert is at an amount of 0 or more (0 for off), not %v", s.BalanceAlert)
 	}
@@ -4426,6 +4438,7 @@ func (s Settings) normal() Settings {
 	s.PushoverToken, s.PushoverUser = strings.TrimSpace(s.PushoverToken), strings.TrimSpace(s.PushoverUser)
 	s.DingTalkWebhook, s.DingTalkSecret = strings.TrimSpace(s.DingTalkWebhook), strings.TrimSpace(s.DingTalkSecret)
 	s.ServerChanKey = strings.TrimSpace(s.ServerChanKey)
+	s.NtfyServer, s.NtfyTopic, s.NtfyToken = NormalNtfy(s.NtfyServer, s.NtfyTopic, s.NtfyToken)
 	// a reply's model name: memberModel, as a magpie before replyModel
 	// kept it, when replyModel isn't set, and kept beside it for that
 	// magpie

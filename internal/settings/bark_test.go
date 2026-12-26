@@ -161,3 +161,79 @@ func TestCheckServerChan(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckNtfy(t *testing.T) {
+	const topic, token = "alerts_checkTopic-0123", "tk_checkTokenForTestsOnly012345678"
+	for _, c := range []struct {
+		server, topic, token string
+		ok                   bool
+	}{
+		{"", "", "", true},
+		{"", topic, "", true},
+		{" https://ntfy.example.com/ ", " " + topic + " ", " " + token + " ", true},
+		{"http://192.168.1.20:8080", topic, token, true}, // a server at home
+		{"http://[::1]:2586", topic, "", true},
+		{"", "https://ntfy.sh/" + topic, "", true}, // pasted from the browser
+		{"https://ntfy.example.com/" + topic, topic, "", true},
+		{"", strings.Repeat("a", 64), "", true},
+		{"", strings.Repeat("a", 65), "", false},
+		{"", topic + " x", "", false},
+		{"", "主题", "", false},
+		{"", "https://ntfy.sh/", "", false},
+		{"", "https://ntfy.sh/v1/" + topic, "", false},
+		{"", "https://u:" + topic + "@ntfy.example.com/" + topic, "", false},
+		{"https://ntfy.example.com", "", token, true}, // set apart from the topic
+		{"https://ntfy.example.com/ntfy", "", "", false},
+		{"", "", token[3:], false},
+		{"ntfy.example.com", topic, "", false},
+		{"ftp://ntfy.example.com", topic, "", false},
+		{"https://", topic, "", false},
+		{"https://u:" + token + "@ntfy.example.com", topic, "", false},
+		{"https://ntfy.example.com/ntfy", topic, "", false},
+		{"https://ntfy.example.com?auth=" + token, topic, "", false},
+		{"https://ntfy.example.com?", topic, "", false},
+		{"https://ntfy.example.com#", topic, "", false},
+		{"https://ntfy.example.com/#" + topic, topic, "", false},
+		{"https://ntfy.exa mple.com", topic, "", false},
+		{"", topic, token[3:], false},
+		{"", topic, "Bearer " + token, false},
+		{"", topic, token + "\nX: y", false},
+	} {
+		err := CheckNtfy(c.server, c.topic, c.token)
+		if (err == nil) != c.ok {
+			t.Errorf("%q %q %q: %v", c.server, c.topic, c.token, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), "check") && strings.Contains(err.Error(), "0123")) {
+			t.Errorf("the error names a secret: %v", err)
+		}
+	}
+}
+
+// What is kept is the server and the topic apart, however they were pasted.
+func TestNormalNtfy(t *testing.T) {
+	for in, want := range map[[3]string][3]string{
+		{"", " mytopic ", " tk_x "}:                                 {"", "mytopic", "tk_x"},
+		{"https://NTFY.sh/", "mytopic", ""}:                         {"", "mytopic", ""},
+		{"https://ntfy.example.com//", "mytopic", ""}:               {"https://ntfy.example.com", "mytopic", ""},
+		{"", "https://ntfy.sh/mytopic", ""}:                         {"", "mytopic", ""},
+		{"", "ntfy.sh/mytopic/", ""}:                                {"", "mytopic", ""},
+		{"", "http://192.168.1.20:8080/mytopic", ""}:                {"http://192.168.1.20:8080", "mytopic", ""},
+		{"https://ntfy.sh", "https://ntfy.example.com/mytopic", ""}: {"https://ntfy.example.com", "mytopic", ""},
+		{"https://ntfy.example.com/mytopic", "mytopic", ""}:         {"https://ntfy.example.com", "mytopic", ""},
+		{"https://ntfy.sh/mytopic", "mytopic", ""}:                  {"", "mytopic", ""},
+		{"https://ntfy.example.com/other", "mytopic", ""}:           {"https://ntfy.example.com/other", "mytopic", ""},
+		{"https://mytopic", "mytopic", ""}:                          {"https://mytopic", "mytopic", ""},
+		{"", "", ""}:                                                {"", "", ""},
+	} {
+		var got [3]string
+		got[0], got[1], got[2] = NormalNtfy(in[0], in[1], in[2])
+		if got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+		again := [3]string{}
+		again[0], again[1], again[2] = NormalNtfy(got[0], got[1], got[2])
+		if again != got {
+			t.Errorf("%q: %q the second time", in, again)
+		}
+	}
+}

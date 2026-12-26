@@ -1,22 +1,24 @@
 // Settings › Usage's Bark rows (EV_John_Liu on X): the server and device key
 // every alert also goes to, a Telegram bot and a Discord webhook beside it
 // (gandli on X), a Pushover app (VersunPan on X), a DingTalk robot and a
-// ServerChan SendKey (yingxianyu on X), and a daily summary to each; under
-// Advanced, the Bot API server Telegram's go to where api.telegram.org is
-// blocked (Hexguu on X). app.js imports this when
+// ServerChan SendKey (yingxianyu on X), an ntfy topic (KFCMacdonald_s on X),
+// and a daily summary to each; under Advanced, the Bot API server Telegram's
+// go to where api.telegram.org is blocked (Hexguu on X), and an ntfy server of
+// one's own with its access token. app.js imports this when
 // renderSettings draws them (renderBark), so it weighs nothing on the core.
-// The page never has a key, token or webhook back: each is written here,
-// and settings tell only that one is set.
+// The page never has a key, token, topic or webhook back: each is written
+// here, and settings tell only that one is set.
 
 let barkDraft = { server: "", key: "" };
-let chatDraft = { telegramToken: "", telegramChat: "", discordWebhook: "", pushoverUser: "", pushoverToken: "", dingtalkWebhook: "", dingtalkSecret: "", serverChanKey: "" };
+let chatDraft = { telegramToken: "", telegramChat: "", discordWebhook: "", pushoverUser: "", pushoverToken: "", dingtalkWebhook: "", dingtalkSecret: "", serverChanKey: "", ntfyTopic: "", ntfyServer: "", ntfyToken: "" };
 let tgApiDraft = null;
 
 const barkSaved = (ns) => { prefs = ns; if (state) state.settings = ns; renderSettings(); status(t("Saved"), "ok", 1500); };
 
-// a field of a chat channel's draft, kept across a repaint
-function chatField(k, label, type) {
-  const i = input(chatDraft[k], label, type);
+// a field of a chat channel's draft, kept across a repaint; hint is what it
+// shows while empty, where that isn't its name
+function chatField(k, label, type, hint = label) {
+  const i = input(chatDraft[k], hint, type);
   i.className = "words chat-" + k;
   i.setAttribute("aria-label", label);
   i.oninput = () => { chatDraft[k] = i.value; };
@@ -26,7 +28,7 @@ function chatField(k, label, type) {
 // one chat channel's row: its fields and Save while it isn't set; once it
 // is, what can be shown of it, Test and Remove. Save asks for each field
 // but those keys in optional names.
-function chatPaint(to, sent, set, shown, specs, optional = []) {
+function chatPaint(to, sent, set, shown, specs, optional = [], hidden = true) {
   const box = $("#" + to + "Box");
   const keys = specs.map(([key]) => key);
   const save = (body, done) => writingPrefs(api("settings/alert-channels", body))
@@ -34,29 +36,31 @@ function chatPaint(to, sent, set, shown, specs, optional = []) {
     .catch((e) => statusTErr(e));
   if (set) {
     box.replaceChildren();
-    const test = el("button", "text bark-test", t("Test"));
-    test.onclick = () => {
+    const test = sent && el("button", "text bark-test", t("Test"));
+    if (test) test.onclick = () => {
       test.disabled = true;
       api("alert-channels/test", { to }).then(() => status(sent, "ok", 1500), statusTErr).finally(() => { test.disabled = false; });
     };
     const x = el("button", "text bark-remove", t("Remove"));
     x.onclick = () => save(Object.fromEntries(keys.map((k) => [k, ""])));
     if (shown) box.append(el("code", "bark-server", shown));
-    box.append(el("code", "bark-key", "••••••••"), test, x);
+    if (hidden) box.append(el("code", "bark-key", "••••••••"));
+    if (test) box.append(test);
+    box.append(x);
     return;
   }
   // A settings refresh can land while the user is typing or pressing Enter.
   const previous = box.querySelector(".bark-save");
   if (previous) {
-    for (const [key, label] of specs) {
+    for (const [key, label, , hint = label] of specs) {
       const field = box.querySelector(".chat-" + key);
-      field.placeholder = label;
+      field.placeholder = hint;
       field.setAttribute("aria-label", label);
     }
     previous.textContent = t("Save");
     return;
   }
-  const fields = specs.map(([key, label, type]) => chatField(key, label, type));
+  const fields = specs.map((spec) => chatField(...spec));
   const go = el("button", "text bark-save", t("Save"));
   go.onclick = () => {
     const empty = fields.find((i, n) => !i.value.trim() && !optional.includes(keys[n]));
@@ -127,10 +131,24 @@ window.barkPaint = function (s) {
   chatPaint("serverchan", t("Sent to ServerChan"), !!s.serverChanSet, "", [
     ["serverChanKey", "SendKey", "password"],
   ]);
+  // the topic is shown as it is typed: ntfy takes any name, so a slip in one
+  // is sent where nobody reads
+  const ntfyAt = (s.ntfyServer || "https://ntfy.sh").replace(/^https?:\/\//, "");
+  chatPaint("ntfy", t("Sent to ntfy"), !!s.ntfySet, ntfyAt, [
+    ["ntfyTopic", t("Topic"), "text"],
+  ]);
   tgApiPaint(s);
+  // the server and its token are saved and removed as one, so a token is
+  // never left to go to another server
+  const ntfyOwn = !!s.ntfyServer || !!s.ntfyTokenSet;
+  if (ntfyOwn) $("#usageMore").open = true;
+  chatPaint("ntfyServer", "", ntfyOwn, ntfyAt, [
+    ["ntfyServer", t("ntfy server"), "url", "https://ntfy.sh"],
+    ["ntfyToken", t("Access token (optional)"), "password"],
+  ], ["ntfyServer", "ntfyToken"], !!s.ntfyTokenSet);
   // the daily summary, with its time of day, once there is somewhere for it
   // to go; taking the last one away turns it off
-  const any = set || !!s.telegramSet || !!s.discordSet || !!s.pushoverSet || !!s.dingtalkSet || !!s.serverChanSet;
+  const any = set || !!s.telegramSet || !!s.discordSet || !!s.pushoverSet || !!s.dingtalkSet || !!s.serverChanSet || !!s.ntfySet;
   $("#barkDailyRow").hidden = !any;
   const daily = $("#barkDailySegs");
   daily.replaceChildren();

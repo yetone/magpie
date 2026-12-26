@@ -2,11 +2,13 @@
 // on X): a Telegram bot's message to one chat (Bot API sendMessage), a
 // Discord channel's webhook, and a Pushover app's message to a user or group
 // (VersunPan on X), a DingTalk group's custom robot and a ServerChan
-// (Server酱) SendKey's WeChat push (yingxianyu on X). Each is one POST of
-// JSON. The bot token, the webhook addresses, Pushover's token and user key,
-// DingTalk's signing secret and the SendKey are secrets: an error names the
-// server's answer, never them, as the token sits in Telegram's address, the
-// webhook's token in its own and the SendKey in ServerChan's.
+// (Server酱) SendKey's WeChat push (yingxianyu on X), and a topic on an ntfy
+// server (KFCMacdonald_s on X). Each is one POST of JSON. The bot token, the
+// webhook addresses, Pushover's token and user key, DingTalk's signing
+// secret, the SendKey and ntfy's topic and access token are secrets: an
+// error names the server's answer, never them, as the token sits in
+// Telegram's address, the webhook's token in its own and the SendKey in
+// ServerChan's.
 package chatpush
 
 import (
@@ -21,10 +23,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -57,12 +61,18 @@ var (
 	ServerChanMaxAPI = "https://%s.max.ft07.com/"
 )
 
+// NtfyServer is ntfy's own server, for a topic with no other set; a var for
+// tests, as TelegramAPI.
+var NtfyServer = "https://ntfy.sh"
+
 // The longest text each takes: Telegram's sendMessage 4096 characters,
 // Discord's content 2000, Pushover's title 250 and message 1024.
 // DingTalk's and ServerChan's documents name no limit for the text, so
 // each is cut at Telegram's 4096. ServerChan's title is cut to 32, a limit
 // its Turbo is said to have but its documents don't state; the whole title
-// then goes over the body, so nothing is lost.
+// then goes over the body, so nothing is lost. ntfy counts bytes, not
+// characters: a title of 1024, a message of 4096 (a longer one arrives as
+// an attached file) and 8192 for the whole JSON, its server's defaults.
 const (
 	telegramMax        = 4096
 	discordMax         = 2000
@@ -71,6 +81,9 @@ const (
 	dingtalkMax        = 4096
 	serverChanTitleMax = 32
 	serverChanMax      = 4096
+	ntfyTitleMax       = 1024
+	ntfyMax            = 4096
+	ntfyJSONMax        = 8192
 )
 
 // icon is magpie's own icon, the one Bark's pushes show, for the webhook's
@@ -139,6 +152,21 @@ func cut(s string, max int) string {
 	return s
 }
 
+// cutBytes is s cut to max bytes between two characters, with an ellipsis.
+func cutBytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	n := max - len("…")
+	if n < 0 {
+		return ""
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return strings.TrimRight(s[:n], " \n") + "…"
+}
+
 // hide takes each secret out of an error's text.
 func hide(s string, secrets ...string) string {
 	for _, k := range secrets {
@@ -161,12 +189,20 @@ func reach(who string, err error, secrets ...string) error {
 
 func post(ctx context.Context, addr string, payload any) (*http.Response, []byte, error) {
 	b, _ := json.Marshal(payload)
+	return postJSON(ctx, client, addr, b, "")
+}
+
+// postJSON posts b with c, and bearer as its Authorization when there is one.
+func postJSON(ctx context.Context, c *http.Client, addr string, b []byte, bearer string) (*http.Response, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", addr, bytes.NewReader(b))
 	if err != nil {
 		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	resp, err := client.Do(req)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -454,4 +490,83 @@ func PushServerChan(ctx context.Context, c ServerChan, title, body string) error
 		say = http.StatusText(resp.StatusCode)
 	}
 	return fmt.Errorf("ServerChan answered %d: %s", resp.StatusCode, hide(say, key))
+}
+
+// Ntfy is a topic on an ntfy server and, where the topic asks for one, an
+// access token (tk_…). Server is its address, "" for NtfyServer. Whoever
+// knows a topic can read it, so it is as secret as the token.
+type Ntfy struct {
+	Server, Topic, Token string
+}
+
+// On is whether there is a topic to send to.
+func (n Ntfy) On() bool { return strings.TrimSpace(n.Topic) != "" }
+
+// ntfyJSON is the message ntfy's server is posted, each part within what it
+// takes, and the message cut further should its quotes and line breaks
+// carry the JSON past the longest one it reads.
+func ntfyJSON(topic, title, msg string) []byte {
+	with := func(max int) []byte {
+		in := map[string]string{"topic": topic, "message": cutBytes(msg, max)}
+		if title != "" {
+			in["title"] = cutBytes(title, ntfyTitleMax)
+		}
+		var b bytes.Buffer
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false) // six bytes for each & < >
+		e.Encode(in)
+		return b.Bytes()
+	}
+	if b := with(ntfyMax); len(b) <= ntfyJSONMax {
+		return b
+	}
+	return with(sort.Search(ntfyMax, func(n int) bool { return len(with(n+1)) > ntfyJSONMax }))
+}
+
+// PushNtfy publishes title and body to n's topic as ntfy's "Publish as
+// JSON" says: a POST to the server's own address, not the topic's, with the
+// title as its title and the body as its message. It follows no redirect,
+// which would hand the topic to another server, or turn the POST into a GET
+// that ntfy answers 200 with its web page.
+func PushNtfy(ctx context.Context, n Ntfy, title, body string) error {
+	if !n.On() {
+		return errors.New("no ntfy topic is set")
+	}
+	topic, token := strings.TrimSpace(n.Topic), strings.TrimSpace(n.Token)
+	title, msg := strings.TrimSpace(strings.ToValidUTF8(title, "\uFFFD")), strings.TrimSpace(strings.ToValidUTF8(body, "\uFFFD"))
+	if msg == "" {
+		// an empty message arrives as "triggered"; a title alone is said as one
+		title, msg = "", title
+	}
+	base := strings.TrimRight(strings.TrimSpace(n.Server), "/")
+	if base == "" {
+		base = NtfyServer
+	}
+	c := *client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, raw, err := postJSON(ctx, &c, base+"/", ntfyJSON(topic, title, msg), token)
+	if err != nil {
+		return reach("ntfy", err, token, topic)
+	}
+	var reply struct {
+		ID    string `json:"id"`
+		Error string `json:"error"`
+	}
+	json.Unmarshal(raw, &reply)
+	if resp.StatusCode/100 == 2 {
+		if reply.ID != "" {
+			return nil
+		}
+		return fmt.Errorf("ntfy answered %d, but not as an ntfy server does: check the server's address", resp.StatusCode)
+	}
+	if resp.StatusCode/100 == 3 {
+		if to, err := resp.Location(); err == nil && to.Host != "" {
+			return fmt.Errorf("ntfy answered %d: it moved to %s; if that is your server, set that address", resp.StatusCode, hide(to.Scheme+"://"+to.Host, token, topic))
+		}
+	}
+	say := strings.TrimSpace(reply.Error)
+	if say == "" {
+		say = http.StatusText(resp.StatusCode)
+	}
+	return fmt.Errorf("ntfy answered %d: %s", resp.StatusCode, hide(say, token, topic))
 }

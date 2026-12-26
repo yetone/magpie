@@ -1670,6 +1670,7 @@ func take(to *backup.Bundle, from backup.Bundle, part string) {
 			copy.TelegramToken, copy.TelegramChat, copy.TelegramAPI, copy.DiscordWebhook = to.Settings.TelegramToken, to.Settings.TelegramChat, to.Settings.TelegramAPI, to.Settings.DiscordWebhook
 			copy.PushoverToken, copy.PushoverUser = to.Settings.PushoverToken, to.Settings.PushoverUser
 			copy.DingTalkWebhook, copy.DingTalkSecret, copy.ServerChanKey = to.Settings.DingTalkWebhook, to.Settings.DingTalkSecret, to.Settings.ServerChanKey
+			copy.NtfyServer, copy.NtfyTopic, copy.NtfyToken = to.Settings.NtfyServer, to.Settings.NtfyTopic, to.Settings.NtfyToken
 			copy.OTel.Headers = nil
 			if strings.TrimRight(strings.TrimSpace(copy.OTel.Endpoint), "/") == to.Settings.OTel.Endpoint {
 				copy.OTel.Headers = to.Settings.OTel.Headers

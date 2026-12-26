@@ -12629,7 +12629,7 @@ Your prompts, replies, keys and accounts go only to the providers you use; magpi
 | Model catalog and exchange rate | `models.dev`, `open.er-api.com` | On | Not switchable; nothing of yours is sent |
 | Descriptions to translate | The provider of a model of yours | Off until you say yes | Settings → Models → Advanced → Translation |
 | OTLP export | A collector you name | Off | Leave it off |
-| Alerts to your phone and chats | Bark, Telegram, Discord, Pushover, DingTalk or ServerChan, those you set | Off | Remove the service in Settings → Allowances |
+| Alerts to your phone and chats | Bark, Telegram, Discord, Pushover, DingTalk, ServerChan or ntfy, those you set | Off | Remove the service in Settings → Allowances |
 | Sync | A WebDAV, S3, Azure Blob or GitHub storage of yours | Off | Settings → Sync and backup |
 
 ## The daily count
@@ -12757,7 +12757,7 @@ magpie can export each gateway request to an OpenTelemetry collector of yours (L
 
 ## Alerts to your phone and chats
 
-magpie’s notifications stay on this computer. If you set up Bark, Telegram, Discord, Pushover, DingTalk or ServerChan in Settings → Allowances, each notification goes to that service too, as you read it: the title and the text. Depending on the alert, that is a provider and how much of its allowance or balance is left or when it resets or expires, that a sign-in ends or a daily check-in failed and the vendor’s reason, how many values of each kind privacy masking masked and in which agents’ requests (never the values), or which agent is done, how long it took and the name of its folder. The daily summary, if you turn it on, has the day’s cost and number of requests. Where a provider has several accounts, the alert says which: by the name you gave the account, else as its card names it, which can be its email address. Phone numbers are shortened. No prompt, reply or key is in one. Give an account a name of your own if its email shouldn’t go out. They are off until you set one, and go straight to the service, not through us (Bark’s own server, `api.day.app`, unless you name another). The code is [internal/gui/bark_daily.go](https://github.com/yetone/magpie/blob/main/internal/gui/bark_daily.go).
+magpie’s notifications stay on this computer. If you set up Bark, Telegram, Discord, Pushover, DingTalk, ServerChan or ntfy in Settings → Allowances, each notification goes to that service too, as you read it: the title and the text. Depending on the alert, that is a provider and how much of its allowance or balance is left or when it resets or expires, that a sign-in ends or a daily check-in failed and the vendor’s reason, how many values of each kind privacy masking masked and in which agents’ requests (never the values), or which agent is done, how long it took and the name of its folder. The daily summary, if you turn it on, has the day’s cost and number of requests. Where a provider has several accounts, the alert says which: by the name you gave the account, else as its card names it, which can be its email address. Phone numbers are shortened. No prompt, reply or key is in one. Give an account a name of your own if its email shouldn’t go out. They are off until you set one, and go straight to the service, not through us (Bark’s `api.day.app` and ntfy’s `ntfy.sh`, unless you name another server). The code is [internal/gui/bark_daily.go](https://github.com/yetone/magpie/blob/main/internal/gui/bark_daily.go).
 
 ## Sync
 

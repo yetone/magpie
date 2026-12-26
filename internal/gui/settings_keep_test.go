@@ -348,11 +348,12 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	// routes (plugins#1346); a theme save sends the browser's zone and
 	// changes neither time
 	was.ClockZones = map[string]string{settings.ClockBarkDaily: "Asia/Tokyo", settings.ClockCodexWarmOf("me@example.com"): "America/New_York"}
-	// and Telegram, Discord, Pushover, DingTalk and ServerChan theirs
+	// and Telegram, Discord, Pushover, DingTalk, ServerChan and ntfy theirs
 	// (settings/alert-channels)
 	was.TelegramToken, was.TelegramChat, was.DiscordWebhook = "1:kept", "12345", "https://discord.com/api/webhooks/1/kept"
 	was.PushoverToken, was.PushoverUser = "aKeptPushoverTokenForTests0001", "uKeptPushoverUserKeyForTest001"
 	was.DingTalkWebhook, was.DingTalkSecret, was.ServerChanKey = "https://oapi.dingtalk.com/robot/send?access_token=kept", "SECkept", "SCT1TkeptSendKey"
+	was.NtfyServer, was.NtfyTopic, was.NtfyToken = "https://ntfy.example.com", "keptNtfyTopic", "tk_keptNtfyToken"
 	was.TelegramAPI = "https://tg.example.com/bot-api"
 	// and the update webhook a container calls, its own (settings/update-hook)
 	was.UpdateHook, was.UpdateHookToken = "http://watchtower:8080/v1/update?key=kept", "kept-watchtower-token"

@@ -557,3 +557,164 @@ func TestDingTalkServerChanAlertChannels(t *testing.T) {
 		t.Fatalf("remove ServerChan: %d %s %+v", code, body, settings.Load())
 	}
 }
+
+// fakeNtfy is an ntfy server: it records each request, its bearer and what
+// was published, and answers as ntfy does, or with code.
+type fakeNtfy struct {
+	mu   sync.Mutex
+	got  []map[string]any
+	reqs []string
+	code int
+	*httptest.Server
+}
+
+func newFakeNtfy(t *testing.T) *fakeNtfy {
+	f := &fakeNtfy{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		f.mu.Lock()
+		f.got, f.reqs = append(f.got, m), append(f.reqs, r.Method+" "+r.URL.String()+" "+r.Header.Get("Authorization"))
+		code := f.code
+		f.mu.Unlock()
+		if code != 0 {
+			w.WriteHeader(code)
+			fmt.Fprintf(w, `{"code":%d01,"http":%d,"error":"forbidden"}`, code, code)
+			return
+		}
+		w.Write([]byte(`{"id":"fake","time":1764300000,"event":"message"}`))
+	}))
+	old := chatpush.NtfyServer
+	chatpush.NtfyServer = f.URL
+	t.Cleanup(func() { chatpush.NtfyServer = old; f.Close() })
+	return f
+}
+
+func (f *fakeNtfy) sent() ([]map[string]any, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.got...), append([]string(nil), f.reqs...)
+}
+
+func (f *fakeNtfy) answer(code int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.code = code
+}
+
+// Settings' ntfy (KFCMacdonald_s on X) is saved with its topic and access
+// token kept away from the page, checked before it is, tested, kept by a
+// save of the Settings page, sent every alert and, alone, the daily summary,
+// which goes with it. The topic taken away takes its server and token, and a
+// token never goes to a server it wasn't set with.
+func TestNtfyAlertChannel(t *testing.T) {
+	barkSandbox(t)
+	f, own := newFakeNtfy(t), newFakeNtfy(t)
+	chatpush.NtfyServer = f.URL
+	const topic, token = "guiNtfyTopicForTestsOnly", "tk_guiNtfyTokenForTestsOnly0123456"
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	hidden := func(b string) bool { return !strings.Contains(b, topic) && !strings.Contains(b, token) }
+	if code, _ := call("POST", "/api/alert-channels/test", `{"to":"ntfy"}`); code == http.StatusOK {
+		t.Fatal("a test with nothing set sent")
+	}
+	for _, bad := range []string{
+		`{"ntfyToken":"Bearer ` + token + `"}`,
+		`{"ntfyServer":"` + own.URL + `/` + topic + `"}`,
+		`{"ntfyTopic":"` + topic + ` x"}`,
+		`{"ntfyTopic":"` + topic + `","ntfyToken":"Bearer ` + token + `"}`,
+		`{"ntfyTopic":"` + topic + `","ntfyServer":"https://u:` + token + `@ntfy.example.com"}`,
+		`{"ntfyTopic":"` + topic + `","ntfyServer":"` + own.URL + `/sub"}`,
+	} {
+		if code, body := call("POST", "/api/settings/alert-channels", bad); code == http.StatusOK || !hidden(body) {
+			t.Errorf("%s: %d %s", bad, code, body)
+		}
+	}
+	if s := settings.Load(); s.NtfyServer != "" || s.NtfyTopic != "" || s.NtfyToken != "" {
+		t.Fatalf("a refused one was saved: %+v", s)
+	}
+	// the topic alone goes to ntfy's own server
+	code, body := call("POST", "/api/settings/alert-channels", `{"ntfyTopic":" `+topic+` ","ntfyServer":"https://ntfy.sh/","ntfyToken":""}`)
+	if s := settings.Load(); code != http.StatusOK || s.NtfyServer != "" || s.NtfyTopic != topic || s.NtfyToken != "" {
+		t.Fatalf("set: %d %s, saved %+v", code, body, s)
+	}
+	if code, body = call("POST", "/api/alert-channels/test", `{"to":"ntfy"}`); code != http.StatusOK {
+		t.Fatalf("test: %d %s", code, body)
+	}
+	lang := trayLang(settings.Load().Lang, systemLang)
+	if g, at := f.sent(); len(g) != 1 || at[0] != "POST / " || g[0]["topic"] != topic || g[0]["title"] != "magpie" || !strings.Contains(fmt.Sprint(g[0]["message"]), channelName("ntfy", lang)) {
+		t.Fatalf("sent %v at %v", g, at)
+	}
+	// a token for ntfy.sh isn't one's own server's, named by a pasted topic
+	if code, body = call("POST", "/api/settings/alert-channels", `{"ntfyServer":"","ntfyToken":"`+token+`"}`); code != http.StatusOK || settings.Load().NtfyToken != token {
+		t.Fatalf("token: %d %s", code, body)
+	}
+	code, body = call("POST", "/api/settings/alert-channels", `{"ntfyTopic":"`+own.URL+`/`+topic+`"}`)
+	if s := settings.Load(); code != http.StatusOK || s.NtfyServer != own.URL || s.NtfyTopic != topic || s.NtfyToken != "" {
+		t.Fatalf("pasted: %d %s, saved %+v", code, body, s)
+	}
+	// one's own server and its access token, and another topic there
+	call("POST", "/api/settings/alert-channels", `{"ntfyServer":" `+own.URL+`/ ","ntfyToken":" `+token+` "}`)
+	call("POST", "/api/settings/alert-channels", `{"ntfyTopic":"other"}`)
+	code, body = call("POST", "/api/settings/alert-channels", `{"ntfyTopic":"`+own.URL+`/`+topic+`"}`)
+	if s := settings.Load(); code != http.StatusOK || s.NtfyServer != own.URL || s.NtfyTopic != topic || s.NtfyToken != token {
+		t.Fatalf("set: %d %s, saved %+v", code, body, s)
+	}
+	_, got := call("GET", "/api/settings", "")
+	_, state := call("GET", "/api/state", "")
+	for _, b := range []string{body, got, state} {
+		if !hidden(b) {
+			t.Errorf("the page was told the topic or the token: %s", b)
+		}
+	}
+	if !strings.Contains(got, `"ntfySet":true`) || !strings.Contains(got, `"ntfyTokenSet":true`) || !strings.Contains(got, `"ntfyServer":"`+own.URL+`"`) {
+		t.Errorf("the page wasn't told it is set, and where: %s", got)
+	}
+	// a Settings save, with the fields blank as the page has them, keeps them
+	if code, body = call("POST", "/api/settings", `{"theme":"dark","ntfyServer":"","ntfyTopic":"","ntfyToken":""}`); code != http.StatusOK {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if s := settings.Load(); s.NtfyServer != own.URL || s.NtfyTopic != topic || s.NtfyToken != token {
+		t.Fatalf("a Settings save changed them: %+v", s)
+	}
+	// every alert goes to it
+	n := &notifier{err: errors.New("no notifications here")}
+	n.once.Do(func() {})
+	n.send("Allowance", "Claude 5h is at 90%")
+	g, at := own.sent()
+	for deadline := time.Now().Add(5 * time.Second); len(g) < 1 && time.Now().Before(deadline); g, at = own.sent() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(g) != 1 || at[0] != "POST / Bearer "+token || g[0]["topic"] != topic || g[0]["title"] != "Allowance" || g[0]["message"] != "Claude 5h is at 90%" {
+		t.Fatalf("the alert went as %v at %v", g, at)
+	}
+	// and the daily summary, on with it alone
+	if code, _ = call("POST", "/api/settings/bark", `{"daily":"21:00"}`); code != http.StatusOK || settings.Load().BarkDaily != "21:00" {
+		t.Fatalf("daily on: %d %+v", code, settings.Load())
+	}
+	d, s := &barkDaily{path: t.TempDir() + "/bark-daily.json"}, settings.Load()
+	send := func(title, body string) error { return pushAll(t.Context(), channels(s), title, body) }
+	if !d.step(time.Date(2026, 11, 11, 21, 0, 0, 0, time.UTC), s, func() (string, string) { return "magpie · today", "$3.50 · 12 requests" }, send) {
+		t.Fatal("the daily summary wasn't sent")
+	}
+	if g, _ = own.sent(); len(g) != 2 || g[1]["title"] != "magpie · today" || g[1]["message"] != "$3.50 · 12 requests" {
+		t.Errorf("the summary went as %v", g)
+	}
+	// a failed test says why, never the topic or the token
+	own.answer(403)
+	if code, body = call("POST", "/api/alert-channels/test", `{"to":"ntfy"}`); code == http.StatusOK || !strings.Contains(body, "forbidden") || !hidden(body) {
+		t.Errorf("failed test: %d %s", code, body)
+	}
+	// taken away, all of it goes, the summary with it
+	if code, body = call("POST", "/api/settings/alert-channels", `{"ntfyTopic":""}`); code != http.StatusOK || strings.Contains(body, `"ntfy`) {
+		t.Fatalf("remove: %d %s", code, body)
+	}
+	if s := settings.Load(); s.NtfyServer != "" || s.NtfyTopic != "" || s.NtfyToken != "" || s.BarkDaily != "" {
+		t.Fatalf("after it went: %+v", s)
+	}
+}

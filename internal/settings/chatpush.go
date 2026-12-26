@@ -24,6 +24,9 @@ var (
 	// sctp<uid>t…, Max's scx-<uid>-… (its uid with no leading 0) and
 	// Turbo's SCT…; nothing that would leave the key's place in the address
 	serverChanKey = lazyre.New(`^(sctp[0-9]+t[A-Za-z0-9]+|scx-[1-9][0-9]{0,19}-[A-Za-z0-9_-]+|SCT[A-Za-z0-9]+)$`)
+	// an ntfy topic and access token, as ntfy's server tells them
+	ntfyTopic = lazyre.New(`^[-_A-Za-z0-9]{1,64}$`)
+	ntfyToken = lazyre.New(`^tk_[-_A-Za-z0-9]+$`)
 )
 
 // CheckTelegram says what is wrong with a Telegram bot's token and chat
@@ -141,4 +144,54 @@ func CheckServerChan(key string) error {
 		return nil
 	}
 	return errors.New("a ServerChan SendKey starts with SCT, sctp or scx-, as sct.ftqq.com or sc3.ft07.com shows it")
+}
+
+// NtfyDefault is ntfy's own server, the one an empty NtfyServer means.
+const NtfyDefault = "https://ntfy.sh"
+
+// NormalNtfy is an ntfy server, topic and access token as they are kept:
+// trimmed, the server with no slash at its end and "" for ntfy's own. A
+// topic pasted as its whole address (https://ntfy.sh/mytopic, or
+// ntfy.sh/mytopic as ntfy's documents write it) is its server and topic,
+// and a server's address that ends in the topic is the server's alone.
+func NormalNtfy(server, topic, token string) (string, string, string) {
+	server, topic, token = strings.TrimRight(strings.TrimSpace(server), "/"), strings.TrimRight(strings.TrimSpace(topic), "/"), strings.TrimSpace(token)
+	if strings.Contains(topic, "/") {
+		if !strings.Contains(topic, "://") {
+			topic = "https://" + topic
+		}
+		i := strings.LastIndexByte(topic, '/')
+		server, topic = strings.TrimRight(topic[:i], "/"), topic[i+1:]
+	}
+	if u, err := url.Parse(server); err == nil && topic != "" && u.Host != "" && u.Path == "/"+topic {
+		server = strings.TrimSuffix(server, u.Path)
+	}
+	if strings.EqualFold(server, NtfyDefault) {
+		server = ""
+	}
+	return server, topic, token
+}
+
+// CheckNtfy says what is wrong with an ntfy topic ("" is off), its server
+// ("" is ntfy's own) and its access token ("" for none), or nil. The server
+// and the token are kept with no topic too, for they are set apart. A server
+// is an address with no login, path, query or fragment: ntfy can't be served
+// under a path, and a message posted to one would be taken for that topic's
+// words. The topic and the token are never named in the error.
+func CheckNtfy(server, topic, token string) error {
+	server, topic, token = NormalNtfy(server, topic, token)
+	if topic != "" && !ntfyTopic.MatchString(topic) {
+		return errors.New("an ntfy topic is up to 64 letters, digits, - and _, as you subscribed to it in ntfy")
+	}
+	if server != "" {
+		u, err := url.Parse(server)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+			strings.HasSuffix(server, "?") || strings.HasSuffix(server, "#") || strings.ContainsAny(server, " \t\r\n") {
+			return errors.New("an ntfy server is an http:// or https:// address with no path, like https://ntfy.sh or https://ntfy.example.com")
+		}
+	}
+	if token != "" && !ntfyToken.MatchString(token) {
+		return errors.New("an ntfy access token starts with tk_, as your account on the server shows it")
+	}
+	return nil
 }

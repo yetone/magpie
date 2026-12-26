@@ -64,7 +64,7 @@ func barkWord(lang, key string, args ...any) string {
 }
 
 // barkTestText is the push Settings' Test sends to the channel named (Bark,
-// Telegram, Discord, Pushover, DingTalk or ServerChan).
+// Telegram, Discord, Pushover, DingTalk, ServerChan or ntfy).
 func barkTestText(lang, to string) (title, body string) {
 	return "magpie", barkWord(lang, "test", to)
 }
@@ -78,6 +78,7 @@ func channelName(to, lang string) string {
 		"pushover":   {"Pushover", "Pushover", "Pushover"},
 		"dingtalk":   {"DingTalk", "钉钉", "釘釘"},
 		"serverchan": {"ServerChan", "Server酱", "Server醬"},
+		"ntfy":       {"ntfy", "ntfy", "ntfy"},
 	}
 	n := names[to]
 	switch lang {

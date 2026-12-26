@@ -491,6 +491,7 @@ func Collect(keys bool, app string) (Bundle, error) {
 			s.TelegramToken, s.TelegramChat, s.DiscordWebhook = "", "", ""
 			s.PushoverToken, s.PushoverUser = "", ""
 			s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = "", "", ""
+			s.NtfyServer, s.NtfyTopic, s.NtfyToken = "", "", ""
 		}
 		b.Settings = &s
 	}
@@ -881,6 +882,7 @@ func Restore(b Bundle, parts Parts) (Result, error) {
 			s.TelegramToken, s.TelegramChat, s.TelegramAPI, s.DiscordWebhook = cur.TelegramToken, cur.TelegramChat, cur.TelegramAPI, cur.DiscordWebhook
 			s.PushoverToken, s.PushoverUser = cur.PushoverToken, cur.PushoverUser
 			s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = cur.DingTalkWebhook, cur.DingTalkSecret, cur.ServerChanKey
+			s.NtfyServer, s.NtfyTopic, s.NtfyToken = cur.NtfyServer, cur.NtfyTopic, cur.NtfyToken
 			s.OTel.Headers = nil
 			if strings.TrimRight(strings.TrimSpace(s.OTel.Endpoint), "/") == cur.OTel.Endpoint {
 				s.OTel.Headers = cur.OTel.Headers

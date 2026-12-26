@@ -103,9 +103,10 @@ const (
 func (n *notifier) send(title, body string) { n.sendAs("magpie-alert-", title, body) }
 
 func (n *notifier) sendAs(kind, title, body string) {
-	// every alert goes to Bark, Telegram, Discord, Pushover, DingTalk and
-	// ServerChan too, each that is set, whether or not the system lets this
-	// computer notify (EV_John_Liu, gandli, VersunPan, yingxianyu on X)
+	// every alert goes to Bark, Telegram, Discord, Pushover, DingTalk,
+	// ServerChan and ntfy too, each that is set, whether or not the system
+	// lets this computer notify (EV_John_Liu, gandli, VersunPan, yingxianyu,
+	// KFCMacdonald_s on X)
 	alertPush(title, body)
 	if !n.allowed() {
 		return

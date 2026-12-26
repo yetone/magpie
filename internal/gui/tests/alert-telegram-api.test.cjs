@@ -103,10 +103,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await api.waitFor({ state: "attached" });
 
         // the page's one Advanced, under the Alerts list, shut; its row is
-        // the fold's last, with no words under it
+        // the fold's last but ntfy's server, with no words under it
         assert.equal(await page.evaluate(() => document.querySelector("#alertList").nextElementSibling.id), "usageMore");
         assert.equal(await page.locator("#setPage-usage details.adv-fold").count(), 1, "one Advanced");
-        assert.equal(await fold.evaluate((d) => d.querySelector(".list").lastElementChild.id), "telegramApiRow");
+        assert.deepEqual(await fold.evaluate((d) => [...d.querySelector(".list").children].slice(-2).map((r) => r.id)), ["telegramApiRow", "ntfyServerRow"]);
         assert.equal(await fold.evaluate((d) => d.open), false, "the fold is open with nothing set");
         assert.equal((await fold.locator("summary").textContent()).trim(), w.more);
         await reach(page, fold.locator("summary"));
