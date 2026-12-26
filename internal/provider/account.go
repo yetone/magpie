@@ -2079,68 +2079,6 @@ func copilotExplain(status int, body []byte) string {
 	return ""
 }
 
-// bodyModel is the model a request asks for.
-func bodyModel(body []byte) string {
-	var v struct {
-		Model string `json:"model"`
-	}
-	json.Unmarshal(body, &v)
-	return v.Model
-}
-
-// lastRole is the role of the last message in a chat, Anthropic,
-// Responses or Interactions request. Tool results are "tool" in
-// Anthropic's, where they ride in a user message, and have none in
-// Responses or Interactions.
-func lastRole(body []byte) string {
-	var v struct {
-		Messages []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-		Input json.RawMessage `json:"input"`
-	}
-	if json.Unmarshal(body, &v) != nil {
-		return ""
-	}
-	if len(v.Messages) > 0 {
-		last := v.Messages[len(v.Messages)-1]
-		var blocks []struct {
-			Type string `json:"type"`
-		}
-		if last.Role == "user" && json.Unmarshal(last.Content, &blocks) == nil && len(blocks) > 0 {
-			results := 0
-			for _, b := range blocks {
-				if b.Type == "tool_result" {
-					results++
-				}
-			}
-			if results == len(blocks) {
-				return "tool"
-			}
-		}
-		return last.Role
-	}
-	var text string
-	if json.Unmarshal(v.Input, &text) == nil {
-		return "user"
-	}
-	var items []struct {
-		Role string `json:"role"`
-		Type string `json:"type"`
-	}
-	if json.Unmarshal(v.Input, &items) != nil || len(items) == 0 {
-		return ""
-	}
-	last := items[len(items)-1]
-	// an Interactions request's steps: the user's input, or the results
-	// of the model's calls, which have no role
-	if last.Role == "" && last.Type == "user_input" {
-		return "user"
-	}
-	return last.Role
-}
-
 func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 	github := app.Token
 	copilotMu.Lock()

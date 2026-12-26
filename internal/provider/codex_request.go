@@ -292,22 +292,16 @@ func codexAccountHeaders(accountID string) map[string]string {
 func sessionHeaders(h http.Header, body []byte) {
 	h.Del("session_id")
 	h.Del("conversation_id")
-	var v struct {
-		Key  string `json:"prompt_cache_key"`
-		Meta struct {
-			Install string `json:"x-codex-installation-id"`
-		} `json:"client_metadata"`
-	}
-	json.Unmarshal(body, &v)
-	if v.Key == "" {
+	key, install := cacheKey(body)
+	if key == "" {
 		return
 	}
 	// by what Codex puts on every turn, whoever runs it: its name is the
 	// app's in an app, and what the user chose in Settings by now
-	codex := v.Meta.Install != "" || h.Get("x-codex-window-id") != "" || h.Get("x-codex-turn-metadata") != ""
+	codex := install != "" || h.Get("x-codex-window-id") != "" || h.Get("x-codex-turn-metadata") != ""
 	for _, k := range []string{"session-id", "thread-id"} {
 		if !codex || h.Get(k) == "" {
-			h.Set(k, v.Key)
+			h.Set(k, key)
 		}
 	}
 }
