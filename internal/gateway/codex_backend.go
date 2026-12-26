@@ -2284,17 +2284,24 @@ func fallbacksOnly(cands []candidate, pl planned, id, model string) ([]candidate
 // candsWithout is cands and pl without the candidates own reports, each
 // list of the plan kept in step with its weights.
 func candsWithout(cands []candidate, pl planned, own func(candidate) bool) ([]candidate, planned) {
-	var kept []candidate
-	var order []Weighed
-	for i, c := range cands {
-		if !own(c) {
-			kept = append(kept, c)
-			if i < len(pl.order) {
-				order = append(order, pl.order[i])
+	if slices.ContainsFunc(cands, own) {
+		var kept []candidate
+		var order []Weighed
+		for i, c := range cands {
+			if !own(c) {
+				kept = append(kept, c)
+				if i < len(pl.order) {
+					order = append(order, pl.order[i])
+				}
 			}
 		}
+		cands, pl.order = kept, order
+	} else {
+		// nearly every request: the lists as they are, a candidate being
+		// some 3 KB
+		n := min(len(cands), len(pl.order))
+		cands, pl.order = slices.Clip(cands), pl.order[:n:n]
 	}
-	cands, pl.order = kept, order
 	pl.held = slices.DeleteFunc(slices.Clone(pl.held), own)
 	pl.capped = slices.DeleteFunc(slices.Clone(pl.capped), own)
 	var unlisted []candidate

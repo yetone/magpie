@@ -216,6 +216,7 @@ func budgetTake(p provider.Provider, model string, body int64, now time.Time) (r
 			ws = append(ws, w)
 		}
 		budgetFlight.Unlock()
+		id := p.ID // not p, which the func would take to the heap at every try
 		var once sync.Once
 		return func() {
 			once.Do(func() {
@@ -228,7 +229,7 @@ func budgetTake(p provider.Provider, model string, body int64, now time.Time) (r
 						delete(budgetFlight.held, w)
 					}
 				}
-				budgetFlight.gen[p.ID]++
+				budgetFlight.gen[id]++
 			})
 		}, nil
 	}

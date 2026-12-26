@@ -4888,7 +4888,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// key or account added while the conversation runs doesn't take it over
 	// (#63): its reasoning, sealed by the account that wrote it, is refused
 	// by another.
-	before, beforeAff, plBefore := len(cands), slices.Clone(cands), pl
+	// (affineAt moves none of them where they are: it answers with a list
+	// of its own, or this one as it came)
+	before, beforeAff, plBefore := len(cands), cands, pl
 	inOrder := routingOf(p.Routing) == provider.Ordered
 	if isGroup {
 		inOrder = routingOf(g.Routing) == provider.Ordered
@@ -5371,7 +5373,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	// the plan as it stands for the tries: whether the one that answers
 	// stood in for a member listed ahead of its own (standsInFor)
-	plannedCs, plannedOrder := slices.Clone(cands), pl.order
+	plannedCs, plannedOrder := listedAt(cands), pl.order
 	// the row of the try before, when it failed and handed the request
 	// on, written once the next try begins
 	var failedRow func()
@@ -9016,8 +9018,9 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	if h, ok := w.(*holdWriter); ok {
 		// the agent has the reply: the body isn't asked with again, and
 		// only cacheOnce may read it yet
+		id := p.ID
 		h.onceKept(func() {
-			if call.To != provider.Anthropic || s.countsApart(p, model) {
+			if call.To != provider.Anthropic || s.countsApart(id, model) {
 				body = nil
 			}
 		})

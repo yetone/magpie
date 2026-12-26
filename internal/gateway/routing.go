@@ -3887,9 +3887,14 @@ func (c candidate) creditsBehind(now time.Time) bool {
 // wallet). It is never dropped: when it is the only one, or every one is
 // used up, it is still asked, its refusal resting it as before.
 func behindOthers(cs []candidate, now time.Time) ([]candidate, map[string]bool) {
-	var ahead, behind, spent []candidate
+	first := slices.IndexFunc(cs, func(c candidate) bool { return c.creditsBehind(now) || c.usedUp(now) })
+	if first < 0 {
+		return cs, nil // as nearly every request finds them: nothing copied
+	}
+	ahead := append(make([]candidate, 0, len(cs)), cs[:first]...)
+	var behind, spent []candidate
 	var keys map[string]bool
-	for _, c := range cs {
+	for _, c := range cs[first:] {
 		switch {
 		case c.creditsBehind(now):
 			behind = append(behind, c)

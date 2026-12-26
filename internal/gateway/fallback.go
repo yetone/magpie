@@ -627,13 +627,22 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 		rest = append(rest, c)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return keyFit(out[i].p, model, from) < keyFit(out[j].p, model, from) })
-	pool := out[:0:0]
-	for _, c := range out {
-		if c.p.KeyProtocol == out[0].p.KeyProtocol {
-			pool = append(pool, c)
-		} else {
-			aside = append(aside, c)
+	same := func(c *candidate) bool { return c.p.KeyProtocol == out[0].p.KeyProtocol }
+	pool := out
+	for i := range out {
+		if same(&out[i]) {
+			continue
 		}
+		// the first set aside: those before it are the pool
+		pool = append(out[:0:0], out[:i]...)
+		for j := i; j < len(out); j++ {
+			if same(&out[j]) {
+				pool = append(pool, out[j])
+			} else {
+				aside = append(aside, out[j])
+			}
+		}
+		break
 	}
 	return pool, aside, rest, barred
 }
@@ -813,6 +822,16 @@ func (s *Server) planFor(p provider.Provider, model string, from provider.Protoc
 // at their caps), and comes back true once one such was seen. order is
 // cs's rows, as restLast takes them.
 func standInsOut(cs []candidate, order, left []Weighed, other bool) ([]candidate, []Weighed, []Weighed, bool) {
+	// a candidate is some 3 KB: a list nothing is left out of goes on as
+	// it is
+	stands, seen := false, other
+	for i := range cs {
+		none := cs[i].p.NoStandIn
+		stands, seen = stands || none && seen, seen || !none
+	}
+	if !stands {
+		return slices.Clip(cs), slices.Clip(order), left, seen
+	}
 	keep := cs[:0:0]
 	kept := order[:0:0]
 	for i, c := range cs {

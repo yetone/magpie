@@ -65,7 +65,8 @@ func keyAllows(r *http.Request, p provider.Provider) func(model string) bool {
 	if !held {
 		return nil
 	}
-	return func(model string) bool { return modelAllowed(who, p, model) }
+	on := p // p itself, taken by the func, went to the heap for every request
+	return func(model string) bool { return modelAllowed(who, on, model) }
 }
 
 // keyListHolds is keyHolds for a list of models shown to the key: a

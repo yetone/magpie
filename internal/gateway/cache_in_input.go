@@ -114,8 +114,12 @@ func estimateWithImages(req *Request) (n int, whole bool) {
 
 // countsApart says whether p's model has counted its cache apart from its
 // input before: cacheOnce then changes none of its answers.
-func (s *Server) countsApart(p provider.Provider, model string) bool {
-	_, apart := s.cacheApart.Load(p.ID + "\x00" + model)
+//
+// id is the provider's ID, not the provider: a try asks it from a func kept
+// past the try, and the whole provider, some 3 KB, was moved to the heap
+// for that at every one.
+func (s *Server) countsApart(id, model string) bool {
+	_, apart := s.cacheApart.Load(id + "\x00" + model)
 	return apart
 }
 
@@ -127,7 +131,7 @@ func (s *Server) cacheOnce(p provider.Provider, model string, from provider.Prot
 		s.cacheApart.Store(p.ID+"\x00"+model, true)
 		return u
 	}
-	if s.countsApart(p, model) {
+	if s.countsApart(p.ID, model) {
 		return u
 	}
 	c := u.CacheRead + u.CacheWrite

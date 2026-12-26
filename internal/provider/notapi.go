@@ -49,7 +49,7 @@ func NotAnAPIReply(res *http.Response, name string) *http.Response {
 	head, _ := br.Peek(br.Buffered())
 	head = bytes.TrimLeft(head, " \t\r\n\ufeff")
 	switch {
-	case HTMLStart.Match(head) && !strings.Contains(ct, "xml"):
+	case len(head) > 0 && head[0] == '<' && HTMLStart.Match(head) && !strings.Contains(ct, "xml"):
 		return asBadGateway(res, name, servedPage(res, ct))
 	case strings.Contains(ct, "json") && len(head) > 0 && head[0] != '{' && head[0] != '[' && !EventsStart(head):
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<10))

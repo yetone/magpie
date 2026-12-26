@@ -165,13 +165,14 @@ func (p Provider) PlanServing(model string) func(KeyAccount) bool {
 		return func(KeyAccount) bool { return true }
 	}
 	lists := map[string][]string{} // each plan's, found once
+	on := p                        // p's copy for the answer to keep, made only here
 	return func(k KeyAccount) bool {
-		if m, ok := p.AccountModels[keyID(k.Key)]; ok && containsFold(m, model) || p.accountAdds(keyID(k.Key), model) {
+		if m, ok := on.AccountModels[keyID(k.Key)]; ok && containsFold(m, model) || on.accountAdds(keyID(k.Key), model) {
 			return true
 		}
 		l, ok := lists[k.Plan]
 		if !ok {
-			l = p.atKeyPlan(k.Plan).planList()
+			l = on.atKeyPlan(k.Plan).planList()
 			lists[k.Plan] = l
 		}
 		return l == nil || containsFold(l, model)

@@ -215,7 +215,8 @@ func KeyAllowance(p Provider) (Allowance, bool) {
 	if !e.loading && time.Since(e.at) > age && (e.refused || !readsAsked()) {
 		e.loading = true
 		gen := c.gen
-		goRead(func() { readKeyAllowance(p, id, gen) })
+		asked := p // a copy of its own: p itself, some 3 KB, would be made on the heap by every call
+		goRead(func() { readKeyAllowance(asked, id, gen) })
 	}
 	return e.a, len(e.a) > 0
 }

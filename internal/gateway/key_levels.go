@@ -591,6 +591,7 @@ func (s *Server) withinKeyLevels(ctx context.Context, proto provider.Protocol, b
 	base, inID := p.LevelInID(model)
 	levels := s.levelsLeft(p, cmp.Or(base, model), proto)
 	name := provider.UpstreamName(p, model)
+	to := p // p's copy for unasked to keep: a key held to no level makes none
 	f := levelFit{
 		held: held, proto: proto, model: name, levels: levels,
 		thinks: len(levels) > 0 || p.Thinks(model),
@@ -604,7 +605,7 @@ func (s *Server) withinKeyLevels(ctx context.Context, proto provider.Protocol, b
 				// is named (keyLevelUnasked)
 				return ""
 			}
-			return unaskedLevel(p, model, on, levels)
+			return unaskedLevel(to, model, on, levels)
 		},
 	}
 	if whole, _ := ctx.Value(unaryCompactKey{}).(bool); whole && !compactsByTrigger(p) {

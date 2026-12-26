@@ -1532,6 +1532,8 @@ func backFromStandIn(cs []candidate, order []Weighed, at int) bool {
 // that failed (restAfter), so a member ahead that failed this request is
 // resting by then. A member routing put first while the ones ahead of it
 // were ready and had room is no stand-in, whatever the order.
+//
+// cs may be only those with a place (listedAt): nothing is asked of the rest.
 func standsInFor(c candidate, cs []candidate, order []Weighed) bool {
 	if c.place <= 1 {
 		return false
@@ -1553,6 +1555,22 @@ func standsInFor(c candidate, cs []candidate, order []Weighed) bool {
 		}
 	}
 	return false
+}
+
+// listedAt is a copy of those of cs that have a place in their group's
+// list, for standsInFor to look at once the tries have moved cs about: nil,
+// and nothing copied, for a provider asked by its own name.
+func listedAt(cs []candidate) []candidate {
+	var out []candidate
+	for i := range cs {
+		if cs[i].place > 0 {
+			if out == nil {
+				out = make([]candidate, 0, len(cs)-i)
+			}
+			out = append(out, cs[i])
+		}
+	}
+	return out
 }
 
 // heldFor is how long after its last answer a conversation still counts as

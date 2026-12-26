@@ -42,7 +42,8 @@ func keyHeldAt(r *http.Request, p provider.Provider) func(model string) bool {
 	})) {
 		return nil
 	}
-	return func(model string) bool { return modelAllowed(who, p, model) }
+	on := p // p's copy for the answer to keep, made only here
+	return func(model string) bool { return modelAllowed(who, on, model) }
 }
 
 // offAt says whether one of p's models, by any id it is known by, is one
@@ -51,8 +52,9 @@ func offAt(p provider.Provider) func(model string) bool {
 	if !provider.DisabledUnknown() && len(provider.DisabledModels()) == 0 {
 		return nil
 	}
+	on := p // p's copy for the answer to keep, made only here
 	return func(model string) bool {
-		_, off := modelOff(p, model, model)
+		_, off := modelOff(on, model, model)
 		return off
 	}
 }
