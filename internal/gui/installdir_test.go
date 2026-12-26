@@ -4,9 +4,11 @@ package gui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -30,6 +32,7 @@ func TestInstallWordsEveryLanguage(t *testing.T) {
 		}{
 			{update.ErrNeedsAdmin, []string{dir}},
 			{update.ErrDownloadFolder, []string{dir}},
+			{fmt.Errorf("%s: %w", dir, appdir.ErrOthersFolder), []string{dir}},
 			{errors.New("disk full"), []string{dir, "disk full"}},
 		} {
 			got := w.refusal(dir, c.err)

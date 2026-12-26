@@ -53,8 +53,7 @@ type pseudoConsole struct {
 
 var console = sync.OnceValue(func() pseudoConsole {
 	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Join(filepath.Dir(exe), "conpty")
-		if _, err := os.Stat(filepath.Join(dir, "OpenConsole.exe")); err == nil {
+		if dir := besideConPTY(exe); dir != "" {
 			if c, ok := conptyIn(dir); ok {
 				return c
 			}
@@ -72,6 +71,23 @@ var console = sync.OnceValue(func() pseudoConsole {
 	k := windows.NewLazySystemDLL("kernel32.dll")
 	return pseudoConsole{k.NewProc("CreatePseudoConsole"), k.NewProc("ClosePseudoConsole"), true}
 })
+
+// besideConPTY is the conpty folder beside exe, "" without one, and with
+// one another account of this computer put there, or put a file in: what is
+// in it runs as the user.
+func besideConPTY(exe string) string {
+	dir := filepath.Join(filepath.Dir(exe), "conpty")
+	open := filepath.Join(dir, "OpenConsole.exe")
+	if _, err := os.Stat(open); err != nil {
+		return ""
+	}
+	for _, p := range []string{dir, open, filepath.Join(dir, "conpty.dll")} {
+		if !appdir.TrustBeside(exe, p) {
+			return ""
+		}
+	}
+	return dir
+}
 
 // conptyIn is the ConPTY of a folder's conpty.dll, ok when it has both.
 func conptyIn(dir string) (pseudoConsole, bool) {

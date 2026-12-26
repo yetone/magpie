@@ -390,7 +390,9 @@ func writeShim(exe string) (string, error) {
 		return "", nil
 	}
 	p := filepath.Join(filepath.Dir(exe), shimName)
-	if b, err := os.ReadFile(p); err == nil && string(b) == shimText(exe) {
+	if !appdir.TrustBeside(exe, p) {
+		os.Remove(p) // another account's: theirs to change after, too
+	} else if b, err := os.ReadFile(p); err == nil && string(b) == shimText(exe) {
 		return p, nil
 	}
 	if err := os.WriteFile(p, []byte(shimText(exe)), 0o755); err != nil {

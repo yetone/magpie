@@ -3423,6 +3423,26 @@ v0.1.4166's release check waited on the dialog with no gateway
 [`install_test.go`](../../internal/update/install_test.go),
 `TestInstallWordsEveryLanguage` and `TestInstallDialogSaysTheDownloadCanGo`.
 
+A folder on another drive (`D:\magpie`), or at the top of `C:`, has what the
+drive gives every account: to change what is in it, magpie.exe included,
+which then runs as the user. So the folder an install makes, and the exe,
+`magpie.com`, `magpie.cmd` and a waiting update in it, are the user's,
+administrators' and SYSTEM's to change and everyone else's to start only,
+from the moment each is made (`appdir.MkdirProgram`, `appdir.CreateProgram`).
+`update.KeepProgram` does the same at each start for what an older magpie
+left, and for a portable exe, whose folder keeps its own permissions, since
+it may hold other things (a Downloads folder on `D:`); the folders above are
+held in place, so none can be renamed away. Entries the user gave by hand
+stay. A folder another account of the computer owns, or one below it, is
+refused in the dialog (`appdir.ErrOthersFolder`), and an exe already in one
+runs with a line in the log. The `conpty` folder beside the exe is used only
+when no other account put it or its files there. Not kept: exFAT and FAT32,
+which have no permissions, a share, and a drive whose top gives everyone
+full control of the folders in it. See `TestProgram*` in
+[`appdir`](../../internal/appdir/program_windows_test.go),
+[`update`](../../internal/update/program_windows_test.go) and
+[`tuidrive`](../../internal/tuidrive/term_windows_test.go).
+
 A magpie opened from Downloads runs beside whatever else was downloaded
 there. Windows looks for a DLL asked for by its bare name in the program's
 own folder first, and the window toolkit asks for `uxtheme.dll`,

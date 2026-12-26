@@ -859,8 +859,14 @@ func binaryStage(exe string) (string, error) {
 		}
 		os.Remove(d)
 	}
+	// the download waits there for the next restart, for days maybe, and is
+	// started then: only the user may change it
 	d := filepath.Join(dir, besideStage)
-	if err := os.MkdirAll(d, 0o755); err != nil {
+	err := appdir.MkdirProgram(d)
+	if errors.Is(err, appdir.ErrOthersFolder) && os.RemoveAll(d) == nil {
+		err = appdir.MkdirProgram(d) // another account put one there
+	}
+	if err != nil {
 		return "", err
 	}
 	hide(d)

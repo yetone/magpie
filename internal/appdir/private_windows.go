@@ -31,6 +31,10 @@ func KeepPrivate() {
 	}
 	_ = shutOut(cfg)
 	_ = shutOut(cache)
+	// nor may anyone move a folder these are in away, and put another with
+	// settings of theirs in its place
+	holdAbove(cfg)
+	holdAbove(cache)
 }
 
 // whereIs is the folder dir links to, or dir.

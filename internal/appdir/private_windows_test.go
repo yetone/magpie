@@ -90,7 +90,7 @@ func TestKeepPrivateOnAnotherDrive(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := []string{Config(), Cache(), keys, deep, cached, filepath.Dir(deep)}
-	others := []string{d, filepath.Dir(Config()), beside, away, filepath.Join(away, "SKILL.md")}
+	others := []string{d, beside, away, filepath.Join(away, "SKILL.md")}
 	was := map[string]string{}
 	for _, p := range append(mine, others...) {
 		if !openToAll(t, p) {

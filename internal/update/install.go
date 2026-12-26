@@ -155,6 +155,10 @@ func Installable(dir string) error {
 	if downloadFolder(dir) {
 		return ErrDownloadFolder
 	}
+	// who may change the folder may change the program in it
+	if err := othersFolder(dir); err != nil {
+		return err
+	}
 	// the folders missing on the way to dir, outermost first
 	var missing []string
 	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
@@ -199,6 +203,22 @@ func writeErr(err error) error {
 		return ErrNeedsAdmin
 	}
 	return err
+}
+
+// othersFolder is appdir's; tests set it.
+var othersFolder = appdir.OthersFolder
+
+// KeepProgram has only the user change the running magpie, on Windows,
+// where another drive lets every account of the computer (appdir).
+func KeepProgram() {
+	exe, err := Executable()
+	if err != nil {
+		return
+	}
+	app := InstalledApp()
+	if err := appdir.KeepProgram(exe, app != "" && samePath(exe, app)); err != nil {
+		log.Println("magpie's own program:", err)
+	}
 }
 
 // exeName is what the installed copy is called.
@@ -373,7 +393,11 @@ func settle(exe string) (string, error) {
 // by its file name.
 func installFresh(exe, to string) error {
 	dir := filepath.Dir(to)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := othersFolder(dir); err != nil {
+		return err
+	}
+	// only the user's to change, on another drive too
+	if err := appdir.MkdirProgram(dir); err != nil {
 		return err
 	}
 	staged, err := copyBeside(exe, to)
@@ -415,7 +439,7 @@ func copyBeside(exe, to string) (string, error) {
 		return "", err
 	}
 	defer src.Close()
-	f, err := os.CreateTemp(filepath.Dir(to), ".magpie-install-*")
+	f, err := appdir.CreateProgram(filepath.Dir(to), ".magpie-install-*")
 	if err != nil {
 		return "", err
 	}

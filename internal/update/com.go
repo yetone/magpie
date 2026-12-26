@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // The Windows app is linked as a GUI program, so a double click opens no
@@ -134,10 +136,12 @@ func writeCom(launcher []byte, exe string) (string, error) {
 	want := comText(launcher, exe)
 	// the one moved aside last time, running then, is let go of now
 	RemoveOld(p)
-	if b, err := os.ReadFile(p); err == nil && bytes.Equal(b, want) {
+	// one another account of this computer put there is that account's to
+	// change after, whatever it holds now
+	if b, err := os.ReadFile(p); err == nil && bytes.Equal(b, want) && appdir.TrustBeside(exe, p) {
 		return p, nil
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), ".magpie-com-*")
+	f, err := appdir.CreateProgram(filepath.Dir(p), ".magpie-com-*")
 	if err != nil {
 		return "", fmt.Errorf("writing %s, which runs %s as magpie: %w", p, filepath.Base(exe), err)
 	}

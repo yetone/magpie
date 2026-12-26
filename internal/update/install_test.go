@@ -2,6 +2,7 @@ package update
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -551,6 +552,21 @@ func TestInstallableRefuses(t *testing.T) {
 	}
 	if exists(filepath.Join(tmp, "new")) {
 		t.Fatal("the folders made for the check were left")
+	}
+	was := othersFolder
+	t.Cleanup(func() { othersFolder = was })
+	theirs := errors.New("another account's")
+	othersFolder = func(dir string) error {
+		if samePath(dir, filepath.Join(tmp, "theirs")) {
+			return theirs
+		}
+		return nil
+	}
+	if err := Installable(filepath.Join(tmp, "theirs")); err != theirs {
+		t.Fatalf("a folder of another account's: %v", err)
+	}
+	if err := installFresh(f.exe, filepath.Join(tmp, "theirs", "magpie.exe")); err != theirs || exists(filepath.Join(tmp, "theirs")) {
+		t.Fatalf("installed in a folder of another account's: %v", err)
 	}
 	if err := Installable(tmp); err != nil {
 		t.Fatalf("a folder there already: %v", err)

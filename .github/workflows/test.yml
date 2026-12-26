@@ -278,7 +278,7 @@ jobs:
       # with a drive's permissions.
       - name: Windows folders on another drive
         if: runner.os == 'Windows'
-        run: go test -v -count=1 -timeout 2m ./internal/appdir -run '^Test(KeepPrivate|Move|Temp|OnlyMine)'
+        run: go test -v -count=1 -timeout 5m ./internal/appdir ./internal/update ./internal/tuidrive -run '^Test(KeepPrivate|Move|Temp|OnlyMine|Program)'
 
       # magpie is first opened from a download folder: the window toolkit's
       # DLLs come from Windows' own folder, never from beside the program.

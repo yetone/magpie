@@ -439,6 +439,8 @@ var startUp = func() {
 	}
 	// the folder is there now: no other account may open it
 	appdir.KeepPrivate()
+	// nor put another program in this one's place
+	update.KeepProgram()
 	if _, err := pluginrt.Refresh(); err != nil {
 		fmt.Fprintf(os.Stderr, "magpie: plugins.yml: %v\n", err)
 	}

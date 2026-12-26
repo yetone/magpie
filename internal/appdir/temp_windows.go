@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -47,6 +48,10 @@ func CreateTemp(dir, pattern string) (*os.File, error) {
 	return f, nil
 }
 
+// heldTemps are the temporary folders kept where they are (holdAbove), once
+// a run each.
+var heldTemps sync.Map
+
 // newTemp makes a new name in dir as os.MkdirTemp does, a number where
 // pattern's last * is or at its end.
 func newTemp(dir, pattern string, create func(string) error) (string, error) {
@@ -58,6 +63,12 @@ func newTemp(dir, pattern string, create func(string) error) (string, error) {
 	}
 	if remote(dir) {
 		return "", errors.ErrUnsupported // its accounts aren't this computer's
+	}
+	if dir == os.TempDir() {
+		// who may move it away could put another in its place
+		if _, held := heldTemps.LoadOrStore(dir, true); !held {
+			holdAbove(filepath.Join(dir, "x"))
+		}
 	}
 	before, after := pattern, ""
 	if i := strings.LastIndexByte(pattern, '*'); i >= 0 {
@@ -72,8 +83,8 @@ func newTemp(dir, pattern string, create func(string) error) (string, error) {
 }
 
 // onlyUser is the permissions of a folder in the user's profile: theirs,
-// the computer's administrators' and Windows' own.
-func onlyUser(flags string) (*windows.SecurityAttributes, error) {
+// the computer's administrators' and Windows' own; and more's.
+func onlyUser(flags string, more ...string) (*windows.SecurityAttributes, error) {
 	me, err := userSID()
 	if err != nil {
 		return nil, err
@@ -82,7 +93,7 @@ func onlyUser(flags string) (*windows.SecurityAttributes, error) {
 	for _, who := range []string{"SY", "BA", me.String()} {
 		aces += "(A;" + flags + ";FA;;;" + who + ")"
 	}
-	sd, err := windows.SecurityDescriptorFromString(aces)
+	sd, err := windows.SecurityDescriptorFromString(aces + strings.Join(more, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +108,11 @@ func mkdirPrivate(dir string) error {
 	if err != nil {
 		return err
 	}
+	return mkdirWith(dir, sa)
+}
+
+// mkdirWith makes the folder dir with the permissions sa.
+func mkdirWith(dir string, sa *windows.SecurityAttributes) error {
 	p, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
 		return err
@@ -114,6 +130,11 @@ func createPrivate(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return createWith(path, sa)
+}
+
+// createWith makes the file path with the permissions sa, and opens it.
+func createWith(path string, sa *windows.SecurityAttributes) (*os.File, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

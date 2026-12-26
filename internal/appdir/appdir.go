@@ -105,13 +105,23 @@ func Resolve(exe string) string {
 	}
 	base := Beside(exe)
 	data := filepath.Join(base, DataName)
-	if fi, err := os.Stat(filepath.Join(base, MarkerName)); err == nil && !fi.IsDir() {
-		return absolute(data)
+	marker := filepath.Join(base, MarkerName)
+	fi, err := os.Stat(marker)
+	is := err == nil && !fi.IsDir() && TrustBeside(exe, marker)
+	if !is {
+		fi, err := os.Stat(data)
+		is = err == nil && fi.IsDir() && !shared(base, data)
 	}
-	if fi, err := os.Stat(data); err == nil && fi.IsDir() && !shared(base, data) {
-		return absolute(data)
+	if !is {
+		return ""
 	}
-	return ""
+	// on Windows another account may have put it there: a data folder of
+	// theirs is settings of theirs, which name programs to start
+	if !TrustBeside(exe, data) {
+		log.Printf("appdir: %s is another account's of this computer: not taken for magpie's data", data)
+		return ""
+	}
+	return absolute(data)
 }
 
 // Passed is the data folder beside a magpie run from exe that holds
@@ -356,7 +366,11 @@ func WebView() string {
 	if err != nil {
 		return ""
 	}
-	return noted(filepath.Join(filepath.Dir(exe), WebViewNote))
+	note := filepath.Join(filepath.Dir(exe), WebViewNote)
+	if !TrustBeside(exe, note) {
+		return "" // another account's: the pages' storage would be theirs to fill
+	}
+	return noted(note)
 }
 
 // WebViewNote is the file beside an installed Windows magpie naming the
