@@ -195,7 +195,9 @@ type Drift struct {
 	Want   string `json:"want"`          // what setting it again sets
 	Detail string `json:"detail"`        // what exactly is off, for a tooltip
 	// Unserved says the gateway doesn't take the model any more, so
-	// setting it again can't help; Detail says to pick another
+	// setting it again can't help; Detail says to pick another. Or that a
+	// ChatGPT workspace keeps Codex off magpie, which nothing here changes
+	// (codex_workspace.go): the row shows Detail itself, with no button
 	Unserved bool `json:"unserved,omitempty"`
 	// Addr is where an unreachable agent is pointed; Move, when set, the
 	// address WSL reaches Windows at now, which Reapply points it at.
@@ -288,7 +290,7 @@ func (a *Agent) driftRead(memo *valueMemo) *Drift {
 	}
 	if a.Outside != nil {
 		if d := a.Outside(); d != "" {
-			return &Drift{Kind: "outside", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key], Detail: d}
+			return &Drift{Kind: "outside", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key], Detail: d, Unserved: noticeCodexRules.said(d)}
 		}
 	}
 	rec := appliedOf(a.ID)

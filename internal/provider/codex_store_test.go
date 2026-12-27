@@ -592,3 +592,30 @@ func TestCodexSignInKnown(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("cli_auth_credentials_store = \"ephemeral\"\n"), 0o600)
 	check("ephemeral", false, true)
 }
+
+// Who Codex is signed in as is read where Codex reads it: the user and the
+// plan of the id_token's auth claims, the workspace of tokens.account_id.
+func TestCodexSignedInAs(t *testing.T) {
+	isolate(t)
+	dir := t.TempDir()
+	put := func(auth map[string]any, workspace string) {
+		writeFile(t, filepath.Join(dir, "auth.json"), map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
+			"id_token":     fakeJWT(map[string]any{"sub": "other", "https://api.openai.com/auth": auth}),
+			"access_token": fakeJWT(map[string]any{}), "refresh_token": "r", "account_id": workspace}})
+	}
+	is := func(name, user, workspace, plan string) {
+		t.Helper()
+		if u, w, p := CodexSignedInAs(dir); u != user || w != workspace || p != plan {
+			t.Errorf("%s: %q %q %q, want %q %q %q", name, u, w, p, user, workspace, plan)
+		}
+	}
+	is("not signed in", "", "", "")
+	put(map[string]any{"chatgpt_user_id": "u-1", "user_id": "old", "chatgpt_account_id": "ws-token", "chatgpt_plan_type": "business"}, "ws-1")
+	is("a workspace", "u-1", "ws-1", "business")
+	put(map[string]any{"user_id": "u-2", "chatgpt_plan_type": "team"}, "ws-2")
+	is("a token with the older claim", "u-2", "ws-2", "team")
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"tokens":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	is("a file cut off", "", "", "")
+}

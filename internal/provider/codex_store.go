@@ -20,6 +20,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -712,6 +713,20 @@ func CodexSignInKnown(dir string) (b []byte, ok, known bool) {
 		return nil, false, false
 	}
 	return b, true, true
+}
+
+// CodexSignedInAs is who Codex at dir is signed in to ChatGPT as, read as
+// Codex does: the user and the plan its id_token names, and the workspace
+// of tokens.account_id. All "" with no sign-in, or one that can't be read.
+func CodexSignedInAs(dir string) (user, workspace, plan string) {
+	b, ok, _ := CodexSignInKnown(dir)
+	var a codexAuth
+	if !ok || json.Unmarshal(b, &a) != nil {
+		return "", "", ""
+	}
+	const auth = "https://api.openai.com/auth"
+	id := jwtClaims(a.Tokens.IDToken)
+	return cmp.Or(claimString(id, auth, "chatgpt_user_id"), claimString(id, auth, "user_id")), a.Tokens.AccountID, claimString(id, auth, "chatgpt_plan_type")
 }
 
 // CodexKeychainForTest has Codex's keychain item read through find (no

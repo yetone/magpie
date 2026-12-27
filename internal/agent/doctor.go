@@ -25,6 +25,11 @@ func Doctor() []gateway.Finding {
 		f := gateway.Finding{Check: "agents", About: a.ID, Name: a.Name, State: gateway.DoctorOK}
 		if d != nil {
 			f.State, f.Why = gateway.DoctorProblem, atHome(d.Detail)
+			// what a ChatGPT workspace allows is for the user's own window:
+			// this answers whoever holds a gateway key here
+			if noticeCodexRules.said(d.Detail) {
+				f.Why = "it isn't using magpie now; its row in magpie's window says why"
+			}
 		} else if n := len(a.StaleCopiesSeen()); n == 1 {
 			f.Why = "a copy of it still runs on the models it started with, until it is reopened"
 		} else if n > 1 {

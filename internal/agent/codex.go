@@ -325,6 +325,7 @@ var (
 	noticeCodexList    = newNotice("magpie's model list for Codex ({path}) is gone.")
 	noticeCodexDesk    = newNotice("Codex's config names no model list of magpie's for the Codex app (model_catalog_json, {path}), so the app shows ChatGPT's own models alone.")
 	noticeCodexDirect  = newNotice("Codex's config no longer sends its model through magpie (no openai_base_url or model_provider of magpie's), so Codex asks OpenAI for a model OpenAI doesn't have.")
+	noticeCodexRules   = newNotice("This ChatGPT workspace's admin limits which providers Codex may use, so Codex goes past magpie and shows none of its models. Only the admin can change that.")
 	noticeCodexThreads = newNotice("Codex's {key} sends to {url}, not magpie's gateway: a Codex thread started on it goes there when reopened, a magpie model picked in it too.")
 )
 
@@ -2755,6 +2756,14 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 				if u != at.v1() {
 					return noticeCodexThreads.say("key", "[model_providers."+id+"]", "url", u)
 				}
+			}
+			return ""
+		},
+		// made its provider, magpie isn't left out quietly: Codex says
+		// itself that the workspace doesn't permit it
+		Outside: func() string {
+			if viaBase() && codexKeptOnChatGPT(at, dir, get("model_provider")) {
+				return noticeCodexRules.String()
 			}
 			return ""
 		},
