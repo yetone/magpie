@@ -251,7 +251,10 @@ func (l *Limit) Valid() (*Limit, error) {
 		}
 		v.Monthly = &r
 	}
-	v.Cost = math.Round(v.Cost*1e4) / 1e4
+	// never to 0, which is no limit at all: the least there is
+	if v.Cost = math.Round(v.Cost*1e4) / 1e4; l.Cost > 0 {
+		v.Cost = max(v.Cost, 1e-4)
+	}
 	ms, err := CleanModels(v.Models)
 	if err != nil {
 		return nil, err

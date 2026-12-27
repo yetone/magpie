@@ -570,3 +570,31 @@ func TestLimitWindowFollowsTheTimeZone(t *testing.T) {
 		t.Errorf("unset: day from %v, want the computer's midnight", from)
 	}
 }
+
+// A limit too small to be kept to the hundredth of a cent is the least
+// there is, never none: rounded to 0 it let the key spend without end.
+func TestATinyCostLimitIsStillALimit(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	clockAt(t, time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC))
+	id, secret := addKey(t, "Nearly nothing")
+	if _, err := Update("limit-key", Change{Key: id, Limit: &Limit{Period: "day", Cost: 0.00001}}); err != nil {
+		t.Fatal(err)
+	}
+	if who, err := Check(secret); err != nil || !who.Limited() || who.Limit.Cost != 0.0001 {
+		t.Fatalf("a key limited to $0.00001 a day has no limit: %+v %v", who.Limit, err)
+	}
+	k, err := IssueKey(Issue{TTL: time.Hour, Cost: 0.00004})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if who, err := Check(k.Key); err != nil || !who.Limited() || who.Limit.Cost != 0.0001 {
+		t.Fatalf("a key issued to spend $0.00004 has no limit: %+v %v", who.Limit, err)
+	}
+	// 0 is still none, and one that can be kept is kept as typed
+	if l, err := (&Limit{Period: "day"}).Valid(); err != nil || l != nil {
+		t.Fatal(l, err)
+	}
+	if l, err := (&Limit{Period: "day", Cost: 1.23456}).Valid(); err != nil || l.Cost != 1.2346 {
+		t.Fatal(l, err)
+	}
+}
