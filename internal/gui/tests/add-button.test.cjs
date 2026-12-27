@@ -89,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, listRef, size.web));
           await page.goto("http://magpie.test/?view=providers");
-          await page.locator("#providers .row").first().waitFor();
+          await page.locator("#providers .row[data-id]").first().waitFor();
           await page.waitForTimeout(300);
 
           const inspect = () => page.evaluate(() => {

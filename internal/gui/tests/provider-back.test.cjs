@@ -67,7 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, width));
           await page.goto("http://magpie.test/?view=providers");
-          await page.locator("#providers .row").first().waitFor();
+          await page.locator("#providers .row[data-id]").first().waitFor();
           await page.waitForTimeout(300);
           if (side) assert.deepEqual(await crumb(page), [w.group, w.tab], "the list alone: a plain path");
           else assert.equal(await crumb(page), null, "no path where there is no sidebar");
