@@ -1111,7 +1111,7 @@ function usageSorted(groups, id) {
   const cost = (g) => typeof g.cost === "number" && !(g.unpriced && !g.cost) ? g.cost : -1;
   const key = { tokens: (g) => usageTokens(g), cost, calls: (g) => g.calls || 0 }[by];
   return [...groups].sort((a, b) => {
-    if (by === "name") return !a.name - !b.name || name(a).localeCompare(name(b), intlLang(), { numeric: true, sensitivity: "base" });
+    if (by === "name") return !a.name - !b.name || byWords(name(a), name(b), { numeric: true, sensitivity: "base" });
     return key(b) - key(a) || usageTokens(b) - usageTokens(a) || (b.calls || 0) - (a.calls || 0);
   });
 }
@@ -5694,9 +5694,6 @@ function renderUsageTab() {
 }
 
 const sessDays = () => SESS_RANGES.find(([id]) => id === sessRange)[2];
-// two answers are the same: with the tags api read them under (readTags in
-// app.js), only when they are one object
-const sameRead = (a, b) => a === b || !(readTags.has(a) && readTags.has(b)) && JSON.stringify(a) === JSON.stringify(b);
 // loadSessions reads the Sessions afresh. A first read under way for the
 // same range and filters is joined, not asked again: the page's open and
 // the window's first refresh each began one, five long reads and two

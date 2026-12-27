@@ -37271,6 +37271,17 @@ function dateFmt(opts) {
   return f;
 }
 
+// byWords orders two strings as intlLang() does, with one collator for each
+// opts: localeCompare given a language makes a new one for every pair, 600 a
+// sort of the plugin market.
+const collators = new Map();
+function byWords(a, b, opts) {
+  const lang = intlLang(), key = opts ? lang + JSON.stringify(opts) : lang;
+  let c = collators.get(key);
+  if (!c) collators.set(key, (c = new Intl.Collator(lang, opts)));
+  return c.compare(a, b);
+}
+
 function t(s, vars) {
   let out = I18N[locale]?.[s] ?? s;
   if (vars) for (const k in vars) out = out.split("{" + k + "}").join(vars[k]);

@@ -622,7 +622,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// and a remote magpie's, for its cards (office/codex)
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		writeJSON(rw, append(hs, provider.RemoteQuotaHistories(ctx, days)...))
+		writeJSONSame(rw, r, append(hs, provider.RemoteQuotaHistories(ctx, days)...))
 	})
 	// Historical whole-window estimates come only from this computer's
 	// readings and ledger. Selecting a cycle never asks a vendor.

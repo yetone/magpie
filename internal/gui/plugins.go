@@ -871,7 +871,7 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		if plugin.MarketReading() {
 			out["stale"] = true
 		}
-		writeJSON(rw, out)
+		writeJSONSame(rw, r, out)
 	})
 	// the agents a suggested plugin adds that aren't installed here: the
 	// Agents page's Install another agent says Plugins has them
@@ -935,7 +935,7 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 				out["why"] = w
 			}
 		}
-		writeJSON(rw, out)
+		writeJSONSame(rw, r, out)
 	})
 	// the commit each installed git plugin's repository is at now (asked
 	// at most every ten minutes), by spec; one that didn't answer is left

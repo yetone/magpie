@@ -170,8 +170,26 @@
   }
   // Tracks serialized API snapshots so revisiting Plugins with unchanged data
   // doesn't trigger redundant redraws that flash the top bar (chen on Discord).
+  // Kept as a sum: GitHub's list alone is ~1 MB as text.
   const seen = {};
-  const changed = (k, v) => { const s = JSON.stringify(v); return seen[k] !== (seen[k] = s); };
+  const sumOf = (s) => {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    return a + ":" + b + ":" + s.length;
+  };
+  // from, when given, is the answer v is of: the object read last time is
+  // the same answer (api's sameReads), and isn't written out to know it
+  const read = {};
+  const changed = (k, v, from) => {
+    if (from && read[k] === from) return false;
+    read[k] = from;
+    const s = sumOf(JSON.stringify(v) || "");
+    return seen[k] !== (seen[k] = s);
+  };
   async function loadMine() {
     let c = !mine;
     try {
@@ -194,7 +212,8 @@
     try {
       const r = await api("plugins/github" + (again === "wait" ? "?wait=1" : again ? "?again=1" : ""));
       if (r.stale && !again) loadTagged("wait").then((x) => x && drawBody());
-      c = changed("t", [r.repos, r.error, r.why, r.missing, r.topic]) || c;
+      c = changed("t", [r.repos, r.error, r.why, r.missing, r.topic], r) || c;
+      if (!c) return false;
       const got = (r.repos || []).map(ghListing);
       if (!(r.error && !got.length && tagged?.length)) tagged = got;
       taggedErr = r.error || "";
@@ -204,7 +223,7 @@
     } catch (e) {
       const err = e.message || String(e);
       c = taggedErr !== err || !!taggedKind || !!taggedMissing || c;
-      delete seen.t;
+      delete seen.t; delete read.t;
       taggedErr = err; taggedKind = ""; taggedMissing = 0; tagged = tagged || [];
     }
     return c;
@@ -213,7 +232,7 @@
     let c = !listings;
     try {
       const r = await api("plugins/listings?wait=" + (w || ""));
-      c = changed("l", r.listings) || !!failedList || c;
+      c = changed("l", r.listings, r) || !!failedList || c;
       if (!c && w) return false;
       listings = r.listings || [];
       failedList = "";
@@ -855,7 +874,7 @@
   const usersOf = (l) => window.pmCounts?.users(l.package) || 0;
   const likesOf = (l) => window.pmCounts?.likes(l.package) || 0;
   const freshOf = (l) => window.pmCounts?.fresh?.(l.package) || 0;
-  const nameOrder = (a, b) => a.name.localeCompare(b.name, intlLang());
+  const nameOrder = (a, b) => byWords(a.name, b.name);
   // Most popular: by who uses it in magpie, then npm's downloads; stars
   // only order what neither knows
   const byHot = (a, b) => usersOf(b) - usersOf(a) || hotOf(b) - hotOf(a) || (b.github?.stars || 0) - (a.github?.stars || 0) || nameOrder(a, b);

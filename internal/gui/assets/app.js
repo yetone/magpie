@@ -167,10 +167,15 @@ const isFavorite = (o) => modelFavorites.has(favoriteKey(o)) || modelFavorites.h
 // the object read before. The Sessions tab's ~8 MB list was read, parsed and
 // compared every 15 s over a long history.
 const sameReads = new Map();
-const readsSame = (path) => /^sessions(\?|$)|^sessions\/stats\?/.test(path);
+const readsSame = (path) => /^sessions(\?|$)|^sessions\/stats\?|^usage\/quotas\/history\?|^plugins\/(github|listings)/.test(path);
+// plugins.js asks for its lists as they stand, then waits for newer: one answer
+const readKey = (path) => path.replace(/\?(wait|again)=1?$/, "");
 // each such answer's tag: two answers with tags are the same only when they
 // are one object, so the Sessions tab needn't compare ~8 MB to know
 const readTags = new WeakMap();
+// two answers are the same: with the tags api read them under, only when
+// they are one object, else by what they say
+const sameRead = (a, b) => a === b || !(readTags.has(a) && readTags.has(b)) && JSON.stringify(a) === JSON.stringify(b);
 
 // reasonWords is why the malware advisories couldn't be read, a part each
 // source (plugin.AdvisoryReason): "npm: no answer · GitHub: connection
@@ -194,7 +199,7 @@ async function api(path, body, heads, signal) {
   // query string, which encodeURIComponent would turn into a 404.
   path = path.replace(/#/g, "%23");
   const same = body === undefined && readsSame(path);
-  const had = same ? sameReads.get(path) : undefined;
+  const had = same ? sameReads.get(readKey(path)) : undefined;
   const res = await fetch("api/" + path, {
     method: body === undefined ? "GET" : "POST",
     headers: had ? { "Content-Type": "application/json", "X-Magpie-Had": had.tag } : { "Content-Type": "application/json" },
@@ -292,7 +297,7 @@ async function api(path, body, heads, signal) {
   if (Array.isArray(was) && Array.isArray(data?.[delta])) data[delta] = data[delta].flatMap((r) => Array.isArray(r) ? was.slice(r[0], r[0] + r[1]) : [r]);
   const tag = same && res.headers.get("X-Magpie-Tag");
   if (tag) {
-    sameReads.set(path, { tag, data });
+    sameReads.set(readKey(path), { tag, data });
     if (data && typeof data === "object") readTags.set(data, tag);
   }
   return data;
@@ -15803,7 +15808,7 @@ let quotaHistSeq = 0, quotaHistV = 0;
 function loadQuotaHist() {
   const seq = ++quotaHistSeq;
   return api("usage/quotas/history?days=45").then((h) => {
-    if (seq !== quotaHistSeq || !h || quotaHistV && JSON.stringify(h) === JSON.stringify(quotaHist)) return;
+    if (seq !== quotaHistSeq || !h || quotaHistV && sameRead(h, quotaHist)) return;
     quotaHist = h; quotaHistV++;
     if (quotas) renderQuotas(true);
   }, () => {});

@@ -21,7 +21,7 @@ for (const mount of ['/', '/magpie/']) test(`API stays under ${mount}`, async (t
   const base = `http://127.0.0.1:${server.address().port}${mount}`;
   const context = vm.createContext({
     web: true, sameReads: new Map(), readTags: new WeakMap(),
-    readsSame: () => false, skelHold: async () => {}, noteAccounts: () => {},
+    readsSame: () => false, readKey: (path) => path, skelHold: async () => {}, noteAccounts: () => {},
     fetch: (url, options) => fetch(new URL(url, base), options),
   });
   vm.runInContext(api, context);

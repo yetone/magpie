@@ -34,7 +34,10 @@
   // answered, the paragraphs as written until an answer or a pick in
   // Settings asks for them again, and the pages' lines
   let asking = null;
+  // weakly: a redraw leaves its old ones behind, and one kept would keep the
+  // whole list it was drawn in
   const held = new Set();
+  const refs = new WeakMap();
   let room = 400, sweep = 0;
   // Off picked in this page, and how often anything was
   let off = false, picks = 0;
@@ -146,11 +149,13 @@
   }
 
   function hold(p) {
-    held.add(p);
+    let r = refs.get(p);
+    if (!r) refs.set(p, (r = new WeakRef(p)));
+    held.add(r);
     // those a redraw left behind go, once what is being drawn is in the page
     if (held.size > room && !sweep) sweep = setTimeout(() => {
       sweep = 0;
-      for (const x of held) if (!x.isConnected) held.delete(x);
+      for (const x of held) if (!x.deref()?.isConnected) held.delete(x);
       room = Math.max(400, held.size * 2);
     });
   }
@@ -172,7 +177,7 @@
       }
       return;
     }
-    const ps = [...held];
+    const ps = [...held].map((r) => r.deref()).filter(Boolean);
     held.clear();
     for (const p of ps) want(p);
   }
