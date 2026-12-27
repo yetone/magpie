@@ -233,8 +233,42 @@ func loginID(l savedLogin) string {
 	if l.ID != "" {
 		return l.ID
 	}
-	sum := sha256.Sum256([]byte("magpie login\n" + l.Agent + "\n" + accountKey(l.User)))
+	return loginHash("magpie login\n" + l.Agent + "\n" + accountKey(l.User))
+}
+
+func loginHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:8])
+}
+
+// Reserve saved ids before giving a new account the name another one
+// once had (#11629). Where two already share an id, keep it on the first
+// account, the one a lookup by id found before.
+func assignLoginIDs(ls []savedLogin) {
+	type key struct{ agent, id string }
+	taken := make(map[key]bool, len(ls))
+	for i := range ls {
+		l := &ls[i]
+		k := key{l.Agent, l.ID}
+		if taken[k] {
+			l.ID = ""
+		} else if l.ID != "" {
+			taken[k] = true
+		}
+	}
+	for i := range ls {
+		l := &ls[i]
+		if l.ID != "" {
+			continue
+		}
+		base := loginID(*l)
+		k := key{l.Agent, base}
+		for n := 2; taken[k]; n++ {
+			k.id = loginHash(base + "\n" + strconv.Itoa(n))
+		}
+		l.ID = k.id
+		taken[k] = true
+	}
 }
 
 // LoginID is the stable id of an agent's account known by its name
@@ -296,7 +330,9 @@ func parseLogins(b []byte) ([]savedLogin, error) {
 			}
 		}
 	}
-	return nameAlike(dedupeLogins(out)), nil
+	out = nameAlike(dedupeLogins(out))
+	assignLoginIDs(out)
+	return out, nil
 }
 
 // validLogins is logins.json's contents read as accounts: valid JSON can
@@ -390,11 +426,7 @@ func writeLoginsTold(ls []savedLogin, tell bool) error {
 	if settings.AccountDiscoveryOff() {
 		return errAccountDiscoveryOff
 	}
-	// every account gets its stable id before it is written (#905): the
-	// one it has, or the stand-in made of its name, there to stay
-	for i := range ls {
-		ls[i].ID = loginID(ls[i])
-	}
+	assignLoginIDs(ls)
 	sortLogins(ls)
 	// a Copilot account renamed on read is written under its new name
 	// once its settings have moved to it; until they can, under its old
@@ -574,6 +606,7 @@ func upsertLogin(ls []savedLogin, l savedLogin) []savedLogin {
 			// and so does a stop for a while (login_off_until.go)
 			l.OffUntil = cmp.Or(l.OffUntil, ls[i].OffUntil)
 			l.Order = ls[i].Order
+			l.ID = cmp.Or(ls[i].ID, l.ID)
 			if l.Agent == "claude" && l.DirMark == "" {
 				// read from Claude Code's own store: when it isn't the
 				// sign-in saved here, nor is it the one in the account's
@@ -1323,9 +1356,7 @@ func seenApart(was, next []savedLogin, let func(was, next time.Time) bool) bool 
 	}
 	norm := func(ls []savedLogin) []savedLogin {
 		out := slices.Clone(ls)
-		for i := range out {
-			out[i].ID = loginID(out[i])
-		}
+		assignLoginIDs(out)
 		sortLogins(out)
 		return out
 	}
