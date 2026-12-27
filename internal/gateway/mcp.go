@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/tls"
 	"errors"
 	"io"
@@ -15,12 +16,14 @@ import (
 
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 // mcpClient relays the agents' requests to a remote MCP server magpie is
 // signed in to. It has no timeout: a GET's event stream stays open for as
-// long as the agent keeps it.
-var mcpClient = &http.Client{Transport: mcpTransport(nil)}
+// long as the agent keeps it. Every request of it carries the sign-in's
+// token, so it is followed at the server's own origin alone.
+var mcpClient = &http.Client{Transport: mcpTransport(nil), CheckRedirect: redirect.KeepSecure}
 
 // mcpTransport sends the relay's requests, a body that stops moving over
 // HTTP/2 given up like every upstream's (stallGuard). tc is the TLS config
@@ -181,6 +184,13 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		// the agent would start a sign-in of its own, at magpie's address
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		mcpRefused(w, name, mcpauth.ErrExpired)
+		return
+	}
+	if resp.StatusCode/100 == 3 && resp.Header.Get("Location") != "" {
+		// it isn't passed on: the agent would follow it past magpie, with
+		// the call and none of the sign-in
+		to := cmp.Or(redirect.Where(resp), "another address")
+		http.Error(w, "the MCP server "+name+" redirects to "+to+", where magpie doesn't send its sign-in: if the server has moved there, set that address in magpie's Library and sign in again", http.StatusBadGateway)
 		return
 	}
 	for k, v := range resp.Header {

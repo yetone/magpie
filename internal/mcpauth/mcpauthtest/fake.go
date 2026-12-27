@@ -101,6 +101,10 @@ type Fake struct {
 	OpenInitialize bool
 
 	refuse bool // RefuseTokens
+	// moved is where every MCP request is redirected, with movedCode
+	// (Redirect)
+	moved     string
+	movedCode int
 	// renewalStatus is a token endpoint answering every renewal with it
 	// (a 5xx outage, #7915); FailRenewals
 	renewalStatus int
@@ -370,6 +374,13 @@ func New(t *testing.T) *Fake {
 }
 
 func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	to, code := f.moved, f.movedCode
+	f.mu.Unlock()
+	if to != "" {
+		http.Redirect(w, r, to, code)
+		return
+	}
 	var msg struct {
 		ID     any    `json:"id"`
 		Method string `json:"method"`
@@ -564,6 +575,13 @@ func (f *Fake) FailRenewals(status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renewalStatus = status
+}
+
+// Redirect answers every MCP request with a redirect to to; "" ends it.
+func (f *Fake) Redirect(code int, to string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moved, f.movedCode = to, code
 }
 
 // Unthrottle renews tokens again.

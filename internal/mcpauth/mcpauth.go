@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/redirect"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/signinpage"
 	"github.com/yetone/magpie/internal/steady"
@@ -52,6 +53,15 @@ import (
 // Client makes the sign-in's requests, through the proxy magpie's others
 // take; tests point it elsewhere.
 var Client = &http.Client{Timeout: 30 * time.Second, Transport: proxied()}
+
+// signed is Client for a request that carries a secret of the sign-in: a
+// code, a refresh token, the client's secret. It is followed at its own
+// origin alone.
+func signed() *http.Client {
+	c := *Client
+	c.CheckRedirect = redirect.KeepSecure
+	return &c
+}
 
 func proxied() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -869,7 +879,7 @@ func tokenRequest(ctx context.Context, r Record, form url.Values) (tokens, error
 	if r.AuthMethod == "client_secret_basic" {
 		req.SetBasicAuth(url.QueryEscape(r.ClientID), url.QueryEscape(r.Secret))
 	}
-	resp, err := Client.Do(req)
+	resp, err := signed().Do(req)
 	if err != nil {
 		return tokens{}, fmt.Errorf("%w: %w", errTokenTransport, err)
 	}
@@ -881,6 +891,9 @@ func tokenRequest(ctx context.Context, r Record, form url.Values) (tokens, error
 			te.RetryAfter = retryAfter(resp.Header.Get("Retry-After"), clock())
 		}
 		_ = json.Unmarshal(b, te)
+		if to := redirect.Where(resp); to != "" {
+			te.Description = "it redirects to " + to + ", where the sign-in isn't sent"
+		}
 		return tokens{}, te
 	}
 	if readErr != nil {
@@ -1239,7 +1252,8 @@ func register(ctx context.Context, m meta, redirect string) (id, secret, method 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := Client.Do(req)
+	// what it answers holds the client's secret
+	resp, err := signed().Do(req)
 	if err != nil {
 		return "", "", "", err
 	}

@@ -227,7 +227,7 @@ func (c *httpSession) listen(ctx context.Context, opened, changed func()) error 
 		return errNoStream
 	}
 	if res.StatusCode/100 != 2 {
-		return fmt.Errorf("its event stream: %s", res.Status)
+		return fmt.Errorf("its event stream: %s%s", res.Status, pointsTo(res))
 	}
 	opened()
 	for e := range sseEvents(res.Body, ctx.Done()) {
