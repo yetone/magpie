@@ -260,6 +260,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
     });
 
+    // The view's own changes run the search again (app.js), so a search that
+    // writes on every run never ends: each frame went over every setting for
+    // as long as words were in the box. Found, only near, and not found.
+    await t.test("words left in the box search once", async () => {
+      const page = await open("en", []);
+      for (const words of ["currency", "app theme colour", "qqqqq"]) {
+        await type(page, words);
+        const quiet = await page.evaluate(async () => {
+          let n = 0, still = 0;
+          const m = new MutationObserver((l) => { n += l.length; });
+          m.observe(document.querySelector("#view-settings"), { childList: true, subtree: true });
+          // a module may still arrive and draw: wait for 10 frames with nothing new
+          for (let i = 0; i < 300 && still < 10; i++) {
+            n = 0;
+            await new Promise(requestAnimationFrame);
+            await new Promise((r) => setTimeout(r));
+            still = n ? 0 : still + 1;
+          }
+          m.disconnect();
+          return still >= 10;
+        });
+        assert(quiet, `"${words}" is searched for over and over`);
+      }
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await t.test("magpie web on a phone", async () => {
       const page = await open("zh", [], { width: 390, height: 760, web: true });
       assert.deepEqual(await overflow(page), []);
