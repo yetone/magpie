@@ -171,7 +171,7 @@
     </ul>
     <p>Unless you turn that part off, one <code>magpie uses</code> event follows for each agent, provider and model, by magpie’s own ids only (at most 50 of each):</p>
     <ul>
-      <li><b>agents</b> connected to magpie: <code>claude</code>, <code>codex</code>. A WSL distro or an omp profile name is cut off (<code>omp</code>).</li>
+      <li><b>agents</b> connected to magpie: <code>claude</code>, <code>codex</code>. A WSL distro or an omp profile name is cut off (<code>omp</code>). An agent a plugin adds is only <code>plugin</code>.</li>
       <li><b>providers</b> that are on: a preset’s id (<code>deepseek</code>), a subscription’s (<code>codex</code>, <code>copilot</code>), a known community plugin’s (<code>plugin:kiro</code>). A provider you added yourself is only <code>custom</code>; any other plugin only <code>plugin</code>.</li>
       <li><b>models</b> the connected agents are set to, as provider id and vendor model id (<code>deepseek/deepseek-v4</code>). A model id is sent as it is only when <a href="https://models.dev">models.dev</a>, or for some subscriptions the vendor’s own list, has that very id. Any other (a local model, a fine-tune, an id you typed or changed) is only <code>&lt;provider&gt;/other</code>; a model on your own provider is <code>custom</code>; a routing group is <code>group</code>.</li>
     </ul>

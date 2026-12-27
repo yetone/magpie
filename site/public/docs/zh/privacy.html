@@ -171,7 +171,7 @@
     </ul>
     <p>除非你关掉这一部分，后面还有每个 agent、供应商和模型各一个 <code>magpie uses</code> 事件，只用 magpie 自己的 ID（每类最多 50 个）：</p>
     <ul>
-      <li><b>agent</b>：接入 magpie 的 agent，如 <code>claude</code>、<code>codex</code>。WSL 发行版名和 omp 配置名会去掉（只记 <code>omp</code>）。</li>
+      <li><b>agent</b>：接入 magpie 的 agent，如 <code>claude</code>、<code>codex</code>。WSL 发行版名和 omp 配置名会去掉（只记 <code>omp</code>）。插件添加的 agent 只记作 <code>plugin</code>。</li>
       <li><b>供应商</b>：开启的供应商。预设的 ID（<code>deepseek</code>）、订阅的（<code>codex</code>、<code>copilot</code>）、已知社区插件的（<code>plugin:kiro</code>）。你自己添加的供应商只记作 <code>custom</code>，其他插件只记作 <code>plugin</code>。</li>
       <li><b>模型</b>：接入的 agent 设定的模型，记为供应商 ID 加厂商模型 ID（<code>deepseek/deepseek-v4</code>）。只有 <a href="https://models.dev">models.dev</a>（部分订阅还包括厂商自己的列表）收录了完全相同的模型 ID，才会原样发送；其他的（本地模型、微调模型、你自己填写或改过的 ID）只记作 <code>&lt;供应商&gt;/other</code>；你自己供应商上的模型记作 <code>custom</code>；路由组记作 <code>group</code>。</li>
     </ul>

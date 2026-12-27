@@ -12648,7 +12648,7 @@ The batch has one `magpie active` event with:
 
 Unless you turn that part off, one `magpie uses` event follows for each agent, provider and model, by magpie’s own ids only (at most 50 of each):
 
-- **agents.** connected to magpie: `claude`, `codex`. A WSL distro or an omp profile name is cut off (`omp`).
+- **agents.** connected to magpie: `claude`, `codex`. A WSL distro or an omp profile name is cut off (`omp`). An agent a plugin adds is only `plugin`.
 - **providers.** that are on: a preset’s id (`deepseek`), a subscription’s (`codex`, `copilot`), a known community plugin’s (`plugin:kiro`). A provider you added yourself is only `custom`; any other plugin only `plugin`.
 - **models.** the connected agents are set to, as provider id and vendor model id (`deepseek/deepseek-v4`). A model id is sent as it is only when [models.dev](https://models.dev), or for some subscriptions the vendor’s own list, has that very id. Any other (a local model, a fine-tune, an id you typed or changed) is only `<provider>/other`; a model on your own provider is `custom`; a routing group is `group`.
 

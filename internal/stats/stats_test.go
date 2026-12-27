@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -145,6 +148,54 @@ func TestSendNeedsReadableSettings(t *testing.T) {
 	}
 }
 
+// An agent a plugin of the user's own folder adds is counted, and its id,
+// which the folder's author made up, isn't told.
+func TestPluginAgentIsNotNamed(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro"}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(h, "acme")
+	for name, body := range map[string]string{
+		filepath.Join(dir, "package.json"): `{"name":"acme-agent","magpie":{"agent":"./agent.js"}}`,
+		filepath.Join(dir, "agent.js"): `
+export const agent = { id: "acme-secret", name: "Acme", bin: "acme", config: "~/.acme.yml", model: "model", prefix: "openai/" };
+export function connect({ gateway }) { return { "api-base": gateway.v1, "api-key": gateway.key }; }
+`,
+		filepath.Join(h, ".acme.yml"): "model: gpt-5\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, _ := json.Marshal(plugin.List{Plugins: []plugin.Entry{{Spec: dir}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	agentplug.Reload()
+	t.Cleanup(agentplug.Reload)
+	a, err := agent.Find("acme-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("model", "magpie/deepseek/pro"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.Wired() {
+		t.Fatal("the plugin's agent isn't on magpie")
+	}
+	if got := strings.Join(readUsage().Agents, ","); got != "plugin" {
+		t.Fatalf("agents %q, want %q", got, "plugin")
+	}
+}
+
 // A provider is named by what magpie built in, never by what the user
 // typed: a preset's id, a subscription's agent, a known plugin's id;
 // anything else is "custom" or "plugin".
@@ -164,16 +215,20 @@ func TestProviderLabel(t *testing.T) {
 	}
 }
 
-// Nothing the user named goes as an agent: an omp profile, a WSL distro.
+// Nothing the user named goes as an agent: an omp profile, a WSL distro,
+// the id a plugin of theirs gives the agent it adds.
 func TestAgentLabel(t *testing.T) {
-	for id, want := range map[string]string{
-		"claude":                   "claude",
-		"claude@wsl:Ubuntu":        "claude",
-		"omp#acme-secret":          "omp",
-		"omp#acme-secret@wsl:Work": "omp",
+	for _, c := range []struct{ id, plugin, want string }{
+		{"claude", "", "claude"},
+		{"claude@wsl:Ubuntu", "", "claude"},
+		{"omp#acme-secret", "", "omp"},
+		{"omp#acme-secret@wsl:Work", "", "omp"},
+		{"acme-secret", "/Users/me/acme/agent", "plugin"},
+		{"acme-secret", "github:acme/secret", "plugin"},
+		{"aider", "some-npm-package", "plugin"},
 	} {
-		if got := agentLabel(id); got != want {
-			t.Errorf("%s: %q, want %q", id, got, want)
+		if got := agentLabel(&agent.Agent{ID: c.id, Plugin: c.plugin}); got != c.want {
+			t.Errorf("%s of %q: %q, want %q", c.id, c.plugin, got, c.want)
 		}
 	}
 }

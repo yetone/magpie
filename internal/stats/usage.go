@@ -31,7 +31,7 @@ func readUsage() Usage {
 		if !a.Wired() {
 			continue
 		}
-		u.Agents = with(u.Agents, agentLabel(a.ID))
+		u.Agents = with(u.Agents, agentLabel(a))
 		for _, ref := range a.Models() {
 			u.Models = with(u.Models, modelLabel(ref))
 		}
@@ -75,9 +75,14 @@ func providerLabel(p provider.Provider) string {
 }
 
 // agentLabel is an agent as stats name it: its built-in id, without the
-// WSL distro or the omp profile (omp#<name>) the user named.
-func agentLabel(id string) string {
-	id, _, _ = strings.Cut(id, "@wsl:")
+// WSL distro or the omp profile (omp#<name>) the user named, and "plugin"
+// for one a plugin adds, whose id is its author's: a plugin from the
+// user's own folder can name their company or project in it.
+func agentLabel(a *agent.Agent) string {
+	if a.Plugin != "" {
+		return "plugin"
+	}
+	id, _, _ := strings.Cut(a.ID, "@wsl:")
 	id, _, _ = strings.Cut(id, "#")
 	return id
 }

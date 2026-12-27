@@ -171,7 +171,7 @@
     </ul>
     <p>その部分をオフにしない限り、エージェント、プロバイダー、モデルごとに <code>magpie uses</code> イベントが続きます。magpie 自身の ID だけで、それぞれ最大 50 個です。</p>
     <ul>
-      <li><b>エージェント</b>：magpie につないだもの（<code>claude</code>、<code>codex</code>）。WSL のディストリ名や omp のプロファイル名は外します（<code>omp</code> だけ）。</li>
+      <li><b>エージェント</b>：magpie につないだもの（<code>claude</code>、<code>codex</code>）。WSL のディストリ名や omp のプロファイル名は外します（<code>omp</code> だけ）。プラグインが追加したエージェントは <code>plugin</code> とだけ記録します。</li>
       <li><b>プロバイダー</b>：オンのもの。プリセットの ID（<code>deepseek</code>）、サブスクリプションの ID（<code>codex</code>、<code>copilot</code>）、既知のコミュニティプラグインの ID（<code>plugin:kiro</code>）。自分で追加したプロバイダーは <code>custom</code>、それ以外のプラグインは <code>plugin</code> とだけ記録します。</li>
       <li><b>モデル</b>：つないだエージェントに設定されたモデルを、プロバイダー ID とベンダーのモデル ID で（<code>deepseek/deepseek-v4</code>）。モデル ID をそのまま送るのは、<a href="https://models.dev">models.dev</a>（一部のサブスクリプションではベンダー自身の一覧も）にまったく同じ ID があるときだけです。それ以外（ローカルモデル、ファインチューン、自分で入力または変更した ID）は <code>&lt;プロバイダー&gt;/other</code>、自分のプロバイダーのモデルは <code>custom</code>、ルーティンググループは <code>group</code> です。</li>
     </ul>

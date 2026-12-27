@@ -6166,7 +6166,7 @@ With it goes what magpie is used with, so we know which agents, providers
 and models to look after first, by magpie's own ids only:
 
 - the agents connected to magpie (`claude`, `codex`); an omp profile is
-  only `omp`;
+  only `omp`, an agent a plugin adds only `plugin`;
 - the providers that are on: a preset's id (`deepseek`), a subscription's
   (`codex`, `copilot`), a community plugin's (`plugin:kiro`); a provider you
   added yourself is only `custom`, another plugin only `plugin`;
