@@ -1573,8 +1573,10 @@ sessions of an agent whose files are read (`HasTranscript`) are read from their
 own file (`SearchSession`), first through a byte prefilter (`mayHold`: the
 query's longest word, in pieces between what a URL may escape (`rawWords`:
 `api.example.com/v1` is `api.example.com` and `v1`), ASCII case folded
-without a copy, in 1 MiB chunks;
-skipped for zstd files, for queries JSON may escape, and for a session whose
+without a copy, in 1 MiB chunks. A word is looked for by its two bytes that
+session files hold least of (`foldCommon`), at 32 places a step (`fold.go`): by
+its first letter, every "t" of a file stopped the search for "test". The
+prefilter is skipped for zstd files, for queries JSON may escape, and for a session whose
 path isn't the file its conversation is in, `linesFile`: an OpenCode session's
 info file or database, a Cursor chat's SQLite store, whose newest pages sit in
 its `-wal`; `search_db_test.go`), then decoded only to
@@ -1591,7 +1593,8 @@ ASCII is not found where a URL holds it escaped: the prefilter looks for
 it as typed. The match shown runs from the first word to the last
 when they are within 80 runes, else is the first word. Of a Claude or Codex file
 only the lines holding every word of the query are decoded (`readTranscriptOf`,
-a part being one line's); Pi's tree is read whole. Without that, one 1.3 GB
+a part being one line's; `lineHolding` asks for the word of the rarest bytes
+first); Pi's tree is read whole. Without that, one 1.3 GB
 Claude session took the whole 8 seconds; with it, all 58 of the owner's (3 GB)
 are searched in 3–7 s on a loaded machine. Gateway sessions, and the native sessions of an agent whose files aren't
 read (then `unread: true`), are searched in their recorded transcript
@@ -1609,7 +1612,8 @@ Implementation: [`internal/sessions/search.go`](../../internal/sessions/search.g
 `searchSessions` in [`internal/gui/sessions_manage.go`](../../internal/gui/sessions_manage.go),
 [`internal/gui/assets/plugins/sessions/client.js`](../../internal/gui/assets/plugins/sessions/client.js).
 Verification: `TestSearchSession*` (`TestSearchSessionReadsOnlyLinesWithTheWords`
-for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`,
+for the line filter), `TestFoldWord*`, `TestFoldWordsAreLookedForByTheirRarestBytes`,
+`TestFoldCommonHasEveryASCIIByteOnce`, `TestMayHoldSkipsAFileWithoutTheWords`,
 `TestGatewayTitleAndSearch`, `TestSessionsSearch*`; browser
 `sessions-search.test.cjs`.
 

@@ -9,7 +9,6 @@ package sessions
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -316,8 +315,8 @@ func mayHold(ctx context.Context, path, needle string) bool {
 		return true
 	}
 	defer f.Close()
-	nb := []byte(needle)
-	keep := len(nb) - 1
+	word := newFoldWord(needle)
+	keep := len(needle) - 1
 	buf := make([]byte, scanBuffer(f, 0)+keep)
 	have := 0
 	for {
@@ -326,7 +325,7 @@ func mayHold(ctx context.Context, path, needle string) bool {
 		}
 		n, err := io.ReadFull(f, buf[have:])
 		have += n
-		if containsFold(buf[:have], nb) {
+		if word.in(buf[:have]) {
 			return true
 		}
 		if err != nil {
@@ -335,55 +334,6 @@ func mayHold(ctx context.Context, path, needle string) bool {
 		copy(buf, buf[have-keep:have])
 		have = keep
 	}
-}
-
-// containsFold says whether b holds needle, A–Z in b taken as a–z; needle
-// is lowered already, and what in it isn't ASCII is caseless (rawNeedle).
-// It copies nothing: candidates are found by the first byte in either case,
-// bounding the second search to before the first hit to stay O(N).
-func containsFold(b, needle []byte) bool {
-	if len(needle) == 0 {
-		return true
-	}
-	first := needle[0]
-	upper := first
-	if 'a' <= first && first <= 'z' {
-		upper = first - 'a' + 'A'
-	}
-	for len(b) >= len(needle) {
-		lim := b[:len(b)-len(needle)+1]
-		i := bytes.IndexByte(lim, first)
-		if upper != first {
-			ulim := lim
-			if i >= 0 {
-				ulim = lim[:i]
-			}
-			if k := bytes.IndexByte(ulim, upper); k >= 0 {
-				i = k
-			}
-		}
-		if i < 0 {
-			return false
-		}
-		if equalFoldASCII(b[i:i+len(needle)], needle) {
-			return true
-		}
-		b = b[i+1:]
-	}
-	return false
-}
-
-// equalFoldASCII says whether a, with A–Z lowered, is lower.
-func equalFoldASCII(a, lower []byte) bool {
-	for i, c := range a {
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != lower[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // SearchSession finds needle (from NeedleOf) in what a session said, read
@@ -461,13 +411,10 @@ func lineHolding(needle, raw string) func([]byte) bool {
 	if raw == "" {
 		return nil
 	}
-	var words [][]byte
-	for _, w := range rawWords(needle) {
-		words = append(words, []byte(w))
-	}
+	words := foldWords(rawWords(needle))
 	return func(b []byte) bool {
-		for _, w := range words {
-			if !containsFold(b, w) {
+		for i := range words {
+			if !words[i].in(b) {
 				return false
 			}
 		}

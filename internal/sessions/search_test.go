@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -103,18 +104,17 @@ func TestMayHoldSkipsAFileWithoutTheWords(t *testing.T) {
 	if rawNeedle(NeedleOf("登录")) == "" {
 		t.Fatal("Han is written as itself")
 	}
-	// a match across the edge of two chunks is still seen
+	// a match across the edge of two chunks is still seen, wherever it is cut
 	path := filepath.Join(t.TempDir(), "big.jsonl")
-	body := make([]byte, 1<<20+10)
-	for i := range body {
-		body[i] = 'x'
-	}
-	copy(body[1<<20-3:], "NEEDLE")
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !mayHold(ctx, path, "needle") {
-		t.Fatal("a match across two chunks was missed")
+	for at := 1<<20 - 8; at <= 1<<20+8; at++ {
+		body := bytes.Repeat([]byte("x"), 1<<20+32)
+		copy(body[at:], "NEEDLE")
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !mayHold(ctx, path, "needle") {
+			t.Fatalf("a match at %d, across two chunks, was missed", at)
+		}
 	}
 }
 
@@ -173,28 +173,6 @@ func TestGatewayTitleAndSearch(t *testing.T) {
 	}
 }
 
-func TestContainsFold(t *testing.T) {
-	for _, c := range []struct {
-		b, needle string
-		want      bool
-	}{
-		{"The Redis cache", "redis", true},
-		{"THE REDIS CACHE", "redis", true},
-		{"rRedis", "redis", true},
-		{"rediS", "redis", true},
-		{"redi", "redis", false},
-		{"Rxdis redix", "redis", false},
-		{"登录失败", "登录", true},
-		{"登", "登录", false},
-		{"", "a", false},
-		{"abc", "", true},
-	} {
-		if got := containsFold([]byte(c.b), []byte(c.needle)); got != c.want {
-			t.Errorf("containsFold(%q, %q) = %v", c.b, c.needle, got)
-		}
-	}
-}
-
 // A search decodes only the lines holding the words, in either case, and
 // still finds them in a Codex file as in a Claude one.
 func TestSearchSessionReadsOnlyLinesWithTheWords(t *testing.T) {
@@ -228,8 +206,14 @@ func TestSearchSessionReadsOnlyLinesWithTheWords(t *testing.T) {
 	if n := count(nil); n != 3 {
 		t.Fatalf("read whole: %d parts", n)
 	}
-	if n := count(func(b []byte) bool { return containsFold(b, []byte("zebra")) }); n != 1 {
+	if n := count(lineHolding(NeedleOf("zebra"), "zebra")); n != 1 {
 		t.Fatalf("filtered: %d parts", n)
+	}
+	// with more words, only the line holding every one of them
+	for q, want := range map[string]int{"zebra crossing": 1, "zebra noise": 0, "noise zebra": 0, "e files": 1} {
+		if n := count(lineHolding(NeedleOf(q), rawNeedle(NeedleOf(q)))); n != want {
+			t.Fatalf("filtered by %q: %d parts, want %d", q, n, want)
+		}
 	}
 
 	// a Claude line whose only match is in capitals is kept
