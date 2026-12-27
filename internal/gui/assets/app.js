@@ -167,9 +167,10 @@ const isFavorite = (o) => modelFavorites.has(favoriteKey(o)) || modelFavorites.h
 // the object read before. The Sessions tab's ~8 MB list was read, parsed and
 // compared every 15 s over a long history.
 const sameReads = new Map();
-const readsSame = (path) => /^sessions(\?|$)|^sessions\/stats\?|^usage\/quotas\/history\?|^plugins\/(github|listings)/.test(path);
-// plugins.js asks for its lists as they stand, then waits for newer: one answer
-const readKey = (path) => path.replace(/\?(wait|again)=1?$/, "");
+const readsSame = (path) => /^sessions(\?|$)|^sessions\/(stats|manage)\?(?!.*&offset=)|^usage\/quotas\/history\?|^plugins\/(github|listings)/.test(path);
+// plugins.js asks for its lists as they stand, then waits for newer: one
+// answer; and of the sessions one agent's list alone is kept, the last read
+const readKey = (path) => path.replace(/\?(wait|again)=1?$|^(sessions\/manage).*/, "$2");
 // each such answer's tag: two answers with tags are the same only when they
 // are one object, so the Sessions tab needn't compare ~8 MB to know
 const readTags = new WeakMap();
@@ -15804,12 +15805,12 @@ document.addEventListener("visibilitychange", () => quotasInSight());
 // them again only when it differs from what is drawn, or on its first
 // answer, an empty one too (the cards stop waiting on it: usageWaiting).
 // Of two reads on their way, the later asked is the one that stands.
-let quotaHistSeq = 0, quotaHistV = 0;
+let quotaHistSeq = 0, quotaHistV = 0, quotaHistRead;
 function loadQuotaHist() {
   const seq = ++quotaHistSeq;
   return api("usage/quotas/history?days=45").then((h) => {
-    if (seq !== quotaHistSeq || !h || quotaHistV && sameRead(h, quotaHist)) return;
-    quotaHist = h; quotaHistV++;
+    if (seq !== quotaHistSeq || !h || quotaHistV && sameRead(h, quotaHistRead)) return;
+    quotaHist = h.accounts || h; quotaHistRead = h; quotaHistV++;
     if (quotas) renderQuotas(true);
   }, () => {});
 }

@@ -203,7 +203,10 @@ The page asks for the agent's newest 500 rows (`?limit=500`), and the next
 500 (`&offset=`) only when the reader clicks Show older sessions, never as
 they scroll (or for a word typed in the filter, which is looked for in every
 session); `total` is the agent's rows and `more` says there are rows after
-the page. The rows that come in can put two folders under one that wasn't
+the page. A page gone back to names the list it has (`X-Magpie-Had`) and is
+sent the rows that changed since (`writeJSONRows`); an ask with `&offset=`
+doesn't, so older rows never stand for the list. The rows that come in can put
+two folders under one that wasn't
 drawn before: folders in sight stay in sight, the new one over them open
 (`keepInSight`), and the rows in view stay where they are on screen
 (`inPlace`). The rows are placed by their last activity first, from what

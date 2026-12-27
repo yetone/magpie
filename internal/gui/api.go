@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"io/fs"
 	"log"
@@ -5062,11 +5063,26 @@ type jsonRows interface {
 	Row(i int) any
 }
 
+// rowsOf is a list already made, for writeJSONRows.
+type rowsOf[T any] []T
+
+func (l rowsOf[T]) Len() int      { return len(l) }
+func (l rowsOf[T]) Row(i int) any { return &l[i] }
+
+func (l rowsOf[T]) Sum(i int) (uint64, error) {
+	b, err := json.Marshal(&l[i])
+	return maphash.Bytes(rowSeed, b), err
+}
+
 // sentRows is each row's sum in the last few lists writeJSONRows sent, by
-// the answer's tag, oldest first: a few, for a window and a browser tab or
-// two asking at once.
+// the answer's tag, oldest first: a few of each route's, for a window and a
+// browser tab or two asking at once.
 var sentRows struct {
 	sync.Mutex
+	of map[string]*sentLists // by the route's path
+}
+
+type sentLists struct {
 	tags []string
 	rows map[string][]uint64
 }
@@ -5158,17 +5174,22 @@ func writeJSONRows(rw http.ResponseWriter, r *http.Request, key string, rows jso
 		return tag
 	}
 	sentRows.Lock()
-	was, ok := sentRows.rows[had]
-	if _, kept := sentRows.rows[tag]; !kept {
-		if sentRows.rows == nil {
-			sentRows.rows = map[string][]uint64{}
+	sent := sentRows.of[r.URL.Path]
+	if sent == nil {
+		if sentRows.of == nil {
+			sentRows.of = map[string]*sentLists{}
 		}
-		if len(sentRows.tags) == sentRowsKept {
-			delete(sentRows.rows, sentRows.tags[0])
-			sentRows.tags = sentRows.tags[1:]
+		sent = &sentLists{rows: map[string][]uint64{}}
+		sentRows.of[r.URL.Path] = sent
+	}
+	was, ok := sent.rows[had]
+	if _, kept := sent.rows[tag]; !kept {
+		if len(sent.tags) == sentRowsKept {
+			delete(sent.rows, sent.tags[0])
+			sent.tags = sent.tags[1:]
 		}
-		sentRows.tags = append(sentRows.tags, tag)
-		sentRows.rows[tag] = sums
+		sent.tags = append(sent.tags, tag)
+		sent.rows[tag] = sums
 	}
 	sentRows.Unlock()
 	rw.Header().Set("Content-Type", "application/json")

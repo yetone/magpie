@@ -42,7 +42,7 @@ function serve(lang, back) {
       return same(back.stale ? { repos: [], stale: true } : { repos: [] });
     }
     if (url.pathname === "/api/plugins/search") return json({ hits: [] });
-    if (url.pathname === "/api/usage/quotas/history") return same([{ provider: "codex", user: "a", days: [{ day, used: back.used }] }]);
+    if (url.pathname === "/api/usage/quotas/history") return same({ accounts: [{ provider: "codex", user: "a", days: [{ day, used: back.used }] }] });
     if (url.pathname === "/api/library/market/translate") {
       const { items } = req.postDataJSON();
       return json({ texts: items.map(() => ""), unanswered: true, ask: { model: "openai/gpt-5-mini", name: "GPT-5 mini", provider: "OpenAI" } });
@@ -120,11 +120,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const h = await api("usage/quotas/history?days=45");
         const was = window.hist;
         window.hist = h;
-        return [h === was, h[0].days[0].used];
+        return [h === was, h.accounts[0].days[0].used];
       });
       assert.deepEqual(await hist(), [false, 1]);
       assert.deepEqual(await hist(), [true, 1]);
-      await page.evaluate(() => loadQuotaHist());
+      const turns = () => page.evaluate(() => loadQuotaHist().then(() => quotaHistV));
+      assert.equal(await turns(), await turns(), "the curves are drawn again for the history they show");
       back.used = 2;
       assert.deepEqual(await hist(), [false, 2]);
       assert.equal(await page.evaluate(() => loadQuotaHist().then(() => quotaHist[0].days[0].used)), 2, "the curves keep the history read before");

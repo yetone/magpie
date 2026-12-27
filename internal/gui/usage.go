@@ -622,7 +622,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// and a remote magpie's, for its cards (office/codex)
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		writeJSONSame(rw, r, append(hs, provider.RemoteQuotaHistories(ctx, days)...))
+		// asked for on every visit to the Usage page, ~1 MB over 45 days of
+		// a few accounts: only those read since are sent again
+		writeJSONRows(rw, r, "accounts", rowsOf[provider.QuotaHistory](append(hs, provider.RemoteQuotaHistories(ctx, days)...)), struct{}{})
 	})
 	// Historical whole-window estimates come only from this computer's
 	// readings and ledger. Selecting a cycle never asks a vendor.

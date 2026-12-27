@@ -184,7 +184,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		out := struct {
 			Agents   []manageAgentJSON `json:"agents"`
 			Agent    string            `json:"agent"`
-			Sessions []managedJSON     `json:"sessions"`
+			Sessions []managedJSON     `json:"-"` // written by writeJSONRows
 			Terminal bool              `json:"terminal"`
 			Trash    []trashedJSON     `json:"trash"`
 			TrashDir string            `json:"trashDir"`
@@ -401,7 +401,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 				out.Sessions = append(out.Sessions, managedJSON{Managed: *s, Via: via, Keys: otherKeys(s.Session), Labels: labelsOf(marked, &s.Session)})
 			}
 		}
-		writeJSON(rw, out)
+		// 500 rows are ~500 KB, asked for on every visit to the page, and
+		// one or two of them change while an agent works
+		writeJSONRows(rw, r, "sessions", rowsOf[managedJSON](out.Sessions), out)
 	})
 	// search is the sessions of ?agent= whose conversation says ?q=, newest
 	// first, each with the words round its first match (YOU on Discord). A
