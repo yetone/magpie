@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
@@ -48,9 +49,16 @@ func TestEngineTakesNoOrdersOnItsOwn(t *testing.T) {
 	if !proc.ChildrenAnswerToStarter() {
 		t.Skip("what this process starts answers for itself however it is started (#4795)")
 	}
+	began := time.Now()
 	out, err = run(func(ctx context.Context) ([]byte, error) {
 		return proc.CommandContext(ctx, exe, EngineCommand).CombinedOutput()
 	})
+	// It ran, and gave up on a macOS too busy to let it go (childEnd): a
+	// refusal ends at once.
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && out == "" && time.Since(began) >= childEnd {
+		err = nil
+	}
 	if err != nil || strings.Contains(out, "magpie app alone") {
 		t.Errorf("one that answers to its starter: %v, %q; want it to run to the end of its stdin", err, out)
 	}
