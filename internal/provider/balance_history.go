@@ -13,8 +13,10 @@ package provider
 // isn't one to keep. A balance in several currencies at once (DeepSeek's
 // "$11.12 · ¥-0.05") keeps a line for each currency under a key of its
 // own (balanceCurrencies), and its card draws the first one's. Points come at least balanceHistGap apart (a nearer one
-// moves the last instead), and a run of the same amount is its first and
-// last point only. Points older than balanceHistKept go, and a key keeps
+// moves the last instead), and a run of the same amount, as shown, is its
+// first and last point only. The amount is kept as the vendor gave it, to a
+// millionth, where that is known (balanceHeld): the fractions of a cent
+// tell one account's keys from two accounts' (balance_shared.go). Points older than balanceHistKept go, and a key keeps
 // balanceHistMax.
 
 import (
@@ -201,7 +203,7 @@ func addBalancePoint(pts []BalancePoint, n BalancePoint) []BalancePoint {
 	}
 	if k >= 2 {
 		p1, p2 := pts[k-2], pts[k-1]
-		flat := n.Amount == p2.Amount && p2.Amount == p1.Amount
+		flat := sameCents(n.Amount, p2.Amount) && sameCents(p2.Amount, p1.Amount)
 		// a top-up, or the first spending after one, keeps its point
 		if flat || n.At.Sub(p1.At) < balanceHistGap && n.Amount <= p2.Amount && p2.Amount <= p1.Amount {
 			pts[k-1] = n
@@ -232,7 +234,7 @@ func balancePointsOf(q SubscriptionQuota, now time.Time) map[string]BalancePoint
 		}
 		return out
 	}
-	n, ok := BalanceNumber(q.Balance)
+	n, ok := balanceHeld(q)
 	if !ok {
 		return nil
 	}
@@ -426,7 +428,9 @@ func balanceFitReadings(points []BalancePoint) []BalancePoint {
 	fit := make([]BalancePoint, 0, len(points))
 	for i := 0; i < len(points); i++ {
 		point := points[i]
-		if len(fit) > 0 && point.Amount > fit[len(fit)-1].Amount {
+		// a rise within the rounding is none: a balance kept in cents, and
+		// from then on with its fractions
+		if len(fit) > 0 && point.Amount > fit[len(fit)-1].Amount+balanceCent/2+1e-9 {
 			baseline := fit[len(fit)-1].Amount
 			ceiling := baseline + math.Abs(baseline)*balanceFitBumpShare
 			deadline := point.At.Add(balanceFitBumpSpan)

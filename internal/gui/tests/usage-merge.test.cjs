@@ -23,11 +23,19 @@ function section(start, end) {
 }
 // quotaall.js, which app.js loads once a provider has two accounts
 const merging = fs.readFileSync(path.resolve(__dirname, "../assets/quotaall.js"), "utf8").replace(/\r\n/g, "\n");
+// the keys of one account are one here as on the Usage page, whose own
+// function (plugins/usage/page.js, there before anything merges) says so
+const usagePage = fs.readFileSync(path.resolve(__dirname, "../assets/plugins/usage/page.js"), "utf8").replace(/\r\n/g, "\n");
+const folding = usagePage.slice(usagePage.indexOf("function sharedBalances("), usagePage.indexOf("\n}\n", usagePage.indexOf("function sharedBalances(")) + 3);
 const ctx = vm.createContext({});
 ctx.window = ctx;
 vm.runInContext(`
   ${section("function to100(", "\n")}
+  const intlLang = () => "en-US";
+  ${section("function balanceAmount(", "\n}\n")}
+  }
   ${merging}
+  ${folding}
 `, ctx);
 const merge = (subs, now) => JSON.parse(JSON.stringify(ctx.mergeQuotas(JSON.parse(JSON.stringify(subs)), now)));
 const H = 3600e3, now = Date.parse("2026-11-01T12:00:00Z");
@@ -221,6 +229,26 @@ test("a window of some models only is the figure of the accounts that report it,
   assert.deepEqual(both.windows.filter((x) => x.name.startsWith("deepseek")).map((x) => x.name).sort(), ["deepseek-v4.1-flash tokens", "deepseek-v4.1-flash tokens (est.)"]);
   const week = merge([acct("a", [refused], m), acct("b", [refused], m), acct("c", [{ ...est, period: 7 * 86400 }], m), acct("d", [{ ...est, period: 7 * 86400 }], m)], now);
   assert.deepEqual(week.windows.filter((x) => x.name.startsWith("deepseek")).map((x) => [x.name, x.without]), [["deepseek-v4.1-flash tokens", 2], ["deepseek-v4.1-flash tokens (est.)", 2]]);
+});
+
+test("an account's balance told by several of its keys counts once, and what may be one account's isn't added up (#4413)", () => {
+  const key = (user, balance, extra) => ({ provider: "relay", name: "Relay", user, windows: [], balance, readAt: iso(now), ...extra });
+  const bal = (subs) => by(merge(subs, now), "Balance")[0];
+  // three keys of one account, one of another
+  const mine = { sharedBalance: "k1" };
+  let w = bal([key("k1", "$14.74", mine), key("k2", "$14.74", mine), key("k3", "$14.74", mine), key("k4", "$3.00")]);
+  assert.deepEqual([w.balance, w.shown, w.accounts], [17.74, "$17.74", 2]);
+  // one account alone has no sum of its own
+  assert.equal(bal([key("k1", "$14.74", mine), key("k2", "$14.74", mine)]), undefined);
+  // the same name on a remote magpie is another account
+  assert.equal(bal([key("k1", "$14.74", mine), key("k1", "$14.74", { ...mine, from: "mini" })]).balance, 29.48);
+  // two that may be one: nothing, not $29.48, and nothing of the others
+  // either, which would read as the whole
+  assert.equal(bal([key("k1", "$14.74", { maybeShared: true }), key("k2", "$14.74", { maybeShared: true })]), undefined);
+  assert.equal(bal([key("k1", "$14.74", { maybeShared: true }), key("k2", "$14.74", { maybeShared: true }), key("k3", "$1.00")]), undefined);
+  // another currency's stand
+  const cny = bal([key("k1", "$14.74", { maybeShared: true }), key("k2", "$14.74", { maybeShared: true }), key("k3", "¥1.00"), key("k4", "¥2.00")]);
+  assert.equal(cny.balance, 3);
 });
 
 test("one workspace's credits told by several ChatGPT seats count once", () => {

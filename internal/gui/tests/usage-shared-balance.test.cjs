@@ -6,8 +6,11 @@
 // Discord: a site's keys 1-A031-Pro, 2-S009-Plus and 3-S010-Team-2 each
 // showed the account's $8.39 and its own curve). A key with the same amount
 // that magpie didn't find to be that account's, and another provider's keys,
-// stay each its own row. At 440px nothing is cut or spills. English and
-// Chinese; no backend, the API is faked here.
+// stay each its own row. Keys that may be of one account, with nothing to
+// tell yet (maybeShared, #4413: two keys' $14.74 were added up to $29.48),
+// stay apart with no sum at the head. The account's balance is as the last
+// of its keys read it, not one kept from earlier. At 440px nothing is cut
+// or spills. English and Chinese; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,6 +32,14 @@ const quotas = () => [
   // another provider's two keys: each its own
   key("panel", "Panel", "t1"),
   key("panel", "Panel", "t2"),
+  // two that may be one account's
+  key("relay", "Relay", "r1", { balance: "$14.74", maybeShared: true }),
+  key("relay", "Relay", "r2", { balance: "$14.74", maybeShared: true }),
+  // the first key's reading failed and is kept from an hour ago; the
+  // second's is the account's now
+  key("kept", "Kept", "a1", { sharedBalance: "a1", balance: "$8.80", readAt: iso(now - 3600e3), asOf: iso(now - 3600e3) }),
+  key("kept", "Kept", "a2", { sharedBalance: "a1", balance: "$8.39", readAt: iso(now - 1000) }),
+  key("kept", "Kept", "b1", { balance: "$1.00" }),
 ];
 
 function serve(lang) {
@@ -60,6 +71,7 @@ const words = {
 const cards = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#subscriptionUsage > .subscription-card")].map((c) => [c.dataset.key, {
   users: [...c.querySelectorAll(".subscription-account .user")].filter((u) => u.offsetParent).map((u) => u.title),
   balances: [...c.querySelectorAll(".quota-balance b")].filter((b) => b.offsetParent).length,
+  said: [...c.querySelectorAll(".quota-balance b")].filter((b) => b.offsetParent).map((b) => b.textContent.trim()),
   curves: [...c.querySelectorAll(".balance-curve")].filter((b) => b.offsetParent).length,
   shared: [...c.querySelectorAll(".quota-shared")].map((s) => [s.textContent, s.title]),
   sum: c.querySelector(".quota-sum")?.textContent ?? null,
@@ -115,10 +127,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(got.panel.shared, []);
       assert.equal(got.panel.sum, w.panelSum);
       assert.equal(got.panel.why, w.panelWhy);
+      // two that may be one account's: each as it is, and no sum
+      assert.deepEqual(got.relay.users, ["r1", "r2"]);
+      assert.deepEqual(got.relay.said, ["$14.74", "$14.74"]);
+      assert.equal(got.relay.sum, null);
+      // the account's balance as last read, in its row and in the sum
+      assert.deepEqual(got.kept.users, ["a1", "b1"]);
+      assert.deepEqual(got.kept.said, ["$8.39", "$1.00"]);
+      assert.match(got.kept.sum, /\$9\.39/);
 
       await page.setViewportSize({ width: 440, height: 700 });
       await page.waitForTimeout(300);
-      for (const k of ["site", "panel"]) assert.deepEqual(await fits(page, k), [], `${k} fits at 440px`);
+      for (const k of ["site", "panel", "relay", "kept"]) assert.deepEqual(await fits(page, k), [], `${k} fits at 440px`);
       assert.deepEqual(errors, []);
     });
   }

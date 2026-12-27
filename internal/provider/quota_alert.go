@@ -120,13 +120,18 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 			marks[key] = alertMark{At: now, Until: resets}
 			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: resets})
 		}
-		if q.Balance == "" {
+	}
+	// the balances, one account's told of once however many of its keys
+	// read it (FoldShared)
+	cards, _ := FoldShared(qs)
+	for _, q := range cards {
+		if q.Balance == "" || q.Error != "" {
 			continue
 		}
 		key := alertPrefix(q) + "b"
 		seen[key] = true
 		n, ok := BalanceNumber(q.Balance)
-		if !ok {
+		if !ok || q.AsOf != nil {
 			continue
 		}
 		if bal <= 0 || n > bal {

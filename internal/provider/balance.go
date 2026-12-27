@@ -2633,7 +2633,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 				q.BalanceParts = cardParts(parts)
 				q.BalanceSplit = split
 				q.Windows = append(q.Windows, ws...)
-				q.wideBalance = wide
+				q.whose = balanceWhose(seen, wide)
 				now := time.Now()
 				q.ReadAt = &now
 				// what routing goes by, read just now rather than in a minute,
@@ -2676,7 +2676,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 			for i := range out {
 				for _, k := range c.data {
 					if sameCard(k, out[i]) {
-						out[i].SharedBalance = k.SharedBalance
+						out[i].SharedBalance, out[i].MaybeShared = k.SharedBalance, k.MaybeShared
 					}
 				}
 			}

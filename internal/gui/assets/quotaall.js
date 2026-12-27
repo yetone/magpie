@@ -61,6 +61,8 @@ function windowSpan(name) {
 }
 const ONE_BALANCE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(\D*)$/;
 function mergeQuotas(subs, now = Date.now()) {
+  // the keys of one account are one here too, its balance counted once
+  subs = globalThis.sharedBalances?.(subs) ?? subs;
   // an account with only windows it serves none of the models of has them
   // in common, off, and no figure (told); one with none at all is blank
   const told = (q) => q.windows?.length || q.balance, good = subs.filter((q) => !q.error);
@@ -137,7 +139,9 @@ function mergeQuotas(subs, now = Date.now()) {
   // figure; one of them alone, or one every account's window tells
   // already, is none. Accounts whose balance is one workspace's credits
   // (creditsPool: ChatGPT Team seats) count it once, as last read: two
-  // seats telling the workspace's 16,723.7 read 33,447.4
+  // seats telling the workspace's 16,723.7 read 33,447.4. Keys that may be
+  // of one account and can't be told (maybeShared, #4413) add up to nothing:
+  // the sum might count the same money twice
   const bals = new Map();
   for (const q of read) {
     const s = q.balance || q.repeats, m = !q.balanceParts?.length && String(s || "").match(ONE_BALANCE);
@@ -146,6 +150,7 @@ function mergeQuotas(subs, now = Date.now()) {
     if (!bals.has(k)) bals.set(k, { s, n: 0, total: 0, told: 0, pools: new Map() });
     const b = bals.get(k);
     b.n++;
+    b.unsure ||= q.maybeShared;
     const amount = Number(m[2].replace(/,/g, ""));
     if (q.creditsPool) {
       const id = JSON.stringify([q.from || "", q.creditsPool]), at = Date.parse(q.readAt || q.asOf) || 0;
@@ -209,7 +214,7 @@ function mergeQuotas(subs, now = Date.now()) {
   }
   for (const r of rows.values()) windows.push(...r);
   for (const [k, b] of bals) {
-    if (b.n < 2 || b.told === b.n) continue;
+    if (b.n < 2 || b.told === b.n || b.unsure) continue;
     const pools = [...b.pools.values()], seats = pools.filter((p) => p.n > 1).reduce((n, p) => n + p.n, 0);
     const [pre, unit] = k.split("|"), total = Math.round(pools.reduce((n, p) => n + p.amount, b.total) * 100) / 100;
     // a word after the amount is its unit ("credits"); a sign before it,

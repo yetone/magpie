@@ -1719,6 +1719,10 @@ each place is drawn again once it is in. All three come from
   sign-ins' workspace id, which no card says) counts them once, as last
   read, and the tooltip says so. Two seats' 16,723.7 read 33,447.4
   (`TestCodexSeatsShareTheWorkspacesCredits`, `usage-merge.test.cjs`).
+  The keys of one account are one here as on the Usage page
+  (`sharedBalances` in `plugins/usage/page.js`, by `sharedBalance`), and
+  keys that may be of one (`maybeShared`, #4413) have no sum at all: each
+  says its amount, and nothing says $29.48 of an account's $14.74.
 
 No account is named in it, and each account stays below it as it was.
 There is no switch: it is additive, and the figure follows used or left

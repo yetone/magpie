@@ -2147,7 +2147,9 @@ the account's $8.39 and its curve) show it once: one row with one balance
 and one curve, "+2 keys" beside the key with the keys on hover, and the
 head's sum counting the account once; a key with the same amount not found
 to be that account's, and another provider's keys, stay their own rows, and
-at 440px nothing is cut; in Chromium and WebKit, English and Chinese.
+at 440px nothing is cut; two that may be one account's (`maybeShared`, #4413)
+stay apart with no sum, and the account's balance is as the last of its keys
+read it; in Chromium and WebKit, English and Chinese.
 
 `upstream-status.test.cjs` checks the vendors' status pages on the
 Providers and Usage pages (#971): with Anthropic's page saying its API is

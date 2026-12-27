@@ -188,15 +188,26 @@ func quotaCmd(args []string) error {
 	return nil
 }
 
-// printQuotas is magpie quota's table: a line for each card.
+// printQuotas is magpie quota's table: a line for each card, the keys found
+// to read one account's balance on one, "+2 keys" beside the first's name.
 func printQuotas(qs []provider.Quota) {
+	qs, more := provider.FoldSharedReport(qs)
+	titles := make([]string, len(qs))
 	width := 0
-	for _, q := range qs {
-		width = max(width, len([]rune(quotaTitle(q))))
+	for i, q := range qs {
+		titles[i] = quotaTitle(q)
+		if n := more[i]; n > 0 {
+			keys := "keys"
+			if n == 1 {
+				keys = "key"
+			}
+			titles[i] += fmt.Sprintf(" +%d %s", n, keys)
+		}
+		width = max(width, len([]rune(titles[i])))
 	}
 	now := time.Now() // one instant for every window's reset time
-	for _, q := range qs {
-		line := fmt.Sprintf("%-*s  %s", width, quotaTitle(q), muted.Render(fmt.Sprintf("%-12s", q.Kind)))
+	for i, q := range qs {
+		line := fmt.Sprintf("%-*s  %s", width, titles[i], muted.Render(fmt.Sprintf("%-12s", q.Kind)))
 		for _, w := range q.Windows {
 			line += "  " + quotaCell(w, now)
 		}

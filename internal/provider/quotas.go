@@ -96,6 +96,9 @@ type Quota struct {
 	// SharedBalance is the first of the keys whose Balance is this key's
 	// account's too (SubscriptionQuota's)
 	SharedBalance string `json:"sharedBalance,omitempty"`
+	// MaybeShared says the Balance may be the same account's as another
+	// card's of the provider (SubscriptionQuota's): don't add them up
+	MaybeShared bool `json:"maybeShared,omitempty"`
 	// CreditsPool is the first of the ChatGPT accounts whose workspace's
 	// credits this Balance is (SubscriptionQuota's): add it up once
 	CreditsPool string     `json:"creditsPool,omitempty"`
@@ -296,7 +299,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			r := Quota{Provider: q.Provider, Name: q.Name, Kind: quotaKind(q.Kind, g.kind), Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
-				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Wallet: q.Wallet, Pin: pins.pin(q)}
+				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, MaybeShared: q.MaybeShared, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Wallet: q.Wallet, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {

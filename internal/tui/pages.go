@@ -1958,7 +1958,8 @@ func (m model) usageBlock(b *strings.Builder, s usage.Summary, room int, names m
 // quotaLines is the accounts' allowances, a line each as the app's cards
 // are: the subscriptions' and plans' windows as small meters — how much is
 // used, or left, with the vendor's own count before it where it gives one
-// — and the keys' balances; nil when there is nothing to tell.
+// — and the keys' balances, the keys of one account on one line; nil when
+// there is nothing to tell.
 func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, now time.Time) []string {
 	if qs == nil {
 		if !asked {
@@ -1969,7 +1970,9 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 	if len(qs) == 0 {
 		return nil
 	}
-	title := func(q provider.SubscriptionQuota) (plain, styled string) {
+	qs, more := provider.FoldShared(qs)
+	title := func(i int) (plain, styled string) {
+		q := qs[i]
 		plain, styled = q.Name, sName.Render(q.Name)
 		if q.Plan != "" {
 			plain += " · " + q.Plan
@@ -1984,11 +1987,19 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 			plain += " · " + who
 			styled += sFaint.Render(" · " + who)
 		}
+		if n := more[i]; n > 0 {
+			keys := " " + trf("+%d keys", n)
+			if n == 1 {
+				keys = " " + trf("+%d key", n)
+			}
+			plain += keys
+			styled += sFaint.Render(keys)
+		}
 		return
 	}
 	tw := 0
-	for _, q := range qs {
-		p, _ := title(q)
+	for i := range qs {
+		p, _ := title(i)
 		tw = max(tw, lipgloss.Width(p))
 	}
 	tw = min(tw, 44)
@@ -1997,8 +2008,8 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 		head = tr("accounts · % is how much is left")
 	}
 	out := []string{sFaint.Render(head)}
-	for _, q := range qs {
-		p, t := title(q)
+	for i, q := range qs {
+		p, t := title(i)
 		if lipgloss.Width(p) > tw {
 			t = sName.Render(trunc(p, tw))
 		}

@@ -312,6 +312,10 @@ type SubscriptionQuota struct {
 	// account's balance with others (balance_shared.go): the name of the
 	// first of them, whose card shows it once for all
 	SharedBalance string `json:"sharedBalance,omitempty"`
+	// MaybeShared is set on a key whose Balance may be the same account's
+	// as another card's of the provider, about the same and nothing
+	// telling them apart yet (balance_shared.go): not to be added up
+	MaybeShared bool `json:"maybeShared,omitempty"`
 	// CreditsPool is set on each ChatGPT account whose Balance is its
 	// workspace's credits, another account of that workspace being signed
 	// in too (credits_pool.go): the name of the first of them, the same on
@@ -471,9 +475,9 @@ type SubscriptionQuota struct {
 	// In-process read order, separate from the vendor's ReadAt and never
 	// persisted: restarting starts a new sequence.
 	readSeq uint64
-	// wideBalance marks a balance that is the account's, not the key's
-	// own (balanceAccountWide)
-	wideBalance bool
+	// whose is what a key's balance query told of whose the balance is
+	// (balance_shared.go)
+	whose whoseBalance
 	// glmPlan marks a key's quota read from the GLM Coding Plan endpoint,
 	// including custom providers. Only these can share ZCode's allowance.
 	glmPlan bool

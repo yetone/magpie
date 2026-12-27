@@ -36,9 +36,9 @@ func TestKeysOfOneAccountShareItsBalance(t *testing.T) {
 	// the replies as sub2api's /v1/usage gives them (gateway_handler.go's
 	// usageUnrestricted and usageQuotaLimited), and new-api's
 	// /api/usage/token
-	wallet := `{"mode":"unrestricted","isValid":true,"planName":"钱包余额","remaining":8.39,"unit":"USD","balance":8.39}`
-	own := `{"mode":"quota_limited","isValid":true,"status":"active","quota":{"limit":20,"used":11.61,"remaining":8.39,"unit":"USD"},"remaining":8.39,"unit":"USD"}`
-	token := `{"code":true,"message":"ok","data":{"object":"token_usage","total_granted":5000000,"total_used":805000,"total_available":4195000,"unlimited_quota":false}}`
+	wallet := `{"mode":"unrestricted","isValid":true,"planName":"钱包余额","remaining":8.391277,"unit":"USD","balance":8.391277}`
+	own := `{"mode":"quota_limited","isValid":true,"status":"active","quota":{"limit":20,"used":11.608723,"remaining":8.391277,"unit":"USD"},"remaining":8.391277,"unit":"USD"}`
+	token := `{"code":true,"message":"ok","data":{"object":"token_usage","total_granted":5000000,"total_used":804361,"total_available":4195639,"unlimited_quota":false}}`
 	var mu sync.Mutex
 	var asked []string
 	team := wallet // what the third key reads
@@ -75,29 +75,34 @@ func TestKeysOfOneAccountShareItsBalance(t *testing.T) {
 	shared := func() string {
 		var lines []string
 		for _, q := range KeyBalances(context.Background()) {
-			lines = append(lines, q.Provider+"|"+q.User+"|"+q.Balance+"|"+q.SharedBalance)
+			line := q.Provider + "|" + q.User + "|" + q.Balance + "|" + q.SharedBalance
+			if q.MaybeShared {
+				line += "?"
+			}
+			lines = append(lines, line)
 		}
 		return strings.Join(lines, "\n")
 	}
 
 	// the first reading: every one $8.39, none seen to move yet, so
-	// none is taken for another's account
-	first := "site|1-A031-Pro|$8.39|\nsite|2-S009-Plus|$8.39|\nsite|3-S010-Team-2|$8.39|\nsite|other|$8.39|\nsite|quota|$8.39|\npanel|t1|$8.39|\npanel|t2|$8.39|"
+	// none is taken for another's account, nor for one of its own; what
+	// is a key's own quota is that at once
+	first := "site|1-A031-Pro|$8.39|?\nsite|2-S009-Plus|$8.39|?\nsite|3-S010-Team-2|$8.39|?\nsite|other|$8.39|?\nsite|quota|$8.39|\npanel|t1|$8.39|\npanel|t2|$8.39|"
 	if got := shared(); got != first {
 		t.Fatalf("first reading:\n%s\nwant\n%s", got, first)
 	}
 
-	// an hour before, the three keys of the account and the quota'd key
-	// and new-api's two read $8.80, the other account $8.39 already: the
-	// next reading has the three moved together
+	// for an hour up to an hour ago the three keys of the account and the
+	// quota'd key and new-api's two read $8.80, the other account $8.39
+	// already: the next reading has the three moved together
 	before := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	balanceHistMu.Lock()
 	bh := balanceHist{}
 	for _, k := range []string{"site|1-A031-Pro", "site|2-S009-Plus", "site|3-S010-Team-2", "site|quota", "panel|t1", "panel|t2"} {
 		p, u, _ := strings.Cut(k, "|")
-		bh[quotaHistKey(p, u)] = []BalancePoint{{At: before, Amount: 8.80}}
+		bh[quotaHistKey(p, u)] = []BalancePoint{{At: before.Add(-time.Hour), Amount: 8.803412}, {At: before, Amount: 8.803412}}
 	}
-	bh[quotaHistKey("site", "other")] = []BalancePoint{{At: before.Add(-time.Hour), Amount: 8.39}, {At: before, Amount: 8.39}}
+	bh[quotaHistKey("site", "other")] = []BalancePoint{{At: before.Add(-time.Hour), Amount: 8.391277}, {At: before, Amount: 8.391277}}
 	writeBalanceHist(bh)
 	balanceHistMu.Unlock()
 	ForgetBalances()
@@ -147,37 +152,5 @@ func TestKeysOfOneAccountShareItsBalance(t *testing.T) {
 	apart := "site|1-A031-Pro|$8.39|1-A031-Pro\nsite|2-S009-Plus|$8.39|1-A031-Pro\nsite|3-S010-Team-2|$5.00|\nsite|other|$8.39|\nsite|quota|$8.39|\npanel|t1|$8.39|\npanel|t2|$8.39|"
 	if got := shared(); got != apart {
 		t.Fatalf("one key read another amount:\n%s\nwant\n%s", got, apart)
-	}
-}
-
-// Two balances moved together when their latest change was the same, from
-// and to, at the same time; not when either hasn't changed, or changed
-// from another amount, or long apart.
-func TestBalancesMovedTogether(t *testing.T) {
-	t0 := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	pts := func(at time.Time, amounts ...float64) []BalancePoint {
-		var out []BalancePoint
-		for i, a := range amounts {
-			out = append(out, BalancePoint{At: at.Add(time.Duration(i) * time.Hour), Amount: a})
-		}
-		return out
-	}
-	for _, c := range []struct {
-		name string
-		a, b []BalancePoint
-		want bool
-	}{
-		{"the same moves", pts(t0, 9, 8.8, 8.39), pts(t0.Add(3*time.Second), 9, 8.8, 8.39), true},
-		{"a run of the last amount", pts(t0, 8.8, 8.39, 8.39), pts(t0, 8.8, 8.39), true},
-		{"a key added later", pts(t0, 9, 8.8, 8.39), pts(t0.Add(time.Hour), 8.8, 8.39), true},
-		{"never moved", pts(t0, 8.39, 8.39), pts(t0, 8.39, 8.39), false},
-		{"one never moved", pts(t0, 8.8, 8.39), pts(t0, 8.39, 8.39), false},
-		{"from another amount", pts(t0, 8.8, 8.39), pts(t0, 8.5, 8.39), false},
-		{"hours apart", pts(t0, 8.8, 8.39), pts(t0.Add(2*time.Hour), 8.8, 8.39), false},
-		{"one point each", pts(t0, 8.39), pts(t0, 8.39), false},
-	} {
-		if got := movedTogether(c.a, c.b); got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
 	}
 }

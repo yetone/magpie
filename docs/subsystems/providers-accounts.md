@@ -53,7 +53,45 @@ balance is skipped when it returns to that balance or below within 30 minutes
 of the first rise, without crossing that ceiling. A larger, lasting or
 unconfirmed rise still begins a new fit window (#9092,
 `TestBalanceTrendKeepsForecastThroughSmallTransientRise`,
-`TestBalanceTrendStillStartsOverAtTopUp`).
+`TestBalanceTrendStillStartsOverAtTopUp`). A balance is kept as the vendor
+gave it, to a millionth, where that is known (`balanceHeld`), else as shown.
+A rise under half a cent is what the cents left off, no top-up
+(`TestTrendAcrossTheFirstExactReading`).
+
+Several keys of one relay account often read the account's balance, each its
+own query (#4413: two keys' $14.74 were added up to $29.48).
+[`balance_shared.go`](../../internal/provider/balance_shared.go) says which
+are one account's. The same amount never says so: two accounts with one
+grant read alike. In this order:
+
+- What is known to be a key's own quota is never shared (`balanceKeysOwn`:
+  new-api's `/api/usage/token`, a sub2api key with limits, AiHubMix's for a
+  key).
+- An account the reply names (`balanceAccount`): one id is one account when
+  the reply is about the account, two ids are two at once. The id is hashed,
+  only compared, in memory only: never on a card, in a file or in a log.
+- The two histories (`balancesKin`). They are two accounts' once they were
+  different for 15 minutes in all. They are one's once both left an amount
+  for another together, and those steps say enough (`tells`): by a relay's
+  fractions of a cent one step does, in cents an odd or a second one. A
+  price that repeats counts once, a step under a cent (a check of both keys)
+  next to nothing, one to $0 nothing. A call made between the two keys'
+  readings, a failed reading and a rest change nothing. A key is compared
+  with 32 others' histories at most (`balanceKinPairs`), the nearest amounts
+  first, so a thousand keys stay cheap; past them it isn't known.
+
+The cards of one account carry `sharedBalance`, the first key's name. Two
+that hold about the same and can't be told carry `maybeShared`. Every key is
+still read, kept and drawn over time on its own. What lists or adds
+balances takes the account once, as the last of its keys read it
+(`FoldShared`): `magpie quota`, the TUI, the low-balance alert, the Usage
+page and `mergeQuotas`. Nothing adds up a `maybeShared` one. `--json` and
+`GET /v1/magpie/quotas` list every key with both fields. Keys of two
+providers aren't compared, and there is no setting that names an account by
+hand. See `TestRelayKeysShareTheirAccountsBalance` (the reporters' cases),
+`TestAccountsOfOneAmountStayApart`, `TestRepliesNameTheAccount`,
+`TestKeysOwnQuotasAreNeverShared`, `TestBalancesKin`,
+`TestFoldSharedTellsTheLatestReading`.
 
 A custom provider's **quota groups** (`Provider.QuotaGroups`, `QuotaGroup`
 in [`quota_groups.go`](../../internal/provider/quota_groups.go);

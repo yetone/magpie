@@ -313,6 +313,8 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"left":                                                       "剩余",
 		"no usage reported":                                          "未报告用量",
 		"not spent":                                                  "未使用",
+		"+%d key":                                                    "+%d 个密钥",
+		"+%d keys":                                                   "+%d 个密钥",
 		"until %s":                                                   "直到 %s",
 		"reset %s, not read since":                                   "%s 已重置，之后还没读过",
 		"Unlimited":                                                  "无限",
