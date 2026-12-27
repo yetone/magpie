@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -154,5 +155,76 @@ func TestHasLongDigitsFastPath(t *testing.T) {
 	inStr := []byte(`{"id":"9007199254740993","n":123}`)
 	if scanUnsafeInts(inStr) != nil {
 		t.Fatal("string digits should not produce unsafe int entries")
+	}
+}
+
+// Numbers kept through a hook take room by the body's length, however long
+// the path to them is: 144 KB of them under one long key took 731 MB.
+func TestUnsafeIntsUnderALongPathTakeNoRoom(t *testing.T) {
+	const n = 2000
+	numbers := strings.TrimSuffix(strings.Repeat("9007199254740993,", n), ",")
+	members := strings.TrimSuffix(strings.Repeat(`{"id":9007199254740993},`, n), ",")
+	for name, body := range map[string]string{
+		"in an array under a long key": `{"` + strings.Repeat("k", 40_000) + `":[` + numbers + `]}`,
+		"members under a long key":     `{"` + strings.Repeat("k", 40_000) + `":[` + members + `]}`,
+		"deep in others":               strings.Repeat(`{"key":[`, 200) + numbers + strings.Repeat(`]}`, 200),
+	} {
+		// as JavaScript writes them back
+		out := strings.ReplaceAll(body, "9007199254740993", "9007199254740992")
+		var src []jsonNum
+		var back []byte
+		for what, do := range map[string]func(){
+			"read":     func() { src = scanUnsafeInts([]byte(body)) },
+			"put back": func() { back = restoreUnsafeInts([]byte(out), scanUnsafeInts([]byte(body))) },
+		} {
+			var a, z runtime.MemStats
+			runtime.ReadMemStats(&a)
+			do()
+			runtime.ReadMemStats(&z)
+			if got := z.TotalAlloc - a.TotalAlloc; got > 60*uint64(len(body)) {
+				t.Errorf("%s: %d KB %s took %d KB", name, len(body)>>10, what, got>>10)
+			}
+		}
+		if len(src) != n || string(back) != body {
+			t.Errorf("%s: %d numbers read, put back right: %v", name, len(src), string(back) == body)
+		}
+	}
+}
+
+// Two values are at one path only when each step to them is the same: a
+// member named as a place in an array is written, or as two members one
+// below the other, is another path.
+func TestUnsafeIntPathsAreTold(t *testing.T) {
+	const big = "9007199254740993"
+	bodies := []string{
+		`{"a":{"b":` + big + `}}`,
+		`{"ab":` + big + `}`,
+		`{"a":[` + big + `]}`,
+		`{"a":{"0":` + big + `}}`,
+		`{"a":{"":` + big + `}}`,
+		`{"a":` + big + `}`,
+		`{"":{"a":` + big + `}}`,
+		`{"a[0]":` + big + `}`,
+		`{"a":{"[0]":` + big + `}}`,
+		`{"ak1:b":` + big + `}`,
+		`[` + big + `]`,
+		`[[` + big + `]]`,
+		big,
+	}
+	seen := map[uint64]string{}
+	for _, b := range bodies {
+		nums := scanUnsafeInts([]byte(b))
+		if len(nums) != 1 {
+			t.Fatalf("%s: %d numbers", b, len(nums))
+		}
+		if was, ok := seen[nums[0].exact]; ok {
+			t.Errorf("%s and %s are one path", was, b)
+		}
+		seen[nums[0].exact] = b
+	}
+	// two places of an array are two exact paths and one wild one
+	n := scanUnsafeInts([]byte(`{"a":[{"id":` + big + `},{"id":` + big + `}],"b":[{"id":` + big + `}]}`))
+	if len(n) != 3 || n[0].exact == n[1].exact || n[0].wild != n[1].wild || n[0].wild == n[2].wild {
+		t.Errorf("places in arrays: %+v", n)
 	}
 }

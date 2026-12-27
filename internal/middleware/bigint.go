@@ -3,8 +3,10 @@ package middleware
 import (
 	"bytes"
 	"encoding/json"
+	"hash/maphash"
 	"math"
 	"strconv"
+	"sync"
 )
 
 // JavaScript represents every JSON number as an IEEE-754 float64, so a
@@ -29,12 +31,12 @@ type jsonNum struct {
 	start, end int
 	raw        string
 	f          float64
-	exact      string
-	wild       string
+	exact      uint64 // its path's hash
+	wild       uint64 // the same, with any place in an array as good as another
 }
 
 type wfKey struct {
-	wild string
+	wild uint64
 	f    float64
 }
 
@@ -153,7 +155,7 @@ func restoreUnsafeInts(out []byte, src []jsonNum) []byte {
 		// fall back only if all remaining sources share one raw value.
 		usedSrc := make([]bool, len(srcIdxs))
 		matchedDst := make([]bool, len(dstIdxs))
-		exactMap := map[string]int{}
+		exactMap := map[uint64]int{}
 		for sj, si := range srcIdxs {
 			exactMap[src[si].exact] = sj
 		}
@@ -228,17 +230,36 @@ func scanJSONNumbers(b []byte, allUnsafeRange bool) []jsonNum {
 	return s.nums
 }
 
+// pathSeg is a step of the path to a value: a member's name, or a place in
+// an array.
 type pathSeg struct {
 	key  string
 	idx  int
 	isEl bool
+	// the hashes of the path down to here, once a number in it asked
+	exact, wild uint64
 }
+
+// step is what a path's hash is made of: the hash of the path above, and
+// the step down from there.
+type step struct {
+	above uint64
+	key   string
+	idx   int
+	isEl  bool
+}
+
+// pathSeed is this process's, so no caller can write two paths that hash
+// alike; two that do all the same would only trade literals JavaScript
+// reads as one number.
+var pathSeed = sync.OnceValue(maphash.MakeSeed)
 
 type jsonScanner struct {
 	b              []byte
 	pos            int
 	allUnsafeRange bool
 	path           []pathSeg
+	hashed         int // how many of path's steps have their hashes
 	nums           []jsonNum
 }
 
@@ -315,7 +336,7 @@ func (s *jsonScanner) scanObject(depth int) bool {
 		s.pos++
 		s.path = append(s.path, pathSeg{key: key})
 		ok = s.scanValue(depth)
-		s.path = s.path[:len(s.path)-1]
+		s.pop()
 		if !ok {
 			return false
 		}
@@ -345,7 +366,7 @@ func (s *jsonScanner) scanArray(depth int) bool {
 	for idx := 0; ; idx++ {
 		s.path = append(s.path, pathSeg{idx: idx, isEl: true})
 		ok := s.scanValue(depth)
-		s.path = s.path[:len(s.path)-1]
+		s.pop()
 		if !ok {
 			return false
 		}
@@ -448,29 +469,28 @@ func (s *jsonScanner) scanNumber() bool {
 	if s.allUnsafeRange && math.Abs(f) <= maxSafeIntF {
 		return true
 	}
-	exact, wild := s.formatPaths()
+	exact, wild := s.paths()
 	s.nums = append(s.nums, jsonNum{start: start, end: end, raw: raw, f: f, exact: exact, wild: wild})
 	return true
 }
 
-func (s *jsonScanner) formatPaths() (exact, wild string) {
-	var eb, wb bytes.Buffer
-	for _, seg := range s.path {
-		if seg.isEl {
-			eb.WriteByte('[')
-			eb.WriteString(strconv.Itoa(seg.idx))
-			eb.WriteByte(']')
-			wb.WriteString("[*]")
-		} else {
-			eb.WriteByte('k')
-			eb.WriteString(strconv.Itoa(len(seg.key)))
-			eb.WriteByte(':')
-			eb.WriteString(seg.key)
-			wb.WriteByte('k')
-			wb.WriteString(strconv.Itoa(len(seg.key)))
-			wb.WriteByte(':')
-			wb.WriteString(seg.key)
-		}
+func (s *jsonScanner) pop() {
+	s.path = s.path[:len(s.path)-1]
+	s.hashed = min(s.hashed, len(s.path))
+}
+
+// paths is the path to where the scan is, as two hashes. Each step is hashed
+// once however many numbers are below it: written out for each number, the
+// path to 4,000 of them under one long key took 731 MB of a 144 KB body.
+func (s *jsonScanner) paths() (exact, wild uint64) {
+	if s.hashed > 0 {
+		exact, wild = s.path[s.hashed-1].exact, s.path[s.hashed-1].wild
 	}
-	return eb.String(), wb.String()
+	for ; s.hashed < len(s.path); s.hashed++ {
+		seg := &s.path[s.hashed]
+		exact = maphash.Comparable(pathSeed(), step{exact, seg.key, seg.idx, seg.isEl})
+		wild = maphash.Comparable(pathSeed(), step{wild, seg.key, 0, seg.isEl})
+		seg.exact, seg.wild = exact, wild
+	}
+	return exact, wild
 }
