@@ -10,22 +10,30 @@
 // weighs nothing on the core.
 
 // What each place has done with the partners: the ones counted as shown, and
-// whether their light has run. The sheet's are an opening's; the list's
+// when their light started. The sheet's are an opening's; the list's
 // count is a visit's to the page, and its light a run's of the app, as the
 // page is opened far more often than the sheet.
-let sheetAt = { counted: new Set(), shone: false };
-const belowAt = { below: true, counted: new Set(), shone: false };
+let sheetAt = { counted: new Set(), shone: 0 };
+const belowAt = { below: true, counted: new Set(), shone: 0 };
 
 // shinePartners: a hairline of light runs once round the Partners heading
 // and, at the same time, round its tiles, when the sheet opens, as the
 // reader reaches it (the owner picked it, of three; 标题跟这一块要一起播放).
-// Once an opening: a search or a reload drawing it again doesn't.
+// Once an opening: a search ends it, and a reload that draws the catalog
+// again under way (the page's answers coming in as the sheet opens from
+// Agents) carries it on from where it was.
+const LIGHT = 1800; // .lit's in app.css
 function shinePartners(k, grid, at) {
-  if (at.shone || calm()) return;
+  const gone = at.shone && Math.max(1, performance.now() - at.shone);
+  if (gone > LIGHT || calm()) return;
   for (const x of [k, grid]) {
     x.classList.add("shine");
     x.append(el("i", "glow"), el("i", "ring"));
+    if (!gone) continue;
+    for (const i of x.querySelectorAll(":scope > i")) i.style.animationDelay = -gone + "ms";
+    x.classList.add("lit");
   }
+  if (gone) return;
   const seen = new IntersectionObserver(([en]) => {
     // a redraw's new heading takes over from this one
     if (!k.isConnected) return seen.disconnect();
@@ -34,7 +42,7 @@ function shinePartners(k, grid, at) {
     if (gliding) return void gliding.push(() => { seen.unobserve(k); seen.observe(k); });
     seen.disconnect();
     if (at.shone) return;
-    at.shone = true;
+    at.shone = performance.now();
     k.classList.add("lit");
     grid.classList.add("lit");
   }, { root: $("#view-providers"), threshold: 1 });
@@ -192,6 +200,7 @@ new MutationObserver(() => { if ($("#view-providers").hidden) belowAt.counted.cl
 window.drawCatalog = function (tiles, query, at = sheetAt) {
   tiles.replaceChildren();
   const f = query.trim().toLowerCase();
+  if (f && at.shone) at.shone = -Infinity; // a search ends the light
   // the note is found in the words it is shown in, too (远程 for Remote magpie)
   const hit = (pr) => !f || pr.name.toLowerCase().includes(f) || pr.id.includes(f) || hostOf(pr.chat || pr.responses || pr.anthropic).includes(f) || (pr.note || "").toLowerCase().includes(f) || (pr.note ? t(pr.note).toLowerCase().includes(f) : false);
   // a section: its name, what it is in a word, and its rows, three to a line
@@ -338,7 +347,7 @@ window.drawBelow = function () {
   const box = $("#pvBelow"), active = document.activeElement;
   // drawn again, it gives the focus back to the tile that had it
   const pick = box.contains(active) && active.closest("[data-pick]")?.dataset.pick;
-  if (!adding) sheetAt = { counted: new Set(), shone: false };
+  if (!adding) sheetAt = { counted: new Set(), shone: 0 };
   belowQuery = pvQuery;
   inSight.disconnect();
   box.replaceChildren();

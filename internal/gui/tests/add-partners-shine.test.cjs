@@ -7,9 +7,11 @@
 // where the heading's does, and neither moves anything on the sheet (不要
 // 破坏掉现在已有的这个布局跟间距). Once an opening: a search drawing the
 // sheet again doesn't play it,
-// closing and opening it again does. The outline wraps the heading's words
-// and stays in the sheet, and with reduced motion, the system's or
-// Settings' (#3813), there is none.
+// closing and opening it again does. A reload that draws the sheet again
+// under way, as when it opens from Agents and the page's answers come in,
+// carries the light on from where it was, and starts none once it is over.
+// The outline wraps the heading's words and stays in the sheet, and with
+// reduced motion, the system's or Settings' (#3813), there is none.
 // English, Chinese, Japanese and German, at 900px and 440px; no backend.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -18,7 +20,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { openAdd } = require("./reader.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const partners = [
   { id: "acme", name: "Acme AI", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.acme.example.com/v1" },
   { id: "beta", name: "Beta Relay", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.beta.example.com/v1" },
@@ -156,6 +158,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().close();
       });
     }
+    await t.test("a reload under way carries it on", async () => {
+      const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage();
+      await page.route("**/*", server("en"));
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator("#addProvider").click({ trial: true });
+      // the sheet as Agents' Add a provider opens it, then the page's answers
+      const at = await page.evaluate(async () => {
+        const kind = () => document.querySelector("#addSheet .kind"), frame = () => new Promise(requestAnimationFrame);
+        await addProviderFromAgents();
+        const t0 = performance.now();
+        while (!document.querySelector("#addSheet .lit") && performance.now() - t0 < 10000) await frame();
+        const lit = performance.now();
+        while (performance.now() - lit < 300) await frame();
+        const was = kind();
+        renderProviders();
+        const now = kind(), rows = now.closest(".kind-row")?.nextElementSibling || now.nextElementSibling;
+        return { anew: now !== was, still: [now, rows].map((x) => x.getAnimations({ subtree: true }).map((a) => a.currentTime + -a.effect.getTiming().delay)) };
+      });
+      assert(at.anew, "the reload drew the sheet again");
+      for (const plays of at.still) {
+        assert.equal(plays.length, 2, "the light goes on: " + JSON.stringify(at));
+        for (const ms of plays) assert(ms >= 300 && ms < 1800, "from where it was, not from the start: " + ms);
+      }
+      await page.waitForFunction(() => !document.querySelector("#addSheet .kind").getAnimations({ subtree: true }).length);
+      assert.equal(await page.evaluate(() => { renderProviders(); return document.querySelectorAll("#addSheet .shine").length; }), 0, "over, it isn't played again");
+      await page.context().close();
+    });
     for (const [name, ctx, prefs] of [["the system's reduced motion", { reducedMotion: "reduce" }, {}], ["Settings' Reduce motion", {}, { reduceMotion: true }]]) await t.test(name, async () => {
       const page = await (await browser.newContext({ viewport: { width: 900, height: 800 }, ...ctx })).newPage();
       await page.route("**/*", server("en", prefs));
