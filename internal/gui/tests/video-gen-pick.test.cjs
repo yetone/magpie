@@ -8,7 +8,7 @@
 // model that makes videos by provider, picking one saves videoGen, a pick
 // that no longer makes videos says so, and with none at all the row says
 // how to mark one (in sight: it is the way there). Image generation off
-// takes the row away. Every language; wide and at a phone's width; no
+// takes the row away, and Off turns video alone off (amuwall on X). Every language; wide and at a phone's width; no
 // backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -69,11 +69,11 @@ function server(lang, cur, posted) {
 }
 
 const want = {
-  en: { providers: "Providers", name: "Video generation", auto: "Automatic", how: /^To make videos with a provider's model, right-click it/, none: "no model that makes videos", missing: "missing", gone: /^studio\/kling-v3, picked here, no longer makes videos/ },
-  zh: { providers: "供应商", name: "视频生成", auto: "自动", how: /类型：视频模型/, none: "没有能生成视频的模型", missing: "已失效", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
-  "zh-TW": { providers: "供應商", name: "影片生成", auto: "自動", how: /類型：影片模型/, none: "沒有能生成影片的模型", missing: "已失效", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
-  ja: { providers: "プロバイダ", name: "動画生成", auto: "自動", how: /種類：動画モデル/, none: "動画を生成できるモデルがありません", missing: "見つかりません", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
-  de: { providers: "Anbieter", name: "Videoerzeugung", auto: "Automatisch", how: /Videomodell/, none: "kein Modell zur Videoerzeugung", missing: "fehlt", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
+  en: { off: ["Off", "no videos generated", "Agents given Magpie Image can't generate videos: the tool says it is off"], providers: "Providers", name: "Video generation", auto: "Automatic", how: /^To make videos with a provider's model, right-click it/, none: "no model that makes videos", missing: "missing", gone: /^studio\/kling-v3, picked here, no longer makes videos/ },
+  zh: { off: ["关闭", "不生成视频", "已装 Magpie Image 的 Agent 无法生成视频，工具会提示已关闭"], providers: "供应商", name: "视频生成", auto: "自动", how: /类型：视频模型/, none: "没有能生成视频的模型", missing: "已失效", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
+  "zh-TW": { off: ["關閉", "不生成影片", "已裝 Magpie Image 的 Agent 無法生成影片，工具會提示已關閉"], providers: "供應商", name: "影片生成", auto: "自動", how: /類型：影片模型/, none: "沒有能生成影片的模型", missing: "已失效", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
+  ja: { off: ["オフ", "動画を生成しない", "Magpie Image を付与されたエージェントは動画を生成できません：ツールがオフであることを伝えます"], providers: "プロバイダ", name: "動画生成", auto: "自動", how: /種類：動画モデル/, none: "動画を生成できるモデルがありません", missing: "見つかりません", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
+  de: { off: ["Aus", "keine Videoerzeugung", "Agenten mit Magpie Image können keine Videos erzeugen: das Tool meldet, dass es ausgeschaltet ist"], providers: "Anbieter", name: "Videoerzeugung", auto: "Automatisch", how: /Videomodell/, none: "kein Modell zur Videoerzeugung", missing: "fehlt", gone: /studio\/kling-v3[^]*Grok Imagine Video · Grok/ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -124,8 +124,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await click(page, button);
           await page.locator("#pop").waitFor({ state: "visible" });
           const items = await page.locator("#list li:not(.group)").allInnerTexts();
-          assert.equal(items.length, 3, items.join(" | "));
+          assert.equal(items.length, 4, items.join(" | "));
           assert(items[0].startsWith(w.auto), items[0]);
+          assert(items[1].startsWith(w.off[0]) && items[1].includes(w.off[1]), items[1]);
           assert(items.some((x) => x.includes("kling-v3") && x.includes("Studio")), items.join(" | "));
           assert(items.some((x) => x.includes("Grok Imagine Video") && x.includes("Grok")), items.join(" | "));
           await pickItem(page, page.locator("#list li:not(.group)", { hasText: "kling-v3" }));
@@ -140,6 +141,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pickItem(page, page.locator("#list li:not(.group):not(.cur)", { hasText: w.auto }));
           await page.waitForFunction(() => !document.querySelector("#videoGenRow button.rt-cond")?.textContent.includes("kling-v3"));
           assert.equal(posted.at(-1).videoGen, "");
+          // Off turns video alone off: the row stays, and says what agents are told
+          await click(page, page.locator("#videoGenRow button.rt-cond"));
+          await page.locator("#pop").waitFor({ state: "visible" });
+          await pickItem(page, page.locator("#list li:not(.group):not(.cur)", { hasText: w.off[1] }));
+          await page.waitForFunction((off) => document.querySelector("#videoGenRow button.rt-cond")?.textContent.trim() === off, w.off[0]);
+          assert.equal(posted.at(-1).videoGen, "off");
+          assert.equal(posted.at(-1).imageGen, "", "images go on");
+          assert.equal((await page.locator("#videoGenRow .who > .sub").first().textContent()).trim(), w.off[2]);
+          assert.equal(await page.locator("#videoGenRow .video-gen-missing").count(), 0);
+          assert.equal(await fits(page), 0);
+          shots.push([`${lang}-${width}-off`, await page.screenshot({ fullPage: true })]);
           assert.deepEqual(page.errors, []);
           await page.context().close();
         });

@@ -707,7 +707,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	if v := strings.TrimSpace(in.TextToSpeech); v != "" && v != "off" && v != cur.TextToSpeech && gateway.AudioMissingOf(catalog.ServesSpeech, v) != "" {
 		return in, fmt.Errorf("no model %s to read text aloud", v)
 	}
-	if v := strings.TrimSpace(in.VideoGen); v != "" && v != cur.VideoGen && gateway.VideomakerMissingOf(v) != "" {
+	if v := strings.TrimSpace(in.VideoGen); v != "" && v != "off" && v != cur.VideoGen && gateway.VideomakerMissingOf(v) != "" {
 		return in, fmt.Errorf("no model %s to make videos", v)
 	}
 	// the searchers after the one named, set in their own row: a save

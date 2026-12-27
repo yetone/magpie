@@ -172,6 +172,16 @@ func TestVideoGenCheckedAndKept(t *testing.T) {
 	if got := settings.Load().VideoGen; got != "" {
 		t.Fatalf("Automatic left videoGen %q", got)
 	}
+	// Off, as Image generation has (amuwall on X), kept by another row's save
+	if _, _, err := Apply([]byte(`{"videoGen":"off"}`), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Apply([]byte(`{"theme":"light"}`), false); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.Load().VideoGen; got != "off" {
+		t.Fatalf("videoGen %q after Off", got)
+	}
 }
 
 func minus(a, b []string) []string {

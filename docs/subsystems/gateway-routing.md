@@ -6294,6 +6294,10 @@ provider's Model settings, Makes › Video model; kept in sight), with
 a Providers › link to that page. The
 row is drawn by `videogen.js`, imported when Settings draws Image
 generation, so it weighs nothing on the core.
+Off (amuwall on X: only Image generation had it) is `"off"` there:
+`videomaker` gives none, `generate_video` and a `/v1/videos` that names no
+model say video generation is off, images go on, and a `/v1/videos` that
+names a model is still made (`TestVideoGenOff`).
 `TestVideoGenPicksAMarkedModel`, `TestVideoGenCheckedAndKept`,
 `TestVideoGenModelsListed`, `video-gen-pick.test.cjs`.
 

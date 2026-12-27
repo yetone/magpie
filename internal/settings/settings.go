@@ -1044,9 +1044,9 @@ type Settings struct {
 	// (gateway.videomaker).
 	ImageGen string `json:"imageGen,omitempty"`
 	// VideoGen is the model a video request that names none is made with
-	// (generate_video, the gateway's /v1/videos): a model's id, or empty
-	// for one magpie picks (gateway.videomaker). ImageGen's "off" turns it
-	// off too.
+	// (generate_video, the gateway's /v1/videos): a model's id, "off", or
+	// empty for one magpie picks (gateway.videomaker). ImageGen's "off"
+	// turns it off too.
 	VideoGen string `json:"videoGen,omitempty"`
 	// SpeechToText and TextToSpeech are the models speech is turned into
 	// text with, and text read aloud with, when a request names none
@@ -4304,8 +4304,8 @@ func saveOwn(s Settings, recording, reads bool) error {
 		}
 	}
 	s.VideoGen = strings.TrimSpace(s.VideoGen)
-	if s.VideoGen != "" && !strings.Contains(s.VideoGen, "/") {
-		return fmt.Errorf("the video generation model must be a model's id such as grok/grok-imagine-video, not %q", s.VideoGen)
+	if s.VideoGen != "" && s.VideoGen != "off" && !strings.Contains(s.VideoGen, "/") {
+		return fmt.Errorf("the video generation model must be a model's id such as grok/grok-imagine-video, or off, not %q", s.VideoGen)
 	}
 	rules, err := redact.CheckRules(s.RedactRules)
 	if err != nil {

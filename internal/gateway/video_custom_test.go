@@ -508,3 +508,49 @@ func TestVideoGenPicksAMarkedModel(t *testing.T) {
 		t.Fatalf("image generation off, videomaker %q", m)
 	}
 }
+
+// Video generation's own Off (amuwall on X: only Image generation had
+// one): no video is made for a request that names no model, by
+// generate_video or /v1/videos, and both say where to turn it on again.
+// Off is no lost pick, images go on, and a model named is still used.
+func TestVideoGenOff(t *testing.T) {
+	fresh(t)
+	up := newOpenAIVideos(t)
+	saveFetched(t, provider.Provider{ID: "studio", Name: "Studio", Chat: up.URL + "/v1", Key: "sk-studio", Models: []string{"gpt-5.5", "agnes-video-2.5-flash", "vid-1"}})
+	const named = "studio/agnes-video-2.5-flash"
+	if err := provider.SetModelKind(named, provider.KindVideo); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	if m, ok := videomaker(); !ok {
+		t.Fatalf("no videomaker to turn off: %q", m)
+	}
+	st := settings.Load()
+	st.VideoGen = "off"
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := videomaker(); ok || m != "" {
+		t.Fatalf("off, videomaker %q", m)
+	}
+	if v := VideomakerMissing(); v != "" {
+		t.Fatalf("off said missing: %q", v)
+	}
+	if all, def := mediaModels(true); len(all) != 0 || def != "" {
+		t.Fatalf("off, generate_video offers %v, default %q", all, def)
+	}
+	if off, ok := imageGenOff(); ok {
+		t.Fatalf("video off turned images off: %v", off)
+	}
+	code, _, raw := asKey(t, h, "", "POST", "/v1/videos", `{"prompt":"waves on a rock"}`)
+	if code != 400 || !strings.Contains(string(raw), videoOffSays) || len(up.bodies) != 0 {
+		t.Fatalf("off, /v1/videos: %d %s, %d sent", code, raw, len(up.bodies))
+	}
+	m := readImageReply(t, imagePost(lanGuard(h), "127.0.0.1:5000", imageToolCall(GenerateVideoTool, map[string]any{"prompt": "waves on a rock"})))
+	if !m.Result.IsError || m.Result.Content[0].Text != videoOffSays || len(up.bodies) != 0 {
+		t.Fatalf("off, generate_video: %+v, %d sent", m, len(up.bodies))
+	}
+	if code, _, raw := asKey(t, h, "", "POST", "/v1/videos", `{"model":"`+named+`","prompt":"waves on a rock"}`); code != 200 || len(up.bodies) != 1 {
+		t.Fatalf("a model named while off: %d %s", code, raw)
+	}
+}

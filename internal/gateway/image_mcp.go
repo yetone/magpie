@@ -284,6 +284,22 @@ func imageGenOff() (map[string]any, bool) {
 	return toolResult("Image generation is off in magpie: pick a model for it in Settings → Models → Images → Image generation", true), true
 }
 
+// videoOffSays is what a caller is told while Settings turned video
+// generation off.
+const videoOffSays = "Video generation is off in magpie: pick a model for it in Settings → Models → Images → Video generation"
+
+// videoGenOff is generate_video's answer while Settings turned video
+// generation off, alone or with image generation (amuwall on X).
+func videoGenOff() (map[string]any, bool) {
+	if off, ok := imageGenOff(); ok {
+		return off, true
+	}
+	if settings.Ref().VideoGen != "off" {
+		return nil, false
+	}
+	return toolResult(videoOffSays, true), true
+}
+
 // imageMCPDraw starts generate_image's drawing and answers with what it
 // made, or, while it is still drawing after imageMCPWithin, with its id.
 func (s *Server) imageMCPDraw(r *http.Request, raw json.RawMessage) map[string]any {
@@ -476,7 +492,7 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 // download it, or, while it is still being made after imageMCPWithin,
 // with its id.
 func (s *Server) imageMCPFilm(r *http.Request, raw json.RawMessage) map[string]any {
-	if off, ok := imageGenOff(); ok {
+	if off, ok := videoGenOff(); ok {
 		return off
 	}
 	var a struct {

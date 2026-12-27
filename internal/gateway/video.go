@@ -305,11 +305,11 @@ func markedKey(p provider.Provider, by string) (provider.Provider, bool) {
 
 // videomaker is the model a request that names none makes its video with:
 // the Settings' VideoGen while it resolves, else AutoVideomaker's, unless
-// the Settings turned image generation off, which turns video off with
-// it. None when it is off or no provider makes videos.
+// the Settings turned video generation off, or image generation, which
+// turns video off with it. None when it is off or no provider makes videos.
 func videomaker() (string, bool) {
 	st := settings.Load()
-	if st.ImageGen == "off" {
+	if st.ImageGen == "off" || st.VideoGen == "off" {
 		return "", false
 	}
 	if v := st.VideoGen; v != "" && VideomakerMissingOf(v) == "" {
@@ -338,7 +338,7 @@ func VideomakerMissing() string { return VideomakerMissingOf(provider.HeldSettin
 // no longer marks a video model, #1399). A routing group resolves while
 // one of its members makes videos.
 func VideomakerMissingOf(v string) string {
-	if v == "" {
+	if v == "" || v == "off" {
 		return ""
 	}
 	if provider.IsGroupRef(v) {
@@ -1194,6 +1194,10 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if f.Model == "" {
 		m, ok := videomaker()
 		if !ok {
+			if st := settings.Ref(); st.VideoGen == "off" && st.ImageGen != "off" {
+				refuse(400, videoOffSays+", or name one")
+				return
+			}
 			refuse(400, "no model to make videos with: sign in to a Grok subscription or set up a provider that makes videos (a MiniMax API key makes them with MiniMax-H3), and leave Settings → Models → Images → Image generation on, or name one")
 			return
 		}
