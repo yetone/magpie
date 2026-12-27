@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Desktop 3-tier permission model for `claude.use("desktop")`:
@@ -221,6 +222,8 @@ func RelInDir(dir, path string) (string, bool) {
 	return rel, true
 }
 
+var errDesktopOutside = errors.New("EPERM: accessing paths outside the app folder requires Full Computer Access permission")
+
 // ResolveDesktopPath enforces the 3-tier filesystem boundary for a desktop RPC.
 // Relative paths resolve inside the artifact's sandboxed appdata directory;
 // absolute paths require "app" (if inside filesDir) or "full" (anywhere else).
@@ -246,6 +249,12 @@ func ResolveDesktopPath(id, filesDir string, tier DesktopTier, rawPath string) (
 		abs = filepath.Clean(filepath.Join(appDir, rawPath))
 	}
 
+	// a page's path on another computer is refused by its name, below Full:
+	// to follow its links is to open it, which on Windows signs the user in
+	// there before anyone has allowed the page anything
+	if !DesktopTierAllows(tier, DesktopTierFull) && (uncpath.Elsewhere(rawPath, appDir, filesDir) || uncpath.Elsewhere(abs, appDir, filesDir)) {
+		return "", DesktopTierFull, errDesktopOutside
+	}
 	if withinDir(appDir, abs) {
 		return abs, DesktopTierDefault, nil
 	}
@@ -256,7 +265,7 @@ func ResolveDesktopPath(id, filesDir string, tier DesktopTier, rawPath string) (
 		return abs, DesktopTierApp, nil
 	}
 	if !DesktopTierAllows(tier, DesktopTierFull) {
-		return "", DesktopTierFull, errors.New("EPERM: accessing paths outside the app folder requires Full Computer Access permission")
+		return "", DesktopTierFull, errDesktopOutside
 	}
 	return abs, DesktopTierFull, nil
 }

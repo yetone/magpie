@@ -2,11 +2,14 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,6 +18,7 @@ import (
 	"github.com/atotto/clipboard"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 const (
@@ -40,14 +44,33 @@ func cleanDialogArg(s string, max int) string {
 	return strings.ToValidUTF8(s, "")
 }
 
-// kdialogPath is defPath as kdialog takes it, by its place: an option when it
-// starts with a dash.
-func kdialogPath(defPath string) string {
-	switch {
-	case defPath == "":
-		return "."
-	case strings.HasPrefix(defPath, "-"):
-		return "./" + defPath
+// linuxDialogPath is defPath as zenity and kdialog take it. Anything but a
+// path from the root is an address to them, which they go to as they open
+// (smb://host/share; to kdialog host/x too, over http), and kdialog, which
+// takes it by its place, reads one with a dash as an option. So a relative one
+// is in the user's home folder.
+func linuxDialogPath(defPath string) string {
+	if defPath == "" || strings.HasPrefix(defPath, "/") {
+		return defPath
+	}
+	home, err := os.UserHomeDir()
+	if home = filepath.ToSlash(home); err != nil || !strings.HasPrefix(home, "/") {
+		home = "/"
+	}
+	return path.Join(home, strings.TrimPrefix(defPath, "~/"))
+}
+
+// winDialogPath is where a dialog of Windows' starts for a page that asked
+// for defPath: "", its own choice, for a path on a stranger's computer, which
+// Windows would send the user's sign-in as the dialog opens, and for what
+// only the shell reads as a place (file://host/share, search-ms:…).
+func winDialogPath(defPath string) string {
+	rest := defPath
+	if len(rest) > 1 && rest[1] == ':' && (rest[0]|0x20 >= 'a' && rest[0]|0x20 <= 'z') {
+		rest = rest[2:]
+	}
+	if strings.ContainsAny(rest, `:"<>|?*`) || uncpath.OnWindows(defPath) != "" {
+		return ""
 	}
 	return defPath
 }
@@ -147,6 +170,7 @@ end run`
 		}
 		return proc.CommandContext(ctx, "/usr/bin/osascript", "-e", script, "--", title), nil
 	case "linux":
+		defPath = linuxDialogPath(defPath)
 		if bin, err := proc.LookPath("zenity"); err == nil {
 			args := []string{"--file-selection", "--separator=\n"}
 			if title != "" {
@@ -172,7 +196,7 @@ end run`
 			if multiple && !directory {
 				args = append(args, "--multiple", "--separate-output")
 			}
-			args = append(args, kdialogPath(defPath))
+			args = append(args, cmp.Or(defPath, linuxDialogPath(".")))
 			if title != "" {
 				args = append(args, "--title", title)
 			}
@@ -191,7 +215,7 @@ end run`
 			ps = `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = ` + multiFlag + `; if ($env:` + dialogTitleEnv + `) { $d.Title = $env:` + dialogTitleEnv + ` }; if ($env:` + dialogDefaultEnv + `) { $d.InitialDirectory = $env:` + dialogDefaultEnv + ` }; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write(($d.FileNames -join [Environment]::NewLine)) } else { exit 1 }`
 		}
 		cmd := proc.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-WindowStyle", "Hidden", "-Command", ps)
-		cmd.Env = append(os.Environ(), dialogTitleEnv+"="+title, dialogDefaultEnv+"="+defPath)
+		cmd.Env = append(os.Environ(), dialogTitleEnv+"="+title, dialogDefaultEnv+"="+winDialogPath(defPath))
 		return cmd, nil
 	default:
 		return nil, errors.New("native dialogs unavailable on " + goos)
@@ -221,6 +245,7 @@ return POSIX path of picked
 end run`
 		return proc.CommandContext(ctx, "/usr/bin/osascript", "-e", script, "--", title, defPath), nil
 	case "linux":
+		defPath = linuxDialogPath(defPath)
 		if bin, err := proc.LookPath("zenity"); err == nil {
 			args := []string{"--file-selection", "--save", "--confirm-overwrite"}
 			if title != "" {
@@ -233,7 +258,7 @@ end run`
 		}
 		if bin, err := proc.LookPath("kdialog"); err == nil {
 			args := []string{"--getsavefilename"}
-			args = append(args, kdialogPath(defPath))
+			args = append(args, cmp.Or(defPath, linuxDialogPath(".")))
 			if title != "" {
 				args = append(args, "--title", title)
 			}
@@ -243,7 +268,7 @@ end run`
 	case "windows":
 		ps := `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; if ($env:` + dialogTitleEnv + `) { $d.Title = $env:` + dialogTitleEnv + ` }; if ($env:` + dialogDefaultEnv + `) { $d.FileName = $env:` + dialogDefaultEnv + ` }; if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) } else { exit 1 }`
 		cmd := proc.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-WindowStyle", "Hidden", "-Command", ps)
-		cmd.Env = append(os.Environ(), dialogTitleEnv+"="+title, dialogDefaultEnv+"="+defPath)
+		cmd.Env = append(os.Environ(), dialogTitleEnv+"="+title, dialogDefaultEnv+"="+winDialogPath(defPath))
 		return cmd, nil
 	default:
 		return nil, errors.New("native dialogs unavailable on " + goos)

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Capabilities (docs/subsystems/artifacts.md, "Page runtime"): what a page
@@ -844,6 +845,11 @@ func FilesDir(c Capabilities, cwd string) (string, error) {
 	}
 	if dir == "" || !filepath.IsAbs(dir) {
 		return "", errors.New(`files reads the folder the agent works in, and magpie wasn't told yours: declare {"files": {"project": "<absolute folder>"}}`)
+	}
+	// a folder the version names, not the agent's own: looking at one on a
+	// stranger's computer signs the user in there on Windows
+	if why := uncpath.Refusal(dir); why != "" && uncpath.Elsewhere(dir, cwd) {
+		return "", errors.New("magpie " + why)
 	}
 	dir = filepath.Clean(dir)
 	fi, err := os.Stat(dir)

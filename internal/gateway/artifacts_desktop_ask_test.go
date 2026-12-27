@@ -368,32 +368,100 @@ func TestDesktopQuestionEndsTheDialogsProgram(t *testing.T) {
 }
 
 // kdialog takes the folder a dialog starts in by its place, where a page's
-// path that starts with a dash is an option.
-func TestKdialogPathIsNoOption(t *testing.T) {
-	for in, want := range map[string]string{"": ".", "/home/me": "/home/me", "--gtk-module=x": "./--gtk-module=x", "-h": "./-h"} {
-		if got := kdialogPath(in); got != want {
-			t.Errorf("kdialogPath(%q) = %q, want %q", in, got, want)
+// path that starts with a dash is an option. It and zenity read a path that
+// isn't from the root as an address too, and go to it as they open.
+func TestLinuxDialogPathIsAPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("it runs no file of these names")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, prog := range []string{"kdialog", "zenity"} {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, prog), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin)
+		none := home
+		if prog == "zenity" {
+			none = "" // asked for none, it is given none
+		}
+		for in, want := range map[string]string{
+			"":                          none,
+			"/srv/a b.txt":              "/srv/a b.txt",
+			"notes.txt":                 home + "/notes.txt",
+			"~/notes.txt":               home + "/notes.txt",
+			"--help":                    home + "/--help",
+			"smb://evil.example/share/": home + "/smb:/evil.example/share",
+			"evil.example/x":            home + "/evil.example/x",
+		} {
+			open, err := desktopOpenDialogCommand(t.Context(), "linux", "T", in, false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			save, err := desktopSaveDialogCommand(t.Context(), "linux", "T", in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, cmd := range []*exec.Cmd{open, save} {
+				got := ""
+				for _, a := range cmd.Args[1:] {
+					if p, ok := strings.CutPrefix(a, "--filename="); ok || strings.HasPrefix(a, "/") {
+						got = p
+					}
+				}
+				if got != want || in != "" && slices.Contains(cmd.Args, in) != (in == want && prog == "kdialog") {
+					t.Errorf("%s starts at %q for %q, want %q: %q", prog, got, in, want, cmd.Args)
+				}
+			}
 		}
 	}
-	if runtime.GOOS == "windows" {
-		return // it runs no file of that name
-	}
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "kdialog"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-	open, err := desktopOpenDialogCommand(t.Context(), "linux", "T", "--help", false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	save, err := desktopSaveDialogCommand(t.Context(), "linux", "T", "--help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, cmd := range []*exec.Cmd{open, save} {
-		if slices.Contains(cmd.Args, "--help") || !slices.Contains(cmd.Args, "./--help") {
-			t.Errorf("the page's path is an option of kdialog's: %q", cmd.Args)
+}
+
+// Windows signs the user in to the computer a file dialog starts on, as it
+// opens and with nobody having picked a thing: a page's start on a stranger's
+// is left out, however it is written.
+func TestWindowsDialogStartsOnNoStrangersComputer(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\Users\me\Documents`:       `C:\Users\me\Documents`,
+		`c:/work/report.pdf`:          `c:/work/report.pdf`,
+		`report.pdf`:                  `report.pdf`,
+		`\\wsl.localhost\Ubuntu\home`: `\\wsl.localhost\Ubuntu\home`,
+		`\\nas\photos`:                `\\nas\photos`,
+		``:                            ``,
+
+		`\\evil.example\share`:                      ``,
+		`//evil.example/share/x`:                    ``,
+		"\x00\\\\evil.example\\share":               ``,
+		`  \\evil.example\share`:                    ``,
+		`\\evil.example@SSL@443\x`:                  ``,
+		`\\?\UNC\evil.example\share`:                ``,
+		`\\.\pipe\x`:                                ``,
+		`file://evil.example/share`:                 ``,
+		`file:\\evil.example\share`:                 ``,
+		`http://evil.example/`:                      ``,
+		`search-ms:crumb=location:\\evil.example\s`: ``,
+		`::{20D04FE0-3AEA-1069-A2D8-08002B30309D}`:  ``,
+		`"\\evil.example\share\x"`:                  ``,
+		`x" "\\evil.example\share\x`:                ``,
+	} {
+		open, err := desktopOpenDialogCommand(t.Context(), "windows", "T", in, false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder, err := desktopOpenDialogCommand(t.Context(), "windows", "T", in, false, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		save, err := desktopSaveDialogCommand(t.Context(), "windows", "T", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, cmd := range []*exec.Cmd{open, folder, save} {
+			if !slices.Contains(cmd.Env, dialogDefaultEnv+"="+want) {
+				got := slices.DeleteFunc(slices.Clone(cmd.Env), func(e string) bool { return !strings.HasPrefix(e, dialogDefaultEnv+"=") })
+				t.Errorf("dialog %d for %q starts at %q, want %q", i, in, got, want)
+			}
 		}
 	}
 }

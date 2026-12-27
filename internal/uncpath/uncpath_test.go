@@ -108,3 +108,37 @@ func TestRefusalIsWindows(t *testing.T) {
 		t.Errorf("refused on Linux: %s", why)
 	}
 }
+
+func TestElsewhere(t *testing.T) {
+	was := GOOS
+	t.Cleanup(func() { GOOS = was })
+	GOOS = "windows"
+	for _, c := range []struct {
+		p    string
+		own  string
+		want bool
+	}{
+		{`C:\Users\me\x`, `C:\Users\me`, false},
+		{`notes\x.txt`, `C:\Users\me`, false},
+		{`\\?\C:\Users\me\x`, `C:\Users\me`, false},
+		{`\\evil.example\share\x`, `C:\Users\me`, true},
+		{`//nas/share/x`, `C:\Users\me`, true},
+		{`\\127.0.0.1\c$\x`, `C:\Users\me`, true},
+		{`\\.\pipe\x`, `C:\Users\me`, true},
+		{`\\.\pipe\x`, `\\.\pipe`, true},
+		{`\\?\GLOBALROOT\Device\Mup\evil.example\x`, `\\evil.example\x`, true},
+		{`\\nas\share\x`, `\\NAS\proj`, false},
+		{`\\?\UNC\nas\share\x`, `\\nas\proj`, false},
+		{`\\nas2\share\x`, `\\nas\proj`, true},
+		{`\\wsl$\Ubuntu\home\me\x`, `\\wsl.localhost\Ubuntu\home\me`, false},
+		{`\\evil.example\share\x`, ``, true},
+	} {
+		if got := Elsewhere(c.p, `D:\app`, c.own); got != c.want {
+			t.Errorf("Elsewhere(%s, %s) = %v", c.p, c.own, got)
+		}
+	}
+	GOOS = "linux"
+	if Elsewhere(`//evil.example/share/x`) {
+		t.Error("only Windows opens such a path so")
+	}
+}
