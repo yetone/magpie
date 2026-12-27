@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -435,6 +437,71 @@ func TestMemoryMCPRemoteProjectHeaders(t *testing.T) {
 	said, _ := memPost(t, h, memoryContextTool, `{}`, MemoryCwdHeader, local, MemoryProjectKeyHeader, "github.com/acme/spoof")
 	if strings.Contains(said, "spoof") || !strings.Contains(said, "Project: dir:"+filepath.ToSlash(local)) {
 		t.Fatalf("local context: %s", said)
+	}
+}
+
+// The folder another computer's agent names is kept with its project and
+// looked at later, here or on a computer the memories are synced to, and
+// Windows signs in to the computer a path is on: one on a stranger's isn't
+// kept, whatever this computer runs, and one kept before isn't looked at.
+func TestMemoryMCPKeepsNoFolderOnAStrangersComputer(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	h := lanGuard(New().Handler())
+	keys, secrets := newCaller(t, "Remote memory")
+	if _, err := access.Update("memory-key", access.Change{Key: keys[0].ID, Memory: true}); err != nil {
+		t.Fatal(err)
+	}
+	const there = "192.0.2.7:4000"
+	key := []string{"Authorization", "Bearer " + secrets[0]}
+	for i, c := range []struct {
+		root string
+		kept bool
+	}{
+		{`\\evil.example\share`, false},
+		{`//evil.example/share/app`, false},
+		{`\\?\UNC\evil.example\share`, false},
+		{`\\nas.local\work\app`, true},
+		{`C:\work\app`, true},
+		{`/home/me/app`, true},
+	} {
+		name := fmt.Sprintf("github.com/acme/app%d", i)
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_save","arguments":{"text":"fact of %s","kind":"fact","scope":"project"}}}`, name)
+		m := readMCP(t, mcpPostTo(h, MemoryMCPPath, there, body, append([]string{MemoryProjectKeyHeader, name, MemoryProjectRootHeader, c.root}, key...)...))
+		if m.Error != nil || m.Result.IsError {
+			t.Fatalf("%s: save: %+v", c.root, m)
+		}
+		all, known, err := memory.All()
+		if err != nil || known[name] == nil {
+			t.Fatalf("%s: project not kept: %v", c.root, err)
+		}
+		if got := slices.Equal(known[name].Roots, []string{c.root}); got != c.kept || !c.kept && len(known[name].Roots) != 0 {
+			t.Errorf("%s: roots %q, want it kept: %v", c.root, known[name].Roots, c.kept)
+		}
+		for _, m := range all {
+			if m.Scope == "project:"+name && (m.Sources[0].Dir == c.root) != c.kept {
+				t.Errorf("%s: folder %q kept with the memory, want %v", c.root, m.Sources[0].Dir, c.kept)
+			}
+		}
+	}
+
+	// kept by an older version: a save in the project looks for its
+	// instruction files, and doesn't look there
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "AGENTS.md"), []byte("# Notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	onWindows(t)
+	// a device path that isn't a drive's: refused as a share is, and off
+	// Windows the folder itself
+	far := "//./" + strings.TrimLeft(strings.TrimPrefix(d, filepath.VolumeName(d)), `/\`)
+	for root, want := range map[string]bool{d: true, far: false} {
+		m := &memory.Memory{Kind: memory.Rule, Scope: "project:k"}
+		c := memoryCaller{project: &memory.Project{Key: "k", Name: "k", Roots: []string{root}}}
+		if got := strings.Contains(projectFilesNote(c, m), "AGENTS.md"); got != want {
+			t.Errorf("%s: its AGENTS.md looked for: %v, want %v", root, got, want)
+		}
 	}
 }
 

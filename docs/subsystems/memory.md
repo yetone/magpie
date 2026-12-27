@@ -119,8 +119,14 @@ still judges by `fromBrowser`.
   computer's. A `dir:` project is kept under `dir:remote:<key id>:`, apart
   from this computer's folders and other keys'. Its root is a folder there
   (`elsewhere`): a relative `project` isn't looked for here, nor its
-  instruction files (`TestMemoryMCPRemoteProjectHeaders`, #8880). Without
-  the headers it saves globally or names a project by its key.
+  instruction files (`TestMemoryMCPRemoteProjectHeaders`, #8880). A root on
+  a stranger's computer (`\\host.example\share`, `uncpath`) isn't kept,
+  whatever this system is, as memories sync to the user's Windows
+  computers, which would send that host the user's sign-in; one kept
+  before, synced or restored is never looked at (`projectHere`,
+  `projectFilesNote`; `TestMemoryMCPKeepsNoFolderOnAStrangersComputer`,
+  `TestDigestLooksAtNoFolderOnAStrangersComputer`). Without the headers it
+  saves globally or names a project by its key.
 
 - The Library offers it in the market as `magpie-memory`
   ([market.go](../../internal/library/market.go)), run as

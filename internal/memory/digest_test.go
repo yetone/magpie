@@ -2,10 +2,13 @@ package memory
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // What agents save reaches the digest when it is published, never at the
@@ -261,5 +264,27 @@ func TestDigestOmitWhy(t *testing.T) {
 	}
 	if d, err = Digest("codex"); err != nil || !strings.Contains(d, "(why: ") {
 		t.Fatalf("turning omitWhy off did not restore why suffix:\n%s (%v)", d, err)
+	}
+}
+
+// Windows signs in to the computer a path is on, and a project's folder may
+// come from another computer: one on a stranger's is never looked at. This
+// one is missing, and a look would have left the project out.
+func TestDigestLooksAtNoFolderOnAStrangersComputer(t *testing.T) {
+	fresh(t)
+	missing := t.TempDir() + "/gone"
+	was := uncpath.GOOS
+	t.Cleanup(func() { uncpath.GOOS = was })
+	uncpath.GOOS = "windows"
+	// a device path that isn't a drive's: refused as a share is, and
+	// off Windows the missing folder itself
+	far := "//./" + strings.TrimLeft(strings.TrimPrefix(missing, filepath.VolumeName(missing)), `/\`)
+	if uncpath.Refusal(far) == "" || uncpath.Refusal(missing) != "" {
+		t.Fatalf("refused: %q %q", uncpath.Refusal(far), uncpath.Refusal(missing))
+	}
+	for root, want := range map[string]bool{far: true, `\\evil.example\share`: true, missing: false} {
+		if got := projectHere(&Project{Key: "k", Roots: []string{root}}); got != want {
+			t.Errorf("%s: here %v, want %v", root, got, want)
+		}
 	}
 }

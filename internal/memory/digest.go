@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // The digest is the part of memory an agent is given in its instructions,
@@ -352,12 +354,18 @@ func digestOf(f *file, agent string) string {
 }
 
 // projectHere keeps projects with a local directory or unknown roots
-// Only roots known to be missing or not directories rule a project out
+// Only roots known to be missing or not directories rule a project out.
+// One on a stranger's computer isn't looked at, so it is unknown: Windows
+// would sign in there, and a root may come from another computer (a gateway
+// key's agent, a synced or restored memory)
 func projectHere(p *Project) bool {
 	if p == nil || len(p.Roots) == 0 {
 		return true
 	}
 	for _, root := range p.Roots {
+		if uncpath.Refusal(root) != "" {
+			return true
+		}
 		info, err := os.Stat(root)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
