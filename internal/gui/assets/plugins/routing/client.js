@@ -12367,7 +12367,7 @@ function routingPage(part) {
     return b;
   }
   async function pickDraftEffort(v, d, b) {
-    try { if (!prefs) await loadSettings(); } catch (e) { return status(e.message, "err"); }
+    try { if (!prefs) await loadPrefs(); } catch (e) { return status(e.message, "err"); }
     if (v === (prefs.groupDraftEffort || "")) return;
     await savePrefs({ ...prefsKeep(prefs), groupDraftEffort: v });
     if ((prefs.groupDraftEffort || "") !== v) return; // the save failed, and said so
@@ -12390,7 +12390,7 @@ function routingPage(part) {
     const at = el("span", "rt-gsmart-pick");
     at.style.display = "contents";
     if (!prefs) {
-      gDrafterRead ||= loadSettings().catch(() => {}).finally(() => {
+      gDrafterRead ||= loadPrefs().catch(() => {}).finally(() => {
         gDrafterRead = null;
         drafterAgain();
       });
@@ -12428,7 +12428,7 @@ function routingPage(part) {
   // the model the first draft will be made with
   async function pickDrafter(v, d) {
     if (d ? v === (d.picked || "") && !d.missing : prefs && v === (prefs.groupDraft || "") && prefs.groupDraft !== prefs.groupDraftMissing) return;
-    try { if (!prefs) await loadSettings(); } catch (e) { return status(e.message, "err"); }
+    try { if (!prefs) await loadPrefs(); } catch (e) { return status(e.message, "err"); }
     await savePrefs({ ...prefsKeep(prefs), groupDraft: v });
     if ((prefs.groupDraft || "") !== v) return; // the save failed, and said so
     if (!d) return drafterAgain();

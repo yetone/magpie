@@ -55,7 +55,7 @@ function testSavedProxy(id, draw = renderSettings) {
 // their names and Saved mode with them.
 window.proxyPickTest = function (box, saved, hint, key) {
   const per = key !== undefined;
-  if (!per && !prefs) loadSettings().then(() => box.isConnected && savedProxyList().length && box.replaceWith(proxyPicker()), () => {});
+  if (!per && !prefs) loadPrefs().then(() => box.isConnected && savedProxyList().length && box.replaceWith(proxyPicker()), () => {});
   if (saved.nextElementSibling?.classList.contains("proxy-test")) return;
   const row = saved.closest(".proxy-row") || box;
   const addr = row.querySelector(".proxy-url");

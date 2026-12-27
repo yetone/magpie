@@ -50,10 +50,10 @@ window.claudeDlField = function (bare) {
 window.claudeDlRow = function () {
   if (prefs) return claudeDlField(true);
   const at = el("span");
-  loadSettings().then(() => { if (at.isConnected && prefs) at.replaceWith(claudeDlField(true)); }, () => {});
+  loadPrefs().then(() => { if (at.isConnected && prefs) at.replaceWith(claudeDlField(true)); }, () => {});
   return at;
 };
 window.claudeRows = async function (p, at) {
-  if (!prefs) await loadSettings().catch(() => {});
+  if (!prefs) await loadPrefs().catch(() => {});
   if (at.isConnected) at.replaceWith(...(p.switchOnly ? [] : apartField(p)), ...(prefs ? claudeDlField() : []));
 };

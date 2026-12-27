@@ -4,6 +4,10 @@
 // window is used than its time gone by, so it lasts until it resets).
 // app.js imports this when a meter is first clicked (windowCapMeter), or
 // the account's cap (accountCapPill), so it weighs nothing on the core.
+
+// a cap is 0.1–99.9, one decimal place at most, "," taken for "."
+const capOf = (v) => /^(\d+(\.\d)?|\.\d)$/.test(v = v.replace(/[\s%]/g, "").replace(",", ".")) && v >= 0.1 && v <= 99.9 ? +v : null;
+
 window.windowCapMenu = function (b, p, user, w, { ids, own, amount, paced, name, unit, amountText }) {
   const cap = accountCapOf(p, user), who = refShown(p, user);
   const post = (body, said) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, ...body }, said);

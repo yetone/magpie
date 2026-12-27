@@ -1085,7 +1085,7 @@ featWho.redact = (line, f) => {
     const s = prefs;
     if (s && (s.maskingOff || !(s.redact || s.redactPersonal || s.redactWords?.length))) line.prepend(el("span", "warn", t(s.maskingOff ? "Masking is off: requests go to vendors as they are" : "Nothing is masked yet")), line.childNodes.length ? " · " : "");
   };
-  if (prefs) say(); else loadSettings().then(say, () => {});
+  if (prefs) say(); else loadPrefs().then(say, () => {});
 };
 
 // pmModelOption is a local model in privacymodel.js's pmPick menu: a built-in one

@@ -3056,8 +3056,6 @@ const ALT = MAC ? "⌥" : "Alt+";
 const SHIFT = MAC ? "⇧" : "Shift+";
 // the arrows of a row menu's Move up and Move down (agents, routing groups)
 const MOVE_UP = "M8 12.5v-9M4 7.25l4-3.75 4 3.75", MOVE_DOWN = "M8 3.5v9M4 8.75l4 3.75 4-3.75";
-// Move to Top and Move to Bottom: the arrow to a bar (a provider row's menu)
-const MOVE_TOP = "M8 13v-7.5M4.5 9l3.5-3.5 3.5 3.5M3.5 2.75h9", MOVE_BOTTOM = "M8 3v7.5M4.5 7l3.5 3.5 3.5-3.5M3.5 13.25h9";
 const EYE_OFF = "M6.6 3.7A6.9 6.9 0 0 1 8 3.5c3.75 0 6.25 4.5 6.25 4.5a11 11 0 0 1-1.5 2M4.4 4.4C2.7 5.55 1.75 8 1.75 8S4.25 12.5 8 12.5c1.2 0 2.25-.45 3.1-1.05M6.75 6.75a1.75 1.75 0 0 0 2.5 2.5M2 2l12 12";
 const EYE = "M1.75 8S4.25 3.5 8 3.5 14.25 8 14.25 8 11.75 12.5 8 12.5 1.75 8 1.75 8ZM8 9.75a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z";
 
@@ -9818,7 +9816,7 @@ function drawEditor(p, presetID) {
     if (a.agent === "codex") {
       const box = el("div", "codex-client"), draw = () => box.replaceChildren(codexMenuBtn(CODEX_CLIENTS, "Codex client", "codexClient", "client"));
       draw();
-      if (!prefs) loadSettings().then(draw, () => {});
+      if (!prefs) loadPrefs().then(draw, () => {});
       advIn.append(...field(t("Codex client"), box, t("Which Codex requests to your ChatGPT accounts say they come from: the CLI or the desktop app")));
     }
     advImport("Display name", import("./dispname.js"), (at) => dispName(p, draft, at));
@@ -14236,9 +14234,7 @@ function capMark(track, w, cap) {
   track.classList.add("capped");
   track.append(mk);
 }
-// a number typed in a pill: Enter or blur saves, Escape keeps. A cap is
-// 0.1–99.9, one decimal place at most, "," taken for "."
-const capOf = (v) => /^(\d+(\.\d)?|\.\d)$/.test(v = v.replace(/[\s%]/g, "").replace(",", ".")) && v >= 0.1 && v <= 99.9 ? +v : null;
+// a number typed in a pill: Enter or blur saves, Escape keeps
 function pillNumber(at, val, ph, cls, label, parse, bad, own, set) {
   const i = input(val, ph, "text");
   i.className = "rename-in " + cls;
@@ -19362,7 +19358,7 @@ async function setGatewayPaused(on) {
   else if (out?.error) status(on && out.agent ? t("{agent} couldn't be disconnected: {error}", { agent: out.agent, error: out.error }) : out.error, "err");
   await Promise.allSettled([loadSettings(), loadProviders(), load(true)]);
 }
-async function loadSettings() {
+async function loadSettings(values) {
   const since = prefsWrites;
   if (fontList === null && !fontListError) loadFonts();
   const ask = api("settings");
@@ -19374,7 +19370,7 @@ async function loadSettings() {
   // opened from a Hide's status line while the write was out (chen,
   // 12-18), as those writes (Routing's Hides, the guide's x) don't draw
   // Settings themselves
-  if (!prefsSettled(since) && prefs) return void setTimeout(() => loadSettings().catch(settingsUnread), 300);
+  if (!prefsSettled(since) && prefs) return void setTimeout(() => loadSettings(values).catch(settingsUnread), 300);
   // the state's copy too, which the other pages draw from (#1433)
   prefs = state.settings = s;
   applyFeatures(s.builtins);
@@ -19388,8 +19384,14 @@ async function loadSettings() {
   // gateway mode turned in another tab, or the agents here come and gone
   if (web && (!!s.gatewayOn !== gatewayMode || s.gatewayOn && (s.gatewayWhy || "") !== gatewayWhy)) setGatewayMode(!!s.gatewayOn, s.gatewayWhy);
   $("#setUnread")?.remove(); // settingsunread.js's line, once read
-  renderSettings();
+  // read for its values alone (loadPrefs): the rows wait for the page or the
+  // sheet that shows them (show, rowsStale), once drawn they are kept up
+  if (values && !rowsOf && view !== "settings") prefsBase = prefsKeep(s);
+  else renderSettings();
 }
+// loadPrefs reads the settings for a page that shows none of Settings' rows:
+// a thousand elements were drawn out of sight as Gateway opened
+function loadPrefs() { return loadSettings(true); }
 // Settings never read (a magpie just restarted still starting, or the read
 // failed) left every page of them blank, with only the footer saying why
 // (WaiooT on X): settingsunread.js says so in the page and reads them again
@@ -21948,7 +21950,10 @@ async function show(v) {
   // and Providers' balances (rowBalance, plugins/usage/page.js), and again
   // while the page is in sight (quotasInSight); another page lets it go
   quotasInSight();
-  if (v === "settings") (settingsLoad = loadSettings()).then(back, settingsUnread);
+  if (v === "settings") {
+    if (prefs && !rowsOf) renderSettings(); // read under another page (loadPrefs)
+    (settingsLoad = loadSettings()).then(back, settingsUnread);
+  }
   if (v === "plugins") window.loadPlugins?.()?.then(back);
   if (v === "agents") remoteAgentsAt($("#agents"));
   // Agents opened from another page reads them again when the last read is

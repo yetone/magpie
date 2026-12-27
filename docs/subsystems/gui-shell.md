@@ -1476,6 +1476,12 @@ drawn once it is in. Its read overlapped the write, so its answer may be
 older than the write's, and these writes draw no Settings of their own,
 so `loadSettings` in `app.js` reads again 300ms later, until a read that
 no write overlapped draws the page.
+A page or a sheet that needs only what the settings say (Gateway's own
+section, Masking, a group's drafter, the proxy picker) reads them with
+`loadPrefs`, which draws nothing: the rows, about 1,600 elements, are drawn
+when Settings is opened, at the click from what was read, or when a sheet
+borrows them (`rowsStale`). One that shows Settings' own rows calls
+`loadSettings`. Held by `settings-drawn-when-shown.test.cjs`.
 Settings › General's Routing savings (`noSavings`) hides all three, and
 the groups' saving lines, when Off, and On brings all three and the
 lines back, clearing `noSavingsCard`, `noSavingsPanel` and

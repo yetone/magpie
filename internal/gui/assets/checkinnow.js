@@ -283,7 +283,7 @@ window.relayCheckinField = function (id) {
   // the switch and the accounts are Settings' (/api/settings), read
   // once when no page has read them yet
   if (prefs) draw();
-  else loadSettings().then(draw, statusErr);
+  else loadPrefs().then(draw, statusErr);
   // laid out as the editor's other check-ins and warm-ups (.prov-prefs):
   // a Settings row's picks ran past the column at 420 wide (de)
   const slot = el("div", "prov-prefs");

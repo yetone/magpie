@@ -119,7 +119,7 @@ function renderGatewayOwn() {
   $("#gwOwnHead").hidden = !f;
   if (!f) {
     box.replaceChildren();
-    if (!prefs) loadSettings().then(() => view === "gateway" && providers && box.isConnected && renderGatewayView(), () => {});
+    if (!prefs) loadPrefs().then(() => view === "gateway" && providers && box.isConnected && renderGatewayView(), () => {});
     return;
   }
   const rows = f.schema ? magpie.ui.form(f.schema, f.config, async (change) => {

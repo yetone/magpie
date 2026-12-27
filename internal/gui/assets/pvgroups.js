@@ -24,6 +24,10 @@
 // whose rule finds it. The rows' right-click menu lives here too. app.js
 // imports this when the list has groups or a row's menu is first opened,
 // so neither weighs on the core.
+
+// Move to Top and Move to Bottom: the arrow to a bar (a provider row's menu)
+const MOVE_TOP = "M8 13v-7.5M4.5 9l3.5-3.5 3.5 3.5M3.5 2.75h9", MOVE_BOTTOM = "M8 3v7.5M4.5 7l3.5 3.5 3.5-3.5M3.5 13.25h9";
+
 (() => {
   const FOLDER = "M2.5 4.5v8h11v-6.5H8L6.5 3.5h-4z";
   const groups = () => providers?.providerGroups || [];

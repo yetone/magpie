@@ -267,7 +267,7 @@ function maskOffButton() {
   b.type = "button";
   b.onclick = () => {
     b.disabled = true;
-    (prefs ? Promise.resolve() : loadSettings())
+    (prefs ? Promise.resolve() : loadPrefs())
       .then(() => savePrefs({ ...prefsKeep(prefs), maskingOff: true }))
       .then(() => { maskDrawn = ""; drawMaskCard(); })
       .finally(() => { b.disabled = false; });
@@ -278,7 +278,7 @@ function maskOffButton() {
 function maskTurnOn(e) {
   const b = e.currentTarget;
   b.disabled = true;
-  (prefs ? Promise.resolve() : loadSettings())
+  (prefs ? Promise.resolve() : loadPrefs())
     .then(() => {
       const s = prefs;
       if (s.redactPersonal) window.hideAccounts?.set(true, true);
@@ -1016,7 +1016,7 @@ function maskBlocked(r) {
     b.title = t("From now on {kinds} go to vendors as placeholders, like the other values", { kinds: kinds.map(maskKindName).join(", ") });
     b.onclick = () => {
       b.disabled = true;
-      (prefs ? Promise.resolve() : loadSettings())
+      (prefs ? Promise.resolve() : loadPrefs())
         .then(() => writingPrefs(api("settings/redact-actions", { actions: { ...(prefs.redactActions || {}), ...Object.fromEntries(kinds.map((k) => [k, "mask"])) } })))
         .then((ns) => { prefs = ns; if (state) state.settings = ns; b.textContent = t("Masked from now on"); status(t("Saved"), "ok", 1500); })
         .catch((e) => { b.disabled = false; status(t(e.message), "err"); });

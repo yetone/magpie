@@ -224,7 +224,7 @@
         w.redraw();
         const said = w.said(yes);
         try {
-          if (!prefs) await loadSettings();
+          if (!prefs) await loadPrefs();
           await savePrefs(said);
         } catch {}
         w.answering = false;
