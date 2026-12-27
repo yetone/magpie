@@ -3988,6 +3988,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if t3 {
 		s.t3Leads.saw(r, call.Model)
 	}
+	// came is the name asked for before one of magpie's groups, or the
+	// provider it goes to first, was put in its place: whether the caller
+	// named a provider or only a bare model
+	came := ""
 	if m := s.t3ThreadTo(r, asked); m != "" {
 		// T3 Code's Claude Code naming the thread's model for a tier, its
 		// small calls or its auto mode classifier: the model its thread's
@@ -4006,7 +4010,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		asked = grouped(at(m))
 		move(m, movedClaudeTier)
 	} else if g := grouped(asked); g != asked {
-		asked = g
+		came, asked = asked, g
 	} else if m := standIn(agent, asked); m != "" {
 		// Codex's config on a group by its bare name (model = "my-group",
 		// or gpt-6.1-sol for group/auto-gpt-6-1-sol): its turns reached the
@@ -4015,6 +4019,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		asked = grouped(at(m))
 		move(m, movedStandIn)
 	}
+	came = cmp.Or(came, asked)
 	if was, why := memoryMovedOf(r); was != "" && was != call.Model {
 		// a Codex memory call the ChatGPT backend's route put on its
 		// conversation's model (codexFollowTo): recorded as asked for the
@@ -4022,7 +4027,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		to := call.Model
 		call.Model = was
 		move(to, why)
-	} else if m, why := s.codexMemoryStandIn(r, call.Agent, agent, call.Kind, asked, body); m != "" {
+	} else if m, why := s.codexMemoryStandIn(r, call.Agent, agent, call.Kind, came, asked, body); m != "" {
 		asked = m
 		move(m, why)
 	}
@@ -4057,6 +4062,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	} else if m := codexSuggestionsTo(r, agent, call.Kind, asked); m != "" {
 		asked = m
 		move(m, movedCodexSuggestions)
+	} else if m := s.codexSuggestionsBeside(r, agent, call.Kind, came, asked, body); m != "" {
+		asked = m // the same model, from the conversation's own provider
 	}
 	// a Codex subagent on the model set for Codex's subagents, whatever
 	// its lead asked for (willz on Discord), and a Claude Desktop
