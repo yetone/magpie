@@ -14574,7 +14574,7 @@ function routingPage(part) {
     // whoever opened it, a draft has what the editor and Add read: a group
     // made from a model (newGroupWith) had no fast, and Add threw on it
     // and did nothing (悠悠哥 on Discord)
-    for (const k of ["members", "match", "matched", "fast", "ultra", "standard", "off", "rules", "accounts", "keys"]) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ["members", "match", "matched", "fast", "ultra", "standard", "off", "ruleOnly", "levels", "rules", "accounts", "keys"]) if (!Array.isArray(d[k])) d[k] = [];
     if (typeof d.speed !== "string") d.speed = "";
     // a new group's masking starts as Settings › Privacy & Security says
     // (redactNewGroups; bxgz233 on X), whatever opened its editor
@@ -16907,7 +16907,6 @@ function routingPage(part) {
     // the levels agents are offered: those every model has, or ones the
     // group names (#295) — a model without the one asked is sent its
     // nearest, so one with few needn't take the rest from the others
-    if (!d.levels) d.levels = [];
     let own = d.levels.length > 0;
     const shared = g && d.members.join() === g.members.join() ? g.shared || [] : null; // as saved
     const lHint = el("div", "hint");

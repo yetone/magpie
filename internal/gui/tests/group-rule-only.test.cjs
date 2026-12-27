@@ -191,4 +191,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   });
+
+  // a new group's draft has no ruleOnly: the editor threw on it, and New
+  // group opened nothing (590388a42)
+  test(`${engine}: a new group, empty or made from a model, opens its editor`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1100, height: 1300 }, reducedMotion: "reduce" })).newPage();
+    page.setDefaultTimeout(15000);
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [], posts = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", serve("en", "light", posts));
+    await page.goto("http://magpie.test/?view=groups");
+    const ed = page.locator(".rt-gedit");
+    await page.locator(".rt-gnew").click();
+    await ed.waitFor();
+    assert.equal(await ed.locator(".fbrow .n").count(), 0);
+    await ed.locator("button", { hasText: "Cancel" }).click();
+    await ed.waitFor({ state: "detached" });
+
+    await page.evaluate((id) => window.newGroupWith(id, "Cheap"), DS);
+    await ed.locator(".fbrow .n", { hasText: "deepseek-v4.1-flash" }).waitFor();
+    await ed.locator("button.primary", { hasText: "Add" }).click();
+    await ed.waitFor({ state: "detached" });
+    assert.deepEqual([posts.at(-1).members, posts.at(-1).ruleOnly], [[DS], []]);
+    assert.deepEqual(errors, []);
+  });
 }
