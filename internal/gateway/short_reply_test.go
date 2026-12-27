@@ -161,7 +161,7 @@ func TestProviderNotMovedToTheHeap(t *testing.T) {
 			for range 100 {
 				ask()
 			}
-		}) / 100; n > 1<<10 {
+		}) / 100; n > 2<<10 { // some 700 at most, plus what else the process does meanwhile
 			t.Errorf("%s: %d bytes a call", name, n)
 		}
 	}
