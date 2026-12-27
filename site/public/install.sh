@@ -210,6 +210,17 @@ runs() {
   sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1 | sed -e 's/^"\([^"]*\)".*/\1/' -e t -e 's/ .*//'
 }
 
+# word <path>: the path as one argument of a desktop entry's Exec line, as
+# magpie writes it itself (internal/deskentry): as it is, or in quotes when
+# it has a character that needs them
+word() {
+  case "$1" in
+    *[\ \"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`]*)
+      printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')" ;;
+    *) printf '%s' "$1" | sed 's/%/%%/g' ;;
+  esac
+}
+
 # --uninstall: what the install below puts there, and nothing of the
 # user's. The service and login entry go too while they start this
 # magpie: left, they would start a program that is gone at each login.
@@ -501,7 +512,7 @@ else
 Type=Application
 Name=magpie
 Comment=Every agent's model. One place.
-Exec=$bin/magpie %u
+Exec=$(word "$bin/magpie") %u
 Icon=magpie
 StartupWMClass=magpie
 Categories=Development;Utility;

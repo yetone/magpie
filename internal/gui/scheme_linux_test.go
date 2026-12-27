@@ -126,6 +126,18 @@ func checkDesktopBinding(t *testing.T, data, entry string) {
 	}
 }
 
+// The entry of a magpie in a folder with a space in its name starts that
+// magpie: unquoted, the desktop ran the part before the space (#11656).
+func TestSchemeEntryQuotesItsPath(t *testing.T) {
+	run, entry := schemeEntry("/home/u/my apps/magpie")
+	if run != `Exec="/home/u/my apps/magpie" %u` || !strings.Contains(entry, "\n"+run+"\n") {
+		t.Fatalf("%s in %q", run, entry)
+	}
+	if run, _ := schemeEntry("/usr/bin/magpie"); run != "Exec=/usr/bin/magpie %u" {
+		t.Fatalf("a plain path: %s", run)
+	}
+}
+
 // An entry an older magpie (or install.sh) wrote for this executable has no
 // StartupWMClass; it is written again, once, and the icon put beside it.
 func TestRegisterSchemeBindsAnOlderEntry(t *testing.T) {

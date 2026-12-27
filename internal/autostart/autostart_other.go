@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/deskentry"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -166,10 +167,8 @@ func enable(exe string) error {
 	if starts(sys) {
 		return removeRecord()
 	}
-	// the Exec key's quoting: in double quotes, \ " ` $ escaped
-	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(exe)
 	return writeRecord("[Desktop Entry]\nType=Application\nName=magpie\nComment=one place to pick every agent's model\n" +
-		"Exec=\"" + q + "\" " + Arg + "\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+		"Exec=" + deskentry.Quoted(exe) + " " + Arg + "\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
 }
 
 // off: the user's entry goes. When the system's own entry starts magpie

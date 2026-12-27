@@ -44,6 +44,27 @@ func writeEntry(t *testing.T, path, body string) {
 	}
 }
 
+// The Exec line has both of the entry's escapes, the quotes' and the string
+// value's: with the first alone the desktop read no Exec from the entry of
+// a magpie in a folder named with a $, and login didn't start it (#11656).
+func TestRecordEscapesItsPath(t *testing.T) {
+	sandbox(t)
+	for path, want := range map[string]string{
+		"/opt/my apps/magpie.AppImage": `Exec="/opt/my apps/magpie.AppImage" ` + Arg,
+		"/opt/$x/magpie.AppImage":      `Exec="/opt/\\$x/magpie.AppImage" ` + Arg,
+		`/opt/a\b/magpie.AppImage`:     `Exec="/opt/a\\\\b/magpie.AppImage" ` + Arg,
+	} {
+		t.Setenv("APPIMAGE", path)
+		if err := Set(true); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(record())
+		if err != nil || !strings.Contains(string(b), "\n"+want+"\n") {
+			t.Errorf("%s: %v\n%s\nwant %s", path, err, b, want)
+		}
+	}
+}
+
 // A record a write cut short is not one that opens magpie at login: the
 // desktop starts no entry with no Exec, and none at all with nothing in it,
 // so Open at login reads off rather than saying on for a record that never

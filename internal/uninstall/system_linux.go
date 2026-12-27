@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/deskentry"
 )
 
 // dataHome is where the app's desktop entry, icon and WebKitGTK's data
@@ -41,8 +42,13 @@ func removeEntry(name, exe string) (bool, error) {
 	for _, l := range strings.Split(string(b), "\n") {
 		if run, ok := strings.CutPrefix(l, "Exec="); ok {
 			run = strings.TrimSuffix(run, " %u")
-			if run != exe {
-				if _, err := os.Stat(run); err == nil {
+			// one written before paths were quoted has its path as it is
+			path := deskentry.Path(run)
+			if run == exe || path == exe {
+				continue
+			}
+			for _, p := range []string{run, path} {
+				if _, err := os.Stat(p); err == nil {
 					return false, nil // another magpie's
 				}
 			}

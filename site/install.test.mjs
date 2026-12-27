@@ -229,6 +229,18 @@ test("ordinary Linux still selects its CLI or desktop build", (t) => {
 
 // akic404 on Discord: installing without a way round the firewall. A proxy
 // and a GitHub mirror can be given; neither is used unless given.
+// yetone/magpie#11656: unquoted, the menu ran the part before the space
+test("the menu entry quotes a path with a space in it, and --uninstall takes it off", (t) => {
+  const r = install(t, { termux: false, desktop: true, override: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.bin, / /);
+  const entry = join(r.share, "applications/magpie.desktop");
+  assert.ok(readFileSync(entry, "utf8").includes(`\nExec="${join(r.bin, "magpie")}" %u\n`));
+  const un = r.run(["--uninstall"]);
+  assert.equal(un.status, 0, un.stderr);
+  assert.equal(existsSync(entry), false);
+});
+
 test("no proxy and no mirror unless given", (t) => {
   const r = install(t, { termux: false, github: true });
   assert.equal(r.status, 0, r.stderr);
