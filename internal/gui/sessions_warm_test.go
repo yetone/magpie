@@ -119,3 +119,38 @@ func TestWarmUpOnlyForPagesShown(t *testing.T) {
 		}
 	}
 }
+
+// The usage page's calls are read before the Sessions stats are counted:
+// the stats stay for the page once they are made, and counted first they
+// were held beside the whole history's calls, which are the most the
+// warm-up ever holds (363 MB of a first start after an update, 333 MB
+// this way round).
+func TestWarmUpCountsStatsLast(t *testing.T) {
+	statsMemo.Lock()
+	saved := statsMemo.m
+	statsMemo.m = nil
+	statsMemo.Unlock()
+	oldShown, oldStats := pageShown, statsAndNative
+	t.Cleanup(func() {
+		statsMemo.Lock()
+		statsMemo.m = saved
+		statsMemo.Unlock()
+		pageShown, statsAndNative = oldShown, oldStats
+	})
+	reads := 0
+	statsAndNative = func(days []int) ([]sessions.Stats, map[string]bool) {
+		reads++
+		return make([]sessions.Stats, len(days)), nil
+	}
+	pageShown = func(string) bool { return true }
+	steps := warmSteps()
+	for i, step := range steps {
+		if reads != 0 {
+			t.Fatalf("the stats were counted before step %d of %d", i+1, len(steps))
+		}
+		step()
+	}
+	if reads != 1 {
+		t.Fatalf("the stats were counted %d times, want once", reads)
+	}
+}

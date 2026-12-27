@@ -1138,22 +1138,24 @@ func warmHistory() {
 }
 
 // warmSteps are the reads the warm-up makes before any page asks for them.
-// Each is for a page the window shows: the stats for Sessions and Usage ›
-// Sessions, the requests for Usage. Codex's effort, which no page draws,
-// isn't one of them (effortAsked). With both built-ins off there is
-// nothing to warm (royce on Discord: every built-in off, ~500 MB). With a
-// 250k-row ledger the warm-up for pages nobody could open took magpie to a
-// 374 MB peak footprint and held 145 MB two minutes after the start;
-// without it, 121 MB and 79 MB. Turned on later, a page's first ask reads
-// what it needs.
+// Each is for a page the window shows: the requests for Usage, the stats
+// for Sessions and Usage › Sessions. The requests come first: the stats
+// stay once they are counted, and were held beside the whole history's
+// calls, the most the warm-up holds at once. Codex's effort, which no
+// page draws, isn't one of them (effortAsked). With both built-ins off
+// there is nothing to warm (royce on Discord: every built-in off,
+// ~500 MB). With a 250k-row ledger the warm-up for pages nobody could open
+// took magpie to a 374 MB peak footprint and held 145 MB two minutes after
+// the start; without it, 121 MB and 79 MB. Turned on later, a page's first
+// ask reads what it needs.
 func warmSteps() []func() {
 	sess, use := pageShown("sessions"), pageShown("usage")
 	var steps []func()
-	if sess || use {
-		steps = append(steps, func() { warmStats(0, 30) })
-	}
 	if use {
 		steps = append(steps, func() { underTightGC(func() { usage.QueryPage(usage.All, usage.Filter{}, 0, 50) }) })
+	}
+	if sess || use {
+		steps = append(steps, func() { warmStats(0, 30) })
 	}
 	return steps
 }
