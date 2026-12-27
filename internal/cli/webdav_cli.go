@@ -1176,6 +1176,7 @@ func syncShow(k syncKind) error {
 	if v.UsageError != "" {
 		fmt.Println("  couldn't share usage:", v.UsageError+userAgentHow(v.UsageError))
 	}
+	libraryLines(v)
 	if v.Plugins != nil {
 		pluginLines(*v.Plugins, k)
 	}
@@ -1286,6 +1287,20 @@ func leftOut(v davsync.View) []string {
 		}
 	}
 	return out
+}
+
+// libraryLines says what of the library didn't go or come: the skills and
+// plugins with files too big to sync, and the skills that couldn't be
+// fetched or given to an agent here, as Settings does. Without it a server
+// with no window read "synced" over a skill that stayed behind
+// (TheMist016 on X).
+func libraryLines(v davsync.View) {
+	if len(v.LibraryLeft) > 0 {
+		fmt.Println("  files too big to sync stay on this computer only, in:", strings.Join(backup.ShownNames(v.LibraryLeft), ", "))
+	}
+	for _, p := range v.LibraryProblems {
+		fmt.Println("  skill", backup.ShownNames([]string{p})[0])
+	}
 }
 
 // pagesLines says what of the Artifacts pages isn't on the other computers,

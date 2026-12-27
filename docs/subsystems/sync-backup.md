@@ -1608,7 +1608,9 @@ was changed here). `Status` gives them as the view's `libraryLeft` and
 `libraryProblems`, dropping a problem settled since (`library.Unsettled`:
 Update fetched the skill), and Settings › Sync shows them in red under the
 status (`askPreviewRows` in syncfiles.js; `TestSyncSkillsBySourceAndLeftOut`,
-`sync-library-left.test.cjs`). A restore (`backup.Restore` through the
+`sync-library-left.test.cjs`). `magpie webdav` (and `s3`, `azure`, `drive`,
+`github`) prints both under its status too (`libraryLines` in
+webdav_cli.go), for a computer with no window. A restore (`backup.Restore` through the
 restore and plan paths) doesn't record them yet.
 
 Skill and local plugin files carried by `readSkillsMax` leave dependency
