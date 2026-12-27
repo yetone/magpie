@@ -1623,6 +1623,11 @@ func busyStatus(code int) bool {
 // trying again may get through.
 func Network(err error) bool { return errors.As(err, new(*NetError)) }
 
+// fetchMax bounds what is downloaded of a file, many times what one of
+// magpie's is: a mirror that never stops sending would fill the disk before
+// the hash is asked. A var for tests.
+var fetchMax int64 = upstreamMax
+
 // fetch downloads a to path, or the rest of it when path holds the start
 // already (a try before broke off): what is there is asked for no more
 // (Range), and a host that sends the whole file again has it written from
@@ -1754,7 +1759,11 @@ func fetch(ctx context.Context, a Asset, path string) error {
 		body = &counter{r: in, done: have, total: max(total, 0), report: report}
 		report(have, max(total, 0))
 	}
-	_, err = io.Copy(f, body)
+	limit := max(fetchMax, a.Size)
+	n, err := io.Copy(f, io.LimitReader(body, limit-have+1))
+	if err == nil && have+n > limit {
+		err = fmt.Errorf("download %s: more than %d MB came, which no file of magpie's is", name, limit>>20)
+	}
 	if err == nil {
 		// on disk before it is checked and put in: a power cut just after
 		// the swap would otherwise find the name of a program whose bytes

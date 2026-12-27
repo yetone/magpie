@@ -404,3 +404,43 @@ func TestDownloadSlowButMovingOutlastsTheClientTimeout(t *testing.T) {
 		t.Fatalf("file has %d bytes, not the release's", len(b))
 	}
 }
+
+// A host that never stops sending is cut off at fetchMax, on this try or
+// over several, and nothing of it is kept.
+func TestDownloadEndlessFileIsCutOff(t *testing.T) {
+	quickRetries(t)
+	was := fetchMax
+	t.Cleanup(func() { fetchMax = was })
+	fetchMax = 1 << 20
+	var sent atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := bytes.Repeat([]byte("x"), 64<<10)
+		for sent.Load() < 256<<20 { // an end, for a build that doesn't stop
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "magpie.new")
+	err := download(context.Background(), Asset{URL: srv.URL, SHA256: "00"}, path)
+	if err == nil || Network(err) || !strings.Contains(err.Error(), "more than 1 MB came") {
+		t.Errorf("err = %v, want one that says too much came", err)
+	}
+	if n := sent.Load(); n > 64<<20 {
+		t.Errorf("%d MB were read of a file that ends at 1", n>>20)
+	}
+	if _, serr := os.Stat(path); !os.IsNotExist(serr) {
+		t.Error("what came was kept")
+	}
+	// one as large as the feed says it is comes whole
+	body := bytes.Repeat([]byte("magpie"), 200<<10)
+	sum := sha256.Sum256(body)
+	whole := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(body) }))
+	defer whole.Close()
+	if err := download(context.Background(), Asset{URL: whole.URL, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}, path); err != nil {
+		t.Errorf("a file of the feed's size: %v", err)
+	}
+}
