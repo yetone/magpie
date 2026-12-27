@@ -122,6 +122,12 @@ if (window.bootPrefs) setLocale(window.bootPrefs.lang);
 
 let state = { agents: [], profiles: [], catalog: "", settings: {} };
 let prefs = null; // the settings page: theme, lang, version, dir, gateway
+// the settings renderSettings last drew its rows from. A switch on a card
+// (check-in, auto-use resets, used or left) sets prefs alone, so a sheet
+// that borrows those rows asks rowsStale, not !prefs: ChatGPT's warm-up
+// showed two names with no switch beside them (yijinyexingkk on X)
+let rowsOf;
+const rowsStale = () => !prefs || rowsOf !== prefs;
 let providers = null; // { providers, presets, gateway }
 let view = "agents";
 let backTo = null, jumpNext = false; // Back (jumpFrom)
@@ -1724,11 +1730,11 @@ function expandLink(a) {
     // every row it may hold is there to measure (agentrows.js, #6373)
     const rows = want && !window.agentRows;
     // sheet measures once: its settings are read first (#5360, chiperman)
-    if ((own && !prefs) || rows) {
+    if ((own && rowsStale()) || rows) {
       const label = [...b.childNodes];
       b.disabled = true;
       saving(b, t("Loading…"));
-      try { await agentRowsIn(own && !prefs); }
+      try { await agentRowsIn(own && rowsStale()); }
       catch (e) { if (request === agentExpandRequest && b.isConnected) statusErr(e); return; }
       finally { b.disabled = false; doneSaving(b); b.replaceChildren(...label); }
       if (request !== agentExpandRequest || !b.isConnected || view !== "agents") return;
@@ -2531,7 +2537,7 @@ function connectPanel(a, { fields, fieldBtn }) {
     ompAdvisorIn(list, a);
     kv(t("Settings"), list);
     agentCompactIn(list, own, a);
-    if (!prefs) {
+    if (rowsStale()) {
       list.hidden = true;
       loadSettings().then(() => { list.hidden = false; }, statusErr);
     }
@@ -19455,7 +19461,7 @@ function provPrefsField(agent, opened) {
     slot.hidden = true;
     return slot;
   });
-  if (prefs) mountProvPrefs(slots, agent), opened?.();
+  if (!rowsStale()) mountProvPrefs(slots, agent), opened?.();
   else loadSettings().then(() => slots[0].isConnected && (mountProvPrefs(slots, agent), opened?.()), () => {});
   return slots.flatMap((x) => x.fieldRow);
 }
@@ -19640,7 +19646,7 @@ async function setShow() {
 }
 function renderSettings() {
   setPreload(); queueMicrotask(setShow);
-  const s = prefs;
+  const s = rowsOf = prefs;
   const keep = prefsKeep(s);
   prefsBase = keep;
   renderFonts(s);

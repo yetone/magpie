@@ -7,7 +7,11 @@
 // its own row; Settings' search still finds them, each a row that opens the
 // editor. The agy CLI's has none: magpie sends agy no request only to start
 // a window (xuanwo on X). Chromium and WebKit, at 1100 and 420, in every
-// language; the API is faked here.
+// language; the API is faked here. Their switches are there too when a switch
+// on another page (Used or Left on Usage) was the first thing to set the
+// settings, with Settings never opened: ChatGPT's "Warm up on reset" and
+// "Daily warm-up" stood as two names with nothing beside them (yijinyexingkk
+// on X).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -139,4 +143,49 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a subscription's switches are drawn after another page set the settings`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" })).newPage();
+    page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [], posted = [], asked = [];
+    recordNavigationErrors(page, engine, errors);
+    const api = serve("en", posted);
+    await page.route("**/*", async (route) => {
+      const at = new URL(route.request().url()).pathname;
+      if (at === "/api/settings") asked.push(route.request().method());
+      if (at === "/api/usage/quotas") return route.fulfill({ json: [{ id: "codex:ann", provider: "codex", agent: "codex", name: "Codex", icon: "generic", user: "ann@example.test", plan: "Pro",
+        windows: [{ name: "5 hours", used: 40, resetsAt: new Date(Date.now() + 3600e3).toISOString() }] }] });
+      if (at === "/api/settings/quota-left") return route.fulfill({ json: { theme: "light", lang: "en", currency: "usd", guideHidden: true, quotaLeft: true,
+        codexUsers: ["ann@example.test"], claudeUsers: ["ann@example.test"], codexWarmup: "week", checkinAccounts: [], checkinPlugins: [] } });
+      return api(route);
+    });
+    await page.goto("http://magpie.test/?view=usage");
+    const left = page.locator("#quotaMode .opt").nth(1);
+    await left.waitFor();
+    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/settings/quota-left");
+    await left.click();
+    await saved;
+    await page.locator("#quotaMode .opt.on", { hasText: "Left" }).waitFor();
+    assert.deepEqual(asked, [], "Settings was not read yet");
+    // no reload: the settings stay what the switch set
+    await page.locator('[data-view="providers"]').first().click();
+    await page.locator('#providers .row.provider[data-id="codex"]').click();
+    const adv = page.locator(".editor details.advanced");
+    await adv.waitFor();
+    if (!(await adv.evaluate((d) => d.open))) await adv.locator(":scope > summary").click();
+    const box = page.locator(".editor .prov-prefs");
+    await box.locator("#codexWarmList .row").filter({ visible: true }).first().waitFor();
+    await box.locator("#warmSegs .opt").first().waitFor();
+    assert((await box.locator("#warmSegs .opt").count()) > 1, "Warm up on reset has its choices");
+    assert((await box.locator("#warmAtSegs .opt").count()) > 1, "Daily warm-up has its choices");
+    assert.equal(await box.locator("#warmSegs .opt.on").count(), 1, "one of them picked");
+    // every warm-up row shown has something beside its name
+    assert.deepEqual(await box.evaluateAll((bs) => bs.flatMap((b) => [...b.querySelectorAll("#codexWarmList .row.pref")]).filter((r) => r.offsetParent && ![...r.children].some((c) => !c.classList.contains("who") && c.getBoundingClientRect().width > 0)).map((r) => r.querySelector(".name")?.textContent)), [], "a name with nothing beside it");
+    assert.deepEqual(errors, []);
+  });
 }
