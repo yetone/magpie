@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // gitCase is a folder and what git finds from there: whether it is in a
@@ -146,6 +148,48 @@ func TestGitOnDiskIsWhatGitFinds(t *testing.T) {
 		if got := repoFrom(t, c.dir); got != c.repo {
 			t.Errorf("%s: the repository at %q, want %q", c.name, got, c.repo)
 		}
+	}
+}
+
+// A request's words name the folder, and Windows sends the user's sign-in
+// to the computer a path is on: one on a stranger's computer isn't looked
+// at, by GitOnDisk or for OpenCode's project and environment. The one here
+// is a real repository by a name uncpath refuses, so looking finds it.
+func TestNoFolderOnAStrangersComputerIsLookedAt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	for _, d := range []string{"objects", "refs"} {
+		if err := os.MkdirAll(filepath.Join(dir, ".git", d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, said := range map[string]string{
+		"HEAD":   "ref: refs/heads/main\n",
+		"config": "[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".git", name), []byte(said), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was := uncpath.GOOS
+	uncpath.GOOS = "windows"
+	t.Cleanup(func() { uncpath.GOOS = was })
+	far := "//./" + strings.TrimLeft(filepath.ToSlash(strings.TrimPrefix(dir, filepath.VolumeName(dir))), "/")
+	for _, d := range []string{far, `\\evil.example\share\app`} {
+		if got := GitOnDisk(d); got != "" {
+			t.Errorf("GitOnDisk(%q) = %q, want unknown", d, got)
+		}
+		if got, want := OpenCodeProject(d), sha1Hex("directory:"+d); got != want {
+			t.Errorf("OpenCodeProject(%q) = %q, want the folder's own %q", d, got, want)
+		}
+		if env := OpenCodeEnvironment(d); !strings.Contains(env, "Is directory a git repo: no") {
+			t.Errorf("OpenCodeEnvironment(%q) looked at it: %s", d, env)
+		}
+	}
+	if got := GitOnDisk(dir); got != "yes" {
+		t.Errorf("a folder here: %q, want yes", got)
+	}
+	if got := OpenCodeProject(dir); got != sha1Hex("git-remote:github.com/acme/app") {
+		t.Errorf("a folder here: project %q, not its remote's", got)
 	}
 }
 

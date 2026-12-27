@@ -75,6 +75,7 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/uncpath"
 	"github.com/yetone/magpie/internal/wslrun"
 )
 
@@ -687,7 +688,10 @@ func clientWorkDir(req *Request) string {
 		return ""
 	}
 	dir := clientNamedWorkDir(req)
-	if dir == "" || !filepath.IsAbs(dir) {
+	// a folder on a stranger's computer isn't looked at, let alone run in:
+	// the name may come from a text the user pasted, and Windows would
+	// send that computer the user's sign-in
+	if dir == "" || !filepath.IsAbs(dir) || uncpath.Refusal(dir) != "" {
 		return ""
 	}
 	dir = filepath.Clean(dir)

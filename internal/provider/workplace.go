@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // gitSaidRe is whether the agent's folder is in a git repository, as the
@@ -83,9 +84,11 @@ func SystemSaid(text string) string {
 // /tmp/.git doesn't make every folder under /tmp a repository (#3675).
 // "" when dir isn't a folder here (an agent on another computer, through
 // a shared magpie) or a .git on the way can't be read (another user's,
-// through a shared magpie): unknown, never "no".
+// through a shared magpie): unknown, never "no". So is a folder on a
+// stranger's computer, which isn't looked at: dir is what a request says,
+// and Windows would send that computer the user's sign-in.
 func GitOnDisk(dir string) string {
-	if !filepath.IsAbs(dir) {
+	if !filepath.IsAbs(dir) || uncpath.Refusal(dir) != "" {
 		return ""
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {

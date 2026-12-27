@@ -24,6 +24,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // OpenCodeVersion is the oldest OpenCode release magpie says it is to
@@ -482,11 +483,16 @@ func OpenCodeProject(dir string) string {
 }
 
 // openCodeLocalDir is dir with ~ for the home folder and its links
-// resolved, as far as they resolve.
+// resolved, as far as they resolve. A folder on a stranger's computer
+// isn't looked at, here or by openCodeRepository: dir is what a request
+// says, and Windows would send that computer the user's sign-in.
 func openCodeLocalDir(dir string) string {
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
 		home, _ := os.UserHomeDir()
 		dir = home + dir[1:]
+	}
+	if uncpath.Refusal(dir) != "" {
+		return dir
 	}
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		return real
@@ -508,6 +514,9 @@ var (
 // and that one's commondir), its root, and the remote OpenCode names it by
 // (origin, else the first one listed) as host/path, "" when none.
 func openCodeRepository(dir string) (root, remote string, ok bool) {
+	if uncpath.Refusal(dir) != "" {
+		return "", "", false
+	}
 	for d := dir; ; {
 		dotGit := filepath.Join(d, ".git")
 		if fi, err := os.Stat(dotGit); err == nil {
