@@ -45,6 +45,7 @@ type HeapStats struct {
 	HeapSys      uint64 `json:"heapSys"`
 	StackSys     uint64 `json:"stackSys"`
 	Sys          uint64 `json:"sys"`
+	ProfTable    uint64 `json:"profTable"` // the stacks the heap profile sampled, kept for good (internal/heaprate)
 	LiveHeap     uint64 `json:"liveHeap"`
 	NumGC        uint32 `json:"numGC"`
 	Goroutines   int    `json:"goroutines"`
@@ -98,6 +99,7 @@ func (s *Server) heapProfile(w http.ResponseWriter, r *http.Request) {
 		HeapSys:      before.HeapSys,
 		StackSys:     before.StackSys,
 		Sys:          before.Sys,
+		ProfTable:    before.BuckHashSys,
 		LiveHeap:     after.HeapAlloc,
 		NumGC:        after.NumGC,
 		Goroutines:   goroutines,

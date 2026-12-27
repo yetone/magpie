@@ -124,6 +124,9 @@ func heapSummary(st gateway.HeapStats) string {
 	fmt.Fprintf(&b, "  HeapSys     %s (idle %s, of it returned to the system %s)\n", bytesSize(st.HeapSys), bytesSize(st.HeapIdle), bytesSize(st.HeapReleased))
 	fmt.Fprintf(&b, "  StackSys    %s\n", bytesSize(st.StackSys))
 	fmt.Fprintf(&b, "  Sys         %s (all Go took from the system; a footprint far above it is outside Go)\n", bytesSize(st.Sys))
+	if st.ProfTable > 0 {
+		fmt.Fprintf(&b, "  samples     %s (what Go keeps to write this profile)\n", bytesSize(st.ProfTable))
+	}
 	fmt.Fprintf(&b, "  NumGC       %d\n", st.NumGC)
 	fmt.Fprintf(&b, "  goroutines  %d\n", st.Goroutines)
 	if st.RAM != nil {

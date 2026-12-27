@@ -10,7 +10,12 @@ endif
 # A tag may hold $, ( or `, which the shell lines below would run: the
 # version keeps only what a version is spelled with.
 VERSION ?= $(or $(shell git describe --tags --always --dirty 2>/dev/null | tr -cd 'A-Za-z0-9._+-'),dev)
-LDFLAGS  = -s -w -X main.version=$(VERSION)
+# HEAPDEPTH: Go keeps every stack its heap profile sampled for good, up to
+# 128 frames each; 20 is enough to name who allocated (internal/heaprate).
+# It is read before any init and //go:debug doesn't know it, so it goes in
+# as the runtime's own default. A GODEBUG the user sets still wins.
+HEAPDEPTH = -X runtime.godebugDefault=profstackdepth=20
+LDFLAGS  = -s -w $(HEAPDEPTH) -X main.version=$(VERSION)
 TAGS     = production
 # Tags every build of the binary takes. grpcnotrace: sigstore's Rekor v2
 # client links gRPC, whose request tracing (golang.org/x/net/trace) renders

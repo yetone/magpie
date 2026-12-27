@@ -3835,8 +3835,10 @@ there. It prints the file and the runtime's numbers the gateway sends in
 `X-Magpie-Heap-Stats`: the process, `HeapAlloc` (and what is live after the
 collection), `HeapInuse`, `HeapSys`, `StackSys`, `Sys` (all Go took from
 the system; a footprint far above it is outside Go, such as the webview),
-`NumGC` and the goroutine count. The route answers only a program on this
-computer calling it as `localhost` or a loopback address: another machine,
+`samples` (the stacks Go keeps to write this profile; it samples once in
+1 MB, at most 20 frames a stack), `NumGC` and the goroutine count. The
+route answers only a program on this computer calling it as `localhost` or
+a loopback address: another machine,
 a proxy's or tunnel's client, any request with a browser's marks (an
 Origin, listed or not, `null`, `Sec-Fetch-*`, a `Mozilla/` user agent) and
 any other `Host` are refused 403, with a gateway key too. With

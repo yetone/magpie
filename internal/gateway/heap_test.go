@@ -83,7 +83,7 @@ func TestHeapProfileOnlyToThisComputer(t *testing.T) {
 		if err := json.Unmarshal([]byte(w.Header().Get(HeapStatsHeader)), &st); err != nil {
 			t.Fatalf("at %s: stats %q: %v", host, w.Header().Get(HeapStatsHeader), err)
 		}
-		if st.PID != os.Getpid() || st.HeapSys == 0 || st.Sys < st.HeapSys || st.HeapInuse == 0 || st.LiveHeap == 0 || st.NumGC == 0 || st.Goroutines < 1 {
+		if st.PID != os.Getpid() || st.HeapSys == 0 || st.Sys < st.HeapSys || st.HeapInuse == 0 || st.LiveHeap == 0 || st.ProfTable == 0 || st.NumGC == 0 || st.Goroutines < 1 {
 			t.Errorf("at %s: stats %+v", host, st)
 		}
 		if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
