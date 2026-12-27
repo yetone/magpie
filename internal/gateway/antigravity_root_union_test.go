@@ -20,7 +20,7 @@ const rgSchema = `{"type":"object","properties":{"pattern":{"type":"string"},"cu
 // input_schema.type: Input should be 'object'".
 func TestAntigravityRootOneOfKeepsObject(t *testing.T) {
 	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
-	got := plainSchema(json.RawMessage(rgSchema))
+	got := plainSchema(json.RawMessage(rgSchema), newPlainRoom())
 	var parameters map[string]any
 	if err := json.Unmarshal(got, &parameters); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestPlainSchemaUnionKeepsOwnShape(t *testing.T) {
 			`{"type":"object","properties":{"v":{"type":"integer","description":"value","nullable":true}}}`},
 	} {
 		var got, exp any
-		if err := json.Unmarshal(plainSchema(json.RawMessage(c.in)), &got); err != nil {
+		if err := json.Unmarshal(plainSchema(json.RawMessage(c.in), newPlainRoom()), &got); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if err := json.Unmarshal([]byte(c.want), &exp); err != nil {

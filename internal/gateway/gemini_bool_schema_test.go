@@ -103,7 +103,7 @@ func TestPlainSchemaBooleansAndXKeysEverywhere(t *testing.T) {
 		"merged":{"allOf":[true,{"type":"object","properties":{"a":true,"b":{"type":"string","x-b":2}}}]},
 		"obj":{"type":"object","properties":{"deep":{"type":"array","items":{"type":"object","properties":{"v":true},"x-n":{"a":1}}}}}
 	},"required":["any","gone","never","x-region"]}`
-	out := plainSchema(json.RawMessage(in))
+	out := plainSchema(json.RawMessage(in), newPlainRoom())
 	g := gjson.ParseBytes(out)
 	if bad := geminiSchemaFaults(g, "parameters"); len(bad) > 0 {
 		t.Fatalf("Google would refuse %v in %s", bad, out)

@@ -25,7 +25,7 @@ func TestPlainSchemaDropsBlankEnumValues(t *testing.T) {
 			} `json:"properties"`
 		} `json:"properties"`
 	}
-	out := plainSchema(json.RawMessage(in))
+	out := plainSchema(json.RawMessage(in), newPlainRoom())
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

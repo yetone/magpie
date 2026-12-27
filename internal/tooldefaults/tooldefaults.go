@@ -177,13 +177,14 @@ func Parse(schema json.RawMessage) Args {
 	for _, r := range root.Get("required").Array() {
 		required[r.String()] = true
 	}
+	r := newReader(root)
 	props.ForEach(func(k, v gjson.Result) bool {
 		if len(out.Args) == maxArgs {
 			out.Open = true
 			return false
 		}
 		a := Arg{Name: k.String(), Required: required[k.String()]}
-		a.Types, a.Enum = takes(root, v, 0)
+		a.Types, a.Enum = r.takes(v, 0)
 		if len(a.Enum) > maxEnum {
 			a.Enum = nil
 		}
@@ -197,94 +198,6 @@ func Parse(schema json.RawMessage) Args {
 		return true
 	})
 	return out
-}
-
-// takes are the types and the values the schema of one argument lets
-// through; none for what magpie can't tell, which is then anything.
-func takes(root, s gjson.Result, depth int) (types []string, enum []json.RawMessage) {
-	if !s.IsObject() || depth > 8 {
-		return nil, nil
-	}
-	if ref := s.Get("$ref"); ref.Exists() {
-		return takes(root, local(root, ref.String()), depth+1)
-	}
-	switch t := s.Get("type"); {
-	case t.Type == gjson.String:
-		types = []string{t.String()}
-	case t.IsArray():
-		for _, x := range t.Array() {
-			types = append(types, x.String())
-		}
-	}
-	if c := s.Get("const"); c.Exists() {
-		enum = []json.RawMessage{compact([]byte(c.Raw))}
-	} else if e := s.Get("enum"); e.IsArray() {
-		for _, x := range e.Array() {
-			enum = append(enum, compact([]byte(x.Raw)))
-		}
-	}
-	for _, k := range []string{"anyOf", "oneOf"} {
-		if parts := s.Get(k).Array(); len(parts) > 0 {
-			ts, es := union(root, parts, depth+1)
-			if types == nil {
-				types = ts
-			}
-			if enum == nil {
-				enum = es
-			}
-		}
-	}
-	// a single one is how some generators put a description beside a $ref
-	if all := s.Get("allOf").Array(); len(all) == 1 && types == nil && enum == nil {
-		return takes(root, all[0], depth+1)
-	}
-	return types, enum
-}
-
-// union is what any of the schemas lets through: types only when each says
-// its own, values only when each but null lists its own.
-func union(root gjson.Result, parts []gjson.Result, depth int) (types []string, enum []json.RawMessage) {
-	typed, listed := true, true
-	for _, s := range parts {
-		ts, es := takes(root, s, depth)
-		if len(ts) == 0 {
-			typed = false
-		}
-		for _, t := range ts {
-			if !slices.Contains(types, t) {
-				types = append(types, t)
-			}
-		}
-		switch {
-		case len(es) > 0:
-			enum = append(enum, es...)
-		case len(ts) == 1 && ts[0] == "null":
-			enum = append(enum, json.RawMessage("null"))
-		default:
-			listed = false
-		}
-	}
-	if !typed {
-		types = nil
-	}
-	if !listed {
-		enum = nil
-	}
-	return types, enum
-}
-
-// local is what a $ref to a part of the same schema (#/$defs/Format) is.
-func local(root gjson.Result, ref string) gjson.Result {
-	p, ok := strings.CutPrefix(ref, "#/")
-	if !ok {
-		return gjson.Result{}
-	}
-	cur := root
-	for k := range strings.SplitSeq(p, "/") {
-		k = strings.ReplaceAll(strings.ReplaceAll(k, "~1", "/"), "~0", "~")
-		cur = cur.Get(gjson.Escape(k))
-	}
-	return cur
 }
 
 // What is wrong with a default, as Problem says it.

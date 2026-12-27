@@ -468,3 +468,51 @@ func TestObjectRootRequiredNotNames(t *testing.T) {
 		t.Fatalf("required = %s", got)
 	}
 }
+
+// $defs that each name the next in several places are folded into the root
+// once each: 3 KB of them took 700 MB, and twice as many at each place 256
+// times that.
+func TestObjectRootOfChainedDefs(t *testing.T) {
+	const width, levels = 8, 8
+	var defs []string
+	for i := range levels {
+		at := make([]string, width)
+		for j := range at {
+			at[j] = fmt.Sprintf(`{"$ref":"#/$defs/d%d"}`, i+1)
+		}
+		defs = append(defs, fmt.Sprintf(`"d%d":{"properties":{"p%d":{"type":"string"}},"anyOf":[%s]}`, i, i, strings.Join(at, ",")))
+	}
+	raw := []byte(fmt.Sprintf(`{"anyOf":[{"$ref":"#/$defs/d0"},{"$ref":"#/$defs/d1"}],"$defs":{%s,"d%d":{"type":"object","properties":{"last":{"type":"string"}}}}}`,
+		strings.Join(defs, ","), levels))
+	var ps map[string]any
+	if err := json.Unmarshal(raw, &ps); err != nil {
+		t.Fatal(err)
+	}
+	var was, is runtime.MemStats
+	runtime.ReadMemStats(&was)
+	ok := ObjectRoot(ps)
+	runtime.ReadMemStats(&is)
+	if n := is.TotalAlloc - was.TotalAlloc; n > 100<<20 {
+		t.Errorf("%d bytes of schema took %d MB", len(raw), n>>20)
+	}
+	props, _ := ps["properties"].(map[string]any)
+	if !ok || props["p0"] == nil || props["p7"] == nil || ps["anyOf"] != nil {
+		t.Errorf("the root is %v with %d properties", ps["type"], len(props))
+	}
+}
+
+// Folding the root reads the $defs its branches name and leaves them as
+// they are, for what else names them.
+func TestObjectRootLeavesDefsAlone(t *testing.T) {
+	const defs = `{"a":{"anyOf":[{"properties":{"b":{"type":"string"}}}],"properties":{"own":{"type":"string"}}}}`
+	var ps map[string]any
+	if err := json.Unmarshal([]byte(`{"anyOf":[{"$ref":"#/$defs/a"}],"$defs":`+defs+`}`), &ps); err != nil {
+		t.Fatal(err)
+	}
+	if !ObjectRoot(ps) || len(ps["properties"].(map[string]any)) != 2 {
+		t.Fatalf("folded to %v", ps)
+	}
+	if b, _ := json.Marshal(ps["$defs"]); string(b) != defs {
+		t.Errorf("the $defs are now %s", b)
+	}
+}

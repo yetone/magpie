@@ -68,10 +68,11 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 		return body
 	}
 	var ins []typeInsert
+	w := newSchemaWork(body)
 	tools.ForEach(func(_, tool gjson.Result) bool {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			if root := tool.Get(at); root.IsObject() {
-				collectGeminiUntyped(body, root, root, true, keepUnions, &ins)
+				collectGeminiUntyped(body, newSchemaReader(root, w), root, true, keepUnions, &ins)
 			}
 		}
 		return true
@@ -91,19 +92,23 @@ func geminiNamed(id string) bool {
 	return strings.HasPrefix(id, "gemini") || strings.Contains(id, ".gemini-")
 }
 
-// collectGeminiUntyped adds, for node and each schema under it that has no
-// type, where it opens and the type Vertex is told.
-func collectGeminiUntyped(body []byte, root, node gjson.Result, isRoot, keepUnions bool, ins *[]typeInsert) {
+// collectGeminiUntyped adds, for node, a schema of the tool schema r reads,
+// and each schema under it that has no type, where it opens and the type
+// Vertex is told.
+func collectGeminiUntyped(body []byte, r *schemaReader, node gjson.Result, isRoot, keepUnions bool, ins *[]typeInsert) {
+	if !r.work.take(node.Raw) {
+		return
+	}
 	switch {
 	case node.IsArray():
 		node.ForEach(func(_, v gjson.Result) bool {
-			collectGeminiUntyped(body, root, v, false, keepUnions, ins)
+			collectGeminiUntyped(body, r, v, false, keepUnions, ins)
 			return true
 		})
 	case node.IsObject():
 		union := keepUnions && !isRoot && (node.Get("anyOf").Exists() || node.Get("oneOf").Exists())
 		if !union && !node.Get("type").Exists() && node.Index > 0 && node.Index < len(body) && body[node.Index] == '{' {
-			if t := geminiSchemaType(root, node, isRoot); t != "" {
+			if t := geminiSchemaType(r, node, isRoot); t != "" {
 				*ins = append(*ins, typeInsert{node.Index, `"` + t + `"`})
 			}
 		}
@@ -111,21 +116,22 @@ func collectGeminiUntyped(body []byte, root, node gjson.Result, isRoot, keepUnio
 			switch key.String() {
 			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 				v.ForEach(func(_, s gjson.Result) bool {
-					collectGeminiUntyped(body, root, s, false, keepUnions, ins)
+					collectGeminiUntyped(body, r, s, false, keepUnions, ins)
 					return true
 				})
 			case "items", "additionalProperties", "contains", "propertyNames", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-				collectGeminiUntyped(body, root, v, false, keepUnions, ins)
+				collectGeminiUntyped(body, r, v, false, keepUnions, ins)
 			}
 			return true
 		})
 	}
 }
 
-// geminiSchemaType is the one type an untyped schema s is given for
+// geminiSchemaType is the one type an untyped schema s of r is given for
 // Vertex, "" when it is left as it came.
-func geminiSchemaType(root, s gjson.Result, isRoot bool) string {
-	if t := keywordType(s); t == "object" || t == "array" {
+func geminiSchemaType(r *schemaReader, s gjson.Result, isRoot bool) string {
+	says := saysOf(s)
+	if t := says.keyword; t == "object" || t == "array" {
 		// properties or items say it before its values do: a schema
 		// with items and a string enum given "string" went to Google
 		// with items on a string, and Antigravity turned the whole turn
@@ -133,11 +139,11 @@ func geminiSchemaType(root, s gjson.Result, isRoot bool) string {
 		// $type == Type.ARRAY", ferock on Discord)
 		return t
 	}
-	vals := s.Get("enum").Array()
-	if c := s.Get("const"); c.Exists() {
-		vals = []gjson.Result{c}
+	vals := says.enum.Array()
+	if says.constant.Exists() {
+		vals = []gjson.Result{says.constant}
 	}
-	if s.Get("enum").IsArray() || s.Get("const").Exists() {
+	if says.enum.IsArray() || says.constant.Exists() {
 		var rest []gjson.Result
 		for _, v := range vals {
 			if v.Type != gjson.Null {
@@ -146,28 +152,26 @@ func geminiSchemaType(root, s gjson.Result, isRoot bool) string {
 		}
 		return valuesType(rest)
 	}
-	ts := schemaTypes(root, s, 0)
-	delete(ts, "null")
-	if ts["integer"] && ts["number"] {
-		delete(ts, "integer")
+	ts := r.typesOf(s, 0)
+	if r.work.out() {
+		return ""
 	}
-	if len(ts) == 1 {
-		for t := range ts {
-			return t
-		}
+	ts.drop("null")
+	if ts.has("number") {
+		ts.drop("integer")
 	}
-	if len(ts) > 1 {
+	if n := ts.len(); n == 1 {
+		return ts.one()
+	} else if n > 1 {
 		return ""
 	}
 	if isRoot {
 		return "object"
 	}
-	for _, k := range []string{`\$ref`, "anyOf", "oneOf", "allOf"} {
-		if s.Get(k).Exists() {
-			return ""
-		}
+	if says.ref.Exists() || says.anyOf.Exists() || says.oneOf.Exists() || says.allOf.Exists() {
+		return ""
 	}
-	if d := s.Get("default"); d.Exists() && d.Type != gjson.Null {
+	if d := says.def; d.Exists() && d.Type != gjson.Null {
 		switch {
 		case d.IsObject():
 			return "object"
@@ -211,13 +215,15 @@ func geminiSchemaShapes(body []byte) []byte {
 		raw      string
 	}
 	var cuts []cut
+	w := newSchemaWork(body)
 	tools.ForEach(func(_, tool gjson.Result) bool {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			root := tool.Get(at)
-			if !root.IsObject() || root.Index <= 0 || !schemaNeedsShape(root, true) {
+			if !root.IsObject() || root.Index <= 0 {
 				continue
 			}
-			if raw, keep := shapeSchema(root); keep && root.Index+len(root.Raw) <= len(body) && string(body[root.Index:root.Index+len(root.Raw)]) == root.Raw {
+			raw, keep, changed := shapeSchema(w, root)
+			if keep && changed && !w.out() && root.Index+len(root.Raw) <= len(body) && string(body[root.Index:root.Index+len(root.Raw)]) == root.Raw {
 				cuts = append(cuts, cut{root.Index, root.Index + len(root.Raw), raw})
 			}
 		}
@@ -250,50 +256,19 @@ var (
 	schemaList = map[string]bool{"anyOf": true, "oneOf": true, "allOf": true, "prefixItems": true}
 )
 
-// schemaNeedsShape is whether node, a schema when isSchema, holds a
-// boolean schema or an x- keyword anywhere under it.
-func schemaNeedsShape(node gjson.Result, isSchema bool) bool {
-	if isSchema && (node.Type == gjson.True || node.Type == gjson.False) {
-		return true
-	}
-	if !node.IsObject() || !isSchema {
-		return false
-	}
-	need := false
-	node.ForEach(func(key, v gjson.Result) bool {
-		k := key.String()
-		switch {
-		case strings.HasPrefix(k, "x-"):
-			need = true
-		case schemaMaps[k]:
-			v.ForEach(func(_, s gjson.Result) bool {
-				need = schemaNeedsShape(s, true)
-				return !need
-			})
-		case schemaOne[k]:
-			need = schemaNeedsShape(v, true)
-		case schemaList[k]:
-			v.ForEach(func(_, s gjson.Result) bool {
-				need = schemaNeedsShape(s, true)
-				return !need
-			})
-		}
-		return !need
-	})
-	return need
-}
-
 // shapeSchema is schema s written again without its boolean schemas and
-// x- keywords; keep is false when s itself is false, no schema at all.
-func shapeSchema(s gjson.Result) (raw string, keep bool) {
+// x- keywords, and whether it held one; without one it is as it came. keep
+// is false when s itself is false, no schema at all. A caller asks w.out
+// after it: past that nothing more is read.
+func shapeSchema(w *schemaWork, s gjson.Result) (raw string, keep, changed bool) {
 	switch s.Type {
 	case gjson.True:
-		return "{}", true
+		return "{}", true, true
 	case gjson.False:
-		return "", false
+		return "", false, true
 	}
-	if !s.IsObject() || !schemaNeedsShape(s, true) {
-		return s.Raw, true
+	if !s.IsObject() || !w.take(s.Raw) {
+		return s.Raw, true, false
 	}
 	var b strings.Builder
 	b.WriteByte('{')
@@ -311,12 +286,15 @@ func shapeSchema(s gjson.Result) (raw string, keep bool) {
 		k := key.String()
 		switch {
 		case strings.HasPrefix(k, "x-"):
+			changed = true
 		case schemaMaps[k] && v.IsObject():
 			var m strings.Builder
 			m.WriteByte('{')
 			n := 0
 			v.ForEach(func(name, sub gjson.Result) bool {
-				if r, ok := shapeSchema(sub); ok {
+				r, ok, cut := shapeSchema(w, sub)
+				changed = changed || cut
+				if ok {
 					if n > 0 {
 						m.WriteByte(',')
 					}
@@ -330,15 +308,19 @@ func shapeSchema(s gjson.Result) (raw string, keep bool) {
 			m.WriteByte('}')
 			put(key.Raw, m.String())
 		case schemaOne[k]:
-			if r, ok := shapeSchema(v); ok {
+			r, ok, cut := shapeSchema(w, v)
+			if ok {
 				put(key.Raw, r)
 			}
+			changed = changed || cut
 		case schemaList[k] && v.IsArray():
 			var m strings.Builder
 			m.WriteByte('[')
 			n := 0
 			v.ForEach(func(_, sub gjson.Result) bool {
-				if r, ok := shapeSchema(sub); ok {
+				r, ok, cut := shapeSchema(w, sub)
+				changed = changed || cut
+				if ok {
 					if n > 0 {
 						m.WriteByte(',')
 					}
@@ -355,5 +337,8 @@ func shapeSchema(s gjson.Result) (raw string, keep bool) {
 		return true
 	})
 	b.WriteByte('}')
-	return b.String(), true
+	if !changed {
+		return s.Raw, true, false
+	}
+	return b.String(), true, true
 }

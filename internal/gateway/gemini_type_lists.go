@@ -27,10 +27,11 @@ func geminiTypeLists(body []byte) []byte {
 		return body
 	}
 	var edits []typeListEdit
+	w := newSchemaWork(body)
 	for _, tool := range tools.Array() {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			if root := tool.Get(at); root.IsObject() {
-				collectTypeLists(body, root, &edits)
+				collectTypeLists(w, body, root, &edits)
 			}
 		}
 	}
@@ -59,17 +60,21 @@ type typeListEdit struct {
 
 // collectTypeLists adds where each type list under node starts and ends in
 // body, and the single type it is written as instead.
-func collectTypeLists(body []byte, node gjson.Result, edits *[]typeListEdit) {
+func collectTypeLists(w *schemaWork, body []byte, node gjson.Result, edits *[]typeListEdit) {
+	if !w.take(node.Raw) {
+		return
+	}
 	switch {
 	case node.IsArray():
 		node.ForEach(func(_, v gjson.Result) bool {
-			collectTypeLists(body, v, edits)
+			collectTypeLists(w, body, v, edits)
 			return true
 		})
 	case node.IsObject():
 		if v := node.Get("type"); v.IsArray() {
 			if start := keyBefore(body, v.Index, `"type"`); start >= 0 {
-				if text, ok := geminiTypeText(v, keywordType(node), node.Get("nullable").Exists()); ok {
+				says := saysOf(node)
+				if text, ok := geminiTypeText(v, says.keyword, says.nullable.Exists()); ok {
 					*edits = append(*edits, typeListEdit{start, v.Index + len(v.Raw), text})
 				}
 			}
@@ -78,11 +83,11 @@ func collectTypeLists(body []byte, node gjson.Result, edits *[]typeListEdit) {
 			switch key.String() {
 			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 				v.ForEach(func(_, s gjson.Result) bool {
-					collectTypeLists(body, s, edits)
+					collectTypeLists(w, body, s, edits)
 					return true
 				})
 			case "items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-				collectTypeLists(body, v, edits)
+				collectTypeLists(w, body, v, edits)
 			}
 			return true
 		})

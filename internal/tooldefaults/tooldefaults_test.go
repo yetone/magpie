@@ -3,6 +3,8 @@ package tooldefaults
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -218,5 +220,35 @@ func TestBlankAndFilled(t *testing.T) {
 	b, _ = json.Marshal(bare.Filled(nil, secret))
 	if string(b) != `{"search":{"api_key":null,"output_format":"json"}}` {
 		t.Fatalf("on a computer without it: %s", b)
+	}
+}
+
+// What an argument takes is read through $defs that each name the next in
+// many places, once each: 12 KB of them, from an MCP server, took 5 GB on
+// the heap and 5 s of a core each time the tool was looked at.
+func TestChainedDefsAreReadOnce(t *testing.T) {
+	const width, levels = 120, 3
+	var defs []string
+	for i := range levels {
+		at := make([]string, width)
+		for j := range at {
+			at[j] = fmt.Sprintf(`{"$ref":"#/$defs/d%d"}`, i+1)
+		}
+		defs = append(defs, fmt.Sprintf(`"d%d":{"anyOf":[%s]}`, i, strings.Join(at, ",")))
+	}
+	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"x":{"$ref":"#/$defs/d0"},"y":{"$ref":"#/$defs/e/anyOf/1"}},"$defs":{%s,"d%d":{"type":["string","null"]},"e":{"anyOf":[{"type":"null"},{"enum":["a","b"]}]}}}`,
+		strings.Join(defs, ","), levels))
+	var was, is runtime.MemStats
+	runtime.ReadMemStats(&was)
+	got := Parse(schema)
+	runtime.ReadMemStats(&is)
+	if n := is.TotalAlloc - was.TotalAlloc; n > 20<<20 {
+		t.Errorf("%d KB of schema took %d MB", len(schema)>>10, n>>20)
+	}
+	if len(got.Args) != 2 || fmt.Sprint(got.Args[0].Types) != "[string null]" {
+		t.Errorf("x is read as %+v", got.Args)
+	}
+	if b, _ := json.Marshal(got.Args[1].Enum); string(b) != `["a","b"]` {
+		t.Errorf("y takes %s", b)
 	}
 }

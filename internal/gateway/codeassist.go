@@ -766,6 +766,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 			tools.key = "parameters"
 		}
 		w := newRefWork() // one bound for the request's schemas together
+		room := newPlainRoom()
 		for _, t := range r.Tools {
 			d := geminiDecl{name: geminiFuncName(t.Name), description: t.Description}
 			schema := t.Schema
@@ -773,7 +774,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
 			}
 			if ag {
-				d.schema = plainSchema(schema)
+				d.schema = plainSchema(schema, room)
 			} else {
 				// with the $ref loops Vertex AI turns away broken
 				// (ref_loops.go, #9463)
@@ -1169,11 +1170,29 @@ func geminiGeneration(model string) int {
 
 // plainSchema is a JSON schema cut down to what Antigravity's function
 // declarations take: an OpenAPI-style subset with no references, unions
-// or keywords outside it.
-func plainSchema(raw json.RawMessage) json.RawMessage {
+// or keywords outside it. What a $ref names is written out in its place,
+// as far as room lets it: a few of them, each naming the next from three
+// places, made 14 MB of 1.4 KB.
+func plainSchema(raw json.RawMessage, room *plainRoom) json.RawMessage {
 	var root map[string]any
 	if json.Unmarshal(raw, &root) != nil {
 		return raw
+	}
+	b, err := json.Marshal(room.plain(root))
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+// plainWalk is root as plainSchema writes it, with $refs written out nest
+// deep, one inside the next, and those further in said by their type alone;
+// false when that takes more than most. took is what it took, as weighJSON
+// counts.
+func plainWalk(root map[string]any, nest, most int) (plain any, took int, ok bool) {
+	spend := func(n int) bool {
+		took += n
+		return took <= most
 	}
 	defs := map[string]any{}
 	for _, k := range []string{"$defs", "definitions"} {
@@ -1224,35 +1243,36 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 	// schema
 	resolve := func(v any) map[string]any {
 		m, _ := v.(map[string]any)
-		if ref, ok := m["$ref"].(string); ok {
-			if d, ok := localRef(ref); ok {
-				m, _ = d.(map[string]any)
-			} else {
-				m = nil
-			}
+		ref, ok := m["$ref"].(string)
+		if !ok {
+			return m
+		}
+		if nest == 0 || !spend(len(ref)) {
+			return nil
+		}
+		d, _ := localRef(ref)
+		m, _ = d.(map[string]any)
+		// what allOf and foldUnion read of it
+		props, _ := m["properties"].(map[string]any)
+		if !spend(64*(1+len(props)) + weighJSON(m["required"])) {
+			return nil
 		}
 		return m
 	}
 	// selfRef is whether a local $ref names the site it sits at or one
 	// of its containers: in a tree, a reference to an ancestor is a
 	// self-reference
-	selfRef := func(ref, path string) bool {
-		if strings.HasPrefix(ref, "#") {
-			// whole segments: "#/properties/a" is no container of
-			// /properties/ab
-			r := ref[1:]
-			return r == "" || path == r || strings.HasPrefix(path, r+"/")
-		}
-		return false
+	selfRef := func(ref string, at *plainSite) bool {
+		return strings.HasPrefix(ref, "#") && at.within(ref[1:])
 	}
-	// refPath is the path a $ref's target is walked at: its own pointer
+	// refSite is where a $ref's target is walked at: its own pointer
 	// where the ref is a JSON pointer, the site's where it is none (a
 	// $defs name, whose place the pointer doesn't say)
-	refPath := func(ref, path string) string {
+	refSite := func(ref string, at *plainSite) *plainSite {
 		if strings.HasPrefix(ref, "#") {
-			return ref[1:]
+			return &plainSite{text: ref[1:]}
 		}
-		return path
+		return at
 	}
 	// expanding is the $ref chain being walked, a self-reference caught
 	// before it recurses
@@ -1293,8 +1313,11 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 		}
 		return one
 	}
-	var walk func(v any, depth int, path string) any
-	walk = func(v any, depth int, path string) any {
+	var walk func(v any, depth int, at *plainSite) any
+	walk = func(v any, depth int, at *plainSite) any {
+		if took > most {
+			return nil
+		}
 		switch x := v.(type) {
 		case bool:
 			// a boolean schema, which JSON Schema has wherever a schema
@@ -1309,18 +1332,24 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 			}
 			return nil
 		case []any:
+			if !spend(16 * len(x)) {
+				return nil
+			}
 			out := make([]any, len(x))
 			for i, e := range x {
-				out[i] = walk(e, depth, path)
+				out[i] = walk(e, depth, at)
 			}
 			return out
 		case map[string]any:
 			if depth > 32 {
 				return map[string]any{"type": "object"}
 			}
+			if !spend(weighPlain(x)) {
+				return nil
+			}
 			if ref, ok := x["$ref"].(string); ok {
 				if d, found := localRef(ref); found {
-					if expanding[ref] || selfRef(ref, path) {
+					if len(expanding) >= nest || expanding[ref] || selfRef(ref, at) {
 						// a self-reference stops at the target's
 						// type alone
 						if m, ok := d.(map[string]any); ok {
@@ -1329,7 +1358,7 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 						return map[string]any{"type": "object"}
 					}
 					expanding[ref] = true
-					out := walk(d, depth+1, refPath(ref, path))
+					out := walk(d, depth+1, refSite(ref, at))
 					delete(expanding, ref)
 					return out
 				}
@@ -1344,13 +1373,13 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 						merged[k] = v
 					}
 				}
-				required := requiredNames(x["required"])
+				required, cloned := requiredNames(x["required"]), false
 				for _, e := range all {
 					// a member's required is read before it is walked: walked
 					// alone, a member that only requires ({"required":["a"]})
 					// has no properties to keep its names for
 					required = append(required, requiredNames(resolve(e)["required"])...)
-					if m, ok := walk(e, depth+1, path+"/allOf").(map[string]any); ok {
+					if m, ok := walk(e, depth+1, at.sub("/allOf")).(map[string]any); ok {
 						for k, v := range m {
 							if k == "required" {
 								continue
@@ -1359,7 +1388,11 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 								props, _ := merged["properties"].(map[string]any)
 								if props == nil {
 									props = map[string]any{}
+								} else if !cloned {
+									// x's own: another $ref may name x
+									props = maps.Clone(props)
 								}
+								cloned = true
 								for pk, pv := range v.(map[string]any) {
 									props[pk] = pv
 								}
@@ -1373,7 +1406,7 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 				if len(required) > 0 {
 					merged["required"] = distinctNames(required)
 				}
-				return walk(merged, depth+1, path)
+				return walk(merged, depth+1, at)
 			}
 			if (x["anyOf"] != nil || x["oneOf"] != nil) && ownShape(x) {
 				// a schema with its own type or properties beside an anyOf
@@ -1383,7 +1416,7 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 				// for the whole, sent it as {"type":"string"}; Claude on
 				// Antigravity answered 400 "input_schema.type: Input should
 				// be 'object'" (#4046, imuxin)
-				return walk(foldUnion(x, resolve), depth+1, path)
+				return walk(foldUnion(x, resolve), depth+1, at)
 			}
 			// anyOf / oneOf with nothing of its own beside it: the first
 			// member that isn't null, nullable
@@ -1401,7 +1434,7 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 					}
 					out := map[string]any{}
 					if pick != nil {
-						if m, ok := walk(pick, depth+1, path+"/"+k).(map[string]any); ok {
+						if m, ok := walk(pick, depth+1, at.sub("/"+k)).(map[string]any); ok {
 							out = m
 						}
 					}
@@ -1463,15 +1496,15 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 							// a property whose schema is false is one the
 							// call may not have: it is left out, and so is
 							// its name in required
-							at := strings.ReplaceAll(strings.ReplaceAll(pk, "~", "~0"), "/", "~1")
-							if w := walk(pv, depth+1, path+"/properties/"+at); w != nil {
+							name := strings.ReplaceAll(strings.ReplaceAll(pk, "~", "~0"), "/", "~1")
+							if w := walk(pv, depth+1, at.sub("/properties/"+name)); w != nil {
 								props[pk] = w
 							}
 						}
 					}
 					out[k] = props
 				case "items":
-					if w := walk(v, depth+1, path+"/items"); w != nil {
+					if w := walk(v, depth+1, at.sub("/items")); w != nil {
 						out[k] = w
 					} else if x["maxItems"] == nil {
 						// items false: an array with nothing in it
@@ -1541,7 +1574,7 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 					// when they are alike, their schema stands in for them
 					if pfx, _ := x["prefixItems"].([]any); len(pfx) > 0 {
 						if s := oneSays(pfx); s != nil {
-							out["items"] = walk(s, depth+1, path+"/items")
+							out["items"] = walk(s, depth+1, at.sub("/items"))
 						}
 					}
 					if out["items"] == nil {
@@ -1590,13 +1623,11 @@ func plainSchema(raw json.RawMessage) json.RawMessage {
 			}
 			return out
 		}
+		spend(weighJSON(v))
 		return v
 	}
-	b, err := json.Marshal(walk(root, 0, ""))
-	if err != nil {
-		return raw
-	}
-	return b
+	plain = walk(root, 0, nil)
+	return plain, took, took <= most
 }
 
 // ownShape is whether a schema says what it is beside its anyOf or
@@ -1671,7 +1702,8 @@ func foldUnion(x map[string]any, resolve func(any) map[string]any) map[string]an
 			if branches == 0 {
 				common = append([]any(nil), br...)
 			} else {
-				common = slices.DeleteFunc(common, func(n any) bool { return !slices.Contains(br, n) })
+				has := nameSet(br)
+				common = slices.DeleteFunc(common, func(n any) bool { return !has[n] })
 			}
 			branches++
 		}
@@ -1699,12 +1731,23 @@ func requiredNames(v any) []any {
 	return out
 }
 
-// distinctNames is vs with each value kept once, in order.
-func distinctNames(vs []any) []any {
+// nameSet is requiredNames' names as a set.
+func nameSet(names []any) map[any]bool {
+	set := make(map[any]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	return set
+}
+
+// distinctNames is requiredNames' names with each kept once, in order.
+func distinctNames(names []any) []any {
 	var out []any
-	for _, v := range vs {
-		if !slices.Contains(out, v) {
-			out = append(out, v)
+	seen := make(map[any]bool, len(names))
+	for _, n := range names {
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
 		}
 	}
 	return out

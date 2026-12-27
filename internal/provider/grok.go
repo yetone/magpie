@@ -385,32 +385,102 @@ func objectRoot(fn map[string]any) bool {
 // are kept; a field the branches give different schemas takes any of them.
 // It reports whether it changed anything.
 func ObjectRoot(ps map[string]any) bool {
-	return objectRootIn(ps, ps, 0)
-}
-
-// objectRootIn is ObjectRoot on ps, a schema whose local $refs name root's
-// $defs; depth bounds how far unions inside unions are followed.
-func objectRootIn(root, ps map[string]any, depth int) bool {
-	_, any1 := ps["anyOf"]
-	_, one := ps["oneOf"]
-	_, all := ps["allOf"]
-	if ps["type"] == "object" && !any1 && !one && !all {
+	if ps["type"] == "object" && !nestedUnion(ps) {
 		return false
 	}
+	raw, _ := json.Marshal(ps)
+	f := rootFold{root: ps, left: 64<<10 + 64*len(raw), folded: map[foldedAt]map[string]any{}}
+	f.fold(ps, 0)
+	return true
+}
+
+// rootFold is one schema being made an object at the root. Its local $refs
+// name root's $defs. A $def may be named from many branches, each of which
+// names more: 3 KB of them, five to a union, took a second and 700 MB, and
+// twice as many to a union 256 times that. So a union names a $def once,
+// one folded at a depth is kept for the next that names it, and left bounds
+// the rest, in bytes of schema.
+type rootFold struct {
+	root map[string]any
+	// left is how much may still be folded. Below 0 it ran out: a branch
+	// past that is left out, and what may be from half of them says nothing.
+	left   int
+	folded map[foldedAt]map[string]any
+}
+
+// foldedAt is a branch folded: what its $ref says, and at which depth.
+type foldedAt struct {
+	ref   string
+	depth int
+}
+
+// spend is whether n more bytes may be folded, which it then counts.
+func (f *rootFold) spend(n int) bool {
+	if f.left < 0 {
+		return false
+	}
+	f.left -= n
+	return f.left >= 0
+}
+
+// branches are the objects the branches of a union at depth name, those
+// that are a union themselves folded when fold says so. named are the
+// $refs its other lists named: one named again adds nothing.
+func (f *rootFold) branches(list any, named map[string]bool, fold bool, depth int) (out []map[string]any) {
+	bs, _ := list.([]any)
+	for _, b := range bs {
+		if !f.spend(16) {
+			break
+		}
+		bm, _ := b.(map[string]any)
+		ref, _ := bm["$ref"].(string)
+		if ref != "" {
+			if named[ref] {
+				continue
+			}
+			named[ref] = true
+		}
+		if bm = grokRef(f.root, bm); bm == nil {
+			continue
+		}
+		bp, _ := bm["properties"].(map[string]any)
+		br, _ := bm["required"].([]any)
+		if !f.spend(64 + 16*(len(bm)+len(bp)+len(br))) {
+			break
+		}
+		if fold && nestedUnion(bm) && depth < 8 {
+			at := foldedAt{ref, depth}
+			in := f.folded[at]
+			if in == nil || ref == "" {
+				// on a copy: the branch may be a $def others name
+				in = maps.Clone(bm)
+				f.fold(in, depth+1)
+				if ref != "" {
+					f.folded[at] = in
+				}
+			}
+			bm = in
+		}
+		out = append(out, bm)
+	}
+	return out
+}
+
+// fold is ObjectRoot on ps; depth bounds how far unions inside unions are
+// followed.
+func (f *rootFold) fold(ps map[string]any, depth int) {
 	props, _ := ps["properties"].(map[string]any)
 	if props == nil {
 		props = map[string]any{}
+	} else if depth > 0 {
+		// they may be a $def's, which others name
+		props = maps.Clone(props)
 	}
 	var required []any
 	if r, ok := ps["required"].([]any); ok {
-		required = r
+		required = slices.Clip(r)
 	}
-	list, _ := ps["allOf"].([]any)
-	for _, b := range list {
-		bm, _ := b.(map[string]any)
-		if bm = grokRef(root, bm); bm == nil {
-			continue
-		}
+	for _, bm := range f.branches(ps["allOf"], map[string]bool{}, false, depth) {
 		bp, _ := bm["properties"].(map[string]any)
 		for k, v := range bp {
 			if _, ok := props[k]; !ok {
@@ -422,18 +492,9 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 	}
 	delete(ps, "allOf")
 	var branches []map[string]any
+	named := map[string]bool{}
 	for _, k := range []string{"anyOf", "oneOf"} {
-		list, _ := ps[k].([]any)
-		for _, b := range list {
-			bm, _ := b.(map[string]any)
-			if bm = grokRef(root, bm); bm == nil {
-				continue
-			}
-			if nestedUnion(bm) && depth < 8 {
-				// folded on a copy: the branch may be a $def others name
-				bm = maps.Clone(bm)
-				objectRootIn(root, bm, depth+1)
-			}
+		for _, bm := range f.branches(ps[k], named, true, depth) {
 			if _, has := bm["properties"]; bm["type"] != "object" && !has {
 				continue
 			}
@@ -445,7 +506,7 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 	// allOf's own, which no branch can drop
 	var common []any
 	// the schemas the branches give a field the root doesn't define
-	from := map[string][]any{}
+	from := map[string]*distinct{}
 	var order []string
 	for i, b := range branches {
 		bp, _ := b["properties"].(map[string]any)
@@ -453,10 +514,11 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 			if _, own := props[k]; own {
 				continue
 			}
-			if _, seen := from[k]; !seen {
+			if from[k] == nil {
+				from[k] = &distinct{}
 				order = append(order, k)
 			}
-			from[k] = appendDistinct(from[k], bp[k])
+			from[k].add(f, bp[k])
 		}
 		br, _ := b["required"].([]any)
 		if i == 0 {
@@ -479,8 +541,14 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 		}
 		common = kept
 	}
+	if f.left < 0 {
+		// from some of the branches: another may take more, or need less
+		common = nil
+	}
 	for _, k := range order {
-		if vs := from[k]; len(vs) == 1 {
+		if vs := from[k].kept; f.left < 0 {
+			props[k] = map[string]any{}
+		} else if len(vs) == 1 {
 			props[k] = vs[0]
 		} else {
 			props[k] = map[string]any{"anyOf": vs}
@@ -505,10 +573,10 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 	} else {
 		delete(ps, "required")
 	}
-	return true
 }
 
-// nestedUnion reports whether a branch of a union is a union itself.
+// nestedUnion reports whether a schema, a branch of a union say, is a union
+// itself.
 func nestedUnion(b map[string]any) bool {
 	for _, k := range []string{"anyOf", "oneOf", "allOf"} {
 		if _, ok := b[k]; ok {
@@ -518,15 +586,28 @@ func nestedUnion(b map[string]any) bool {
 	return false
 }
 
-// appendDistinct adds v to vs unless one there is the same schema.
-func appendDistinct(vs []any, v any) []any {
-	vb, _ := json.Marshal(v)
-	for _, w := range vs {
-		if wb, _ := json.Marshal(w); bytes.Equal(vb, wb) {
-			return vs
-		}
+// distinct are the schemas the branches of a union give one field, each
+// once, by the hash of what it is as JSON.
+type distinct struct {
+	kept []any
+	in   map[[sha256.Size]byte]bool
+}
+
+// add adds v unless one there is the same schema.
+func (d *distinct) add(f *rootFold, v any) {
+	if f.left < 0 {
+		return
 	}
-	return append(vs, v)
+	b, _ := json.Marshal(v)
+	h := sha256.Sum256(b)
+	if !f.spend(len(b)) || d.in[h] {
+		return
+	}
+	if d.in == nil {
+		d.in = map[[sha256.Size]byte]bool{}
+	}
+	d.in[h] = true
+	d.kept = append(d.kept, v)
 }
 
 // grokRef is a branch of a schema, or what its local $ref names in the

@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -53,6 +54,7 @@ func copilotGeminiToolShapes(p provider.Provider, to provider.Protocol, body []b
 	if dec.Decode(&list) != nil {
 		return body
 	}
+	w := shaper{left: shapeMost + 32*len(tools.Raw)}
 	changed := false
 	for _, tool := range list {
 		m, _ := tool.(map[string]any)
@@ -61,11 +63,12 @@ func copilotGeminiToolShapes(p provider.Provider, to provider.Protocol, body []b
 		}
 		for _, k := range []string{"parameters", "input_schema"} {
 			if root, ok := m[k].(map[string]any); ok {
-				changed = shapeForGemini(root, true, root) || changed
+				w.top = root
+				changed = w.shape(root, true) || changed
 			}
 		}
 	}
-	if !changed {
+	if !changed || w.left < 0 {
 		return body
 	}
 	raw, err := json.Marshal(list)
@@ -78,30 +81,59 @@ func copilotGeminiToolShapes(p provider.Provider, to provider.Protocol, body []b
 	return append(out, body[tools.Index+len(tools.Raw):]...)
 }
 
-// shapeForGemini rewrites schema s in place, below first, and says whether
-// it changed anything.
-func shapeForGemini(s map[string]any, root bool, top map[string]any) bool {
+// shaper rewrites the schemas of one request's tools for Copilot's Gemini.
+// A union takes a copy of each part of the schema its branches name, and a
+// union in a union is folded again at each level: 100 KB of tools could come
+// to gigabytes. left bounds what is copied and gone over, roughly in bytes
+// of memory. Past it nothing more is rewritten and the request goes as it
+// came: what is half folded would say less than the client wrote.
+type shaper struct {
+	// top is the root of the schema being rewritten, whose $defs its
+	// branches name
+	top  map[string]any
+	left int
+}
+
+// shapeMost is far over what any tools come to: ordinary ones take a few
+// hundred KB.
+const shapeMost = 64 << 20
+
+// spend is whether there is room for n more, which it then counts.
+func (w *shaper) spend(n int) bool {
+	if w.left < 0 {
+		return false
+	}
+	w.left -= n
+	return w.left >= 0
+}
+
+// shape rewrites schema s in place, below first, and says whether it
+// changed anything.
+func (w *shaper) shape(s map[string]any, root bool) bool {
+	if !w.spend(8) {
+		return false
+	}
 	changed := false
 	// children first, so a union is judged on branches already fit
 	for _, k := range []string{"properties", "patternProperties", "$defs", "definitions"} {
 		if m, ok := s[k].(map[string]any); ok {
-			for _, v := range m {
-				if c, ok := v.(map[string]any); ok {
-					changed = shapeForGemini(c, false, top) || changed
+			for _, n := range slices.Sorted(maps.Keys(m)) {
+				if c, ok := m[n].(map[string]any); ok {
+					changed = w.shape(c, false) || changed
 				}
 			}
 		}
 	}
 	for _, k := range []string{"items", "additionalProperties", "not", "contains"} {
 		if c, ok := s[k].(map[string]any); ok {
-			changed = shapeForGemini(c, false, top) || changed
+			changed = w.shape(c, false) || changed
 		}
 	}
 	for _, k := range []string{"anyOf", "oneOf", "allOf", "prefixItems", "items"} {
 		if l, ok := s[k].([]any); ok {
 			for _, v := range l {
 				if c, ok := v.(map[string]any); ok {
-					changed = shapeForGemini(c, false, top) || changed
+					changed = w.shape(c, false) || changed
 				}
 			}
 		}
@@ -115,9 +147,9 @@ func shapeForGemini(s map[string]any, root bool, top map[string]any) bool {
 	if _, has := s["prefixItems"]; has || hasPrefix {
 		delete(s, "prefixItems")
 		if _, isSchema := s["items"].(map[string]any); !isSchema {
-			s["items"] = tupleItems(tuple)
+			s["items"] = w.tupleItems(tuple)
 			if m, ok := s["items"].(map[string]any); ok {
-				shapeForGemini(m, false, top)
+				w.shape(m, false)
 			}
 		}
 		if s["type"] == nil {
@@ -161,7 +193,7 @@ func shapeForGemini(s map[string]any, root bool, top map[string]any) bool {
 			flattenRootUnion(s, "anyOf", alts)
 			changed = true
 		} else {
-			changed = mergeUnion(s, "anyOf", alts, top) || changed
+			changed = w.mergeUnion(s, "anyOf", alts) || changed
 		}
 	}
 
@@ -184,18 +216,15 @@ func allStrings(es []any) bool {
 }
 
 // tupleItems is the items schema a tuple's positions share.
-func tupleItems(prefix []any) any {
+func (w *shaper) tupleItems(prefix []any) any {
 	var uniq []any
+	seen := valueSet{}
 	for _, p := range prefix {
 		m, ok := p.(map[string]any)
 		if !ok {
 			continue
 		}
-		dup := false
-		for _, u := range uniq {
-			dup = dup || reflect.DeepEqual(u, m)
-		}
-		if !dup {
+		if len(prefix) == 1 || seen.add(w, m) {
 			uniq = append(uniq, m)
 		}
 	}
@@ -237,7 +266,7 @@ func flattenRootUnion(s map[string]any, key string, alts []any) {
 // mergeUnion folds an anyOf whose branches share one type (null apart) into
 // one schema, and drops one with a branch that has no type. It says whether
 // it changed s.
-func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bool {
+func (w *shaper) mergeUnion(s map[string]any, key string, alts []any) bool {
 	var typed []map[string]any
 	nullable := false
 	typ := ""
@@ -250,8 +279,8 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 		if ref, ok := m["$ref"].(string); ok {
 			// a branch that is a local reference is the schema it names, so
 			// the union is judged on what the model will fill in
-			if r := derefLocal(top, ref); r != nil {
-				shapeForGemini(r, false, top)
+			if r := w.derefLocal(ref); r != nil {
+				w.shape(r, false)
 				m = r
 			}
 		}
@@ -286,21 +315,18 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 		return false
 	}
 	merged := map[string]any{}
+	enums := valueSet{}
 	for _, m := range typed {
 		for k, v := range m {
 			switch k {
 			case "properties":
 				props, _ := merged[k].(map[string]any)
 				pm, _ := v.(map[string]any)
-				merged[k] = mergeProperties(props, pm)
+				merged[k] = w.mergeProperties(props, pm)
 			case "enum":
 				es, _ := merged[k].([]any)
 				for _, e := range asList(v) {
-					dup := false
-					for _, x := range es {
-						dup = dup || reflect.DeepEqual(x, e)
-					}
-					if !dup {
+					if enums.add(w, e) {
 						es = append(es, e)
 					}
 				}
@@ -319,7 +345,7 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 			delete(merged, "enum") // a branch without an enum takes any value
 		}
 	}
-	if req := commonRequired(typed); len(req) > 0 {
+	if req := w.commonRequired(typed); len(req) > 0 {
 		merged["required"] = req
 	}
 	delete(s, key)
@@ -330,19 +356,13 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 				// so an outer "properties": {} never drops branch fields
 				// while leaving commonRequired orphaned (#10473).
 				props, _ := s[k].(map[string]any)
-				s[k] = mergeProperties(props, pm)
+				s[k] = w.mergeProperties(props, pm)
 				continue
 			}
 		}
 		if k == "required" {
 			if have, ok := s[k]; ok {
-				req := slices.Clone(asList(have))
-				for _, r := range asList(v) {
-					if !slices.ContainsFunc(req, func(x any) bool { return reflect.DeepEqual(x, r) }) {
-						req = append(req, r)
-					}
-				}
-				s[k] = req
+				s[k] = w.join(asList(have), asList(v))
 				continue
 			}
 		}
@@ -363,23 +383,29 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 	return true
 }
 
-func mergeProperties(dst, src map[string]any) map[string]any {
+func (w *shaper) mergeProperties(dst, src map[string]any) map[string]any {
 	if dst == nil {
 		dst = map[string]any{}
+	}
+	if !w.spend(64 * len(src)) {
+		return dst
 	}
 	for n, pv := range src {
 		if have, has := dst[n]; !has {
 			dst[n] = pv
 		} else {
-			dst[n] = joinEnums(have, pv)
+			dst[n] = w.joinEnums(have, pv)
 		}
 	}
 	return dst
 }
 
-func commonRequired(typed []map[string]any) []any {
+func (w *shaper) commonRequired(typed []map[string]any) []any {
 	count := map[string]int{}
 	for _, m := range typed {
+		if !w.spend(64 * len(asList(m["required"]))) {
+			return nil
+		}
 		seen := map[string]bool{}
 		for _, r := range asList(m["required"]) {
 			if n, ok := r.(string); ok && !seen[n] {
@@ -404,6 +430,42 @@ func commonRequired(typed []map[string]any) []any {
 
 func asList(v any) []any { l, _ := v.([]any); return l }
 
+// valueSet are JSON values, each once.
+type valueSet map[string]bool
+
+// add is whether v is new to the set, which it then is in. Nothing is once
+// w has no room.
+func (in valueSet) add(w *shaper, v any) bool {
+	// a string as it is: no other value is written with an s first
+	key, ok := v.(string)
+	if ok {
+		key = "s" + key
+	} else {
+		raw, _ := json.Marshal(v)
+		key = string(raw)
+	}
+	if !w.spend(64+len(key)) || in[key] {
+		return false
+	}
+	in[key] = true
+	return true
+}
+
+// join is a list with the values of a, then those of b it hasn't.
+func (w *shaper) join(a, b []any) []any {
+	in := valueSet{}
+	for _, v := range a {
+		in.add(w, v)
+	}
+	out := append([]any{}, a...)
+	for _, v := range b {
+		if in.add(w, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // guessType is the type a branch without one says by its keywords.
 func guessType(m map[string]any) string {
 	switch {
@@ -422,9 +484,10 @@ func guessType(m map[string]any) string {
 }
 
 // derefLocal is a copy of the schema a local reference ("#/$defs/X" or
-// "#/definitions/X") names in top, nil when it is anything else or the
-// copy refers on (a cycle is never followed).
-func derefLocal(top map[string]any, ref string) map[string]any {
+// "#/definitions/X") names in the root, nil when it is anything else, the
+// copy refers on (a cycle is never followed) or there is no room for it.
+func (w *shaper) derefLocal(ref string) map[string]any {
+	top := w.top
 	var defs any
 	switch {
 	case strings.HasPrefix(ref, "#/$defs/"):
@@ -436,11 +499,12 @@ func derefLocal(top map[string]any, ref string) map[string]any {
 	}
 	m, _ := defs.(map[string]any)
 	target, _ := m[ref].(map[string]any)
-	if target == nil {
+	if target == nil || w.left < 0 {
 		return nil
 	}
 	raw, err := json.Marshal(target)
-	if err != nil || bodyHas(raw, `"$ref"`) {
+	// what it takes in memory once it is read is some 8 times its text
+	if err != nil || !w.spend(8*len(raw)) || bodyHas(raw, `"$ref"`) {
 		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -455,7 +519,7 @@ func derefLocal(top map[string]any, ref string) map[string]any {
 // joinEnums is the property two branches both name: when both are string
 // enums, one with the values of each (a discriminator's "project" and
 // "none"); a branch without an enum takes any value, so the enum goes.
-func joinEnums(a, b any) any {
+func (w *shaper) joinEnums(a, b any) any {
 	am, _ := a.(map[string]any)
 	bm, _ := b.(map[string]any)
 	if am == nil || bm == nil || !reflect.DeepEqual(am["type"], bm["type"]) {
@@ -480,16 +544,6 @@ func joinEnums(a, b any) any {
 	for k, v := range am {
 		out[k] = v
 	}
-	joined := append([]any{}, ae...)
-	for _, e := range bem {
-		dup := false
-		for _, x := range joined {
-			dup = dup || reflect.DeepEqual(x, e)
-		}
-		if !dup {
-			joined = append(joined, e)
-		}
-	}
-	out["enum"] = joined
+	out["enum"] = w.join(ae, bem)
 	return out
 }

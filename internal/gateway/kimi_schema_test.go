@@ -271,7 +271,7 @@ func TestKimiToolRefTypesRefChain(t *testing.T) {
 	// Moonshot's check, as an assertion: nothing it refuses may be left —
 	// no type beside a $ref anywhere in the schema as it goes.
 	var besideRef []string
-	walkSchema(sent, func(s gjson.Result) {
+	walkSchema(newSchemaWork(nil), sent, func(s gjson.Result) {
 		if s.Get("type").Exists() && s.Get(`\$ref`).Type == gjson.String {
 			besideRef = append(besideRef, s.Raw)
 		}

@@ -45,7 +45,7 @@ func TestPlainSchemaResolvesPointerIntoProperties(t *testing.T) {
 		},"required":["kind"]}
 	}}`
 	var got, exp any
-	if err := json.Unmarshal(plainSchema(json.RawMessage(in)), &got); err != nil {
+	if err := json.Unmarshal(plainSchema(json.RawMessage(in), newPlainRoom()), &got); err != nil {
 		t.Fatal(err)
 	}
 	json.Unmarshal([]byte(want), &exp)
@@ -79,7 +79,7 @@ func TestPlainSchemaSelfRefBySegment(t *testing.T) {
 		}}
 	}}`
 	var got, exp any
-	if err := json.Unmarshal(plainSchema(json.RawMessage(in)), &got); err != nil {
+	if err := json.Unmarshal(plainSchema(json.RawMessage(in), newPlainRoom()), &got); err != nil {
 		t.Fatal(err)
 	}
 	json.Unmarshal([]byte(want), &exp)
@@ -111,7 +111,7 @@ func TestPlainSchemaKeepsOnlyWhatAntigravityTakes(t *testing.T) {
 		"opts":{"type":"object","properties":{"deep":{"type":"boolean","nullable":true}},"minProperties":1}
 	},"required":["limit"]}`
 	var got, exp any
-	if err := json.Unmarshal(plainSchema(json.RawMessage(in)), &got); err != nil {
+	if err := json.Unmarshal(plainSchema(json.RawMessage(in), newPlainRoom()), &got); err != nil {
 		t.Fatal(err)
 	}
 	json.Unmarshal([]byte(want), &exp)
@@ -151,7 +151,7 @@ func TestPlainSchemaArrayAlwaysHasItems(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var got, exp any
-			if err := json.Unmarshal(plainSchema(json.RawMessage(tc.in)), &got); err != nil {
+			if err := json.Unmarshal(plainSchema(json.RawMessage(tc.in), newPlainRoom()), &got); err != nil {
 				t.Fatal(err)
 			}
 			json.Unmarshal([]byte(tc.want), &exp)

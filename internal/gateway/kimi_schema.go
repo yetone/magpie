@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"bytes"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,7 +33,7 @@ func kimiToolEnumTypes(p provider.Provider, to provider.Protocol, body []byte) [
 		return body
 	}
 	var ins []typeInsert
-	collectUntypedEnums(body, tools, false, &ins)
+	collectUntypedEnums(newSchemaWork(body), body, tools, false, &ins)
 	return withTypes(body, ins)
 }
 
@@ -99,11 +98,14 @@ type typeInsert struct {
 // or items say it before the values do (a string enum beside items is an
 // array, #3867, as geminiSchemaType reads its keywords first), and the
 // values' own type when no keyword does.
-func collectUntypedEnums(body []byte, node gjson.Result, inSchema bool, ins *[]typeInsert) {
+func collectUntypedEnums(w *schemaWork, body []byte, node gjson.Result, inSchema bool, ins *[]typeInsert) {
+	if !w.take(node.Raw) {
+		return
+	}
 	switch {
 	case node.IsArray():
 		node.ForEach(func(_, v gjson.Result) bool {
-			collectUntypedEnums(body, v, inSchema, ins)
+			collectUntypedEnums(w, body, v, inSchema, ins)
 			return true
 		})
 	case node.IsObject():
@@ -115,7 +117,7 @@ func collectUntypedEnums(body []byte, node gjson.Result, inSchema bool, ins *[]t
 				vals = []gjson.Result{c}
 			}
 			if t := enumType(vals); t != "" {
-				if kt := keywordType(node); kt == "object" || kt == "array" {
+				if kt := saysOf(node).keyword; kt == "object" || kt == "array" {
 					// properties or items say the type before the
 					// values do: a schema with items and a string
 					// enum given "string" went on with items beside
@@ -131,20 +133,20 @@ func collectUntypedEnums(body []byte, node gjson.Result, inSchema bool, ins *[]t
 			if !inSchema {
 				switch k {
 				case "parameters", "input_schema":
-					collectUntypedEnums(body, v, true, ins)
+					collectUntypedEnums(w, body, v, true, ins)
 				case "function":
-					collectUntypedEnums(body, v, false, ins)
+					collectUntypedEnums(w, body, v, false, ins)
 				}
 				return true
 			}
 			switch k {
 			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 				v.ForEach(func(_, s gjson.Result) bool {
-					collectUntypedEnums(body, s, true, ins)
+					collectUntypedEnums(w, body, s, true, ins)
 					return true
 				})
 			case "items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-				collectUntypedEnums(body, v, true, ins)
+				collectUntypedEnums(w, body, v, true, ins)
 			}
 			return true
 		})
@@ -327,10 +329,11 @@ func kimiToolRefTypes(p provider.Provider, to provider.Protocol, body []byte) []
 		return body
 	}
 	var ins []typeInsert
+	w := newSchemaWork(body)
 	tools.ForEach(func(_, tool gjson.Result) bool {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			if root := tool.Get(at); root.IsObject() {
-				collectRefTargets(body, root, root, &ins)
+				collectRefTargets(body, newSchemaReader(root, w), &ins)
 			}
 		}
 		return true
@@ -338,51 +341,42 @@ func kimiToolRefTypes(p provider.Provider, to provider.Protocol, body []byte) []
 	return withTypes(body, ins)
 }
 
-// collectRefTargets adds, for each local $ref under node (a schema of the
-// tool schema root) whose target Kimi would refuse untyped, where the
-// target opens and the type it is given. The target is the schema the
-// chain of $refs ends at, the one place a type may go (#3205); a chain
-// that ends at a ref to nowhere, or never ends, adds nothing.
-func collectRefTargets(body []byte, root, node gjson.Result, ins *[]typeInsert) {
-	walkSchema(node, func(s gjson.Result) {
+// collectRefTargets adds, for each local $ref of the tool schema r reads
+// whose target Kimi would refuse untyped, where the target opens and the
+// type it is given. The target is the schema the chain of $refs ends at,
+// the one place a type may go (#3205); a chain that ends at a ref to
+// nowhere, or never ends, adds nothing.
+func collectRefTargets(body []byte, r *schemaReader, ins *[]typeInsert) {
+	done := map[int]bool{}
+	walkSchema(r.work, r.root, func(s gjson.Result) {
 		ref := s.Get(`\$ref`)
 		if ref.Type != gjson.String {
 			return
 		}
-		t, ok := refTarget(root, ref.String())
-		if !ok {
+		t, ok := r.end(ref.String())
+		if !ok || done[t.Index] {
 			return
 		}
-		for i := 0; ; i++ {
-			r := t.Get(`\$ref`)
-			if r.Type != gjson.String {
-				break
-			}
-			if i > 16 {
-				return
-			}
-			n, ok := refTarget(root, r.String())
-			if !ok {
-				return
-			}
-			t = n
-		}
+		done[t.Index] = true
 		if !t.IsObject() || t.Index <= 0 || t.Index >= len(body) || body[t.Index] != '{' || !untypedForKimi(t) {
 			return
 		}
-		if typ := kimiSchemaType(root, t); typ != "" {
+		if typ := kimiSchemaType(r, t); typ != "" {
 			*ins = append(*ins, typeInsert{t.Index, typ})
 		}
 	})
 }
 
 // walkSchema calls f with node and every schema under it, through the
-// keywords that hold schemas.
-func walkSchema(node gjson.Result, f func(gjson.Result)) {
+// keywords that hold schemas, as far as w lets it read.
+func walkSchema(w *schemaWork, node gjson.Result, f func(gjson.Result)) {
+	if !w.take(node.Raw) {
+		return
+	}
 	switch {
 	case node.IsArray():
 		node.ForEach(func(_, v gjson.Result) bool {
-			walkSchema(v, f)
+			walkSchema(w, v, f)
 			return true
 		})
 	case node.IsObject():
@@ -391,37 +385,15 @@ func walkSchema(node gjson.Result, f func(gjson.Result)) {
 			switch key.String() {
 			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 				v.ForEach(func(_, s gjson.Result) bool {
-					walkSchema(s, f)
+					walkSchema(w, s, f)
 					return true
 				})
 			case "items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-				walkSchema(v, f)
+				walkSchema(w, v, f)
 			}
 			return true
 		})
 	}
-}
-
-// refTarget is the schema a local $ref ("#", "#/$defs/x") names in root.
-func refTarget(root gjson.Result, ref string) (gjson.Result, bool) {
-	if ref != "#" && !strings.HasPrefix(ref, "#/") {
-		return gjson.Result{}, false
-	}
-	cur := root
-	for _, tok := range strings.Split(ref, "/")[1:] {
-		tok = strings.ReplaceAll(strings.ReplaceAll(tok, "~1", "/"), "~0", "~")
-		if u, err := url.PathUnescape(tok); err == nil {
-			tok = u
-		}
-		if !cur.IsObject() && !cur.IsArray() {
-			return gjson.Result{}, false
-		}
-		cur = cur.Get(gjson.Escape(tok))
-		if !cur.Exists() {
-			return gjson.Result{}, false
-		}
-	}
-	return cur, true
 }
 
 // untypedForKimi is whether Kimi refuses s as a $ref's target: it has no
@@ -451,11 +423,11 @@ func untypedForKimi(s gjson.Result) bool {
 // that may be anything.
 const allKimiTypes = `["string","number","integer","boolean","object","array","null"]`
 
-// kimiSchemaType is the type, as JSON, an untyped schema s is given: the
+// kimiSchemaType is the type, as JSON, an untyped schema s of r is given: the
 // one (or the ones) its keywords and branches say, every type when they
 // say nothing, and "" for an enum no type Kimi takes beside one can hold.
-func kimiSchemaType(root, s gjson.Result) string {
-	if t := keywordType(s); t == "object" || t == "array" {
+func kimiSchemaType(r *schemaReader, s gjson.Result) string {
+	if t := saysOf(s).keyword; t == "object" || t == "array" {
 		// properties or items say it before its values do: a schema
 		// with items and a string enum given "string" went on with
 		// items beside a string, as a Gemini one did before
@@ -468,16 +440,19 @@ func kimiSchemaType(root, s gjson.Result) string {
 	if c := s.Get("const"); c.Exists() {
 		return enumType([]gjson.Result{c})
 	}
-	ts := schemaTypes(root, s, 0)
-	if len(ts) == 0 {
+	ts := r.typesOf(s, 0)
+	if r.work.out() {
+		return ""
+	}
+	if ts.len() == 0 {
 		return allKimiTypes
 	}
-	if ts["integer"] && ts["number"] {
-		delete(ts, "integer")
+	if ts.has("number") {
+		ts.drop("integer")
 	}
 	var names []string
-	for _, t := range []string{"string", "number", "integer", "boolean", "object", "array", "null"} {
-		if ts[t] {
+	for _, t := range typeNames {
+		if ts.has(t) {
 			names = append(names, `"`+t+`"`)
 		}
 	}
@@ -485,109 +460,4 @@ func kimiSchemaType(root, s gjson.Result) string {
 		return names[0]
 	}
 	return "[" + strings.Join(names, ",") + "]"
-}
-
-// schemaTypes is the set of types s can have, as its type, its keywords,
-// its values or its branches (through their $refs) say; nil when they
-// don't say.
-func schemaTypes(root, s gjson.Result, depth int) map[string]bool {
-	if depth > 16 || !s.IsObject() {
-		return nil
-	}
-	ts := map[string]bool{}
-	if t := s.Get("type"); t.Exists() {
-		for _, v := range t.Array() {
-			ts[v.String()] = true
-		}
-		return ts
-	}
-	if ref := s.Get(`\$ref`); ref.Type == gjson.String {
-		if t, ok := refTarget(root, ref.String()); ok {
-			return schemaTypes(root, t, depth+1)
-		}
-		return nil
-	}
-	if e := s.Get("enum"); e.IsArray() || s.Get("const").Exists() {
-		vals := e.Array()
-		if c := s.Get("const"); c.Exists() {
-			vals = []gjson.Result{c}
-		}
-		for _, v := range vals {
-			switch v.Type {
-			case gjson.String:
-				ts["string"] = true
-			case gjson.True, gjson.False:
-				ts["boolean"] = true
-			case gjson.Null:
-				ts["null"] = true
-			case gjson.Number:
-				if strings.ContainsAny(v.Raw, ".eE") {
-					ts["number"] = true
-				} else {
-					ts["integer"] = true
-				}
-			default:
-				if v.IsArray() {
-					ts["array"] = true
-				} else {
-					ts["object"] = true
-				}
-			}
-		}
-		return ts
-	}
-	// a branch that says nothing makes oneOf and anyOf anything; allOf
-	// is what its branches that do say
-	for _, k := range []string{"oneOf", "anyOf", "allOf"} {
-		bs := s.Get(k)
-		if !bs.IsArray() {
-			continue
-		}
-		known := false
-		for _, b := range bs.Array() {
-			bt := schemaTypes(root, b, depth+1)
-			if len(bt) == 0 && k != "allOf" {
-				return nil
-			}
-			for t := range bt {
-				ts[t] = true
-				known = true
-			}
-		}
-		if known {
-			return ts
-		}
-	}
-	t := keywordType(s)
-	if t == "" {
-		return nil
-	}
-	ts[t] = true
-	return ts
-}
-
-// keywordType is the type schema s's keywords say (properties: object,
-// items: array, pattern: string, minimum: number), "" when they say none.
-// An object's or an array's keywords come first: they hold schemas of
-// their own, which a validator reads only under that type.
-func keywordType(s gjson.Result) string {
-	has := func(keys ...string) bool {
-		for _, k := range keys {
-			if s.Get(k).Exists() {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case has("properties", "required", "additionalProperties", "patternProperties", "minProperties", "maxProperties", "propertyNames", "dependentRequired", "dependentSchemas", "unevaluatedProperties"):
-		return "object"
-	case has("items", "prefixItems", "minItems", "maxItems", "uniqueItems", "contains", "unevaluatedItems"):
-		return "array"
-	case has("minLength", "maxLength", "pattern", "format", "contentEncoding", "contentMediaType"):
-		return "string"
-	case has("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"):
-		return "number"
-	}
-	return ""
 }

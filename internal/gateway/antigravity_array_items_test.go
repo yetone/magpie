@@ -72,7 +72,7 @@ func TestPlainSchemaArraysAllHaveItems(t *testing.T) {
 		"deep":{"type":"object","properties":{"rows":{"type":"array","items":{"type":"object","properties":{"cells":{"type":"array","items":{}}}}}}}
 	}}`
 	var got, exp any
-	if err := json.Unmarshal(plainSchema(json.RawMessage(in)), &got); err != nil {
+	if err := json.Unmarshal(plainSchema(json.RawMessage(in), newPlainRoom()), &got); err != nil {
 		t.Fatal(err)
 	}
 	json.Unmarshal([]byte(want), &exp)
@@ -81,7 +81,7 @@ func TestPlainSchemaArraysAllHaveItems(t *testing.T) {
 		t.Errorf("got %s", b)
 	}
 	// a schema that isn't an array gets no items
-	if b := plainSchema(json.RawMessage(`{"type":"object","properties":{"s":{"type":"string"}}}`)); strings.Contains(string(b), "items") {
+	if b := plainSchema(json.RawMessage(`{"type":"object","properties":{"s":{"type":"string"}}}`), newPlainRoom()); strings.Contains(string(b), "items") {
 		t.Errorf("items added to a non-array: %s", b)
 	}
 }
