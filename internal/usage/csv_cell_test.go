@@ -99,6 +99,11 @@ func TestCSVCell(t *testing.T) {
 		`+'\\198.51.100.7\s\[x]S'!A1`: `'+'\\198.51.100.7\s\[x]S'!A1`,
 		"x\n=1":                       "x\n'=1",
 		`x;"=1&"`:                     `x;"'=1&"`,
+		// not UTF-8, at the end and before more
+		"\xff":       "\xff",
+		"\xff=1":     "\xff=1",
+		"\ufeff\xff": "\ufeff\xff",
+		"+\xff":      "'+\xff",
 	} {
 		if got := csvCell(in); got != want {
 			t.Errorf("csvCell(%q) = %q, want %q", in, got, want)

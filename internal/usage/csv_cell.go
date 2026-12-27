@@ -53,7 +53,8 @@ func csvCell(s string) string {
 	var b strings.Builder
 	from, begins := 0, true
 	for i, r := range s {
-		if begins && opensFormula(r, s[i+utf8.RuneLen(r):]) {
+		// by its bytes in s: one that isn't UTF-8 is read as a wider rune
+		if _, n := utf8.DecodeRuneInString(s[i:]); begins && opensFormula(r, s[i+n:]) {
 			b.WriteString(s[from:i])
 			b.WriteByte('\'')
 			from = i
