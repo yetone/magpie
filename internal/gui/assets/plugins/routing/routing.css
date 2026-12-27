@@ -1366,7 +1366,26 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 .rt-gedit .fbrow .rt-macct.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
 /* a member kept for the rules that no rule names: nothing goes to it */
 .rt-gedit .fbrow .rt-ronly.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
-.rt-onlys { display: contents; }
+/* one kept for the rules that a rule names: a small mark, on the corner of
+   its chip in a rule, where it takes no room in the line, and after its
+   name on its own row. What takes the pointer is larger than what is drawn */
+.rt-omark {
+  position: relative; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 16px; height: 16px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+.rt-omark::after { content: ""; position: absolute; inset: -6px; }
+.rt-omark:hover, .rt-omark.open { color: var(--fg); border-color: var(--muted); }
+.rt-gedit .fbrow .n > .rt-omark { align-self: center; overflow: visible; cursor: pointer; }
+.rt-c > .rt-omark { position: absolute; top: -5px; right: -5px; z-index: 1; }
+/* beside the × of a rule's several models, which steps aside for it */
+.rt-c > .rt-omark + .rt-cx { right: 14px; }
+.rt-c > .rt-omark:not(:last-child)::after { left: -1px; }
+@media (hover: none) {
+  .rt-omark::after { inset: -14px -8px; }
+  .rt-c > .rt-omark + .rt-cx { right: 24px; }
+  .rt-c > .rt-omark:not(:last-child)::after { left: -6px; }
+}
 .rt-gedit > .rt-gacc[hidden] { display: none; }
 /* a group bound to gateway keys (Group.Keys): a long key name ellipsizes */
 .rt-gedit > .rt-gkeys[hidden] { display: none; }

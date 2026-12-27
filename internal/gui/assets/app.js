@@ -4032,6 +4032,12 @@ function openRowMenu(anchor, acts, at) {
     // a plugin's item (magpie.actions) is named in its own words
     b.append(svg(o.icon, 13, 1.5), el("span", "rm-name", o.literal ? o.name : t(o.name)));
     if (o.key) b.append(el("span", "rm-key", o.key));
+    // a choice that is on or off, ticked while it is on
+    if (o.ticked != null) {
+      b.setAttribute("role", "menuitemcheckbox");
+      b.setAttribute("aria-checked", o.ticked);
+      if (o.ticked) b.append(svg(CHECK, 12, 1.9));
+    }
     if (o.tip) b.title = o.tip;
     // a name of its own may end in an ellipsis: whole in its title
     else if (o.literal) b.title = o.name;

@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A model of a group can take only the requests a rule sends it
 // (Yink88564391 on X, #2101): set from the ⋯ of a rule that names it, then
-// said on the rule and on the model's row, where a menu lets it take any
-// request again. When no rule names it any more the row says so, and nothing
+// marked on its chip in the rule and on the model's row, where a menu lets it
+// take any request again (group-rule-mark.test.cjs measures the mark). When no rule names it any more the row says so, and nothing
 // is drawn in a group that has none. Saved as ruleOnly, a member's changed
 // reasoning included. The line-up lists it as left out. In every language,
 // Chromium and WebKit, a narrow window too.
@@ -110,8 +110,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await item.waitFor();
         await shot("1-menu");
         await item.click();
-        assert.equal(await rule.locator(".rt-ronly").textContent(), w.only);
-        assert.equal(await row(DS).locator(".rt-ronly").textContent(), w.only);
+        assert.equal(await rule.locator(".rt-omark").getAttribute("aria-label"), `${DS.split("/")[1]}: ${w.only}`);
+        assert.equal(await row(DS).locator(".rt-omark").getAttribute("aria-label"), `${DS.split("/")[1]}: ${w.only}`);
         assert.equal(await row(GPT).locator(".rt-ronly").count(), 0);
         assert.equal(await row(DS).locator(".rt-ronly.bad").count(), 0);
         // the line-up of any other request leaves it out, and says why
@@ -137,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts.at(-1).ruleOnly, [DS]);
         await edit();
         await rule.waitFor();
-        assert.equal(await row(DS).locator(".rt-ronly").textContent(), w.only);
+        assert.equal(await row(DS).locator(".rt-omark").getAttribute("aria-label"), `${DS.split("/")[1]}: ${w.only}`);
 
         // its last rule gone: the row says nothing goes to it
         await rule.locator(".rt-rmore").click();
@@ -175,13 +175,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await item(w.keep).count(), 0, "none says only “the model”");
         if (shots && lang === "zh") await page.screenshot({ path: path.join(shots, `5-menu-two-${width}-${theme}.png`) });
         await item(says("keepOne", DS)).click();
-        assert.equal(await row(DS).locator(".rt-ronly").textContent(), w.only);
+        assert.equal(await row(DS).locator(".rt-omark").getAttribute("aria-label"), `${DS.split("/")[1]}: ${w.only}`);
         assert.equal(await row(GPT).locator(".rt-ronly").count(), 0);
         await rule.locator(".rt-rmore").click();
         await item(says("freeOne", DS)).waitFor();
         await item(says("keepOne", GPT)).click();
-        assert.equal(await row(DS).locator(".rt-ronly").textContent(), w.only);
-        assert.equal(await row(GPT).locator(".rt-ronly").textContent(), w.only);
+        assert.equal(await row(DS).locator(".rt-omark").getAttribute("aria-label"), `${DS.split("/")[1]}: ${w.only}`);
+        assert.equal(await row(GPT).locator(".rt-omark").getAttribute("aria-label"), `${GPT.split("/")[1]}: ${w.only}`);
         assert.deepEqual(await overflow(page), []);
         await ed.locator("button.primary", { hasText: w.save }).click();
         await ed.waitFor({ state: "detached" });

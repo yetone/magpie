@@ -14783,26 +14783,71 @@ function routingPage(part) {
     const weightOf = (id) => d.weights[id] || 1;
     // a member kept for the rules (Group.RuleOnly, Yink88564391 on X: a
     // cheap model for the errands a rule sends it, never what the rest
-    // falls to). Set from the ⋯ of a rule that names it, then shown beside
-    // it there and on its own row; nothing is drawn while none is. By hand,
-    // the rules wait and it says nothing
+    // falls to). Set from the ⋯ of a rule that names it or a right-click of
+    // the model, then marked on it there and on its own row; nothing is
+    // drawn while none is. By hand, the rules wait and it says nothing
     const onlyByRule = (id) => d.routing !== "manual" && d.ruleOnly.includes(id);
     const ruleNames = (id) => d.rules.some((r) => !r.pause && rUses(r).includes(id));
     const setOnlyByRule = (id, on) => {
       d.ruleOnly = [...d.ruleOnly.filter((x) => x !== id), ...(on ? [id] : [])];
       draw(); drawRules();
     };
-    const onlyByRuleBtn = (id, cls, name) => {
-      const b = el("button", "rt-cond on " + cls, name ? `${name}: ${t("Only by rule")}` : t(ruleNames(id) ? "Only by rule" : "No rule names it"));
+    const RULE_ONLY = "M2.5 3.35h11L9.5 8.05v3.3l-3 1.3V8.05z";
+    // it is said by a small mark: on the corner of its chip in a rule, after
+    // its name on its own row (Yink88564391 on X: a pill of words after the
+    // rule's models read as one more of them, and fell to the next line
+    // beside several). That no rule names it is a warning, so in words
+    const onlyByRuleBtn = (id) => {
+      const named = ruleNames(id);
+      const b = el("button", "rt-ronly " + (named ? "rt-omark" : "rt-cond on rt-fixed bad"), named ? "" : t("No rule names it"));
       b.type = "button";
       b.setAttribute("aria-haspopup", "menu");
-      b.title = ruleNames(id) ? t("Takes only the requests a rule sends it. For any other it is out of the group: not tried, not a fallback")
-        : t("No rule names it, so nothing goes to it. Name it in a rule, or let it take any request");
+      if (named) {
+        b.append(svg(RULE_ONLY, 9, 1.9));
+        b.setAttribute("aria-label", `${memberName(id)}: ${t("Only by rule")}`);
+        b.title = t("Only by rule") + "\n" + t("Takes only the requests a rule sends it. For any other it is out of the group: not tried, not a fallback");
+      } else b.title = t("No rule names it, so nothing goes to it. Name it in a rule, or let it take any request");
       b.onclick = (ev) => pickFrom("", b, ev, [
         { value: "rule", label: t("Only by rule"), note: t("any other is never sent to it") },
         { value: "", label: t("Any request"), note: t("a rule only puts it first") },
       ], (v) => setOnlyByRule(id, !!v), "rule");
       return b;
+    };
+    // modelMenu: what is about one model here, on a right-click of it (on:
+    // its chip in a rule, or its row) and on the keyboard's menu key or
+    // Shift+F10. Every act is also reached without it. acts are read as it
+    // opens; with none, in a box of text, or on words selected before (to
+    // copy a name), the system's own menu comes. back finds what to focus
+    // after an act picked from the keyboard, as the row or chip is drawn
+    // anew.
+    const modelMenu = (on, anchor, acts, back) => {
+      // read before the press: macOS selects the word a right-click is on
+      let copying = false;
+      on.addEventListener("pointerdown", (e) => {
+        const sel = getSelection();
+        copying = e.button === 2 && !sel.isCollapsed && sel.containsNode(e.target, true);
+      }, true);
+      const open = (e, at) => {
+        const items = (at && copying) || e.target.closest("input, textarea") ? [] : acts();
+        if (!items.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeAgentMenu();
+        openRowMenu(anchor, items.map((o) => ({ ...o, run: (ev) => {
+          o.run();
+          if (!ev.detail) back()?.focus({ preventScroll: true });
+        } })), at);
+      };
+      on.oncontextmenu = (e) => open(e, { x: e.clientX, y: e.clientY });
+      on.addEventListener("keydown", (e) => {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) open(e);
+      });
+    };
+    // the choice as such a menu says it: ticked while it is on. A model no
+    // rule names can't be set so, as nothing would go to it then
+    const onlyByRuleItem = (id) => {
+      const on = onlyByRule(id), unnamed = !on && !ruleNames(id);
+      return { name: "Only by rule", icon: RULE_ONLY, ticked: on, off: unnamed, why: unnamed ? t("No rule names it") : "", run: () => setOnlyByRule(id, !on) };
     };
     // offInRule: whether u is sent nothing by a rule that names it, being
     // switched off here, or a group switched off itself (provider.Group's
@@ -15029,6 +15074,10 @@ function routingPage(part) {
         const nm = el("span", "", memberName(id));
         nm.title = memberName(id);
         n.append(nm);
+        // kept for the rules, its name is marked; when no rule names it,
+        // the row says that further on, as nothing goes to it then
+        const only = onlyByRule(id) && onlyByRuleBtn(id);
+        if (only && ruleNames(id)) n.append(only);
         const out = (m || kept) && !s && memberOut(d.accounts, id);
         if (m || s) n.append(subOf(id) || makesOf(id, g) ? el("small", "", memberNote(id, g)) : providerNote(m.provider, m.providerName, [memberAccount(id)?.name, kindWord(id, g), out && t("not allowed in this group")]));
         else if (kept) n.append(providerNote(kept.provider, kept.name, [memberAccount(id)?.name, kindWord(id, g), out && t("not allowed in this group")]));
@@ -15051,7 +15100,7 @@ function routingPage(part) {
         sw.setAttribute("aria-label", memberName(id));
         sw.title = off ? t("Off: kept in its place, sent nothing. Click to switch it on") : t("On: requests may go to it. Click to switch it off and keep its place");
         sw.append(el("i"));
-        sw.onclick = () => {
+        const flip = sw.onclick = () => {
           d.off = off ? d.off.filter((x) => x !== id) : [...d.off, id];
           draw();
           for (const say of ruleHints) say(); // a rule that names it says so
@@ -15279,13 +15328,7 @@ function routingPage(part) {
           }, set);
           row.append(hx);
         }
-        // kept for the rules, it says so; and when no rule names it, that,
-        // as nothing goes to it then
-        if (onlyByRule(id)) {
-          const b = onlyByRuleBtn(id, "rt-fixed rt-ronly");
-          b.classList.toggle("bad", !ruleNames(id));
-          row.append(b);
-        }
+        if (only && !ruleNames(id)) row.append(only);
         // its share by weight (#1910): a click edits it in place, Enter
         // or leaving it keeps it, Escape puts it back
         if (d.routing === "weight") row.append(memberWeight(id, off || onlyByRule(id)));
@@ -15302,6 +15345,16 @@ function routingPage(part) {
           row.title = skipsChatWords();
           n.append(el("small", "rt-nochat", t("chats skip it")));
         }
+        const remove = () => { d.members.splice(i, 1); rematch(); draw(); drawRules(); };
+        let at = i; // where it is after an act of its menu
+        const step = (to) => { at = to; moveMember(i, to); };
+        modelMenu(row, row.querySelector(".rt-mhandle"), () => [
+          ...(d.routing === "manual" ? [] : [onlyByRuleItem(id)]),
+          { name: off ? "Switch on" : "Switch off", icon: "M8 3.25v4.5M4.6 4.7a4.75 4.75 0 1 0 6.8 0", run: flip },
+          { name: "Move up", icon: MOVE_UP, sep: true, off: i === 0, run: () => step(i - 1) },
+          { name: "Move down", icon: MOVE_DOWN, off: i === d.members.length - 1, run: () => step(i + 1) },
+          ...(matched ? [] : [{ name: "Remove", icon: CROSS, sep: true, run: remove }]),
+        ], () => list.querySelector(`.rt-mhandle[data-at="${Math.min(at, d.members.length - 1)}"]`));
         if (matched) {
           // a pattern's: it follows the catalog, so it is switched off
           // rather than taken out — the pattern would find it again
@@ -15310,7 +15363,7 @@ function routingPage(part) {
           return;
         }
         const rm = el("button", "text", t("Remove"));
-        rm.onclick = () => { d.members.splice(i, 1); rematch(); draw(); drawRules(); };
+        rm.onclick = remove;
         row.append(rm);
         list.append(row);
       });
@@ -15899,7 +15952,7 @@ function routingPage(part) {
     // (the owner, 10-14: every rule showed all ten conditions, empty —
     // "用户要输入、填写这么多东西，太恐怖了"; CherryL1quor on X took Jev for
     // the effort alone while the intent sat among the others).
-    const RULE_PAUSE = "M6 4.5v7M10 4.5v7", RULE_SEND = "M3 8h9M8.5 4.5 12 8l-3.5 3.5", RULE_EFFORT = "M3 11.5a5 5 0 0 1 10 0M8 11.5l2.5-3.5", RULE_ONLY = "M2.5 4h11L9.5 8.7V12l-3 1.3V8.7z";
+    const RULE_PAUSE = "M6 4.5v7M10 4.5v7", RULE_SEND = "M3 8h9M8.5 4.5 12 8l-3.5 3.5", RULE_EFFORT = "M3 11.5a5 5 0 0 1 10 0M8 11.5l2.5-3.5";
     const rbox = el("div", "fallback rt-rules");
     const rlist = el("div", "fbl");
     const rAdd = el("button", "rt-gadd");
@@ -16534,12 +16587,9 @@ function routingPage(part) {
             return at;
           };
         };
-        // those of them kept for the rules, said after them all
-        const onlys = el("span", "rt-onlys");
         const drawUse = () => {
           const uses = rUses(r);
           ub.replaceChildren();
-          onlys.replaceChildren(...(r.pause ? [] : uses.filter(onlyByRule)).map((u) => onlyByRuleBtn(u, "rt-ronly", uses.length > 1 ? memberName(u) : "")));
           uses.forEach((u, k) => {
             const b = el("button", "rt-cond on rt-model");
             b.type = "button";
@@ -16557,8 +16607,27 @@ function routingPage(part) {
               pickFrom("member", b, ev, d.members.filter((id) => id === u || !uses.includes(id)).map((id) => { const s = subOf(id); return { value: id, label: memberName(id), note: memberNote(id), icon: s ? undefined : modelOf(id)?.icon, icons: s ? groupIcons(s) : undefined }; }),
                 (v) => { const next = rUses(r); next[k] = v; setUses(r, next); drawUse(); warn(); }, u);
             };
-            if (uses.length < 2) { ub.append(b); return; }
-            const w = el("span", "rt-c rt-ud");
+            // kept for the rules, it is marked on its corner, which takes
+            // no room in the line
+            const many = uses.length > 1, only = !r.pause && onlyByRule(u);
+            const w = many || only ? el("span", "rt-c") : b;
+            if (w !== b) w.append(b);
+            if (only) w.append(onlyByRuleBtn(u));
+            ub.append(w);
+            const without = () => { setUses(r, uses.filter((_, j) => j !== k)); drawUse(); warn(); };
+            let at = k; // where it is after an act of its menu
+            const step = (to) => { at = to; moveUse(k, to); };
+            // a pause is of its one model, so there is nothing to choose
+            modelMenu(w, b, () => r.pause ? [] : [
+              ...(d.routing === "manual" ? [] : [onlyByRuleItem(u)]),
+              ...(many ? [
+                { name: "Move earlier", icon: MOVE_UP, sep: true, off: k === 0, run: () => step(k - 1) },
+                { name: "Move later", icon: MOVE_DOWN, off: k === uses.length - 1, run: () => step(k + 1) },
+                { name: t("Remove {name} from this rule", { name: memberName(u) }), literal: true, icon: CROSS, sep: true, run: without },
+              ] : []),
+            ], () => { const all = rlist.children[i]?.querySelectorAll(".rt-uses .rt-model"); return all?.[Math.min(at, all.length - 1)]; });
+            if (!many) return;
+            w.classList.add("rt-ud");
             // a rule's models are put in order by dragging a chip, or by
             // Alt+arrows from the keyboard (imwritingbugs on X: reordered
             // only by removing them and adding them again), as its rules
@@ -16582,9 +16651,8 @@ function routingPage(part) {
             x.title = t("Remove {name} from this rule", { name: memberName(u) });
             x.setAttribute("aria-label", x.title);
             x.append(svg(CROSS, 8, 2));
-            x.onclick = (e) => { e.stopPropagation(); setUses(r, uses.filter((_, j) => j !== k)); drawUse(); warn(); ub.querySelector(".rt-model")?.focus({ preventScroll: true }); };
-            w.append(b, x);
-            ub.append(w);
+            x.onclick = (e) => { e.stopPropagation(); without(); ub.querySelector(".rt-model")?.focus({ preventScroll: true }); };
+            w.append(x);
           });
           const left = d.members.filter((id) => !uses.includes(id));
           if (r.pause || !left.length) return;
@@ -16674,7 +16742,7 @@ function routingPage(part) {
           eb.onclick = (ev) => pickEffort(eb, ev);
           then.append(eb);
         }
-        then.append(onlys, hint);
+        then.append(hint);
         // the rule's own acts, under ⋯ as on the groups' cards: its place
         // in the order, sending or pausing, and taking it out
         const more = el("button", "icon rt-rmore");
