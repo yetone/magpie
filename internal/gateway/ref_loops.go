@@ -179,9 +179,11 @@ func refSteps(root, s map[string]any, w *refWork) []refStep {
 	if props, ok := s["properties"].(map[string]any); ok {
 		req, _ := s["required"].([]any)
 		w.spend(len(req))
-		need := make(map[any]bool, len(req))
+		need := make(map[string]bool, len(req))
 		for _, r := range req {
-			need[r] = true
+			if name, ok := r.(string); ok {
+				need[name] = true
+			}
 		}
 		for _, k := range refKeys(props, w) {
 			v := props[k]

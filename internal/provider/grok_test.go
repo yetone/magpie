@@ -449,3 +449,22 @@ func TestGrokBodyLeavesSealedAgentMessage(t *testing.T) {
 		t.Fatalf("an ordinary history was changed: %s", got)
 	}
 }
+
+// Only a name says a field is required: an object or a list in a branch's
+// required can't be looked up as one, and ended the program (a hash of an
+// unhashable type).
+func TestObjectRootRequiredNotNames(t *testing.T) {
+	var ps map[string]any
+	if err := json.Unmarshal([]byte(`{"anyOf": [
+		{"type": "object", "properties": {"a": {"type": "string"}}, "required": [{}, "a", [1]]},
+		{"type": "object", "properties": {"b": {"type": "string"}}, "required": ["a", {"x": 1}, [1], null, 2]}
+	]}`), &ps); err != nil {
+		t.Fatal(err)
+	}
+	if !ObjectRoot(ps) {
+		t.Fatal("not changed")
+	}
+	if got := fmt.Sprint(ps["required"]); got != "[a]" {
+		t.Fatalf("required = %s", got)
+	}
+}

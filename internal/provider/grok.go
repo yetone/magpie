@@ -463,13 +463,17 @@ func objectRootIn(root, ps map[string]any, depth int) bool {
 			common = append(common, br...)
 			continue
 		}
-		in := map[any]bool{}
+		// by name: anything else in a tool's required is the tool's own
+		// mistake, and an object there can't be a map's key
+		in := map[string]bool{}
 		for _, r := range br {
-			in[r] = true
+			if name, ok := r.(string); ok {
+				in[name] = true
+			}
 		}
 		kept := common[:0]
 		for _, r := range common {
-			if in[r] {
+			if name, ok := r.(string); ok && in[name] {
 				kept = append(kept, r)
 			}
 		}

@@ -316,6 +316,11 @@ func (rs *responsesSocket) serve() {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+			defer func() {
+				if panicked("a turn on a Responses socket", recover()) {
+					t.cut = true // the socket ends, and no other
+				}
+			}()
 			rs.turn(turnCtx, t, m.data)
 		}()
 		for waiting := true; waiting; {
@@ -578,8 +583,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 	}
 	out := &socketTurnWriter{rs: rs, ctx: ctx, run: t, h: http.Header{},
 		codex: fromCodex(req.Header) || agentOf(req) == "codex", modelMetadata: req.URL.Path == CodexPath+"/responses"}
-	rs.o.via.ServeHTTP(out, req)
-	out.finish()
+	out.serve(rs.o.via, req)
 	if ctx.Err() != nil {
 		t.mu.Lock()
 		interruptedID := t.interruptedID
@@ -769,6 +773,32 @@ type socketTurnWriter struct {
 
 func (w *socketTurnWriter) Header() http.Header { return w.h }
 
+// errTurnBroke ends a reply that panicked.
+var errTurnBroke = errors.New("magpie broke on this turn")
+
+// serve answers the turn with h. h's panic is this turn's alone, as
+// net/http has it for a request: the client is told, and the socket's
+// next turn is served. A reply that had begun is cut, which ends the
+// socket (serve).
+func (w *socketTurnWriter) serve(h http.Handler, req *http.Request) {
+	defer func() {
+		if !panicked("a turn on a Responses socket", recover()) {
+			return
+		}
+		if w.stream {
+			w.pw.CloseWithError(errTurnBroke)
+			<-w.read
+			return
+		}
+		w.status = http.StatusInternalServerError
+		w.buf.Reset()
+		w.buf.WriteString(`{"error":{"type":"server_error","message":"magpie broke on this turn: its log says where"}}`)
+		w.sendHTTPError()
+	}()
+	h.ServeHTTP(w, req)
+	w.finish()
+}
+
 func (w *socketTurnWriter) WriteHeader(code int) {
 	if w.status != 0 || code < 200 {
 		return
@@ -807,6 +837,11 @@ func (w *socketTurnWriter) startStream() {
 	w.pw, w.read = pw, make(chan struct{})
 	go func() {
 		defer close(w.read)
+		defer func() {
+			if panicked("a reply on a Responses socket", recover()) {
+				pr.CloseWithError(errTurnBroke) // whoever writes the reply isn't left waiting
+			}
+		}()
 		err := readSSE(pr, func(_, data string) error {
 			data = strings.TrimSpace(data)
 			if data == "" || data == "[DONE]" {
