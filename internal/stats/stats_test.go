@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -86,6 +87,61 @@ func TestSend(t *testing.T) {
 	Send(context.Background(), "0.1.300", "app", day.Add(96*time.Hour))
 	if len(got) != 3 {
 		t.Fatalf("sent while off: %d", len(got))
+	}
+}
+
+// Settings nobody can read may hold the user's No: nothing goes until they
+// can be read again, neither the count nor what magpie is used with.
+func TestSendNeedsReadableSettings(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("MAGPIE_NO_STATS", "")
+	lastgood.Reset()
+	t.Cleanup(lastgood.Reset)
+	usage = func() Usage { return Usage{Agents: []string{"claude"}} }
+	defer func() { usage = readUsage }()
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/batch/" {
+			sent++
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("MAGPIE_STATS_HOST", srv.URL)
+	day := time.Date(2026, 9, 28, 9, 0, 0, 0, time.UTC)
+
+	if err := settings.Save(settings.Settings{NoStats: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(lastgood.Bak(settings.Path()))
+	good, err := os.ReadFile(settings.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings.Path(), good[:len(good)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.LoadChecked(); err == nil {
+		t.Fatal("half a settings.json read as good")
+	}
+	if !Off() || !usesOff() {
+		t.Errorf("settings that can't be read: off %v, uses off %v", Off(), usesOff())
+	}
+	Send(context.Background(), "0.1.300", "app", day)
+	if sent != 0 {
+		t.Fatal("sent with settings that can't be read")
+	}
+
+	// readable again, and saying nothing against it: it goes
+	if err := os.WriteFile(settings.Path(), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Send(context.Background(), "0.1.300", "app", day); err != nil || sent != 1 {
+		t.Fatalf("readable settings: %d sent, %v", sent, err)
 	}
 }
 

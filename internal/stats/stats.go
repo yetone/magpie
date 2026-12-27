@@ -45,14 +45,22 @@ func Host() string {
 	return "https://us.i.posthog.com"
 }
 
-// Off reports whether the user said not to send it.
+// Off reports whether the user said not to send it, or may have: settings
+// nobody can read are not a yes.
 func Off() bool {
 	for _, k := range []string{"DO_NOT_TRACK", "MAGPIE_NO_STATS"} {
 		if v := os.Getenv(k); v != "" && v != "0" && v != "false" {
 			return true
 		}
 	}
-	return settings.Shared().NoStats
+	used, _ := settings.Counted()
+	return !used
+}
+
+// usesOff reports whether what magpie is used with stays out of it.
+func usesOff() bool {
+	_, with := settings.Counted()
+	return !with
 }
 
 // Run sends the day's event while magpie runs, as what ("app", "serve"): at
@@ -99,7 +107,7 @@ func Send(ctx context.Context, version, what string, now time.Time) error {
 		"arch":    runtime.GOARCH,
 	}
 	var uses []map[string]any
-	if !settings.Shared().NoUsageStats {
+	if !usesOff() {
 		u := usage()
 		active["agents"] = len(u.Agents)
 		active["providers"] = len(u.Providers)
@@ -146,7 +154,7 @@ func Send(ctx context.Context, version, what string, now time.Time) error {
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("stats: %s", res.Status)
 	}
-	if !settings.Shared().NoUsageStats {
+	if !usesOff() {
 		provider.PartnerCountsSent(now)
 		// Discover's counts; the day's event went, so this isn't tried
 		// again till tomorrow when it fails

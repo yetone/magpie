@@ -80,8 +80,8 @@ func partnerCounting() bool {
 			return false
 		}
 	}
-	s := settings.Load()
-	return !s.NoStats && !s.NoUsageStats
+	_, with := settings.Counted()
+	return with
 }
 
 // livePartner reports whether id is a partner listed now, the add sheet's

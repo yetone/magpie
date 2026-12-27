@@ -6226,7 +6226,8 @@ No names, base URLs, accounts, keys, prompts or usage go. Turn that part off
 in Settings → Privacy & Security → Share the agents, providers, models and plugins I use; the
 day's event then has the id, version and system only. Turn it all off in
 Settings → Privacy & Security → Count me as a user, or with `DO_NOT_TRACK=1` or
-`MAGPIE_NO_STATS=1`. Builds from source never send it. The code is
+`MAGPIE_NO_STATS=1`. While settings.json can't be read, nothing is sent: it
+may say no. Builds from source never send it. The code is
 [internal/stats](../internal/stats/stats.go). Deleting `install-id` makes a
 new one at the next send. The [Privacy page](https://usemagpie.ai/docs/privacy)
 shows a whole batch and everything else magpie sends by itself.

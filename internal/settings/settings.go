@@ -3170,6 +3170,18 @@ func RefChecked() (*Settings, error) {
 	return owned()
 }
 
+// Counted is what the user lets magpie send of itself once a day
+// (internal/stats): that it is used, and with it what it is used with.
+// Settings that can't be read may hold their No, so they let neither go:
+// Shared's defaults for such a file would say yes to both.
+func Counted() (used, with bool) {
+	s, err := RefChecked()
+	if err != nil {
+		return false, false
+	}
+	return !s.NoStats, !s.NoStats && !s.NoUsageStats
+}
+
 // SharedModelIDs is Shared().ModelIDs, read for each model a list is
 // built of: only that field is parsed, once per change of the file, and a
 // missing file has none without the defaults Shared builds each time.

@@ -2,12 +2,14 @@ package provider
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -70,6 +72,16 @@ func TestCountPartner(t *testing.T) {
 	CountPartner(PartnerShown, "acme")
 	settings.Save(settings.Settings{NoStats: true})
 	CountPartner(PartnerShown, "acme")
+	// settings nobody can read may say either
+	os.Remove(lastgood.Bak(settings.Path()))
+	if err := os.WriteFile(settings.Path(), []byte(`{"noStats": tr`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	CountPartner(PartnerShown, "acme")
+	if got := PartnerCounts(tomorrow); len(got) != 0 {
+		t.Fatalf("counted with settings that can't be read: %v", got)
+	}
+	os.Remove(settings.Path())
 	settings.Save(settings.Settings{})
 	t.Setenv("DO_NOT_TRACK", "1")
 	CountPartner(PartnerShown, "acme")
