@@ -97,7 +97,7 @@ func agyLaunchAt(gw, key, settings, model string, powershell bool) string {
 	if powershell {
 		return `$env:GEMINI_API_KEY="` + key + `"; $env:GOOGLE_GEMINI_BASE_URL="` + gw + `"; agy --settings ` + proc.PowerShellQuote(settings) + ` --model ` + proc.PowerShellQuote(model)
 	}
-	return "GEMINI_API_KEY=" + key + " GOOGLE_GEMINI_BASE_URL=" + gw + " agy --settings '" + strings.ReplaceAll(settings, "'", `'\''`) + "' --model '" + strings.ReplaceAll(model, "'", `'\''`) + "'"
+	return "GEMINI_API_KEY=" + key + " GOOGLE_GEMINI_BASE_URL=" + gw + " agy --settings " + proc.ShellQuote(settings) + " --model " + proc.ShellQuote(model)
 }
 
 // agyShell gives the user's shells the function agy, or takes it out of

@@ -623,7 +623,7 @@ func ScienceLaunch(bin, gw string) string {
 		q := proc.PowerShellQuote(bin)
 		return `& ` + q + ` stop; $env:` + scienceVar + `="` + gw + `"; & ` + q + ` serve --detached`
 	}
-	q := "'" + strings.ReplaceAll(bin, "'", `'\''`) + "'"
+	q := proc.ShellQuote(bin)
 	return q + " stop; " + scienceVar + "=" + gw + " " + q + " serve --detached"
 }
 

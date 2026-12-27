@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/proc"
@@ -657,7 +658,7 @@ func wslResume(distro, cwd, run string) string {
 	line, start := "wsl.exe -d "+ps(distro), "exec ${SHELL:-sh} -lic '"+run+"'"
 	switch {
 	case !strings.HasPrefix(cwd, "/"):
-	case strings.Contains(cwd, `"`) || strings.HasSuffix(cwd, `\`):
+	case strings.Contains(cwd, `"`) || strings.HasSuffix(cwd, `\`) || strings.ContainsFunc(cwd, unicode.IsControl):
 		start = "IFS=; set -f; cd $(printf %b '" + printfEscaped(cwd) + "') && " + start
 	default:
 		line += " --cd " + ps(cwd)

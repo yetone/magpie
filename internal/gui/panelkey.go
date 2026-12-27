@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // The quick panel's global shortcut (Settings › General): a key
@@ -71,12 +74,12 @@ func waylandSession(goos string, getenv func(string) string) bool {
 	return getenv("WAYLAND_DISPLAY") != ""
 }
 
-// shellWord quotes a path with a space or a quote for a POSIX shell.
+// shellWord quotes a path with a space or a quote for a shell.
 func shellWord(s string) string {
-	if !strings.ContainsAny(s, " '\"\\$`!&;()|<>*?[]#~") {
+	if !strings.ContainsAny(s, " '\"\\$`!&;()|<>*?[]#~") && !strings.ContainsFunc(s, unicode.IsControl) {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return proc.ShellQuote(s)
 }
 
 // panelShortcut checks a shortcut the page recorded and writes it as

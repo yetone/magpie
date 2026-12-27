@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/yetone/magpie/internal/proc"
@@ -36,6 +37,8 @@ var oddFolders = []string{
 	"a’;touch RAN;‘",
 	"it's",
 	"a\"\nb",
+	`a\'; touch RAN #`,
+	"a\x03touch RAN\rb",
 }
 
 // The folder of a WSL session's line is no argument of wsl.exe's where
@@ -46,6 +49,7 @@ func TestWSLResumeFolder(t *testing.T) {
 		{"/work/a’b", `wsl.exe -d 'U' --cd '/work/a’’b' -e sh -lc 'exec ${SHELL:-sh} -lic ''run'''`},
 		{`/work/a"b`, `wsl.exe -d 'U' -e sh -lc 'IFS=; set -f; cd $(printf %b ''/work/a\0042b'') && exec ${SHELL:-sh} -lic ''run'''`},
 		{`/work/a\`, `wsl.exe -d 'U' -e sh -lc 'IFS=; set -f; cd $(printf %b ''/work/a\0134'') && exec ${SHELL:-sh} -lic ''run'''`},
+		{"/work/a\x03b", `wsl.exe -d 'U' -e sh -lc 'IFS=; set -f; cd $(printf %b ''/work/a\0003b'') && exec ${SHELL:-sh} -lic ''run'''`},
 		{"", `wsl.exe -d 'U' -e sh -lc 'exec ${SHELL:-sh} -lic ''run'''`},
 	} {
 		if got := wslResume("U", c.cwd, "run"); got != c.want {
@@ -115,7 +119,7 @@ func TestWSLResumeInPowerShell(t *testing.T) {
 			t.Fatalf("%q: %v %s", name, err, out)
 		}
 		want := []string{"-d", "U", "--cd", cwd, "-e", "sh", "-lc", "exec ${SHELL:-sh} -lic 'claude --resume 1'"}
-		if strings.Contains(cwd, `"`) || strings.HasSuffix(cwd, `\`) {
+		if strings.Contains(cwd, `"`) || strings.HasSuffix(cwd, `\`) || strings.ContainsFunc(cwd, unicode.IsControl) {
 			want = []string{"-d", "U", "-e", "sh", "-lc", "IFS=; set -f; cd $(printf %b '" + printfEscaped(cwd) + "') && exec ${SHELL:-sh} -lic 'claude --resume 1'"}
 		}
 		var got []string

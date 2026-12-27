@@ -619,7 +619,9 @@ function drawSetup() {
     block("", "curl " + v1 + "/chat/completions \\\n  -H " + sh("Authorization: Bearer " + k) + " \\\n  -H 'Content-Type: application/json' \\\n  -d " + sh(body));
   }
 }
-const sh = (s) => "'" + s.replace(/'/g, "'\\''") + "'";
+// in '…' fish takes \' for a quote and \\ for one \, where sh doesn't: such a \
+// goes outside the quotes, as every ' does
+const sh = (s) => "'" + s.replace(/'|\\(?=['\\]|$)/g, "'\\$&'") + "'";
 
 function drawModels() {
   const box = $("models");

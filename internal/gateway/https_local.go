@@ -15,7 +15,6 @@ import (
 
 	"github.com/yetone/magpie/internal/mtls"
 	"github.com/yetone/magpie/internal/proc"
-	"github.com/yetone/magpie/internal/update"
 )
 
 // HTTPS for apps on this computer (eachg0 on X: "那些只认 HTTPS 网关的程序
@@ -292,7 +291,7 @@ func shellWord(s string) string {
 	}) < 0 {
 		return s
 	}
-	return update.ShellQuote(s)
+	return proc.ShellQuote(s)
 }
 
 func quoteAll(args []string) []string {

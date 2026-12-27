@@ -116,12 +116,12 @@ func folderLine(name, dir, bin, home, goos string) string {
 		}
 		return "$env:" + name + "=" + at + "; " + run
 	}
-	at := shellQuote(dir)
+	at := proc.ShellQuote(dir)
 	if rel, ok := underHome(dir, home, "/"); ok {
 		at = "~/" + rel
 	}
 	if !plainBin.MatchString(bin) {
-		bin = shellQuote(bin)
+		bin = proc.ShellQuote(bin)
 	}
 	return name + "=" + at + " " + bin
 }

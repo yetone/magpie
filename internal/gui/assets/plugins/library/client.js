@@ -4980,11 +4980,12 @@ magpie.plugin("library", (ctx) => {
   // back. On Windows that is cmd's double quotes, and a \ is a path's, not an
   // escape: sh's 'C:\…\npx.cmd' read as quotes magpie had added to the
   // command (fremontdango on Discord), and a path typed as it is lost its \
-  // and : on save (#2685).
+  // and : on save (#2685). In '…' fish takes \' for
+  // a quote and \\ for one \, where sh doesn't: such a \ goes outside it.
   const WIN_LINE = /^Win/.test(navigator.platform);
   function quote(a) {
     if (WIN_LINE) return a && !/[\s"'&|<>^%]/.test(a) ? a : '"' + a.replace(/"/g, '""') + '"';
-    return /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replace(/'/g, `'\\''`) + "'";
+    return /^[\w@%+=:,./-]+$/.test(a) ? a : "'" + a.replace(/'|\\(?=['\\]|$)/g, `'\\$&'`) + "'";
   }
 
   function sseBlocked(s) {

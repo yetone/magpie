@@ -215,7 +215,7 @@ func TestOpenLinuxTerminalRuns(t *testing.T) {
 	t.Setenv("SHELL", filepath.Join(bin, "shell"))
 	proc.Forget()
 	t.Cleanup(proc.Forget)
-	line := "cd " + shellQuote(work) + " && echo ran > ran"
+	line := "cd " + proc.ShellQuote(work) + " && echo ran > ran"
 	if err := openLinuxTerminal(line, "xterm"); err != nil {
 		t.Fatal(err)
 	}

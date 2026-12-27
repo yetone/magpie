@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -71,7 +72,7 @@ func repairConfig(prompt bool) error {
 			if appdir.Own(b) {
 				recurse = "-R " // magpie's own folder: everything in it is magpie's
 			}
-			q := update.ShellQuote(b)
+			q := proc.ShellQuote(b)
 			script := fmt.Sprintf("chown %s%d:%d %s && chmod u+rwx %s", recurse, os.Getuid(), os.Getgid(), q, q)
 			if !prompt || !canElevate() {
 				return fmt.Errorf("%s belongs to another user, and no administrator prompt can be shown here: run `sudo %s` in a terminal", b, script)

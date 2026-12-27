@@ -11,6 +11,8 @@ func TestQuoteArg(t *testing.T) {
 		{"", "linux", "''"},
 		{"", "windows", "''"},
 		{"it's a", "linux", `'it'\''s a'`},
+		{`a\'; ls #`, "linux", `'a'\\''\''; ls #'`},
+		{"a\x03b", "darwin", `'a'"$(printf '\003')"'b'`},
 		{"@acme/kit", "linux", "@acme/kit"},
 		{"@acme/kit", "windows", `"@acme/kit"`},
 		{`C:\my dir\it's`, "windows", `"C:\my dir\it's"`},

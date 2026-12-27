@@ -272,7 +272,7 @@ func CursorLocalLaunch(app, gw string) string {
 	if runtime.GOOS == "windows" {
 		return `$env:CURSOR_LOCAL_AGENT_BASE_URL="` + base + `"; $env:CURSOR_LOCAL_AGENT_API_KEY="` + key + `"; & ` + proc.PowerShellQuote(app)
 	}
-	return "CURSOR_LOCAL_AGENT_BASE_URL=" + base + " CURSOR_LOCAL_AGENT_API_KEY=" + key + " '" + strings.ReplaceAll(app, "'", `'\''`) + "'"
+	return "CURSOR_LOCAL_AGENT_BASE_URL=" + base + " CURSOR_LOCAL_AGENT_API_KEY=" + key + " " + proc.ShellQuote(app)
 }
 
 // cursorLocalVars are the variables the build reads its endpoint from.

@@ -320,7 +320,7 @@ func TestOpenInRex(t *testing.T) {
 
 	// the script, run as Rex runs it
 	dir := t.TempDir()
-	args := rexScript("cd " + shellQuote(dir) + " && echo ran > out")
+	args := rexScript("cd " + proc.ShellQuote(dir) + " && echo ran > out")
 	t.Setenv("SHELL", "/usr/bin/true")
 	if out, err := proc.Command(args[1], args[2:]...).CombinedOutput(); err != nil {
 		t.Fatalf("script: %v %s", err, out)
@@ -449,7 +449,7 @@ func fakeRexBin(t *testing.T, dir string) string {
 	t.Helper()
 	bin := filepath.Join(dir, "rex")
 	script := `#!/bin/sh
-d=` + shellQuote(dir) + `
+d=` + proc.ShellQuote(dir) + `
 { for a in "$@"; do printf '%s\n' "$a"; done; echo ---; } >> "$d/log"
 case "$1" in
 ls) cat "$d/ls.json" ;;

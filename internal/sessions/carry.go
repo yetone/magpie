@@ -83,5 +83,5 @@ func argQuote(s string) string {
 	if runtime.GOOS == "windows" {
 		return proc.PowerShellQuote(s)
 	}
-	return shellQuote(s)
+	return proc.ShellQuote(s)
 }

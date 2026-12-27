@@ -19,6 +19,7 @@ const HOME = "C:\\Users\\fd";
 const servers = [
   { name: "chrome-devtools", transport: "stdio", command: "cmd", args: ["/c", "C:\\Users\\fd\\AppData\\Roaming\\fnm\\node-versions\\v24.19.0\\installation\\npx.cmd", "-y", "chrome-devtools-mcp@latest"], agents: ["claude"] },
   { name: "spaced", transport: "stdio", command: "C:\\Program Files\\nodejs\\node.exe", args: ["say \"hi\"", ""], agents: ["claude"] },
+  { name: "odd", transport: "stdio", command: "node", args: ["a\\'; b\\\\c\\d\\"], agents: ["claude"] },
 ];
 const fixture = (servers) => ({
   dir: `${HOME}\\.magpie\\library`, backups: `${HOME}\\.magpie\\backups`, home: HOME,
@@ -59,10 +60,13 @@ const want = {
   Win32: {
     "chrome-devtools": "cmd /c C:\\Users\\fd\\AppData\\Roaming\\fnm\\node-versions\\v24.19.0\\installation\\npx.cmd -y chrome-devtools-mcp@latest",
     spaced: '"C:\\Program Files\\nodejs\\node.exe" "say ""hi""" ""',
+    odd: 'node "a\\\'; b\\\\c\\d\\"',
   },
   MacIntel: {
     "chrome-devtools": "cmd /c 'C:\\Users\\fd\\AppData\\Roaming\\fnm\\node-versions\\v24.19.0\\installation\\npx.cmd' -y chrome-devtools-mcp@latest",
     spaced: "'C:\\Program Files\\nodejs\\node.exe' 'say \"hi\"' ''",
+    // fish, too, reads each \ and ' of it back
+    odd: "node 'a'\\\\''\\''; b'\\\\'\\c\\d'\\\\''",
   },
 };
 
@@ -111,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ed.waitFor({ state: "detached" });
           return saves.at(-1);
         };
-        for (const name of ["spaced", "chrome-devtools"]) {
+        for (const name of ["odd", "spaced", "chrome-devtools"]) {
           const was = servers.find((x) => x.name === name), got = await edit(name);
           assert.deepEqual([got.command, ...(got.args || [])], [was.command, ...was.args], name);
         }

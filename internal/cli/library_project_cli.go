@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/proc"
@@ -538,11 +539,11 @@ func quoteArgFor(s, goos string) string {
 	if goos == "windows" {
 		special += ",@%^‘’‚‛“”„"
 	}
-	if s != "" && !strings.ContainsAny(s, special) {
+	if s != "" && !strings.ContainsAny(s, special) && !strings.ContainsFunc(s, unicode.IsControl) {
 		return s
 	}
 	if goos != "windows" {
-		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		return proc.ShellQuote(s)
 	}
 	// cmd.exe knows double quotes alone: those, where PowerShell reads all
 	// of it as it is

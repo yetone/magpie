@@ -12,9 +12,9 @@ const { fixture } = require("./fixtures/caller-keys.cjs");
 // shell of the machine magpie runs on and can be switched to the other:
 // PowerShell ($env:, curl.exe, the body in a here-string) or a POSIX shell
 // (export, curl, the body in '…'). The pick is kept, a click on it doesn't
-// move the page, and the POSIX snippets run in bash and zsh as written, with
-// a key of the user's own that holds quotes, $, ! and a backtick.
-const SECRET = "k'ey\"$HOME!`x\\y";
+// move the page, and the POSIX snippets run in bash, zsh and fish as written,
+// with a key of the user's own that holds quotes, $, !, \ and a backtick.
+const SECRET = "k'ey\"$HOME!`x\\y\\'z";
 
 // a stand-in for the gateway: answers with what it was sent
 async function echoServer(t) {
@@ -32,7 +32,7 @@ async function echoServer(t) {
   t.after(() => new Promise((r) => server.close(r)));
   return { base: `http://127.0.0.1:${server.address().port}`, got };
 }
-const shells = ["bash", "zsh"].filter((sh) => { try { execFileSync("which", [sh]); return true; } catch { return false; } });
+const shells = ["bash", "zsh", "fish"].filter((sh) => { try { execFileSync("which", [sh]); return true; } catch { return false; } });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
@@ -69,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".proto-menu").waitFor({ state: "detached" });
         await tab(page, "PowerShell").click();
         await snipIs(page, /OPENAI_API_KEY=.*k/);
-        assert.equal(await snip(page), `$env:OPENAI_BASE_URL="http://192.168.1.10:3999/v1"\n$env:OPENAI_API_KEY='k''ey"$HOME!\`x\\y'`);
+        assert.equal(await snip(page), `$env:OPENAI_BASE_URL="http://192.168.1.10:3999/v1"\n$env:OPENAI_API_KEY='k''ey"$HOME!\`x\\y\\''z'`);
         assert.equal(await os(page, "Windows").getAttribute("aria-pressed"), "true");
 
         // picked macOS · Linux: export, and nothing moves under the click
@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await at(), before, "the click moved the page");
         assert.equal(await tab(page, "Shell").count(), 1);
         const env = await snip(page);
-        assert.equal(env, `export OPENAI_BASE_URL=http://192.168.1.10:3999/v1\nexport OPENAI_API_KEY='k'\\''ey"$HOME!\`x\\y'`);
+        assert.equal(env, `export OPENAI_BASE_URL=http://192.168.1.10:3999/v1\nexport OPENAI_API_KEY='k'\\''ey"$HOME!\`x\\y'\\\\''\\''z'`);
         for (const sh of shells) {
           const { stdout: out } = await run(sh, ["-c", `${env}\nprintf '%s\\n' "$OPENAI_BASE_URL" "$OPENAI_API_KEY"`]);
           assert.equal(out, `http://192.168.1.10:3999/v1\n${SECRET}\n`, sh);
@@ -126,7 +126,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await snipIs(page, /^@'\n/);
         const ps = await snip(page);
         // a " in the key: the line goes to curl.exe as written, after --%
-        assert.equal(ps.split("\n").at(-1), `'@ | curl.exe --% http://192.168.1.10:3999/v1/chat/completions -H "Authorization: Bearer k'ey\\"$HOME!\`x\\y" -H "Content-Type: application/json" --data-binary "@-"`);
+        assert.equal(ps.split("\n").at(-1), `'@ | curl.exe --% http://192.168.1.10:3999/v1/chat/completions -H "Authorization: Bearer k'ey\\"$HOME!\`x\\y\\'z" -H "Content-Type: application/json" --data-binary "@-"`);
 
         // Python and Node read the same everywhere: no shell to pick
         await tab(page, "Python").click();
