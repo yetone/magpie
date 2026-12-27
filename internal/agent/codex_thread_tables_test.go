@@ -273,3 +273,67 @@ func TestCodexSyncDropsStrayThreadTable(t *testing.T) {
 		t.Fatalf("\n%s", read())
 	}
 }
+
+// Howard (#11682): Codex had a [model_providers.deepseek] of the user's
+// once, and threads still name it. While Codex is connected magpie writes
+// the table for them (#1372); it was left there by a Disconnect, though,
+// still pointed at magpie's gateway. It goes with the Disconnect, and at
+// the next Sync for a Codex disconnected before that, CC Switch's too; the
+// next Connect writes both again for the threads. The user's own table,
+// one Codex is on and one with a key of theirs added stay.
+func TestCodexDisconnectTakesThreadTablesOut(t *testing.T) {
+	mine := "[model_providers.mine]\nname = \"mine\"\nbase_url = \"https://mine.example/v1\"\n"
+	has := func(conf, id string) bool { return strings.Contains(conf, "[model_providers."+id+"]") }
+	setup := func(t *testing.T, conf string) (*Agent, func() string, string) {
+		home, read := codexHome(t, chatGPTAuth, conf)
+		dir := filepath.Join(home, ".codex")
+		codexThreads(t, dir, "deepseek", "custom", "mine")
+		stash(map[string]string{here(home).key("codex.filed_tables"): `["deepseek"]`})
+		return codex(home), read, filepath.Join(dir, "config.toml")
+	}
+	t.Run("at the Disconnect, and back at the next Connect", func(t *testing.T) {
+		cx, read, _ := setup(t, "model = \"gpt-5.4\"\n\n"+mine)
+		for range 2 {
+			if err := cx.Apply("model", "fake/m1"); err != nil {
+				t.Fatal(err)
+			}
+			if c := read(); !has(c, "deepseek") || !has(c, "custom") {
+				t.Fatalf("connected, without the threads' tables:\n%s", c)
+			}
+			if err := cx.Leave(); err != nil {
+				t.Fatal(err)
+			}
+			if c := read(); has(c, "deepseek") || has(c, "custom") || !strings.Contains(c, mine) {
+				t.Fatalf("after the Disconnect:\n%s", c)
+			}
+		}
+	})
+	t.Run("at the next Sync, disconnected before", func(t *testing.T) {
+		home, read := codexHome(t, chatGPTAuth, "model = \"gpt-5.4\"\n")
+		dir := filepath.Join(home, ".codex")
+		codexThreads(t, dir, "deepseek", "custom", "cc-switch-2")
+		at := here(home)
+		table := func(id string) string {
+			return "\n[model_providers." + id + "]\nname = \"" + id + "\"\nbase_url = \"" + at.v1() + "\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"" + at.gwKey() + "\"\n"
+		}
+		conf := "model = \"gpt-5.4\"\nmodel_provider = \"custom\"\n" + table("deepseek") + table("custom") + table("cc-switch-2") + "env_key = \"MINE\"\n"
+		if err := edit.WriteAtomic(filepath.Join(dir, "config.toml"), []byte(conf)); err != nil {
+			t.Fatal(err)
+		}
+		stash(map[string]string{at.key("codex.filed_tables"): `["deepseek"]`})
+		// connected, they are the threads'
+		if err := codex(home).Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if !has(read(), "deepseek") {
+			t.Fatalf("taken out of a Codex the user hasn't disconnected:\n%s", read())
+		}
+		stash(map[string]string{at.key("codex" + disconnectedKey): "1"})
+		if err := codex(home).Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if c := read(); has(c, "deepseek") || !has(c, "custom") || !has(c, "cc-switch-2") {
+			t.Fatalf("disconnected, after a Sync:\n%s", c)
+		}
+	})
+}

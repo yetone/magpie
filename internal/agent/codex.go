@@ -1405,15 +1405,25 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	threadTableFor := func(id string) bool {
 		return ccSwitchProvider.MatchString(id) || slices.Contains(filedTables(), id)
 	}
+	// the user disconnected Codex and hasn't connected it since: magpie
+	// writes nothing of its own back (paynezhuang on Discord: the base URL
+	// was back after every update)
+	disconnected := func() bool { return stashShared()[at.key("codex"+disconnectedKey)] == "1" }
 	// dropStrayTables takes out a table putThreadTables wrote, by an
 	// older magpie, for an id threadTableFor no longer gives one: as
-	// written, with magpie's key, nothing of the user's in it
+	// written, with magpie's key, nothing of the user's in it. Once the
+	// user disconnected Codex every table it wrote goes, the ones for
+	// CC Switch's ids and for a table config.toml lost too: config.toml
+	// had none before magpie, and one left there sent those threads to
+	// magpie's gateway still (Howard, #11682). The next Connect writes it
+	// again (takeTables), for the threads that name it to open.
 	dropStrayTables := func(providers map[string]any) error {
 		names, _ := edit.TOMLTables(path)
 		named := profileNamed(names)
+		off := disconnected()
 		for id, v := range providers {
 			// one Codex or a profile is on is the user's, however made
-			if threadTableFor(id) || !codexThreadTableOurs(id, v) || !slices.Contains(names, "model_providers."+id) || named[id] || get("model_provider") == id {
+			if threadTableFor(id) && !off || !codexThreadTableOurs(id, v) || !slices.Contains(names, "model_providers."+id) || named[id] || get("model_provider") == id {
 				continue
 			}
 			if slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "model_providers."+id+".") }) {
@@ -1421,6 +1431,10 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			}
 			if err := edit.DelTOMLTable(path, "model_providers."+id); err != nil {
 				return err
+			}
+			if off {
+				log.Printf("codex: took out [model_providers.%s], which magpie wrote for the threads on it, Codex disconnected", id)
+				continue
 			}
 			log.Printf("codex: took out [model_providers.%s], written by an older magpie for threads another app starts on its own provider", id)
 		}
@@ -1447,7 +1461,8 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// a thread started through CC Switch reopened after CC Switch rewrote
 	// config.toml without its table (#1372). Codex's built-in providers
 	// need none, and magpie's own is putProvider's. A table written so
-	// stays, as magpie's own does, for the threads that name it. Only for
+	// stays while Codex is connected, for the threads that name it, and
+	// goes with a Disconnect (dropStrayTables). Only for
 	// a table config.toml lost (threadTableFor): an id another app gives
 	// Codex on its command line is that app's.
 	putThreadTables := func() error {
@@ -1756,10 +1771,6 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		}
 		return nil
 	}
-	// the user disconnected Codex and hasn't connected it since: magpie
-	// writes nothing of its own back (paynezhuang on Discord: the base URL
-	// was back after every update)
-	disconnected := func() bool { return stashShared()[at.key("codex"+disconnectedKey)] == "1" }
 	// dropOwnTable takes magpie's [model_providers.magpie] out of
 	// config.toml once the user disconnected Codex and nothing needs it:
 	// no model_provider names magpie, at the top or in a profile, and no
@@ -2370,8 +2381,13 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			}
 			dropList()
 			forget(at.key("codex.model"), at.key("codex.effort"), at.key("codex.effort_set"), at.key("codex.provider"), at.key("codex.catalog"))
-			// magpie's table goes where no thread is on it, in the same write
+			// magpie's table goes where no thread is on it, in the same
+			// write, and those it wrote for threads on a provider
+			// config.toml has none of (dropStrayTables)
 			if err := dropOwnTable(); err != nil {
+				return err
+			}
+			if err := tidyTables(); err != nil {
 				return err
 			}
 			if err := settle(); err != nil {
