@@ -26,6 +26,7 @@ var notAnAgent = map[string]string{
 	"USERPROFILE":           "the same, on Windows",
 	"PATH":                  "the process' own",
 	"USER":                  "the process' own",
+	"COMPUTERNAME":          "Windows' own name for the computer, which tells a local account from a domain's in the names magpie may have given its Codex table (osUserName), not a folder",
 	"XDG_CONFIG_HOME":       "magpie's own folder's, which appdir decides",
 	"XDG_DATA_HOME":         "the same",
 	"XDG_DATA_DIRS":         "the system's own data folders, where a .deb puts Lody's desktop entry; a test that reaches agent.OpenLody sets it to its own, and DeepSeek Harness Desktop's entries are read there through proc.SystemDirs",
