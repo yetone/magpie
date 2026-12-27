@@ -18660,12 +18660,12 @@ function ledProv(l, s, id) {
   return l.provider || (id?.[0] > "\0" && ps[0] && ps.every((p) => costInYuan(p) == costInYuan(ps[0])) ? ps[0] : "");
 }
 
-// an axis's top with four steps under it: round numbers, the top at least the largest value
-function ledAxis(max) {
-  if (!(max > 0)) return 4;
-  const e = 10 ** Math.floor(Math.log10(max / 4));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * e * 4 >= max) return m * e * 4;
-  return 10 * e * 4;
+// an axis's step and how many hold the largest value: 1, 2 or 5 a power of
+// ten, three to six of them, so the top is the next step up and not twice
+// the chart (Threo9_ on X); whole where a value is, as its label is
+function ledAxis(max, part) {
+  const e = 10 ** Math.floor(Math.log10(max / 3)), s = e * (max > 12 * e ? 5 : max > 6 * e ? 2 : 1), step = part ? s : Math.ceil(s);
+  return [step, Math.ceil(max / step - 1e-9)];
 }
 
 // what a chart tells apart, most first, and the colour of each: those of the
@@ -18732,14 +18732,14 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
     plot.append(el("div", "none", t(metric === "cost" ? "No known price for these requests" : speed ? "No streamed replies timed in this period" : metric === "traffic" ? "No traffic counted in this period" : "Nothing in this period")));
     return;
   }
-  const topV = ledAxis(max);
+  const [step, steps] = ledAxis(max, metric === "cost"), topV = step * steps;
   const selectable = l.bucket === "day" && !!box.chooseDay;
   const g = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: selectable ? "group" : "img", "aria-label": t("Usage trend") });
   // the side's labels, measured: the plot starts where the widest ends
   plot.append(g);
-  const labs = [0, 1, 2, 3, 4].map((i) => {
+  const labs = Array.from({ length: steps + 1 }, (_, i) => {
     const lab = sv("text", { "text-anchor": "end", class: "axis" });
-    lab.textContent = ledFormat(metric, topV * (1 - i / 4), l.provider);
+    lab.textContent = ledFormat(metric, step * (steps - i), l.provider);
     g.append(lab);
     return lab;
   });
@@ -18748,7 +18748,7 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
   const pw = W - M.l - M.r, ph = H - M.t - M.b, slot = pw / n, bw = Math.max(2, Math.min(compact ? 14 : 30, slot * 0.68));
   const Y = (v) => M.t + ph - (ph * v) / topV;
   labs.forEach((lab, i) => {
-    const y = M.t + (ph * i) / 4;
+    const y = M.t + (ph * i) / steps;
     lab.setAttribute("x", M.l - 6);
     lab.setAttribute("y", y + 3.5);
     g.insertBefore(sv("line", { x1: M.l, x2: W - M.r, y1: y, y2: y, class: "grid" }), lab);

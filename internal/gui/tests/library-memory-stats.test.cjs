@@ -293,6 +293,29 @@ const contrast = (fg, bg) => {
 // line. Now that day is 0%, on the baseline, and the line runs through it
 // and the days after, readable on the card in dark and light.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // 26 made in a day had an axis to 50, half of it empty (as the usage
+  // chart's, Threo9_ on X)
+  test(engine + ": the trend's axis ends at the next round number over its highest day", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [most, want] of [[1, "2 1"], [5, "6 3"], [21, "24 12"], [26, "30 15"], [101, "120 60"]]) {
+      const ctx = await browser.newContext({ viewport: { width: 980, height: 900 }, reducedMotion: "reduce" });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "memory"); } catch {} });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const n = dayNames(7);
+      await page.route("**/*", server("en", [], "light", () => ({ since: n[0], active: most, candidates: 0, used: 0, days: n.map((day, i) => ({ day, recorded: true, created: { agent: i === 3 ? most : 1 } })) })));
+      await page.goto("http://magpie.test/");
+      await page.locator('button[data-view="library"]').click();
+      const labels = page.locator(`${view} .lib-memstats:not(.wait) .ms-chart[data-metric="created"] .ms-grid span`);
+      await page.locator(`${view} .lib-memstats:not(.wait) .ms-tile`).first().click();
+      await labels.first().waitFor();
+      assert.equal((await labels.allTextContents()).join(" "), want, `${most} made in a day`);
+      await ctx.close();
+    }
+  });
+
   test(engine + ": the reported week: a day of searches that found nothing is 0% on the recall line, no rate over 100%, in dark and light", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());

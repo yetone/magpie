@@ -133,11 +133,12 @@
     return box;
   }
 
-  // a clean top for the axis: 1, 2 or 5 a power of ten, at least 2
+  // a clean top for the axis, twice a round whole number (its middle line
+  // has a label too): the next one up, at least 2
   const nice = (v) => {
     if (v <= 2) return 2;
-    const p = 10 ** Math.floor(Math.log10(v));
-    return [1, 2, 2.5, 5, 10].map((s) => s * p).find((s) => s >= v);
+    const p = 10 ** Math.floor(Math.log10(v / 2));
+    return 2 * [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((s) => s * p).find((s) => s >= v / 2 && s % 1 === 0);
   };
 
   // the line: straight runs between days with a value, so it never passes
