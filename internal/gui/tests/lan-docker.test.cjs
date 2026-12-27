@@ -255,6 +255,53 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
+// The line under the gateway keys gives the key page's address to other
+// people. In a container opened as localhost magpie knows only addresses
+// they can't open (the container's own, the Docker bridge's), and the line
+// had one of them with a button to copy it (http://172.17.0.1:3999/me). It
+// now says whose address the page is at, as the join link's row does
+// (lanFar), and has the address once one is known.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+    test(`${engine} ${lang}: in a container opened as localhost, the key page's line has no address only this host opens`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const said = "Other devices open it at the host’s own address, which MAGPIE_PUBLIC_URL puts here";
+      const AT = "http://192.168.31.218:3430", PUB = "https://ai.corp.example";
+      for (const [at, containerHost, publicURL, link] of [
+        ["http://localhost:3430", HOSTBR, "", ""],
+        ["http://localhost:3430", undefined, "", ""],
+        ["http://localhost:3430", HOSTBR, PUB, PUB],
+        [AT, HOSTBR, "", AT],
+      ]) {
+        const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(20000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", fixture(lang, "light", [], { lan: true, web: true, container: true, containerHost, publicURL, lanURLs: publicURL ? [publicURL] : [OWN], bootGateway: true }));
+        await page.goto(at + "/?view=gateway");
+        const line = page.locator("#gatewayKeys .gw-key-page");
+        await line.waitFor();
+        const why = `${at} ${containerHost || "no bridge"} ${publicURL}`;
+        const words = await page.evaluate((s) => t(s), said);
+        if (lang !== "en") assert.notEqual(words, said);
+        assert.equal(await line.locator("code").textContent(), link + "/me", why);
+        assert.equal(await line.locator("button.copy").count(), link ? 1 : 0, why);
+        assert.equal((await line.textContent()).includes(words), !link, why);
+        assert.doesNotMatch(await line.textContent(), /172\.17/, why);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), why);
+        if (process.env.ARTIFACT_DIR && !link && containerHost) {
+          await line.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${process.env.ARTIFACT_DIR}/key-line-${engine}-${lang}.png` });
+        }
+        assert.deepEqual(errors, [], why);
+        await page.close();
+      }
+    });
+  }
+}
+
 // jiezhengj on Discord: magpie in Docker on a NAS, MAGPIE_PUBLIC_URL at the
 // NAS's own 192.168.31.218. The list on the Gateway page called it "Public
 // address" (公网地址), as if anyone online reached it, and Connect's menu

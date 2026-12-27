@@ -374,6 +374,8 @@ function renderGatewayLan() {
   choice.setAttribute("role", "group");
   choice.setAttribute("aria-label", t("Share on local network"));
   head.append(el("div", "name grow", t("Share on local network")), choice);
+  // on by MAGPIE_ADDR, not by this switch: held, as Settings holds it
+  if (prefs?.onNetwork && !prefs.lan) head.title = lanHeld(prefs, choice);
   box.append(head);
   const list = el("div", "gw-urls");
   const line = (label, url) => {

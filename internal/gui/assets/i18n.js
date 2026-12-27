@@ -24176,7 +24176,7 @@ const I18N = {
     "The container’s own addresses, which other devices can’t reach: set MAGPIE_PUBLIC_URL to the host’s": "Die eigenen Adressen des Containers, für andere Geräte nicht erreichbar: MAGPIE_PUBLIC_URL auf die des Hosts setzen",
     "Other devices use the address this page was opened at, and other containers on this host the host’s Docker bridge address, on the gateway’s port; MAGPIE_PUBLIC_URL sets another": "Andere Geräte nutzen die Adresse, unter der diese Seite geöffnet wurde, andere Container auf diesem Host die Docker-Bridge-Adresse des Hosts auf dem Port des Gateways; MAGPIE_PUBLIC_URL legt eine andere fest",
     "Other containers on this host use the host’s Docker bridge address, on the gateway’s port; other devices use the host’s own, which MAGPIE_PUBLIC_URL puts here": "Andere Container auf diesem Host nutzen die Docker-Bridge-Adresse des Hosts auf dem Port des Gateways; andere Geräte nutzen die eigene Adresse des Hosts, die MAGPIE_PUBLIC_URL hier einträgt",
-    "Other devices open it at the host’s own address, which MAGPIE_PUBLIC_URL puts here": "Andere Geräte öffnen ihn über die eigene Adresse des Hosts, die MAGPIE_PUBLIC_URL hier einträgt",
+    "Other devices open it at the host’s own address, which MAGPIE_PUBLIC_URL puts here": "Andere Geräte nutzen die eigene Adresse des Hosts, die MAGPIE_PUBLIC_URL hier einträgt",
     "Other containers on this host": "Andere Container auf diesem Host",
     "LazyCat client": "LazyCat-Client",
     "LazyCat": "LazyCat",

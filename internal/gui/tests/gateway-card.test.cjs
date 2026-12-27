@@ -138,5 +138,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+
+    // On the network by MAGPIE_ADDR (Docker's image, a service), the switch
+    // could be clicked and did nothing: it is on and held, as Settings holds
+    // its own, and says what turns it off. With sharing on in Settings too
+    // it is the user's to switch, as there.
+    test(`${engine} ${locale}: MAGPIE_ADDR on the network holds the card's share switch`, async (t) => {
+      const w = WORDS[locale];
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      for (const [kind, settings, held] of [
+        ["container", { onNetwork: true, lan: false, inContainer: true, addrEnv: "0.0.0.0:3425" }, /0\.0\.0\.0:3425.*-p 127\.0\.0\.1:3425:3425/],
+        ["service", { onNetwork: true, lan: false, addrEnv: "0.0.0.0:3999" }, /0\.0\.0\.0:3999.*127\.0\.0\.1:3999/],
+        ["shared too", { onNetwork: true, lan: true, addrEnv: "0.0.0.0:3999" }, null],
+      ]) {
+        const page = await (await browser.newContext({ viewport: { width: 420, height: 800 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(6000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [], events = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", fixture(locale, "light", events, { lan: true, settings }));
+        await page.goto("http://magpie.test/?view=gateway");
+        const share = page.locator("#gatewayLan .gw-share");
+        await share.waitFor();
+        const opts = share.locator(".segs button");
+        assert.deepEqual((await opts.allTextContents()).map((s) => s.trim()), [w.local, w.lan], kind);
+        assert.deepEqual(await opts.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "true"], kind);
+        assert.deepEqual(await opts.evaluateAll((bs) => bs.map((b) => b.disabled)), held ? [true, true] : [false, false], kind);
+        const why = await share.getAttribute("title");
+        if (held) assert.match(why, held, kind); else assert.equal(why, null, kind);
+        if (held) {
+          await opts.first().click({ force: true });
+          await page.waitForTimeout(100);
+          assert.deepEqual(events.filter((e) => e.action === "lan"), [], kind);
+          assert.deepEqual(await opts.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "true"], kind);
+        }
+        if (process.env.ARTIFACT_DIR) {
+          await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+          await share.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${locale}-${kind.replace(" ", "-")}-share-held.png`) });
+        }
+        assert.deepEqual(errors, [], kind);
+        await page.close();
+      }
+    });
   }
 }

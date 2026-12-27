@@ -443,14 +443,17 @@ function gatewayKeysArrange(list, rows) {
 // the key page (the gateway's /me): where a key's holder, with their key
 // alone, sees what it has used and may use and the setup for their agents
 // (zytszone on X: a department shares one magpie, whose app its people
-// can't be given). Its address is the one other machines reach.
+// can't be given). Its address is one other people's computers open
+// (lanFar); with none known, in a container opened as localhost, the line
+// says the path and whose address it is at, with nothing to copy.
 function gatewayKeyPage() {
-  const g = providers?.gateway, lan = gwFar(g);
+  const g = providers?.gateway, lan = lanFar(gwLAN(g), g?.container);
   const at = g?.publicURL || (lan.includes(connectURL) ? connectURL : lan[0]);
-  if (!at || !gatewayKeys?.length) return null;
-  const url = at.replace(/\/+$/, "") + "/me";
+  if (!at && !(g?.lan && g.container) || !gatewayKeys?.length) return null;
+  const url = (at || "").replace(/\/+$/, "") + "/me";
   const p = el("div", "usage-note gw-key-page");
-  p.append(el("span", "", t("Key holders see their usage and setup at")), " ", el("code", "", url), copyBtn(url, t("Key page")));
+  p.append(el("span", "", t("Key holders see their usage and setup at")), " ", el("code", "", url),
+    at ? copyBtn(url, t("Key page")) : el("span", "", " · " + t("Other devices open it at the host’s own address, which MAGPIE_PUBLIC_URL puts here")));
   return p;
 }
 

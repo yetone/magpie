@@ -658,8 +658,16 @@ function pubWho(s) {
   return addrWho({ url: s.gateway, publicURL: s.publicURL, publicKind: s.publicKind, lanPublic: s.lanPublic, lazyCat: s.lanLazyCat }, s.publicURL,
     s.lanContainerHost ? [s.lanContainerHost] : []);
 }
-// gwFar: where other machines reach the gateway, for the sidebar and the
-// key page: other containers' address only when there is no other
+// lanFar: those of lanShown's addresses a person on another computer opens,
+// for a link given to them (the join page's, the key page's): not one only
+// this host reaches (the Docker bridge its other containers use), and none
+// in a container looked at from its own host, which knows only its own.
+function lanFar({ urls, others, here, head }, container) {
+  return container && !here && !head ? [] : urls.filter((u) => !others.includes(u));
+}
+
+// gwFar: where other machines reach the gateway, for the sidebar: other
+// containers' address only when there is no other
 function gwFar(g) {
   const { urls, others } = gwLAN(g), far = urls.filter((u) => !others.includes(u));
   return far.length ? far : urls;
@@ -794,6 +802,16 @@ function renderKeyHere(s) {
   if (s.localKey) $("#netMore").open = true;
 }
 
+// lanHeld holds the share switch of a gateway MAGPIE_ADDR puts on the
+// network, and is what turns it off instead.
+function lanHeld(s, choice) {
+  for (const b of choice.querySelectorAll("button")) b.disabled = true;
+  const port = (s.addrEnv || "").split(":").pop() || String(s.port || 3425);
+  return s.inContainer
+    ? t("MAGPIE_ADDR={addr} listens on every address in this container: publish the port as -p 127.0.0.1:{port}:{port} to keep the gateway on this computer", { addr: s.addrEnv, port })
+    : t("MAGPIE_ADDR={addr} has the gateway listen on the network whatever is set here: set it to 127.0.0.1:{port}, or unset it, and restart magpie to keep the gateway on this computer", { addr: s.addrEnv, port });
+}
+
 function renderLAN(s) {
   renderTunnels(s);
   renderKeyHere(s);
@@ -824,22 +842,18 @@ function renderLAN(s) {
   // The address and the join password follow as when it is shared: other
   // computers reach it all the same (corndogjpn2 on X)
   if (s.onNetwork && !s.lan) {
-    const port = (s.addrEnv || "").split(":").pop() || String(s.port || 3425);
     const on = segs([["off", t("Off")], ["on", t("On")]], "on", () => {});
-    for (const b of on.querySelectorAll("button")) b.disabled = true;
-    row(t("Share on local network"), s.inContainer
-      ? t("MAGPIE_ADDR={addr} listens on every address in this container: publish the port as -p 127.0.0.1:{port}:{port} to keep the gateway on this computer", { addr: s.addrEnv, port })
-      : t("MAGPIE_ADDR={addr} has the gateway listen on the network whatever is set here: set it to 127.0.0.1:{port}, or unset it, and restart magpie to keep the gateway on this computer", { addr: s.addrEnv, port }), "", on);
+    row(t("Share on local network"), lanHeld(s, on), "", on);
   } else row(t("Share on local network"), t("Agents on other computers on this network, or through a tunnel to this one such as Cloudflare Tunnel, can use magpie’s models with a gateway key from Gateway"), "",
     segs([["off", t("Off")], ["on", t("On")]], s.lan ? "on" : "off", (v) => set({ on: v === "on" })));
   if (!s.lan && !s.onNetwork) return;
-  const { urls, others, sub, head, here } = lanShown(s.lanURLs || [], s.lanContainer, s.lanContainerHost,
+  const lan = lanShown(s.lanURLs || [], s.lanContainer, s.lanContainerHost,
     { url: s.lanLazyCat || "", box: !!s.lanLazyCatBox }, true);
+  const { urls, others, sub, head, here } = lan;
   // the join link is for another computer: the address picked, or, with one
   // only this host reaches picked (the Docker bridge its other containers
-  // use), one the others do; "" when none is known, as in a container
-  // looked at from its own host
-  const joinURLs = s.lanContainer && !here && !head ? [] : urls.filter((u) => !others.includes(u));
+  // use), one the others do; "" when none is known
+  const joinURLs = lanFar(lan, s.lanContainer);
   const joinAt = () => joinURLs.includes(lanSelectedURL) ? lanSelectedURL : joinURLs[0] || "";
   if (!urls.length) row(t("Address"), t("This computer has no local network address right now"), "");
   else {
