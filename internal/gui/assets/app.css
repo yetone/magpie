@@ -4198,17 +4198,21 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
    give way, down to a few letters each.
    What ends the row (key-acts) goes as one, still at the right end, each
    on one line */
-.accts.keys .acc[data-account-id] { flex-wrap: wrap; row-gap: 3px; }
+.accts.keys .acc[data-account-id] { flex-wrap: wrap; align-content: center; row-gap: 3px; padding-left: 36px; }
+/* what goes under the first line starts where the name does, not under the
+   tick (jimlee0824v2 on X) */
+.accts.keys .acc[data-account-id] > .dot { margin-left: -25px; }
+.accts.keys .acc[data-account-id] > :is(.aq, .key-rest-line, .acct-models, .key-bal-auth, .key-access-key, .key-qianfan) { padding-left: 0; }
 .accts.keys .acc > .n { flex: 0 1 auto; min-width: 0; }
 .accts.keys .acc .plan { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
-.accts.keys .acc > :is(.amodels, .proto, .alane, .aspend, .abal), .accts.keys .key-acts > .text.quiet { flex-shrink: 0; white-space: nowrap; }
-.accts.keys .acc :is(.text.quiet, .proto, .amodels, .alane, .aspend, .abal) { opacity: 1; }
+.accts.keys .acc > :is(.amodels, .proto, .alane, .acap, .aspend, .abal), .accts.keys .key-acts > .text.quiet { flex-shrink: 0; white-space: nowrap; }
+.accts.keys .acc :is(.text.quiet, .proto, .amodels, .alane, .acap, .aspend, .abal) { opacity: 1; }
 /* the limit pills unset on a key's row are quiet text, as Remove is: no
    padding or edge of their own (#892) */
-.accts.keys .acc > :is(.alane, .aspend, .abal):not(.set):not(.open):not(:focus-visible) { padding: 0; box-shadow: none; background: none; }
+.accts.keys .acc > :is(.alane, .acap, .aspend, .abal):not(.set):not(.open):not(:focus-visible) { padding: 0; box-shadow: none; background: none; }
 /* Safari before 15.4 has no :focus-visible and drops the rule above whole */
 @supports not selector(:focus-visible) {
-  .accts.keys .acc > :is(.alane, .aspend, .abal):not(.set):not(.open):not(:focus) { padding: 0; box-shadow: none; background: none; }
+  .accts.keys .acc > :is(.alane, .acap, .aspend, .abal):not(.set):not(.open):not(:focus) { padding: 0; box-shadow: none; background: none; }
 }
 .accts.keys .acc > .key-acts { flex: none; display: flex; align-items: center; gap: 9px; margin-left: auto; }
 /* grants of credit that expire, several on a key: the pill wraps at its
@@ -4220,6 +4224,8 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
    list the weight pill and Make first leave no room for it, and the name
    went to nothing; there the tick dot alone switches an on key off */
 .accts.keys { container-type: inline-size; }
+/* a window a line: their meters start in one column */
+@container (max-width: 440px) { .accts.keys .acc > .aq > .aq-w:not(.aq-pool) > .aq-n { min-width: 5em; } }
 @container (max-width: 520px) { .accts.keys.weighted .key-acts > .key-switch.quiet { display: none; } }
 #gatewayKeys .acc { min-width: 0; }
 #gatewayKeys .acc .plan { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
@@ -6558,10 +6564,25 @@ body.panel .modal { padding: 16px 12px; }
   body.web .acc > .grow + * { margin-left: auto; }
   /* nothing hovers on a phone: what a row shows on hover is shown, and a
      key's unset pills keep their edge and room (#841) */
-  body.web .acc :is(.text.quiet, .proto, .amodels, .alane, .aspend, .abal) { opacity: 1; }
+  body.web .acc :is(.text.quiet, .proto, .amodels, .alane, .acap, .aspend, .abal) { opacity: 1; }
   body.web .acc .acc-more { opacity: 1; }
-  body.web .accts.keys .acc > :is(.amodels, .proto, .alane, .aspend, .abal), body.web .accts.keys .key-acts > .text.quiet { max-width: none !important; padding: 0 7px !important; flex-shrink: 0 !important; }
-  body.web .accts.keys .acc > :is(.amodels, .proto, .alane, .aspend, .abal):not(.set) { margin-left: 0 !important; }
+  body.web .accts.keys .acc > :is(.amodels, .proto, .alane, .acap, .aspend, .abal), body.web .accts.keys .key-acts > .text.quiet { max-width: none !important; padding: 0 7px !important; flex-shrink: 0 !important; }
+  body.web .accts.keys .acc > :is(.amodels, .proto, .alane, .acap, .aspend, .abal):not(.set) { margin-left: 0 !important; }
+  /* one that is quiet text gives its room back, as on a wide window: on a
+     line of its own it starts where the name does (jimlee0824v2 on X) */
+  body.web .accts.keys .acc[data-account-id] > :is(.alane, .acap, .aspend, .abal):not(.set):not(.open) { padding-inline: 0 !important; margin-inline: 0 !important; }
+  body.web .accts.keys .acc[data-account-id] > :is(.alane, .acap, .aspend, .abal).open:not(.set) { margin-inline: -7px !important; }
+  /* what ends the row stays on its line while there is room, and the icons
+     and words are drawn at their size and taken at 44 by their own ::after */
+  body.web .accts.keys .acc[data-account-id] > .grow { flex: 1 1 0; margin: 0; }
+  body.web .accts.keys .acc[data-account-id] > :is(.copy, .key-edit, .quota-refresh) { position: relative; min-width: 22px; min-height: 22px; }
+  body.web .accts.keys .acc[data-account-id] > :is(.copy, .key-edit, .quota-refresh)::after { content: ""; position: absolute; inset: -7px -4px -15px; }
+  body.web .accts.keys .acc[data-account-id] { row-gap: 6px; }
+  body.web .accts.keys .acc[data-account-id] > .key-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 16px; min-width: 0; min-height: 22px; } /* German's three don't fit one line at 360 */
+  body.web .accts.keys .acc[data-account-id] > .key-acts > .text { position: relative; min-height: 0; padding-block: 0; }
+  body.web .accts.keys .acc[data-account-id] > .key-acts > .text::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 22px); height: 44px; }
+  /* a pill under that reach is still the pill */
+  body.web .accts.keys .acc[data-account-id] > :is(.amodels, .proto, .alane, .acap, .aspend, .abal) { position: relative; z-index: 1; }
   body.web .accts.keys .acc > .abal.abal-many { flex-shrink: 1 !important; padding-block: 2px !important; }
   body.web .accts.keys .key-acts > .text.quiet { margin-right: 0 !important; }
   body.web #gatewayKeys .acc > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact) { max-width: none !important; padding: 0 7px !important; margin-left: 0 !important; flex-shrink: 0; }

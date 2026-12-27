@@ -74,7 +74,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = want[lang];
       const open = async (t, name, id, takes = true) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
-        const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+        const context = await browser.newContext({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

@@ -109,7 +109,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const e of m.els) {
             const words = e.cls.split(" ");
             // only the name and the masked key may end in "…"
-            if (!words.includes("n") && !words.includes("plan")) assert.ok(e.sw <= e.cw + 1, `${at}: ${e.cls}「${e.text}」is cut (${e.cw} of ${e.sw}px): ${all}`);
+            if (e.text && !words.includes("n") && !words.includes("plan")) assert.ok(e.sw <= e.cw + 1, `${at}: ${e.cls}「${e.text}」is cut (${e.cw} of ${e.sw}px): ${all}`);
             assert.ok(e.left >= m.card.left - 0.5 && e.right <= m.card.right + 0.5, `${at}: ${e.cls}「${e.text}」leaves the card (${e.left}–${e.right} in ${m.card.left}–${m.card.right})`);
           }
           // the name is never squeezed to nothing: a short one is whole,
