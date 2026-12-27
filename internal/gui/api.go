@@ -2397,57 +2397,12 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			fail(rw, err)
 			return
 		}
-		in, cur, err := settingsapi.Apply(body, isWeb(w))
+		_, cur, err := settingsapi.Apply(body, isWeb(w))
 		if err != nil {
 			fail(rw, err)
 			return
 		}
-		if onFonts != nil && (!sameFont(in.UIFont, cur.UIFont) || !sameFont(in.CodeFont, cur.CodeFont) || in.FallbackFont != cur.FallbackFont) {
-			onFonts()
-		}
-		theSkydive.looked(in, cur)
-		if (in.Dock != cur.Dock || in.DockWindow != cur.DockWindow || in.DockNever != cur.DockNever) && onDock != nil {
-			onDock(in)
-		}
-		// the bird showing requests in flight, or not, from now
-		if in.TrayNoActivity != cur.TrayNoActivity && onTrayBusy != nil {
-			onTrayBusy()
-		}
-		// the cards the menu bar shows, any of them (TrayUsage is only the first),
-		// how often, with their logos or not (Claude's or Anthropic's), beside the bird or not, as
-		// Windows' icon or not, and
-		// with their Pace numbers or not, with magpie's totals' cost or not,
-		// which of each subscription's windows, and the language the tooltip
-		// is in (yi_time), and the currency its totals' cost is in
-		if (!slices.Equal(settings.Load().TrayUsages, cur.TrayUsages) || in.TrayUsageEvery != cur.TrayUsageEvery ||
-			in.TrayNoLogos != cur.TrayNoLogos || in.TrayAnthropicMark != cur.TrayAnthropicMark || in.TrayNoBird != cur.TrayNoBird || in.TrayNoNumber != cur.TrayNoNumber || in.TrayPace != cur.TrayPace ||
-			in.TrayNoCost != cur.TrayNoCost || !maps.EqualFunc(in.TrayWindows, cur.TrayWindows, slices.Equal) || in.Lang != cur.Lang || in.ChineseUnits != cur.ChineseUnits ||
-			in.TrayCostIn() != cur.TrayCostIn()) && onTrayUsage != nil {
-			onTrayUsage()
-		}
-		// an alert turned on or moved is looked at now, the Mac asked for its
-		// leave to notify as it is turned on (#368)
-		if ((in.UsageAlert != cur.UsageAlert || in.BalanceAlert != cur.BalanceAlert || in.ResetReminder != cur.ResetReminder || in.TurnDoneAlert != cur.TurnDoneAlert || in.MaskAlert != cur.MaskAlert) &&
-			(in.UsageAlert > 0 || in.BalanceAlert > 0 || in.ResetReminder > 0 || in.TurnDoneAlert > 0 || in.MaskAlert) || cur.CheckinAlertOff && !in.CheckinAlertOff) && onAlerts != nil {
-			onAlerts()
-		}
-		// the tray menu follows the page's language (#301)
-		if in.Lang != cur.Lang && onLang != nil {
-			onLang()
-		}
-		// an update check that failed, without the proxy set just now, is
-		// tried again through it, not in six hours (#294), and marked so
-		// before this answers: the page stops asking on the old error
-		if strings.TrimSpace(in.Proxy) != strings.TrimSpace(cur.Proxy) && updates.json().State == "error" && updates.beginAsked() {
-			go updates.run()
-		}
-		// another update channel: the feed is asked again on it, so the
-		// version row and the header's Update follow (a download from
-		// every version is dropped on Stable, run), unless automatic
-		// updates are off and nothing was found
-		if in.UpdateChannel != cur.UpdateChannel && (!in.NoAutoUpdate || updates.json().Latest != "") && updates.beginAsked() {
-			go updates.run()
-		}
+		settingsFollowed.saved(cur)
 		writeJSON(rw, settingsState())
 	})
 	// whether usage reads as used or left: the Usage page's toggle and
@@ -2459,15 +2414,13 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s := settings.Load()
-		changed := s.QuotaLeft != in.On
+		was := s
 		s.QuotaLeft = in.On
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
 		}
-		if changed && onTrayUsage != nil {
-			onTrayUsage()
-		}
+		settingsFollowed.saved(was)
 		writeJSON(rw, settingsState())
 	})
 	// when allowances are read: whenever magpie needs them, or only when
@@ -2483,6 +2436,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s := settings.Load()
+		was := s
 		if in.Reads != nil {
 			s.QuotaReads = *in.Reads
 		}
@@ -2493,7 +2447,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			fail(rw, err)
 			return
 		}
-		wakeQuotaEvery() // which holds the background refresh too
+		settingsFollowed.saved(was)
 		writeJSON(rw, settingsState())
 	})
 	// how often the allowances are read in the background, 0 for off
@@ -2507,12 +2461,13 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s := settings.Load()
+		was := s
 		s.QuotaEvery = in.Every
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
 		}
-		wakeQuotaEvery()
+		settingsFollowed.saved(was)
 		writeJSON(rw, settingsState())
 	})
 	// whether magpie searches for a model whose provider searches by itself
@@ -3864,6 +3819,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s := settings.Load()
+		was := s
 		if in.Count != nil {
 			m, err := countClient(s.ClientAgents, in.Count.Client, in.Count.As)
 			if err != nil {
@@ -3909,9 +3865,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		// the menu bar leaves out what the Overview hides (trayShown): it
 		// follows a card hidden or shown again at once
-		if (in.CardsHidden != nil || in.WindowsHidden != nil) && onTrayUsage != nil {
-			onTrayUsage()
-		}
+		settingsFollowed.saved(was)
 		writeJSON(rw, settingsState())
 	})
 	mux.HandleFunc("POST /api/settings/login", func(rw http.ResponseWriter, r *http.Request) {

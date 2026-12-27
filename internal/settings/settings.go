@@ -3170,6 +3170,29 @@ func RefChecked() (*Settings, error) {
 	return owned()
 }
 
+// RefWhole is Ref for who acts on a change of the settings: settings.json as
+// it parses whole, or a new install's with no file, and nil for anything
+// else. RefChecked gives a file cut short or emptied (an editor halfway
+// through its save) as its last good generation, the settings of a save
+// earlier, which is no change the user made. Read only, as Ref is.
+func RefWhole() *Settings {
+	fileMu.RLock()
+	defer fileMu.RUnlock()
+	b, err := filememo.Read("settings", pathNow(), func(b []byte) ([]byte, error) { return b, nil })
+	if os.IsNotExist(err) {
+		return defaultsRef()
+	}
+	if err != nil {
+		return nil
+	}
+	s := sharedFor(b)
+	if s == nil {
+		_, _ = parse(b) // what parses whole is sharedFor's from here on
+		s = sharedFor(b)
+	}
+	return s
+}
+
 // Counted is what the user lets magpie send of itself once a day
 // (internal/stats): that it is used, and with it what it is used with.
 // Settings that can't be read may hold their No, so they let neither go:

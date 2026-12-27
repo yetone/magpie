@@ -159,6 +159,7 @@ func StartWeb(addr, version string) (*Web, error) {
 	}
 	updates.start()
 	news.start()
+	keepReaching(keepSettingsFollowed)
 	return w, nil
 }
 

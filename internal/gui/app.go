@@ -771,6 +771,15 @@ func Run(version string, showMain bool, link string) error {
 	h.setTrayInBar(barIcon(h)["on"])
 	go h.lighten()
 	h.watchAlerts()
+	// settings saved elsewhere, `magpie settings set` say, reach the tray,
+	// the Dock and the fonts too (settings_follow.go)
+	keepReaching(func(ctx context.Context) {
+		select {
+		case <-h.ready: // a menu made again needs the app running
+			keepSettingsFollowed(ctx)
+		case <-ctx.Done():
+		}
+	})
 	// a double-click opens the main window where the tray tells one apart
 	// (trayDoubleClicks: Windows); its first click opened the panel, which
 	// openMain hides, and its last release is no click of its own
