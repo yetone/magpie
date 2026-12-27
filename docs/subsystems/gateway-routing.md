@@ -2931,10 +2931,13 @@ shared and with a key (`gatewayKeyPage` in `keys.js`). `key_page.go`, and
 `internal/gui/tests/key-page.test.cjs` drives the page itself.
 
 `GET /join` is the same page as the join page (EV_John_Liu on X): with a
-password set in Settings → Local network → Join with a password
-(`POST /api/settings/join`, `internal/gui/join.go`), another computer
-opens it, types the password and a name for itself, and gets a gateway
-key of its own (`access.Update("add-key")`, named for it or "Joined from
+password set in Settings → Network and sharing → Join with a password
+(`POST /api/settings/join`, `internal/gui/join.go`; the row, and the
+gateway's address over it, are there while magpie is shared or
+`MAGPIE_ADDR` puts it on the network, as Docker's image does; an address
+only the host reaches, a container's or its Docker bridge's, is never
+made a join link), another computer opens it, types the password and a
+name for itself, and gets a gateway key of its own (`access.Update("add-key")`, named for it or "Joined from
 <address>"), shown once and then filled into the page's setup, which adds
 a magpie tab (`magpie provider add remote-magpie`). The key is listed in
 Gateway keys and is limited, turned off or removed there like any other.

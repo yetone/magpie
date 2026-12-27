@@ -92,6 +92,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
+      // MAGPIE_ADDR on the network (Docker's image) with the switch off:
+      // Settings' read says lan false and onNetwork true, where the
+      // providers' says lan true. Settings' pages give the address too.
+      test(`${engine} ${lang} ${width}: MAGPIE_ADDR on the network, a page another computer opened gives the address it was opened at`, async (t) => {
+        const { page, errors, shown, settingsTab, fits } = await setup(t, engine, lang, width, AT,
+          { lan: true, web: true, bootGateway: true, settings: { gateway: LOCAL, lan: false, onNetwork: true, addrEnv: "0.0.0.0:3999", lanURLs: [LAN] } });
+        await settingsTab("network");
+        await page.locator("#lanList .lan-url").waitFor();
+        assert.equal(await shown("#lanList .lan-url"), AT + "/v1");
+        assert.equal(await page.locator("#lanList .join-row").count(), 1);
+        await fits("Network");
+        await settingsTab("about");
+        await page.locator("#statuslineRemoteRow").waitFor();
+        assert.match(await shown("#about"), /203\.0\.113\.7:8080/);
+        assert.doesNotMatch(await shown("#about"), /127\.0\.0\.1/);
+        await settingsTab("models");
+        assert.equal(await shown("#searchMcpRow code"), AT + "/mcp/magpie/web-search");
+        assert.deepEqual(errors, []);
+      });
+
       // #10974: shared (g.lan), with no network address listed (lanURLs empty,
       // e.g. MAGPIE_ADDR pinned to loopback or no IPv4 LAN interface): the
       // page's port still hands client routes to the gateway (onePort), so

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -105,6 +106,38 @@ func TestGatewayOnNetworkInConsole(t *testing.T) {
 	}
 	if g := providersState().Gateway; g.OnNetwork || g.LAN {
 		t.Errorf("gateway on loopback, not shared: %+v", g)
+	}
+}
+
+// Settings lists the gateway's addresses wherever other machines reach it:
+// shared, or put on the network by MAGPIE_ADDR with the switch off, where
+// the page had none to show under the switch or to join at (corndogjpn2 on
+// X, how others are let in). On loopback, not shared, it lists none.
+func TestSettingsAddressesOnNetwork(t *testing.T) {
+	h := t.TempDir()
+	testenv.SetHome(t, h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(h, ".local", "share"))
+	t.Setenv("MAGPIE_PUBLIC_URL", "http://192.0.2.20:3425")
+	for _, c := range []struct {
+		addr string
+		lan  bool
+		want []string
+	}{
+		{"0.0.0.0:3425", false, []string{"http://192.0.2.20:3425"}},
+		{"192.0.2.20:3425", false, []string{"http://192.0.2.20:3425"}},
+		{"0.0.0.0:3425", true, []string{"http://192.0.2.20:3425"}},
+		{"127.0.0.1:3425", false, nil},
+		{"", false, nil},
+	} {
+		t.Setenv("MAGPIE_ADDR", c.addr)
+		if err := settings.Save(settings.Settings{LAN: c.lan}); err != nil {
+			t.Fatal(err)
+		}
+		if s := settingsState(); !slices.Equal(s.LANURLs, c.want) || s.LAN != c.lan {
+			t.Errorf("MAGPIE_ADDR=%q, shared %v: addresses %v (shared %v), want %v", c.addr, c.lan, s.LANURLs, s.LAN, c.want)
+		}
 	}
 }
 

@@ -873,7 +873,8 @@ type settingsJSON struct {
 	UpdateHookTokenSet bool   `json:"updateHookTokenSet,omitempty"`
 	UpdateHookEnv      bool   `json:"updateHookEnv,omitempty"`
 	UpdateHookShow     bool   `json:"updateHookShow,omitempty"`
-	// where other machines reach the gateway while it is shared
+	// where other machines reach the gateway while it is shared, or
+	// MAGPIE_ADDR puts it on the network (OnNetwork)
 	LANURLs []string `json:"lanURLs,omitempty"`
 	// LANURLs are a container's own addresses, not the host's: the page
 	// offers the one it was opened at instead, or says how to set it
@@ -1241,7 +1242,7 @@ func settingsState() settingsJSON {
 	}
 	login := loginState()
 	s.Login, s.LoginAllow = login != autostart.Off, login == autostart.NeedsAllowing
-	if s.LAN {
+	if s.LAN || s.OnNetwork {
 		s.LANURLs, s.LANContainer = gateway.LANURLs(), gateway.ContainerAddrs()
 		s.LANContainerHost = gateway.ContainerHostURL()
 		s.LANLazyCat, s.LANLazyCatBox = gateway.LazyCatURL(), gateway.LazyCatBox()
