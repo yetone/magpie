@@ -247,6 +247,48 @@ func TestSteadyGCRetunesAfterACollection(t *testing.T) {
 	retuned()
 }
 
+// The last tight read leaves the pace of the heap it left, not the one the
+// first read found: a start's reads begin on a heap that may double, and
+// put back on the ~140 MB they left it had the next collection wait for
+// twice that, the start's highest footprint.
+func TestTightReadLeavesThisHeapsPace(t *testing.T) {
+	steadyOff(t)
+	t.Setenv("GOGC", "")
+	steadyGCStart()
+	runtime.GC()
+	debug.SetGCPercent(100) // steadyPercent of a heap of 16 MB
+	first, second := tightenGC(), tightenGC()
+	read := make([]byte, 96<<20)
+	runtime.GC()
+	first()
+	if got := gcPercent(); got != tightGCPercent {
+		t.Errorf("a read still under a tight GC runs under %d, want %d", got, tightGCPercent)
+	}
+	second()
+	if got := gcPercent(); got != steadyGCPercent {
+		t.Errorf("GOGC after the reads = %d on %d MB live, want %d", got, liveHeap()>>20, steadyGCPercent)
+	}
+	runtime.KeepAlive(read)
+
+	for _, c := range []struct {
+		steady bool
+		live   int64
+		was    int
+		want   int
+	}{
+		{true, 143 << 20, 100, 25},
+		{true, 16 << 20, 25, 100}, // back on a small heap: its room, not a quarter
+		{true, 0, 100, 25},        // no collection yet
+		{false, 143 << 20, 100, 100},
+		{false, 143 << 20, -1, -1}, // off stays off
+		{false, 143 << 20, 200, 200},
+	} {
+		if got := untightPercent(c.steady, c.live, c.was); got != c.want {
+			t.Errorf("untightPercent(%v, %d MB, %d) = %d, want %d", c.steady, c.live>>20, c.was, got, c.want)
+		}
+	}
+}
+
 // A page's read leaves the process its cores: the gateway serves requests
 // on them, and the local masking model fills four, so a read that kept the
 // process to four had every request wait behind the model for as long as

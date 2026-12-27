@@ -1313,9 +1313,32 @@ func tightenGC() (undo func()) {
 		tightGC.Lock()
 		defer tightGC.Unlock()
 		if tightGC.n--; tightGC.n == 0 {
-			debug.SetGCPercent(tightGC.was)
+			debug.SetGCPercent(untightPercent(tightGC.steady, liveHeap(), tightGC.was))
 		}
 	})
+}
+
+// untightPercent is the GOGC the last tight read leaves on a live heap of
+// live bytes: steadyGCStart's for that heap, or was, what the first read
+// found, where it hasn't run. What the first found is a percent of the
+// heap of then. A first start's reads begin on 15 MB, a heap that may
+// double; put back on the 143 MB they left, it let the next collection
+// wait for 288 MB, which was the start's peak (#2278).
+func untightPercent(steady bool, live int64, was int) int {
+	if steady {
+		return steadyPercent(live)
+	}
+	return was
+}
+
+// liveHeap is what the last collection left, 0 before the first.
+func liveHeap() int64 {
+	s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(s)
+	if s[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return int64(s[0].Value.Uint64())
 }
 
 // tightGCPercent is a tenth. Under a quarter, a first start's footprint
@@ -1363,10 +1386,7 @@ func retightenGC() {
 		tightGC.hooked = false
 		return
 	}
-	s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-	metrics.Read(s)
-	if s[0].Value.Kind() == metrics.KindUint64 {
-		live := int64(s[0].Value.Uint64())
+	if live := liveHeap(); live > 0 {
 		if tightGC.n > 0 {
 			debug.SetGCPercent(tightPercent(live, tightGC.was))
 		} else {
