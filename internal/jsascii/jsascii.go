@@ -17,9 +17,9 @@ import (
 const hex = "0123456789abcdef"
 
 // Of says whether the asset name (its path under assets/) is packed as
-// ASCII. The words (i18n.js) aren't: a Chinese character is two bytes to
-// WebKit and six as an escape. Nor is a vendored library, whose code
-// isn't ours to know nothing reads it raw.
+// ASCII. The words (i18n.js) aren't: they are cut to the page's one language
+// line by line, and made ASCII as they are served (gui.wordsOf). Nor is a
+// vendored library, whose code isn't ours to know nothing reads it raw.
 func Of(name string) bool {
 	return path.Ext(name) == ".js" && path.Base(name) != "i18n.js" && !strings.HasPrefix(name, "vendor/")
 }

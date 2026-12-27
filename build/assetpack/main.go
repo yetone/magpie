@@ -16,7 +16,8 @@
 // They are written in ASCII too (internal/jsascii):
 // WebKit then keeps each as the bytes it downloaded, where one … in a script
 // made it keep the whole at two bytes a character for as long as a window is
-// open.
+// open. The page's own stylesheets go in without their comments and
+// indentation, in ASCII (internal/cssslim).
 //
 // An entry's comment is the SHA-256 of its bytes, which the page names its
 // files by: magpie needn't unpack them all to say it.
@@ -34,6 +35,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yetone/magpie/internal/cssslim"
 	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/jsslim"
 	"github.com/yetone/magpie/internal/zipzstd"
@@ -102,6 +104,9 @@ func pack(dir, out string) error {
 				return err
 			}
 			b = jsascii.Escape(b)
+		}
+		if cssslim.Of(n) {
+			b = cssslim.Slim(b)
 		}
 		sum := sha256.Sum256(b)
 		h := zip.FileHeader{Name: "assets/" + n, Comment: string(sum[:])}

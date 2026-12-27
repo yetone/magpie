@@ -15,6 +15,7 @@ import (
 
 	"github.com/MoeForge/moejs"
 
+	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -103,7 +104,7 @@ func TestWordsInOneLanguage(t *testing.T) {
 			t.Fatal(err)
 		}
 		whole = append(whole, b)
-		size += len(b)
+		size += len(jsascii.Escape(b))
 	}
 	all, here := readWords(t, whole...)
 	langs := append([]string{"en"}, wordLangs...)
@@ -120,6 +121,7 @@ func TestWordsInOneLanguage(t *testing.T) {
 			}
 			parts = append(parts, b)
 			n += len(b)
+			asciiWords(t, name, lang, b)
 		}
 		got, here := readWords(t, parts...)
 		if lang == "en" {
@@ -132,9 +134,9 @@ func TestWordsInOneLanguage(t *testing.T) {
 		if n*3 > size {
 			t.Errorf("a page in %s loads %d bytes of words of %d", lang, n, size)
 		}
-		// the code after the words, untouched
+		// the code after the words, the same in ASCII
 		mark := []byte("\nconst wordsHere = ")
-		if code := whole[0][bytes.Index(whole[0], mark):]; !bytes.HasSuffix(parts[0], code) {
+		if code := jsascii.Escape(whole[0][bytes.Index(whole[0], mark):]); !bytes.HasSuffix(parts[0], code) {
 			t.Errorf("i18n.js in %s changed its code", lang)
 		}
 		if lang == "en" {
@@ -150,10 +152,21 @@ func TestWordsInOneLanguage(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %s in %s", allWords, lang)
 		}
+		asciiWords(t, allWords, lang, late)
 		got, here = readWords(t, append(en, late)...)
 		if len(got) != 1 || !maps.Equal(got[lang], all[lang]) || !slices.Equal(here, []string{"en", lang}) {
 			t.Errorf("a page switched to %s has %d of its %d words, says %q", lang, len(got[lang]), len(all[lang]), here)
 		}
+	}
+}
+
+// asciiWords fails t when the words served as name in lang have a character
+// above U+007F: a single one has WebKit keep them a second time, at two bytes
+// a character, for as long as a page is open.
+func asciiWords(t *testing.T, name, lang string, b []byte) {
+	t.Helper()
+	if at := bytes.IndexFunc(b, func(r rune) bool { return r > 0x7f }); at >= 0 {
+		t.Errorf("%s in %s isn't ASCII at %q", name, lang, b[at:min(at+20, len(b))])
 	}
 }
 

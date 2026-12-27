@@ -156,6 +156,20 @@ and fails when a script that is kept calls a function of one that isn't,
 and `panel-page-parts.test.cjs` compares the panel with one that had
 everything from the start, in both engines.
 
+### The page's scripts, words and styles in ASCII
+
+WebKit keeps the source of each script and stylesheet for as long as a page is
+open: the bytes as they came, and beside them a second copy at two bytes a
+character when a single character is above U+00FF. So a release's scripts and
+the page's own stylesheets are packed in ASCII and without comments
+(`internal/jsascii`, `internal/jsslim`, `internal/cssslim`, run by
+`build/assetpack`), and `wordsOf` in [`onelang.go`](../../internal/gui/onelang.go)
+gives the words of the page's one language in ASCII as it serves them. A
+Chinese character is six bytes then, and still less than its three bytes and
+two more beside them, with every quote, name and space of the file doubled too.
+A build that isn't a release (`make build`, the tests) serves the scripts and
+stylesheets as they are in the tree.
+
 ### What the window's page leaves for later
 
 The Library's and Routing's scripts are the two largest a page of the window

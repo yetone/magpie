@@ -4890,7 +4890,9 @@ assets-pack` also writes the page's scripts without their comments and
 indentation, every statement on its own line still (`internal/jsslim`, which
 reads what it wrote again and stops the build when it isn't the same script),
 and in ASCII (`internal/jsascii`: WebKit keeps a script with one character past
-Latin-1 at two bytes a character for as long as a window is open).
+Latin-1 at two bytes a character for as long as a window is open). The page's
+own stylesheets go in without their comments, indentation and empty lines, and
+in ASCII too (`internal/cssslim`), a fifth smaller.
 `build/datapack` gzips the JSON snapshots the library's market and Codex's
 catalog ship with, about 0.9 MB more. The chat page's zip goes in with its text
 as Zstandard and without the KaTeX .woff and .ttf fonts no browser loads beside

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/cssslim"
 	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/jsslim"
 	"github.com/yetone/magpie/internal/zipzstd"
@@ -62,6 +63,9 @@ func TestPackedAssetsAreTheTree(t *testing.T) {
 				t.Fatal(err)
 			}
 			a = jsascii.Escape(a)
+		}
+		if cssslim.Of(n) {
+			a = cssslim.Slim(a)
 		}
 		b, err := assets.ReadFile("assets/" + n)
 		if err != nil || !bytes.Equal(a, b) {
