@@ -18,8 +18,9 @@ import (
 // same call was counted twice: by the gateway under the model that served
 // it and again by its session file under the one it asked for (#9098).
 // A pair is kept only when the id is one gateway call's and one session
-// file call's; a row of skip, or already in pairs, is left out. pairs
-// itself is returned when nothing is added.
+// file call's; a row of skip, or already in pairs, is left out. They are
+// added to pairs, which is the caller's to give away: a copy of it was
+// held beside it at the first start's peak (#2278).
 func withMessagePairs(gateways, locals []*rowChunk, skip refSet, pairs map[rowRef]rowRef) map[rowRef]rowRef {
 	if len(gateways) == 0 || len(locals) == 0 {
 		return pairs
@@ -57,7 +58,7 @@ func withMessagePairs(gateways, locals []*rowChunk, skip refSet, pairs map[rowRe
 	picks := scratch.picks
 	slab := slices.Grow(scratch.slab, withID)
 	defer func() { scratch.slab = slab }()
-	for _, chunk := range gateways {
+	for n, chunk := range gateways {
 		open := rows.of(chunk)
 		for i := range open.Rows {
 			p := &open.Rows[i]
@@ -73,25 +74,25 @@ func withMessagePairs(gateways, locals []*rowChunk, skip refSet, pairs map[rowRe
 				slab = append(slab, messagePick{})
 			}
 			pk := &slab[at]
-			pk.gateways++
-			pk.gateway = rowRef{chunk, i}
-			pk.gatewayOK = open.servedCall(p) && !paired.has(pk.gateway)
+			pk.gateways = min(pk.gateways+1, 2)
+			pk.gateway, pk.gatewayRow = int32(n), int32(i)
+			pk.gatewayOK = open.servedCall(p) && !paired.has(rowRef{chunk, i})
 		}
 	}
 	found := 0
-	visit := func(chunk *rowChunk, keys []msgKey) {
+	visit := func(n int, keys []msgKey) {
 		for _, key := range keys {
 			at, ok := picks[key.id()]
 			if !ok {
 				continue
 			}
-			ref := rowRef{chunk, int(key.at)}
+			ref := rowRef{locals[n], int(key.at)}
 			if skip.has(ref) {
 				continue
 			}
 			pk := &slab[at]
-			pk.locals++
-			pk.local = ref
+			pk.locals = min(pk.locals+1, 2)
+			pk.local, pk.localRow = int32(n), int32(key.at)
 			pk.localOK = !paired.has(ref)
 			found++
 		}
@@ -100,33 +101,26 @@ func withMessagePairs(gateways, locals []*rowChunk, skip refSet, pairs map[rowRe
 	var read []msgKey
 	for i, chunk := range locals {
 		if kept[i] != nil {
-			visit(chunk, kept[i])
+			visit(i, kept[i])
 			continue
 		}
 		read = appendMsgKeys(read[:0], rows.of(chunk))
-		visit(chunk, read)
+		visit(i, read)
 	}
 	if found == 0 {
 		return pairs
 	}
-	var out map[rowRef]rowRef
 	for i := range slab {
 		pk := &slab[i]
 		if pk.gateways != 1 || pk.locals != 1 || !pk.gatewayOK || !pk.localOK {
 			continue
 		}
-		if out == nil {
-			out = make(map[rowRef]rowRef, len(pairs)+found)
-			for gateway, local := range pairs {
-				out[gateway] = local
-			}
+		if pairs == nil {
+			pairs = map[rowRef]rowRef{}
 		}
-		out[pk.gateway] = pk.local
+		pairs[rowRef{gateways[pk.gateway], int(pk.gatewayRow)}] = rowRef{locals[pk.local], int(pk.localRow)}
 	}
-	if out == nil {
-		return pairs
-	}
-	return out
+	return pairs
 }
 
 // messageKey is id's key as msgKey.id has a session file's message id
@@ -159,11 +153,16 @@ func keptMsgKeys(chunks []*rowChunk) [][]msgKey {
 	return out
 }
 
-// messagePick is what withMessagePairs knows of one message id
+// messagePick is what withMessagePairs knows of one message id: how many
+// calls name it, two for any more, and the last of each side, its chunk by
+// its place in gateways or locals. One is held for every id the gateway
+// has, so it is 20 bytes: with whole counts and two rowRefs it was 56, and
+// the first start's peak had 10 MB of them (#2278).
 type messagePick struct {
-	gateways, locals   int
-	gateway, local     rowRef
-	gatewayOK, localOK bool
+	gateway, gatewayRow int32
+	local, localRow     int32
+	gateways, locals    uint8
+	gatewayOK, localOK  bool
 }
 
 // messagePickScratch is what one withMessagePairs call works in, kept for
@@ -176,13 +175,12 @@ type messagePickScratch struct {
 
 var keptMessagePicks atomic.Pointer[messagePickScratch]
 
-// release empties s, so it holds no chunk of this call, and keeps it
+// release empties s, which holds no chunk of this call, and keeps it
 // scratchLinger after the last call put it back, as lingerScratch keeps
 // the matcher's. Its own timer keeps this file out of the code the log's
 // blocks are keyed by (logSource), which lingerScratch is.
 func (s *messagePickScratch) release() {
 	clear(s.picks)
-	clear(s.slab)
 	s.slab = s.slab[:0]
 	keptMessagePicks.Store(s)
 	messagePicksSweep.Lock()

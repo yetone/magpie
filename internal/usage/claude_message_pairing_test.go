@@ -3,6 +3,7 @@ package usage
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,5 +152,45 @@ func TestClaudeCallsPairedByMessageID(t *testing.T) {
 	local("ledger", l.Rows)
 	if d := Direct(Today); d.Totals.Calls != 1 {
 		t.Errorf("Direct counts %d calls, want the one straight to Anthropic", d.Totals.Calls)
+	}
+}
+
+// A message id two calls name on either side pairs none of them, and what is
+// already paired stays: the calls are added to the caller's pairs.
+func TestMessageIDOfTwoCallsPairsNone(t *testing.T) {
+	at := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	gateway, local := &rowChunk{}, &rowChunk{}
+	gateway.Source.Key, local.Source.Key = "gateway", "local"
+	serve := func(id string) int {
+		n := len(gateway.Rows)
+		gateway.add(Row{Record: Record{Time: at, Agent: "claude", Model: "m", ResponseID: id, Status: 200}}, "", int64(n), false)
+		return n
+	}
+	tell := func(id string) int {
+		n := len(local.Rows)
+		local.add(Row{Record: Record{Time: at, Agent: "claude", Model: "m"}}, id, int64(n), false)
+		return n
+	}
+	first, firstTold := serve("msg_first"), tell("")
+	serve("msg_served_twice")
+	serve("msg_served_twice")
+	tell("msg_served_twice")
+	serve("msg_told_twice")
+	tell("msg_told_twice")
+	tell("msg_told_twice")
+	once, onceTold := serve("msg_once"), tell("msg_once")
+	serve("msg_told_by_none")
+	ref := func(c *rowChunk, i int) rowRef { return rowRef{c, i} }
+	pairs := map[rowRef]rowRef{ref(gateway, first): ref(local, firstTold)}
+	got := withMessagePairs([]*rowChunk{gateway}, []*rowChunk{local}, refSet{}, pairs)
+	want := map[rowRef]rowRef{
+		ref(gateway, first): ref(local, firstTold),
+		ref(gateway, once):  ref(local, onceTold),
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("%d pairs, want %d: %v", len(got), len(want), got)
+	}
+	if got := withMessagePairs([]*rowChunk{gateway}, []*rowChunk{local}, refSet{}, nil); len(got) != 1 {
+		t.Errorf("%d pairs of none before, want 1", len(got))
 	}
 }

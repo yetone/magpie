@@ -1995,11 +1995,14 @@ func pairRowsIn(since, until time.Time, gateways, chunks, others []*rowChunk, id
 	for ref := range duplicateSkip.all() {
 		skip.add(ref)
 	}
-	matched := matchedBlocks(gateways, chunks, skip, withMessagePairs(gateways, chunks, skip, pairs), since, true)
+	// what the pairs say is written before the rest is paired, which asks no
+	// row for it: compactions was held through all of that, 8 MB of a first
+	// start's peak (#2278), and withMessagePairs takes pairs for its own
 	for gateway, local := range pairs {
 		setCodexActor(gateway.Chunk, gateway.Index, local.Chunk.codexActors.at(local.Index))
 		gateway.Chunk.setCodexCompaction(gateway.Index, compactions[local])
 	}
+	matched := matchedBlocks(gateways, chunks, skip, withMessagePairs(gateways, chunks, skip, pairs), since, true)
 	all := append(append(slices.Clone(gateways), chunks...), others...)
 	return &pairedRows{all: all, skip: skip, matched: matched, since: since, until: until}
 }
