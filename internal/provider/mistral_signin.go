@@ -94,7 +94,7 @@ func mistralAsk(ctx context.Context, method, u string, body any) (int, http.Head
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return 0, nil, nil, err
 	}

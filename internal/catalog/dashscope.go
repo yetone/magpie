@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 // ErrNoDashScopeList is a host with no native model list: a Token Plan's
@@ -89,7 +91,7 @@ func dashScopePage(ctx context.Context, root, key string, headers map[string]str
 	for k, v := range headers {
 		PutUserHeader(req.Header, k, v)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := redirect.Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return nil, 0, err
 	}

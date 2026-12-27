@@ -3,6 +3,8 @@ package catalog
 import (
 	"context"
 	"net/http"
+
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 type listLimitKey struct{}
@@ -21,5 +23,11 @@ func listRefused(ctx context.Context, url string, res *http.Response, b []byte) 
 	if limited, ok := ctx.Value(listLimitKey{}).(func(string)); ok && res.StatusCode == http.StatusTooManyRequests {
 		limited(url)
 	}
-	return &ListError{URL: url, Status: res.StatusCode, StatusText: res.Status, Msg: errorMessage(b)}
+	msg := errorMessage(b)
+	// a redirect the key wasn't sent on to (redirect.Keep): where it
+	// points is the base URL to set instead
+	if to := redirect.Where(res); to != "" {
+		msg = "it redirects to " + to + ", where the key isn't sent"
+	}
+	return &ListError{URL: url, Status: res.StatusCode, StatusText: res.Status, Msg: msg}
 }

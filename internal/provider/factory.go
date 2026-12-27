@@ -41,7 +41,7 @@ func FactoryBaseForTest(api, eu string) func() {
 }
 
 var (
-	factoryClient = &http.Client{Timeout: 30 * time.Second}
+	factoryClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: KeepsCredentials}
 	// factoryMu holds the accounts still while the mover reads them
 	factoryMu sync.Mutex
 )

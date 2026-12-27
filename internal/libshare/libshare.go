@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/redirect"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skillscan"
 )
@@ -745,7 +746,7 @@ func ask(ctx context.Context, method, u, token string, body []byte, out any) (in
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := redirect.Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return 0, err
 	}

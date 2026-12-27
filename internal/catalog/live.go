@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/redirect"
 	"github.com/yetone/magpie/internal/termsafe"
 	"github.com/yetone/magpie/internal/urlmemo"
 )
@@ -1232,7 +1233,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 				return nil, nil, err
 			}
 		}
-		res, err := http.DefaultClient.Do(req)
+		res, err := redirect.Keyed(http.DefaultClient).Do(req)
 		if err != nil {
 			return nil, nil, err
 		}

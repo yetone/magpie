@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 // UpstreamPath is where a magpie's gateway serves a release's file it has,
@@ -112,7 +113,9 @@ func fetchUpstream(ctx context.Context, up Upstream, a Asset, path string) error
 	if up.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+up.Key)
 	}
-	res, err := fileClient().Do(req)
+	// the key is that magpie's: a redirect elsewhere is an answer without
+	// the file
+	res, err := redirect.Keyed(fileClient()).Do(req)
 	if err != nil {
 		if errors.Is(context.Cause(tctx), errStalled) {
 			return errStalled

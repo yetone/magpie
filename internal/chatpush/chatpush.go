@@ -32,11 +32,12 @@ import (
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 // client follows the app's proxy, as its other requests to the Internet do;
 // a var for tests.
-var client = &http.Client{Timeout: 15 * time.Second, Transport: proxied()}
+var client = &http.Client{Timeout: 15 * time.Second, Transport: proxied(), CheckRedirect: redirect.Keep}
 
 func proxied() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()

@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redirect"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -946,7 +947,7 @@ func ask(ctx context.Context, method, u, token string, body []byte, out any) (in
 		// what a proxy keeps for anyone doesn't say whose the token is
 		req.Header.Set("Cache-Control", "no-cache")
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := redirect.Keyed(http.DefaultClient).Do(req)
 	if err != nil {
 		return 0, err
 	}

@@ -79,7 +79,7 @@ func openCodeConsoleGo(ctx context.Context, method, url string, h map[string]str
 	for k, v := range h {
 		req.Header.Set(k, v)
 	}
-	return http.DefaultClient.Do(req)
+	return Keyed(http.DefaultClient).Do(req)
 }
 
 type openCodeConsoleEntry struct {
