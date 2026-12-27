@@ -1946,10 +1946,16 @@ func ownStrings(v reflect.Value) {
 			return
 		}
 		m := reflect.MakeMapWithSize(v.Type(), v.Len())
+		if v.Len() == 0 {
+			v.Set(m)
+			return
+		}
+		// SetMapIndex copies both values. Reuse the two addressable
+		// slots rather than boxing every entry twice (#11617).
+		k, e := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
 		for it := v.MapRange(); it.Next(); {
-			k, e := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
-			k.Set(it.Key())
-			e.Set(it.Value())
+			k.SetIterKey(it)
+			e.SetIterValue(it)
 			ownStrings(k)
 			ownStrings(e)
 			m.SetMapIndex(k, e)

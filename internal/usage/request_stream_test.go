@@ -89,7 +89,7 @@ func TestRequestPageOwnsItsStrings(t *testing.T) {
 		Rows:   []Row{{Record: Record{Agent: "codex", Model: "m", Session: "s"}}},
 		Agents: []string{"codex"},
 		By:     map[string][]Share{"agent": {{ID: "codex"}}},
-		Names:  map[string]string{"pc": "laptop"},
+		Names:  map[string]string{"pc": "laptop", "mac": "desktop"},
 		Heat:   &Heatmap{From: "2026-09-01"},
 		Series: []SeriesPoint{{Point: Point{Label: "12:00"}, By: map[string]map[string]Part{"model": {"m": {Calls: 1}}}}},
 	}
@@ -137,7 +137,7 @@ func TestRequestPageOwnsItsStrings(t *testing.T) {
 			kept++
 		}
 	})
-	if n != 12 || kept != n || page.Heat.From != "2026-09-01" || page.Names["pc"] != "laptop" || page.By["agent"][0].ID != "codex" || page.Series[0].By["model"]["m"].Calls != 1 {
+	if n != 14 || kept != n || page.Heat.From != "2026-09-01" || page.Names["pc"] != "laptop" || page.Names["mac"] != "desktop" || page.By["agent"][0].ID != "codex" || page.Series[0].By["model"]["m"].Calls != 1 {
 		t.Fatalf("strings %d before, %d after: %+v", n, kept, page)
 	}
 }

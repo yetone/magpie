@@ -126,6 +126,9 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 	rows := lentRows()
 	defer rows.release()
 	defer holdGiants()()
+	// All chunks in this key share a digest file. Resolve its path once, outside
+	// the digest lock: on Windows even reading the cache folder allocates.
+	var digestPath string
 	for k, set := range settled {
 		// by path: the sets are in mtime order, so a file touched moved,
 		// and a pairing breaks its ties by path (timedRef.newer)
@@ -138,7 +141,10 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 			// pairSerials allows
 			b = appendChunkName(b[:0], k, c)
 			if c.Source.Path != "" {
-				sum := sourceDigest(c, &rows)
+				if digestPath == "" {
+					digestPath = sourceDigestsPath()
+				}
+				sum := sourceDigest(c, &rows, digestPath)
 				b = append(b, sum[:]...)
 				h.Write(b)
 				continue
@@ -240,12 +246,12 @@ const sourceDigestsKept = 1 << 16
 // chunk's serial names its file as read under one root and meta
 // (sourceSerial), so its rows are hashed once a process. Codex actors
 // are left out as before: the codex identities in the key decide them.
-func sourceDigest(c *rowChunk, rows *chunkRows) [sha256.Size]byte {
+func sourceDigest(c *rowChunk, rows *chunkRows, path string) [sha256.Size]byte {
 	d := &sourceDigests
 	d.Lock()
 	sum, ok := d.made[c.serial]
 	if !ok {
-		sourceDigestsLoad()
+		sourceDigestsLoad(path)
 		sum, ok = sourceDigestsDisk.kept.get(c.serial)
 	}
 	d.Unlock()

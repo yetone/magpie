@@ -79,6 +79,7 @@ type chunkDays struct {
 	kept  chunkDaysFile
 	made  map[uint64][]chunkDay // of session files, not in kept
 	asked map[uint64]struct{}
+	sums  string // the file of the rows' digests, once one is asked for
 }
 
 // of is c's days, in order.
@@ -96,7 +97,12 @@ func (d *chunkDays) of(c *rowChunk, rows *chunkRows) []chunkDay {
 	if !ok {
 		days, ok = d.made[c.serial]
 	}
-	whole := func() [sha256.Size]byte { return sourceDigest(c, rows) }
+	whole := func() [sha256.Size]byte {
+		if d.sums == "" {
+			d.sums = sourceDigestsPath()
+		}
+		return sourceDigest(c, rows, d.sums)
+	}
 	if !ok {
 		days = d.read(c, rows, whole, func(w io.Writer) {
 			io.WriteString(w, c.Source.Agent+"\x00"+c.Source.Key+"\x00")

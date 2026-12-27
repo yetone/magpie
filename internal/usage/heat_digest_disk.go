@@ -85,8 +85,7 @@ func (l digestList) get(serial uint64) (sum [sha256.Size]byte, ok bool) {
 // sourceDigestsLoad reads the kept digests, once for each place they are
 // kept in. A file that can't be read, or was written by other row code,
 // is nothing kept. Under sourceDigests' lock.
-func sourceDigestsLoad() {
-	p := sourceDigestsPath()
+func sourceDigestsLoad(p string) {
 	if sourceDigestsDisk.path == p {
 		return
 	}

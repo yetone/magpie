@@ -177,7 +177,7 @@ func TestGiantDigestUsesTheSharedBuffer(t *testing.T) {
 	giantsAre(t, 200)
 	var rows chunkRows
 	defer rows.release()
-	if sum := sourceDigest(c, &rows); sum == [sha256.Size]byte{} {
+	if sum := sourceDigest(c, &rows, sourceDigestsPath()); sum == [sha256.Size]byte{} {
 		t.Error("no digest")
 	}
 	if rows.b != nil {
