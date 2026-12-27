@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 	"unsafe"
@@ -250,11 +251,12 @@ func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
 	}
 }
 
-// A giant is opened once for all the spans that cut it, and each span is
-// given of it what within would have: its rows, strings and actors.
+// A giant is opened once for all the spans that cut it, each of its rows is
+// folded once, and each span is given of it what within would have: its
+// rows, strings and actors. What no later span reads is let go.
 func TestGiantPartsAreWhatWithinGives(t *testing.T) {
 	at := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	const n = 9000 // over a week of minutes, more than a block of bytes
+	const n = 9000 // over a week of minutes, more than two blocks
 	giant := &rowChunk{}
 	giant.Source.Agent, giant.Source.Key, giant.Source.Path = "codex", "k", "/s/giant"
 	for i := range n {
@@ -266,6 +268,9 @@ func TestGiantPartsAreWhatWithinGives(t *testing.T) {
 		giant.add(r, fmt.Sprint("msg-", i), int64(i), false)
 	}
 	giant = giant.pack()
+	for i := range n / 3 {
+		giant.codexActors.set(n, 3*i, fmt.Sprint("thread-", i%11))
+	}
 	whole, small := packedSession(t, "whole", 200), packedSession(t, "small", 99)
 	giantsAre(t, 200)
 	var spans []spanOf
@@ -278,9 +283,27 @@ func TestGiantPartsAreWhatWithinGives(t *testing.T) {
 	if len(parts) != 1 || parts[giant] == nil {
 		t.Fatalf("%d sessions cut, want the giant alone", len(parts))
 	}
+	cut := parts[giant]
+	kept := func() (blocks, size int) {
+		for _, b := range slices.Concat(cut.rows, cut.texts) {
+			if b.data != nil {
+				blocks++
+			}
+			size += len(b.data)
+		}
+		return blocks, size
+	}
+	all, size := kept()
+	if len(cut.rows) != 3 || len(cut.texts) < 3 || all != len(cut.rows)+len(cut.texts) {
+		t.Errorf("%d blocks of rows and %d of strings, %d of them kept", len(cut.rows), len(cut.texts), all)
+	}
+	if rows := len(rowBytes(giant.unpack().Rows)); size > rows/8 {
+		t.Errorf("%d bytes kept for %d of rows", size, rows)
+	}
 	got := 0
+	var scratch foldScratch
 	for i, s := range spans {
-		part := parts[giant][i].open()
+		part := cut.open(i, &scratch)
 		var want *rowChunk
 		if s.cuts(giant, at) {
 			want = giant.within(s.lo, s.hi)
@@ -291,11 +314,30 @@ func TestGiantPartsAreWhatWithinGives(t *testing.T) {
 		if part != nil {
 			got++
 		}
+		// the rows from the next span's first on are still to be read
+		next := n
+		if i+1 < len(spans) && spans[i+1].cuts(giant, at) {
+			next = max(0, int(spans[i+1].lo.Sub(at)/time.Minute))
+		}
+		for k, b := range cut.rows {
+			if read := min((k+1)*foldRows, n) <= next; read != (b.data == nil) {
+				t.Errorf("after span %d, whose next starts at row %d: block %d of rows kept: %v", i, next, k, b.data != nil)
+			}
+		}
 	}
 	if got < 4 {
 		t.Errorf("%d spans have a part of it", got)
 	}
-	if size := len(rowBytes(giant.unpack().Rows)); size <= foldBlock {
-		t.Errorf("%d bytes of rows: one block", size)
+	if left, _ := kept(); left != 0 {
+		t.Errorf("%d of %d blocks kept after the last span", left, all)
+	}
+
+	// a span whose first row is the last of a block, and whose last is the
+	// next one's first
+	edge := []spanOf{{from: at, to: at, lo: at.Add((foldRows - 1) * time.Minute), hi: at.Add((foldRows + 1) * time.Minute)}}
+	cut = giantParts(edge, sets, func(*rowChunk) time.Time { return at })[giant]
+	want := giant.within(edge[0].lo, edge[0].hi)
+	if part := cut.open(0, &scratch); len(want.unpack().Rows) != 2 || !reflect.DeepEqual(part, want) {
+		t.Errorf("a span over a block's end: not what within gives")
 	}
 }

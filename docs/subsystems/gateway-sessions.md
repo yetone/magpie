@@ -533,9 +533,12 @@ unpacked: the longest seen, 114,000 calls, takes 33 MB. Such sessions are
 unpacked one at a time in one shared buffer (`openedIn`, `giantRows`), by the
 builds and by the hashes that name finished days (`sourceDigest`), and the
 buffer goes with the last of them (`holdGiants`). A build opens each once,
-before its first span is paired, and keeps the rows of each span compressed
-(`giantParts`, `foldedPart`) until that span's turn, so no span is paired
-with the buffer held. Verification:
+before its first span is paired, and keeps it compressed (`giantParts`,
+`foldedGiant`), so no span is paired with the buffer held. A row is in the
+reach of two spans or three, and is kept once: rows and strings are folded in
+blocks, a block's rows turned first (`turnRows`: every row's first byte, then
+every row's second), each span opens the blocks its rows and their strings are
+in, and a block goes with the last span that reads it. Verification:
 `TestGiantsShareOneBuffer`, `TestGiantsAreHashedInOneBuffer`,
 `TestGiantDigestUsesTheSharedBuffer`, `TestFirstBuildOpensGiantsInOneBuffer`,
 `TestGiantPartsAreWhatWithinGives`.
