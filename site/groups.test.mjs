@@ -81,8 +81,8 @@ const GROUP = {
 };
 const meta = (o = {}) => ({ title: "Cheap first", description: "Cheap models first, Opus for hard ones", author: "earayu", public: true, group: GROUP, ...o });
 
-async function share(s, o = {}, ip) {
-  const r = await api(req("POST", "/api/groups", { body: meta(o), ip }), s.env, s.ctx);
+async function share(s, o = {}, ip, now) {
+  const r = await api(req("POST", "/api/groups", { body: meta(o), ip }), s.env, s.ctx, now);
   assert.equal(r.status, 201, await r.clone().text());
   return r.json();
 }
@@ -551,7 +551,7 @@ test("groups: a like from the group's page is a like, not a user", async () => {
 test("groups: a use counts for a week, and is pruned after a month", async () => {
   const s = setup();
   const now = Date.UTC(2026, 10, 26, 10);
-  const a = await share(s);
+  const a = await share(s, {}, undefined, now);
   await api(req("POST", "/api/groups/report", { body: { id: DEV(1), groups: [a.id] } }), s.env, s.ctx, now);
   const uses = async (t) => (await (await api(req("GET", `/api/groups/${a.id}`), s.env, s.ctx, t)).json()).uses;
   assert.equal(await uses(now + 6 * 864e5), 1);
