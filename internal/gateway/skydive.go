@@ -108,7 +108,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 	p, model, ok := provider.Resolve(asked)
 	if !ok || p.SkydiveURL() == "" {
 		if off, isOff := provider.SwitchedOff(asked); isOff && nameTold(r, asked) {
-			turnAway(http.StatusNotFound, switchedOff(off, asked))
+			turnAway(http.StatusNotFound, switchedOff(r, off, asked))
 			return
 		}
 		turnAway(http.StatusNotFound, "a Skydive session needs a ChatGPT account: sign one in on magpie's Providers page")

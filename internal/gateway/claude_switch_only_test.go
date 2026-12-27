@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +45,7 @@ func TestClaudeKeptToClaudeCodeServesNothing(t *testing.T) {
 func TestAgyKeptToAgySaysAgy(t *testing.T) {
 	p := provider.PluginForTest("agy-cli", "agy-cli")
 	p.Name, p.SwitchOnly = "Antigravity CLI", true
-	msg := switchedOff(p, "agy-cli/gemini-3-pro")
+	msg := switchedOff(httptest.NewRequest("POST", "/v1/chat/completions", nil), p, "agy-cli/gemini-3-pro")
 	if !strings.Contains(msg, "kept to agy's own sign-in") || !strings.Contains(msg, `"Only switch agy's sign-in"`) || strings.Contains(msg, "Claude") {
 		t.Fatalf("switchedOff = %q", msg)
 	}

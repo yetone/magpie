@@ -899,7 +899,7 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 				return
 			}
 			if off, isOff := provider.SwitchedOff(d.Model); isOff && nameTold(r, d.Model) {
-				fail(404, switchedOff(off, d.Model))
+				fail(404, switchedOff(r, off, d.Model))
 				return
 			}
 			fail(404, fmt.Sprintf("magpie knows no model %q to draw with", d.Model))

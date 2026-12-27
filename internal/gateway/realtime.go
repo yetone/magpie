@@ -423,7 +423,7 @@ func resolveRealtimeModel(r *http.Request, asked string) (provider.Provider, str
 		return p, model, 0, ""
 	}
 	if off, isOff := provider.SwitchedOff(asked); isOff && nameTold(r, asked) {
-		return provider.Provider{}, "", http.StatusNotFound, switchedOff(off, asked)
+		return provider.Provider{}, "", http.StatusNotFound, switchedOff(r, off, asked)
 	}
 	if strings.Contains(asked, "/") {
 		return provider.Provider{}, "", http.StatusNotFound, unknownModel(r, asked, "")

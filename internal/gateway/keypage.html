@@ -576,7 +576,10 @@ function drawSetup() {
   const box = $("snip");
   box.replaceChildren();
   const k = $("withKey").checked ? key : PLACEHOLDER;
-  const m = model || "MODEL_ID";
+  // the plain name where the gateway serves this key the model by it: it
+  // still answers once another provider serves the model (keyPageChoices)
+  const mo = (data?.models || []).find((x) => x.id === model);
+  const m = (tab === "claude" ? mo?.claude : tab === "codex" ? mo?.codex : mo?.plain) || model || "MODEL_ID";
   const v1 = BASE + "/v1";
   const block = (file, text) => {
     const s = el("div", "snip");

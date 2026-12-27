@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	_ "embed"
 	"net/http"
 
@@ -97,7 +98,7 @@ func (s *Server) keyInfo(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	models := []map[string]string{}
+	models := []keyPageChoice{}
 	tiers := map[string]string{}
 	// a read-only key is refused every model (readOnlyGuard)
 	if !who.ReadOnly {
@@ -105,10 +106,13 @@ func (s *Server) keyInfo(w http.ResponseWriter, r *http.Request) {
 		shown, _ := provider.CatalogFor("")
 		shown = keyListed(r, "", shown, provider.ModelOff(""))
 		labels := provider.Labels(shown)
-		for i, e := range shown {
-			models = append(models, map[string]string{"id": e.ID, "label": labels[i]})
+		models = keyPageChoices(r, shown)
+		for i := range models {
+			models[i].Label = labels[i]
 		}
-		tiers = keyPageTiers(shown)
+		for tier, i := range keyPageTiers(shown) {
+			tiers[tier] = cmp.Or(models[i].Claude, models[i].ID)
+		}
 	}
 	writeJSON(w, 200, map[string]any{
 		// the usage log couldn't be read to its end: the usage says less than
@@ -134,10 +138,11 @@ func (s *Server) keyInfo(w http.ResponseWriter, r *http.Request) {
 // tier, a pick of Opus ran Claude Code's small asks (a session's title,
 // Explore subagents, WebFetch's reading), meant for Haiku, on Opus, and
 // /model's sonnet and haiku on it too (strinah on Discord).
-func keyPageTiers(shown []provider.Entry) map[string]string {
-	out := map[string]string{}
+// Each is its index in shown.
+func keyPageTiers(shown []provider.Entry) map[string]int {
+	out := map[string]int{}
 	best := map[string][2]int{}
-	for _, e := range shown {
+	for i, e := range shown {
 		if e.Group != "" {
 			continue
 		}
@@ -157,9 +162,128 @@ func keyPageTiers(shown []provider.Entry) map[string]string {
 			continue
 		}
 		best[t] = [2]int{major, minor}
-		out[t] = e.ID
+		out[t] = i
 	}
 	return out
+}
+
+// keyPageChoice is a model the key page lists: its id, and the plain name
+// its setups write in place of the id, where one does (keyPageChoices).
+type keyPageChoice struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Plain  string `json:"plain,omitempty"`  // in another client's and the test
+	Claude string `json:"claude,omitempty"` // in Claude Code's
+	Codex  string `json:"codex,omitempty"`  // in Codex's
+}
+
+// keyPageChoices are the models of shown as the key page gives them. A
+// setup that named "company/claude-sonnet-5" was answered 404 on every
+// computer it had been copied to once the admin put another provider in
+// company's place, so a setup names the model by its plain name,
+// claude-sonnet-5, wherever this key's request for it is served that
+// model, whichever provider serves it then.
+//
+// The model's first row alone, and only while the plain name goes to that
+// row's provider, as the page shows it: the other rows are the same model
+// from another provider, and picking one of them is choosing that provider,
+// as its prefix says. A routing group's row has no provider in its id, and
+// stays as it is. The id stays too where the plain name isn't served to the
+// key, or is another model (plainServed), and in the setup of an agent whose
+// plain names the gateway takes elsewhere: Claude Code's while this
+// computer's own has a model set for the name's tier (claudeTierStandIn),
+// and either's while its own subscription here, another provider than the
+// row's, serves the model (ownFirst).
+func keyPageChoices(r *http.Request, shown []provider.Entry) []keyPageChoice {
+	defer provider.Hold()()
+	find := provider.GroupFinder()
+	out := make([]keyPageChoice, len(shown))
+	seen := map[string]bool{}
+	for i, e := range shown {
+		out[i].ID = e.ID
+		if e.Group != "" || e.Model == "" || seen[e.Model] {
+			continue
+		}
+		seen[e.Model] = true
+		if !plainServed(r, find, e) {
+			continue
+		}
+		out[i].Plain = e.Model
+		if claudeTierStandIn(r, "claude", e.Model) == "" && !ownElsewhere(r, "claude", e) {
+			out[i].Claude = e.Model
+		}
+		if !ownElsewhere(r, "codex", e) {
+			out[i].Codex = e.Model
+		}
+	}
+	return out
+}
+
+// ownElsewhere says agent's request of r's key for e's model by its plain
+// name goes to the agent's own subscription here, and that isn't e.
+func ownElsewhere(r *http.Request, agent string, e provider.Entry) bool {
+	to, ok := ownFirst(r, agent, e.Model)
+	return ok && to != e.ID
+}
+
+// plainServed says a request of r's key for e's model by its plain name is
+// served that model by e's provider now, routed as serve routes it
+// (keyGroupFor, then Resolve). It isn't when the name is a routing group's
+// of the user's own, which may hold any model; when the group found for the
+// model asks another provider first (groupAsks); when the key may not use
+// where it goes; when the name is an id with a slash whose first part is a
+// provider of the user's, which it then names; when the model is disabled
+// by that name; or when found groups are off and several providers serve
+// it, as some agents are refused it there (provider.OffSpread).
+func plainServed(r *http.Request, find func(string) (provider.Group, []provider.Member, bool), e provider.Entry) bool {
+	if provider.BareSpread(e.Model) {
+		return false
+	}
+	if _, off := idOff(e.Model); off {
+		return false
+	}
+	if _, off := untickedOff(e.Model); off {
+		return false
+	}
+	who, held := keyHolds(r)
+	if gid, ok := keyGroupFor(r, e.Model); ok {
+		g, ms, ok := find(gid)
+		if !ok || len(ms) == 0 || !foundGroup(g) || !groupGiven(r, who, held, g, ms) {
+			return false
+		}
+		same := provider.AutoGroupOf(e.Provider.ID, e.Model)
+		for _, m := range ms { // the user may have put another model in it
+			if provider.AutoGroupOf(m.Provider.ID, m.Model) != same {
+				return false
+			}
+		}
+		return groupAsks(r, g, ms) == e.Provider.ID
+	}
+	p, model, ok := provider.Resolve(e.Model)
+	return ok && p.ID == e.Provider.ID && model == e.Model // e is listed: the key's own
+}
+
+// groupAsks is the provider a request of r's key to g would go to first
+// now, "" with none: planned as serve plans it, by the key's routing, the
+// group's pauses, without the models it keeps for its rules, and the models
+// and accounts the key is held to, but dry, as a preview is (PlanGroup), so
+// no pool's turn is taken.
+func groupAsks(r *http.Request, g provider.Group, ms []provider.Member) string {
+	who, held := keyHolds(r)
+	g = keyRouted(who, g.Live())
+	ms, _ = provider.PausedOut(g, ms, "", "", ruleClock(), amountUsed)
+	ms, _ = provider.RuleOnlyOut(g, ms, provider.NoRules)
+	if len(ms) == 0 {
+		return ""
+	}
+	cs, pl := planGroupAs(g, ms, planFrom, true)
+	if _, accounts := accountHolds(r); held || accounts {
+		cs, _, _ = allowedCandidates(who, cs, pl, groupKeeps(who, g, ms))
+	}
+	if len(cs) == 0 {
+		return ""
+	}
+	return cs[0].p.ID
 }
 
 // keyPageTotals are the sums the key page shows of a key's calls.

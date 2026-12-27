@@ -160,6 +160,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(two.seen.errors, []);
   });
 
+  // Where the gateway says the plain name gets the row's model (plain;
+  // claude in Claude Code's tab, codex in Codex's), every tab writes that, so a copied setup goes
+  // on working once another provider serves the model. A row without one
+  // writes its own id: another provider's, picked as such.
+  test(`${engine}: a setup names the model by the name the gateway gave it`, async (t) => {
+    const me = {
+      ...ME, topModels: [],
+      models: [
+        { id: "company/claude-sonnet-5", label: "Sonnet 5", plain: "claude-sonnet-5", claude: "claude-sonnet-5", codex: "claude-sonnet-5" },
+        { id: "newplan/claude-sonnet-5", label: "Sonnet 5" },
+        { id: "company/claude-opus-5", label: "Opus 5", plain: "claude-opus-5", codex: "claude-opus-5" },
+        { id: "company/gpt-6", label: "GPT-6", plain: "gpt-6", claude: "gpt-6" },
+      ],
+      tiers: { sonnet: "claude-sonnet-5" },
+    };
+    const { browser, page, seen } = await open(engine, "en", me);
+    t.after(() => browser.close());
+    await signIn(page, KEY);
+    await page.locator("#info").waitFor();
+    for (const [id, plain, claude, codex] of [
+      ["company/claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5"],
+      ["newplan/claude-sonnet-5", "newplan/claude-sonnet-5", "newplan/claude-sonnet-5", "newplan/claude-sonnet-5"],
+      ["company/claude-opus-5", "claude-opus-5", "company/claude-opus-5", "claude-opus-5"],
+      ["company/gpt-6", "gpt-6", "gpt-6", "company/gpt-6"],
+    ]) {
+      await page.click(`#models [data-id="${id}"]`);
+      const wrote = {};
+      for (const tab of ["claude", "codex", "openai", "curl"]) {
+        await page.click(`#tabs [data-tab="${tab}"]`);
+        if (tab === "openai") wrote[tab] = await page.locator("#snip .kv code").last().textContent();
+        else {
+          const s = await snippet(page);
+          wrote[tab] = tab === "claude" ? JSON.parse(s).env.ANTHROPIC_MODEL : s.match(tab === "codex" ? /^model = "([^"]+)"/ : /"model":"([^"]+)"/)[1];
+        }
+      }
+      assert.deepEqual(wrote, { claude, codex, openai: plain, curl: plain }, id);
+      // the list says which provider's it is, as before
+      assert.equal(await page.locator('#models button[aria-checked="true"] .mono').textContent(), id);
+    }
+    assert.deepEqual(seen.errors, []);
+  });
+
   // Oranguice on X (#8362): $50 in total for one model and $50 for another
   // were two bars both headed "total", untranslated. Each limit is named
   // as the Gateway page names it, its window and the models it counts,

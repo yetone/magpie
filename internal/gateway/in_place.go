@@ -125,9 +125,9 @@ var noProvider provider.Provider
 // off (provider.SwitchedOff).
 //
 //go:noinline
-func switchedOffOf(asked, model string) (string, bool) {
+func switchedOffOf(r *http.Request, asked, model string) (string, bool) {
 	if p, ok := provider.SwitchedOff(asked); ok {
-		return switchedOff(p, model), true
+		return switchedOff(r, p, model), true
 	}
 	return "", false
 }

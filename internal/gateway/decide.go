@@ -773,7 +773,11 @@ func (s *Server) serveSystemOneBody(w http.ResponseWriter, r *http.Request, body
 			writeError(w, provider.Chat, http.StatusNotFound, unknownModel(r, q.Model, ""))
 			return
 		}
-		writeError(w, provider.Chat, status, err.Error())
+		msg := err.Error()
+		if name, off := disabledGroupOf(q.Model); off {
+			msg = groupSwitchedOff(r, name, q.Model)
+		}
+		writeError(w, provider.Chat, status, msg)
 		return
 	} else if ok {
 		s.serveDecisionGroup(w, r, body, q.Model, g, ms)

@@ -357,8 +357,8 @@ func TestKeyPageTiersAreTheirFamilys(t *testing.T) {
 	}
 	h := lanGuard(New().Handler())
 	want := []map[string]string{
-		{"opus": "plan/claude-opus-4-8", "sonnet": "plan/claude-sonnet-4-6"},
-		{"opus": "plan/claude-opus-5", "sonnet": "plan/claude-sonnet-5", "haiku": "plan/claude-haiku-4-5-20251001"},
+		{"opus": "claude-opus-4-8", "sonnet": "claude-sonnet-4-6"},
+		{"opus": "claude-opus-5", "sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5-20251001"},
 	}
 	for i, secret := range secrets {
 		w := keyPageReq{method: "GET", path: keyPageData, from: "192.168.1.9:5000", header: map[string]string{"Authorization": "Bearer " + secret}}.do(h)
@@ -383,7 +383,7 @@ func TestKeyPageTiersAreTheirFamilys(t *testing.T) {
 }
 
 func TestKeyPageTiersPickTheNewest(t *testing.T) {
-	got := keyPageTiers([]provider.Entry{
+	shown := []provider.Entry{
 		{ID: "a/claude-haiku-4-5", Model: "claude-haiku-4-5"},
 		{ID: "copilot/claude-opus-5.5", Model: "claude-opus-5.5"},
 		{ID: "b/claude-opus-5-5", Model: "claude-opus-5-5"},
@@ -392,7 +392,11 @@ func TestKeyPageTiersPickTheNewest(t *testing.T) {
 		{ID: "group/auto-claude", Model: "claude-haiku-5-5", Group: "auto-claude"},
 		{ID: "x/old", Model: "claude-3-5-haiku-20241022"},
 		{ID: "a/claude-fable-5-1", Model: "claude-fable-5-1"},
-	})
+	}
+	got := map[string]string{}
+	for tier, i := range keyPageTiers(shown) {
+		got[tier] = shown[i].ID
+	}
 	want := map[string]string{"opus": "copilot/claude-opus-5.5", "sonnet": "or/anthropic/claude-sonnet-4.6", "haiku": "a/claude-haiku-4-5"}
 	if len(got) != len(want) {
 		t.Errorf("tiers %v, want %v", got, want)

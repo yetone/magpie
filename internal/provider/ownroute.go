@@ -155,6 +155,21 @@ func OffSpread(agent, id string) []string {
 	return offSpreadIn(entries, groupsIn(entries), heldSettings().ModelSameAs, agent, id)
 }
 
+// BareSpread reports whether a bare model id is several providers' with no
+// group of it, found groups off: the first of them in the Providers order
+// serves it to most clients, and an agent with a subscription of its own
+// here may be refused it (OffSpread).
+func BareSpread(id string) bool {
+	if AutoGroupsOn() {
+		return false
+	}
+	if _, bare := bareModelID(id); !bare {
+		return false
+	}
+	entries := providerEntries()
+	return len(offSpreadIn(entries, groupsIn(entries), heldSettings().ModelSameAs, "", id)) > 0
+}
+
 func offSpreadIn(entries []Entry, all []Group, same map[string]string, agent, id string) []string {
 	id, _ = bareModelID(id)
 	if _, found := groupForIn(all, id); found {

@@ -1208,7 +1208,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		if off, isOff := provider.SwitchedOff(f.Model); isOff && nameTold(r, f.Model) {
-			refuse(404, switchedOff(off, f.Model))
+			refuse(404, switchedOff(r, off, f.Model))
 			return
 		}
 		refuse(404, fmt.Sprintf("magpie knows no model %q to make videos with", f.Model))

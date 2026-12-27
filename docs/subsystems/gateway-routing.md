@@ -2926,7 +2926,21 @@ page does ("Total · plan/m1", "Daily · 3 models" with the models listed
 under it), so two model limits of one period tell apart (Oranguice on
 X). A total says no reset, as its reset is a century away. Its
 models are `/v1/models`' for that key
-(`keyAllowed`), none for a read-only key. Its Claude Code setup writes the
+(`keyAllowed`), none for a read-only key. A setup names its model by the
+plain name (`claude-sonnet-5`), not `provider/model`, where a request for
+that name is served the same model by the listed row's provider now
+(`plainServed`: the group found for it, planned dry as serve plans it, by
+the key's routing and what the key may use; else `provider.Resolve`), so a
+copied setup goes on working when the admin puts another provider in that
+one's place. A model's second provider keeps its prefix, as picking its
+row is choosing that provider, and so does a name that is a group's, a
+disabled model's, in Claude Code's setup a tier this computer has set, or
+in Claude Code's or Codex's a model that agent's own subscription in magpie
+serves before the listed row (`ownFirst`, `ownElsewhere`)
+(`keyPageChoices`, `key_page_plain_test.go`). `provider/model` itself never
+goes to another provider: with that one off or gone it is a 404, which to
+another computer says to pick another model or ask whoever runs this magpie
+(`notServedNow`). Its Claude Code setup writes the
 picked model as `ANTHROPIC_MODEL` only; `ANTHROPIC_DEFAULT_OPUS_MODEL`,
 `_SONNET_` and `_HAIKU_` are `tiers`, the newest Claude model of each family
 among the key's models (`keyPageTiers`, no routing group, a tier with none
