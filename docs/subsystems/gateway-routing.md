@@ -893,11 +893,18 @@ it from the provider, or the group's members, that the conversation the
 suggestions belong to is on (`codexSuggestionsBeside`, on both routes;
 JJasonsun, #11624). A conversation whose provider doesn't serve that model,
 or one not seen yet, changes nothing: a turn that reads the whole project
-isn't put on the conversation's own, bigger model unasked
+isn't put on the conversation's own, bigger model unasked. The stand-in
+for Codex's small model (`CodexSmallModel`, `provider.CodexSmallModel`,
+empty by default; #11705) comes before both fallbacks: with no provider of
+the conversation's serving the model a memory or suggestion call asks for
+by its bare name, `codexMemoryOn` puts it on that model or group
+(`codexSmallFor`, the `codex-small` move), and a stand-in that is disabled,
+unserved or not the key's leaves the call where it went without one, with a
+log line. A model or provider the user named still wins
 (`TestCodexSuggestionsMoved`, `TestCodexSuggestionsLeft`,
 `TestCodexSuggestionsStayOnTheConversationsProvider`,
 `TestCodexSideCallsOffChatGPTStayOnTheConversationsGroup`,
-`codex-suggestions.test.cjs`).
+`TestCodexSmallModelStandsIn`, `codex-suggestions.test.cjs`).
 
 ## Runtime path
 

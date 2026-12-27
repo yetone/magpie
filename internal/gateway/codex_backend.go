@@ -173,9 +173,13 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 			if to := codexSuggestionsTo(r, agentOf(r), kind, model); to != "" {
 				r = withSuggestionsAsked(r, model)
 				body, model = withModel(body, to), to
-			} else if to := s.codexSuggestionsBeside(r, agentOf(r), kind, model, model, body); to != "" {
+			} else if to, why := s.codexSuggestionsBeside(r, agentOf(r), kind, model, model, body); to != "" {
 				// none set: the model asked for, from the provider the
-				// conversation is on
+				// conversation is on, or the stand-in for it, the model
+				// asked kept for the trace
+				if why != "" {
+					r = withMemoryMoved(r, model, why)
+				}
 				body, model = withModel(body, to), to
 			}
 			// a subagent on one of Codex's own models, put on the model

@@ -29,7 +29,7 @@ func renamesTold(t *testing.T) *[][2]string {
 func pickedOnRelay4(s *settings.Settings) {
 	for _, p := range []*string{
 		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
-		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
+		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions, &s.CodexSmallModel,
 		&s.CodexAutoReview, &s.CodexImages, &s.CodexSubagentModel, &s.CodexCompactModel,
 		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
 		&s.GroupDraft,
@@ -66,7 +66,7 @@ func wantOnRelay5(t *testing.T, s settings.Settings) {
 		"Vision": s.Vision, "Translate": s.Translate, "ImageGen": s.ImageGen, "VideoGen": s.VideoGen,
 		"SpeechToText": s.SpeechToText, "TextToSpeech": s.TextToSpeech,
 		"RedactRouteTo": s.RedactRouteTo, "CodexDescriptions": s.CodexDescriptions,
-		"CodexPredictions": s.CodexPredictions, "CodexSuggestions": s.CodexSuggestions,
+		"CodexPredictions": s.CodexPredictions, "CodexSuggestions": s.CodexSuggestions, "CodexSmallModel": s.CodexSmallModel,
 		"CodexAutoReview": s.CodexAutoReview, "CodexImages": s.CodexImages, "CodexSubagentModel": s.CodexSubagentModel,
 		"CodexCompactModel": s.CodexCompactModel, "AgySubagentModel": s.AgySubagentModel,
 		"DesktopSubagentModel": s.DesktopSubagentModel, "DshCompactModel": s.DshCompactModel,

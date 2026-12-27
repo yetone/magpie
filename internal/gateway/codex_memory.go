@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"cmp"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -217,6 +218,10 @@ func namedByUser(came, asked string) bool {
 // limit after the others. Only the first member was looked at before, so a
 // group whose first provider lacks Codex's small model had every memory
 // call on the conversation's own.
+//
+// With no provider of the conversation's serving it, the stand-in the user
+// set for Codex's small model comes before to (codexSmallFor), said by
+// movedCodexSmall.
 func (s *Server) codexMemoryOn(r *http.Request, to, asked, why string) (string, string) {
 	if asked == "" || strings.Contains(asked, "/") {
 		return to, why
@@ -238,7 +243,27 @@ func (s *Server) codexMemoryOn(r *http.Request, to, asked, why string) (string, 
 	if out != "" {
 		return out, ""
 	}
+	if m := codexSmallFor(r, to, asked); m != "" {
+		return m, movedCodexSmall
+	}
 	return to, why
+}
+
+// codexSmallFor is the stand-in the user set for Codex's small model
+// (provider.CodexSmallModel), for a side call whose conversation, on to,
+// has no provider that serves asked; "" with none set, or one that can't
+// be used, which the log says. JJasonsun, #11705: a relay with only the big
+// model had every memory extraction on it, 180K tokens uncached.
+func codexSmallFor(r *http.Request, to, asked string) string {
+	m := provider.CodexSmallModel()
+	if m == "" || m == to {
+		return ""
+	}
+	if w := compactRefused(r, m); w != "" {
+		log.Printf("gateway: Codex's %s isn't put on %s, the stand-in for its small model: %s", asked, m, w)
+		return ""
+	}
+	return m
 }
 
 // lanesOf are the providers a conversation on to is served by: a group's

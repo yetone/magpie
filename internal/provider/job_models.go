@@ -57,6 +57,7 @@ var jobModels = []jobModel{
 	{agent: "codex", label: "Codex thread descriptions", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexDescriptions }},
 	{agent: "codex", label: "Codex composer predictions", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexPredictions }},
 	{agent: "codex", label: "Codex prompt suggestions", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexSuggestions }},
+	{agent: "codex", label: "Codex small-model stand-in", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexSmallModel }},
 	{agent: "codex", label: "Codex auto-review model", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexAutoReview }},
 	{agent: "codex", label: "Codex image generation", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexImages }},
 	{agent: "codex", label: "Codex subagent model", in: InAgents, at: func(s *settings.Settings) *string { return &s.CodexSubagentModel }},

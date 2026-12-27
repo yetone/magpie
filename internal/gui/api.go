@@ -1313,7 +1313,7 @@ func settingsState() settingsJSON {
 	s.TranslateMissing = translateMissing(s.Translate)
 	s.TranslateSkillsTo = skillsStateOf(s.Settings, s.TranslateAuto)
 	s.GroupDraftMissing = translateMissing(s.GroupDraft)
-	for _, v := range []string{s.CodexTitles, s.CodexDescriptions, s.CodexPredictions, s.CodexSuggestions, s.CodexAutoReview, s.RedactRouteTo} {
+	for _, v := range []string{s.CodexTitles, s.CodexDescriptions, s.CodexPredictions, s.CodexSuggestions, s.CodexSmallModel, s.CodexAutoReview, s.RedactRouteTo} {
 		if strings.Contains(v, "/") && translateMissing(v) != "" {
 			s.PicksMissing = append(s.PicksMissing, v)
 		}
@@ -3125,6 +3125,25 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			}
 		}
 		if err := provider.SetCodexSuggestionsModel(v); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
+	// the model standing in for Codex's small one where the conversation's
+	// providers lack it (#11705): "" for none, or a model's id
+	mux.HandleFunc("POST /api/settings/codex-small", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		v := strings.TrimSpace(in.Model)
+		if v != "" && !slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == v || e.Group != "" && provider.SameRef(e.ID, v) }) {
+			fail(rw, fmt.Errorf("no model %s to stand in for Codex's small model", v))
+			return
+		}
+		if err := provider.SetCodexSmallModel(v); err != nil {
 			fail(rw, err)
 			return
 		}

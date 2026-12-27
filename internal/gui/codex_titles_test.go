@@ -177,19 +177,27 @@ func TestCodexSuggestionsSetting(t *testing.T) {
 		json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec.Code, out
 	}
-	code, out := call("/api/settings/codex-suggestions", `{"model":"fake/m1"}`)
-	if code != 200 || out["codexSuggestions"] != "fake/m1" || settings.Load().CodexSuggestions != "fake/m1" {
-		t.Fatalf("model: %d %v", code, out["codexSuggestions"])
-	}
-	if code, _ := call("/api/settings", `{"theme":"dark"}`); code != 200 || settings.Load().CodexSuggestions != "fake/m1" {
-		t.Errorf("another save lost the setting: %q", settings.Load().CodexSuggestions)
-	}
-	for _, bad := range []string{"nope/x", "off", "gpt-6-luna"} {
-		if code, _ := call("/api/settings/codex-suggestions", `{"model":"`+bad+`"}`); code < 400 || settings.Load().CodexSuggestions != "fake/m1" {
-			t.Errorf("%s: %d %q", bad, code, settings.Load().CodexSuggestions)
+	for _, c := range []struct {
+		path, key string
+		now       func() string
+	}{
+		{"/api/settings/codex-suggestions", "codexSuggestions", func() string { return settings.Load().CodexSuggestions }},
+		{"/api/settings/codex-small", "codexSmallModel", func() string { return settings.Load().CodexSmallModel }},
+	} {
+		code, out := call(c.path, `{"model":"fake/m1"}`)
+		if code != 200 || out[c.key] != "fake/m1" || c.now() != "fake/m1" {
+			t.Fatalf("%s: %d %v", c.path, code, out[c.key])
 		}
-	}
-	if code, _ := call("/api/settings/codex-suggestions", `{"model":""}`); code != 200 || settings.Load().CodexSuggestions != "" {
-		t.Errorf("Codex's own: %d %q", code, settings.Load().CodexSuggestions)
+		if code, _ := call("/api/settings", `{"theme":"dark"}`); code != 200 || c.now() != "fake/m1" {
+			t.Errorf("%s: another save lost the setting: %q", c.path, c.now())
+		}
+		for _, bad := range []string{"nope/x", "off", "gpt-6-luna"} {
+			if code, _ := call(c.path, `{"model":"`+bad+`"}`); code < 400 || c.now() != "fake/m1" {
+				t.Errorf("%s: %s: %d %q", c.path, bad, code, c.now())
+			}
+		}
+		if code, _ := call(c.path, `{"model":""}`); code != 200 || c.now() != "" {
+			t.Errorf("%s: unset: %d %q", c.path, code, c.now())
+		}
 	}
 }

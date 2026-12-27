@@ -628,6 +628,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CodexDescriptions = cur.CodexDescriptions // set on its own (codex-descriptions)
 	in.CodexPredictions = cur.CodexPredictions   // and codex-predictions
 	in.CodexSuggestions = cur.CodexSuggestions   // and codex-suggestions
+	in.CodexSmallModel = cur.CodexSmallModel     // and codex-small
 	// and so is the model Codex's auto-review runs on (codex-auto-review)
 	in.CodexAutoReview = cur.CodexAutoReview
 	in.CodexImages = cur.CodexImages // set on its own (codex-images)

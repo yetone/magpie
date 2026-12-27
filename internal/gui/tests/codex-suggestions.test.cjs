@@ -52,6 +52,12 @@ function server(lang, posted) {
       cur = { ...cur, codexSuggestions: body.model };
       return json(cur);
     }
+    if (url.pathname === "/api/settings/codex-small") {
+      const body = req.postDataJSON();
+      posted.push(["codex-small", body]);
+      cur = { ...cur, codexSmallModel: body.model };
+      return json(cur);
+    }
     if (url.pathname === "/api/settings") {
       if (req.method() === "POST") posted.push(["settings", req.postDataJSON()]);
       return json(cur);
@@ -76,6 +82,15 @@ const want = {
   "zh-TW": { name: "Codex 提示詞建議", own: "由 Codex 決定", off: "設定 › 組態 › 首頁建議" },
   ja: { name: "Codex のプロンプト提案", own: "Codex に任せる", off: "設定 › 構成 › ホーム画面での提案" },
   de: { name: "Codex-Prompt-Vorschläge", own: "Wie Codex es wählt", off: "Einstellungen › Konfiguration › Vorschläge auf der Startseite" },
+};
+// the stand-in for the small model they ask for (#11705)
+const small = {
+  en: { name: "Codex small-model stand-in", none: "None", tip: "no provider of the conversation serves" },
+  zh: { name: "Codex 小模型备用", none: "无", tip: "当前会话的供应商都没有" },
+  "zh-TW": { name: "Codex 小模型備用", none: "無", tip: "目前工作階段的供應商都沒有" },
+  ja: { name: "Codex の小型モデルの代わり", none: "なし", tip: "会話のプロバイダのどれも提供していない" },
+  de: { name: "Ersatz für Codex’ kleines Modell", none: "Keine", tip: "wenn kein Anbieter der Unterhaltung" },
+  ko: { name: "Codex 소형 모델 대체", none: "없음", tip: "대화의 provider 중 어디에서도" },
 };
 const view = (page) => page.locator("#view-agents").evaluate((v) => v.scrollTop);
 
@@ -163,6 +178,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posted.at(-1), ["codex-suggestions", { model: "" }]);
         await page.waitForTimeout(300);
         assert.equal(await view(page), before, "the picks scrolled the page");
+
+        // its small model's stand-in, the row below: none by default, a
+        // model or a group, set on its own
+        const sm = small[lang], smRow = page.locator("#codexSmallModelRow"), smPick = page.locator("#codexSmallModelPick button");
+        assert.equal((await smRow.locator(".name").textContent()).trim(), sm.name);
+        assert.equal((await smPick.textContent()).trim(), sm.none, "no stand-in unless one is set");
+        assert((await smRow.locator(".who").getAttribute("title")).includes(sm.tip));
+        const smFit = await smRow.evaluate((r) => {
+          const b = r.querySelector("#codexSmallModelPick button").getBoundingClientRect(), rr = r.getBoundingClientRect();
+          return b.right <= rr.right + 0.5 && b.left >= rr.left - 0.5 && rr.right <= document.documentElement.clientWidth + 0.5;
+        });
+        assert(smFit, "the chip stays inside its row");
+        for (const [name, id] of [["DeepSeek V4 Flash", "deepseek/deepseek-v4-flash"], ["cheap", "group/cheap"], [sm.none, ""]]) {
+          await smPick.click();
+          await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+          await page.locator("#list li:not(.group)").filter({ hasText: name }).first().click();
+          await page.locator("#codexSmallModelPick button", { hasText: name }).waitFor();
+          assert.deepEqual(posted.at(-1), ["codex-small", { model: id }]);
+          assert.equal((await pick.textContent()).trim(), want[lang].own, "the suggestions' own setting stays");
+        }
         assert(!posted.some(([k]) => k === "settings"), "set on its own, not with the other preferences");
         assert.deepEqual(errors, []);
       });

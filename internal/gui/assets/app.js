@@ -20540,7 +20540,7 @@ const AGENT_PREFS = {
   // the subagents' switch and their model side by side: the model of
   // another provider's takes a GPT lead's subagents only with it on
   // (zhb10087 on X)
-  codex: ["codexAgentsV1Row", "codexSubagentModelRow", "codexOpenRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"],
+  codex: ["codexAgentsV1Row", "codexSubagentModelRow", "codexOpenRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexSmallModelRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"],
   claude: ["fullContextRow"],
   grok: ["fullContextRow"],
 };
@@ -20697,6 +20697,7 @@ function renderAgentPrefs() {
   renderCodexDescriptions(s);
   renderCodexPredictions(s);
   renderCodexSuggestions(s);
+  renderCodexSmall(s);
   renderCodexAutoReview(s);
   renderCodexMemories();
   renderCodexSubagentModel();
@@ -20841,6 +20842,10 @@ function renderCodexTitles(s) { codexSidePick(s, "codexTitles", "Codex thread ti
 // the model the Codex app's prompt suggestions go on (@0xcb198609 on X);
 // Codex's own setting turns them off, said in the row's tooltip
 function renderCodexSuggestions(s) { codexOwnPick(s, "codexSuggestions", "Codex prompt suggestions", "codex-suggestions"); }
+
+// the stand-in for the small model Codex asks for in the background,
+// where the conversation's providers lack it (#11705)
+function renderCodexSmall(s) { codexPick(s, "codexSmallModel", "Codex small-model stand-in", "codex-small", [{ value: "", label: t("None"), icon: "generic", reset: true }]); }
 
 // Codex's auto-review model (#938)
 function renderCodexAutoReview(s) {

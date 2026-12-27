@@ -52,27 +52,28 @@ func codexSuggestionsTo(r *http.Request, agent, kind, asked string) string {
 // user named, no conversation of magpie's, or a provider without that
 // model. It is not put on the conversation's own model then, as a memory
 // is: a suggestion is a long turn that reads the project, and the app asks
-// for a small model for it.
+// for a small model for it. The stand-in set for Codex's small model takes
+// it there (codexSmallFor), which why says.
 //
 // The conversation is read as it is now, never waited for (sideOf): the
 // call is a turn of many requests, each of which would wait.
-func (s *Server) codexSuggestionsBeside(r *http.Request, agent, kind, came, asked string, body []byte) string {
+func (s *Server) codexSuggestionsBeside(r *http.Request, agent, kind, came, asked string, body []byte) (to, why string) {
 	if agent != "codex" && !fromCodex(r.Header) || usage.PurposeOf(kind) != "kind:ambient_suggestions" {
-		return ""
+		return "", ""
 	}
 	if came == "" || namedByUser(came, asked) || provider.CodexSuggestionsModel() != "" {
-		return ""
+		return "", ""
 	}
 	lead, _, _ := s.codexLeads.lookup(r, body)
-	to := s.servedSession(r, lead)
-	if to == "" {
-		return ""
+	on := s.servedSession(r, lead)
+	if on == "" {
+		return "", ""
 	}
-	on, why := s.codexMemoryOn(r, to, came, movedCodexFollow)
-	if why != "" || on == asked {
-		return "" // the conversation's own model
+	to, why = s.codexMemoryOn(r, on, came, movedCodexFollow)
+	if why == movedCodexFollow || to == asked {
+		return "", "" // the conversation's own model
 	}
-	return on
+	return to, why
 }
 
 type suggestionsAskedKey struct{}

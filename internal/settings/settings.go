@@ -1498,6 +1498,12 @@ type Settings struct {
 	// sends them, else a model's id (provider/model, group/<id>). Codex's
 	// own Settings › Configuration › Homepage suggestions turns them off.
 	CodexSuggestions string `json:"codexSuggestions,omitempty"`
+	// CodexSmallModel stands in for the small model Codex writes its
+	// memories and finds its prompt suggestions with (gpt-6-luna) where no
+	// provider of the conversation's serves it: a model's id
+	// (provider/model, group/<id>). "", the default, leaves a memory on
+	// the conversation's own model and a suggestion as asked.
+	CodexSmallModel string `json:"codexSmallModel,omitempty"`
 	// FullContext has Codex, Claude Code and Grok Build told a model's whole context
 	// window. Off, a window above WorkingWindow is told as WorkingWindow,
 	// so they compact a long conversation there instead of sending ever
@@ -4281,6 +4287,10 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.CodexSuggestions = strings.TrimSpace(s.CodexSuggestions)
 	if s.CodexSuggestions != "" && !strings.Contains(s.CodexSuggestions, "/") {
 		return fmt.Errorf("the model for Codex's prompt suggestions must be a model's id such as deepseek/deepseek-v4, not %q", s.CodexSuggestions)
+	}
+	s.CodexSmallModel = strings.TrimSpace(s.CodexSmallModel)
+	if s.CodexSmallModel != "" && !strings.Contains(s.CodexSmallModel, "/") {
+		return fmt.Errorf("the stand-in for Codex's small model must be a model's id such as deepseek/deepseek-v4, not %q", s.CodexSmallModel)
 	}
 	s.DesktopSubagentEffort = strings.ToLower(strings.TrimSpace(s.DesktopSubagentEffort))
 	if e := s.DesktopSubagentEffort; e != "" && (!slices.Contains(catalog.EffortRank, e) || e == "ultra") {
