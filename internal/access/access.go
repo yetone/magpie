@@ -221,7 +221,9 @@ type Key struct {
 	// Library lets the key write the Library's instructions and skills
 	// through the management API's /library/ routes, and nothing else
 	// there (new_niu_ma on X): AdminLocal from this computer only,
-	// AdminAny from the network too; "" for none. A key that manages
+	// AdminAny from the network too; "" for none. From the network the
+	// router's run_code asks for AdminAny too, to save a script as a skill
+	// (gateway.hubSaveWhy). A key that manages
 	// magpie doesn't get it with Admin, nor this one Admin with it: the
 	// instructions go into every agent's prompt here and a skill is what
 	// an agent runs, which managing providers and keys doesn't give. Only

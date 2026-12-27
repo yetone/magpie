@@ -1221,7 +1221,7 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 			}
 		}
 		if hubCodeOn(len(ts)) {
-			list = append(list, hubCodeSpec(where, onDemand, hubSkillsOf(agent), hubCodeBudget(ts)))
+			list = append(list, hubCodeSpec(where, onDemand, hubSkillsGiven(r, agent), hubSaveWhy(r) == "", hubCodeBudget(ts)))
 		}
 		if give, _ := hubSkillsFor(r); give && len(hubSkillsOfAgent(agent)) > 0 {
 			list = append(list, hubSkillSpec(where))

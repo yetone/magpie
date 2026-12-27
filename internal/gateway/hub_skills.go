@@ -115,16 +115,69 @@ func remoteSkillsFor(r *http.Request) (bool, string) {
 	if who.KeyID == "" || !sharedWith(r) {
 		return false, ""
 	}
+	why := skillsHeldWhy(who)
+	return why == "", why
+}
+
+// skillsHeldWhy is why who's key is given none of the Library's skills,
+// "" for one that is.
+func skillsHeldWhy(who access.Identity) string {
 	if who.ModelsOff() {
 		who.Models = nil
 	}
 	if who.MCPHeld() {
-		return false, hubSkillsHeldMCP
+		return hubSkillsHeldMCP
 	}
 	if heldKey(who) && !who.Memory {
-		return false, hubSkillsHeld
+		return hubSkillsHeld
 	}
-	return true, ""
+	return ""
+}
+
+// hubSkillsGiven are agent's skills with code as r's run_code is given
+// them: agent's own to an agent on this computer, and to a caller from
+// elsewhere only with a gateway key that get_skill gives the Library's
+// skills to (skillsHeldWhy). A web page is given none, whatever its key.
+// Another magpie's router, which get_skill leaves to the Library it
+// borrows, is held to its key here too.
+func hubSkillsGiven(r *http.Request, agent string) []HubSkill {
+	if !hubGivesSkills(r) {
+		return nil
+	}
+	return hubSkillsOf(agent)
+}
+
+// hubGivesSkills is whether r's run_code is given skills (hubSkillsGiven).
+func hubGivesSkills(r *http.Request) bool {
+	if !hubVisitor(r).Away {
+		return true
+	}
+	who := access.Caller(r.Context())
+	return !hubFromPage(r) && who.KeyID != "" && skillsHeldWhy(who) == ""
+}
+
+// hubSaveHeld is what a caller from elsewhere is told of save_as when its
+// key may not write the Library.
+const hubSaveHeld = "this gateway key may not write the skills in magpie's Library. Its owner can let it, on the computer magpie runs on, with `magpie gateway-key library <id> any`, or in the app from the key's menu, Advanced › Library API"
+
+// hubSaveWhy is why r's run_code may not save a script as a skill of the
+// user's (save_as), "" when it may. What it saves is ticked for an agent
+// on this computer: its description goes into that agent's prompt and its
+// code runs with that agent's tools, so a caller from elsewhere needs the
+// key that writes the Library through the management API's routes, from
+// other computers (access.Key.Library, AdminPath), and a web page saves
+// none, as there.
+func hubSaveWhy(r *http.Request) string {
+	if !hubVisitor(r).Away {
+		return ""
+	}
+	if hubFromPage(r) {
+		return "a web page saves no skill in magpie's Library"
+	}
+	if access.Caller(r.Context()).Library != access.AdminAny {
+		return hubSaveHeld
+	}
+	return ""
 }
 
 // hubSkillsSayMax is how many characters the instructions' line of skills

@@ -123,10 +123,15 @@ func hubSkillFile(code string) string {
 		"export default async (args) => {\n" + strings.TrimRight(code, "\n") + "\n}\n"
 }
 
+// hubSaveAsProp is save_as among run_code's parameters, for a caller that
+// may save.
+const hubSaveAsProp = `,"save_as":{"type":"object","description":"Also save the code, when it runs without an error, as a skill of the user's for skills.<name>(args) later","properties":{"name":{"type":"string","description":"lowercase words joined by -"},"description":{"type":"string","description":"what it does and when to use it, and the args it takes"}},"required":["name","description"]}`
+
 // hubCodeSpec is run_code as tools/list gives it, its description after
-// where; onDemand says the tools' parameters come from find_tools, and
-// skills are the agent's skills with code.
-func hubCodeSpec(where string, onDemand bool, skills []HubSkill, wait time.Duration) map[string]any {
+// where; onDemand says the tools' parameters come from find_tools, skills
+// are the agent's skills with code, and saves is whether its caller may
+// save a script as one (hubSaveWhy).
+func hubCodeSpec(where string, onDemand bool, skills []HubSkill, saves bool, wait time.Duration) map[string]any {
 	pre := ""
 	if where != "" {
 		pre = "[" + where + "] "
@@ -134,6 +139,11 @@ func hubCodeSpec(where string, onDemand bool, skills []HubSkill, wait time.Durat
 	params := "Each tool's parameters are its inputSchema."
 	if onDemand {
 		params = hubFindTool + " gives each tool's name and parameters."
+	}
+	save, saveAs := "", ""
+	if saves {
+		save = " To keep code that worked for next time, run it with save_as: it is saved as a skill of the user's, skills.<name>(args), that reads its inputs from `args`."
+		saveAs = hubSaveAsProp
 	}
 	return map[string]any{
 		"name": hubCodeTool,
@@ -143,12 +153,10 @@ func hubCodeSpec(where string, onDemand bool, skills []HubSkill, wait time.Durat
 			"A tool gives back its structured result, else its text (parsed when it is JSON); a tool's error is thrown. " +
 			"The code is the body of an async function: `return` the result. Plain JavaScript only: no require, import, fetch, files or timers. " +
 			fmt.Sprintf("At most %d tool calls and %s in all.", hubCodeCalls, hubSecs(wait)) +
-			hubSkillsLine(skills) +
-			" To keep code that worked for next time, run it with save_as: it is saved as a skill of the user's, skills.<name>(args), that reads its inputs from `args`.",
+			hubSkillsLine(skills) + save,
 		"inputSchema": json.RawMessage(`{"type":"object","properties":{` +
 			`"code":{"type":"string","description":"JavaScript, the body of an async function; return what you need"},` +
-			`"args":{"type":"object","description":"Inputs the code reads as the object args"},` +
-			`"save_as":{"type":"object","description":"Also save the code, when it runs without an error, as a skill of the user's for skills.<name>(args) later","properties":{"name":{"type":"string","description":"lowercase words joined by -"},"description":{"type":"string","description":"what it does and when to use it, and the args it takes"}},"required":["name","description"]}` +
+			`"args":{"type":"object","description":"Inputs the code reads as the object args"}` + saveAs +
 			`},"required":["code"]}`),
 	}
 }
@@ -235,7 +243,7 @@ func (s *Server) hubCodeRun(r *http.Request, agent string, ts []hubTool, args js
 		names[i] = t.name
 	}
 	var skills []coderun.Skill
-	for _, k := range hubSkillsOf(agent) {
+	for _, k := range hubSkillsGiven(r, agent) {
 		skills = append(skills, coderun.Skill{Name: k.Name, Code: k.Code})
 	}
 	res := coderun.Run(r.Context(), exe, coderun.Script{Code: p.Code, Args: p.Args, Tools: names, Skills: skills}, coderun.Limits{
@@ -244,13 +252,13 @@ func (s *Server) hubCodeRun(r *http.Request, agent string, ts []hubTool, args js
 	if p.SaveAs == nil {
 		return res
 	}
-	return hubCodeSave(res, agent, strings.TrimSpace(p.SaveAs.Name), p.SaveAs.Description, p.Code)
+	return hubCodeSave(r, res, agent, strings.TrimSpace(p.SaveAs.Name), p.SaveAs.Description, p.Code)
 }
 
 // hubCodeSave is res, what a script gave back, with what became of its
 // save_as: the script saved as the skill name when it ran without an
-// error.
-func hubCodeSave(res any, agent, name, about, code string) any {
+// error and r's caller may save it (hubSaveWhy).
+func hubCodeSave(r *http.Request, res any, agent, name, about, code string) any {
 	m, _ := res.(map[string]any)
 	if m == nil {
 		return res
@@ -259,10 +267,14 @@ func hubCodeSave(res any, agent, name, about, code string) any {
 	h, ok := MCPHub.(HubSkills)
 	if failed, _ := m["isError"].(bool); failed {
 		say = "Not saved as a skill: the code didn't run without an error."
+	} else if why := hubSaveWhy(r); why != "" {
+		say = "Not saved as a skill: " + why + "."
 	} else if !ok {
 		say = "Not saved as a skill: this router keeps no skills."
 	} else if err := h.SaveSkill(HubAgentOf(agent), name, about, hubSkillFile(code)); err != nil {
 		say = "Not saved as a skill: " + err.Error()
+	} else if !hubGivesSkills(r) {
+		say = "Saved as the skill " + name + "."
 	} else {
 		say = fmt.Sprintf("Saved as the skill %s: skills.%s(args) runs it from now on.", name, hubSkillKey(name))
 	}

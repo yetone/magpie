@@ -1558,6 +1558,10 @@ instructions or the skills alone, never the MCP servers and their keys,
 which stay out, as do skill files one by one, plugins, hooks and
 subagents.
 
+The MCP router's `run_code` can save a script as a skill (`save_as`). An
+agent on this computer may; one on another computer only with a key set to
+`any` here, and a web page never.
+
 ### Embeddings and rerank
 
 The gateway serves two retrieval APIs beside chat, at `/v1/embeddings` and

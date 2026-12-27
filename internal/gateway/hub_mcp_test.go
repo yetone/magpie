@@ -872,11 +872,11 @@ func TestHubCodeBudgetOwnWait(t *testing.T) {
 	if d := hubCodeBudget(ts[:1]); d != hubCodeWait {
 		t.Errorf("budget with no server's own %v", d)
 	}
-	desc, _ := hubCodeSpec("", false, nil, hubCodeBudget(ts))["description"].(string)
+	desc, _ := hubCodeSpec("", false, nil, true, hubCodeBudget(ts))["description"].(string)
 	if !strings.Contains(desc, "and 300s in all.") {
 		t.Errorf("description: %s", desc)
 	}
-	desc, _ = hubCodeSpec("", false, nil, hubCodeBudget(ts[:1]))["description"].(string)
+	desc, _ = hubCodeSpec("", false, nil, true, hubCodeBudget(ts[:1]))["description"].(string)
 	if !strings.Contains(desc, "and 50s in all.") {
 		t.Errorf("description with no server's own: %s", desc)
 	}
