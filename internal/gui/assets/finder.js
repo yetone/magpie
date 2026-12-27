@@ -240,6 +240,8 @@ const PROV_FIELDS = [["Models", "model"], ["Accounts", "keys", (p) => p.account 
   ["Endpoints", "base url address", (p) => !p.account], ["Proxy"], ["Fallback"], ["Context window"], ["Max output", "tokens", (p) => !p.account],
   ["Concurrency"], ["Requests per minute", "rpm rate limit"], ["Price rate"], ["Free for me"], ["Headers", "", (p) => !p.account], ["Extra body", "", (p) => !p.account]];
 
+let groupsAsked = false; // Routing's script, for its groups (places)
+
 // every place on the other pages: { page, key, name, sub, own, of, open }.
 // own is the place's own words, of its parent's (a group's or a provider's
 // name): a field of every group is listed only for words that say the
@@ -341,6 +343,11 @@ function places() {
     }
   }
   // the routing groups, read by their page (plugins/routing/client.js)
+  // and once that is here, when no page of its was opened yet (windowparts.js)
+  if (pageOn("groups") && !window.routingFind && window.routingRead && !groupsAsked) {
+    groupsAsked = true;
+    routingRead().then(() => setQuery && setFind(), () => { groupsAsked = false; });
+  }
   const gs = pageOn("groups") && window.routingFind?.();
   for (const g of gs?.groups || []) {
     const of = (g.name + " " + g.id + " " + (g.note || "")).toLowerCase();

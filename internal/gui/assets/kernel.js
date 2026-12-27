@@ -39,19 +39,24 @@
 
   function add(p, slot, part) {
     if (slot !== "page") throw new Error(`no slot ${slot}`);
-    if (!/^[a-z][a-z0-9-]*$/.test(part.key || "") || pages.has(part.key) || document.getElementById("view-" + part.key)) {
+    // held: the page's place, kept by a later() for the plugin it is of
+    const was = pages.get(part.key);
+    const held = was?.plugin.later && was.plugin.id === p.id && was.main;
+    if (!/^[a-z][a-z0-9-]*$/.test(part.key || "") || (!held && (was || document.getElementById("view-" + part.key)))) {
       throw new Error(`page ${part.key} is taken`);
     }
-    const main = document.createElement("main");
-    main.className = "view";
-    main.id = "view-" + part.key;
-    main.hidden = true;
-    main.dataset.feature = p.id;
+    const main = held || document.createElement("main");
     main.innerHTML = part.html || "";
     window.magpie?.fillSlots?.(main);
-    const anchor = document.querySelector('template[data-slot="page"]');
-    if (anchor) anchor.before(main);
-    else document.body.append(main);
+    if (!held) {
+      main.className = "view";
+      main.id = "view-" + part.key;
+      main.hidden = true;
+      main.dataset.feature = p.id;
+      const anchor = document.querySelector('template[data-slot="page"]');
+      if (anchor) anchor.before(main);
+      else document.body.append(main);
+    }
     const page = { plugin: p, part, main, mounted: false, broken: null };
     pages.set(part.key, page);
     if (started) run(page, "mount", [main]);
@@ -235,6 +240,10 @@
         console.error(`[magpie] ${id}: setup`, err);
       }
     },
+    // a page whose plugin's script is read as it is first opened
+    // (windowparts.js): its place among the pages, its name and what it
+    // answers till then. The plugin's own slots.add takes it over
+    later(id, part) { add({ id, later: true }, "page", part); },
     // app.js, once it is set up: every page is mounted
     start() {
       if (started) return;
@@ -263,6 +272,8 @@
     // the plugins' settings as Plugins › Built-in or boot.js has them
     configure(id, config) {
       const p = plugins.get(id);
+      // its script not read yet: what it starts from (plugin)
+      if (!p && config) ((window.bootPrefs ||= {}).pluginConfig ||= {})[id] = config;
       if (!p || !config) return;
       if (JSON.stringify(p.config) === JSON.stringify(config)) return;
       p.config = { ...config };

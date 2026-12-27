@@ -1491,8 +1491,12 @@ func revalidated(next http.Handler) http.Handler {
 			next.ServeHTTP(rw, r)
 			return
 		}
-		if r.URL.Path == "/" && r.URL.Query().Get("mode") == "panel" {
-			page = panelPage(page)
+		if r.URL.Path == "/" {
+			if r.URL.Query().Get("mode") == "panel" {
+				page = panelPage(page)
+			} else {
+				page = mainPage(page)
+			}
 			sum = sha256.Sum256(page)
 		}
 		rw.Header().Set("ETag", `"`+hex.EncodeToString(sum[:12])+`"`)

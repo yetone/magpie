@@ -54,6 +54,9 @@ plugins' scripts and `app.js`, all classic scripts sharing one scope. It is
   around `/api/providers` for a page that `loads: "providers"`, `open` when
   `show` opens it (a promise it gives back puts the reader back where they
   were once it settles), `relang` when the language changes on it.
+  `magpie.later(plugin, part)` puts a page there whose script comes when it
+  is first opened (`windowparts.js`): the part is mounted as it is, and the
+  plugin's own, added later under the same key, takes its element over.
   `title` is the page's header (English; `show` translates it).
   `magpie.pages()` adds the plugins' pages to the views `show` and
   `?view=` know.
@@ -161,9 +164,9 @@ as" (#3897).
   are gone. Its tab in the tray panel and the panel's section are marked
   `data-feature="routing"`. What other pages use of it is still on
   `window` (`openRoute` for context.js; `kindName`, `swapWhy` and
-  `routedWhy` for Usage's Requests; `newGroupWith`, `routingGroupsFor`
-  and `routingAddMember` for Providers; `panelRoutingShown` for the
-  panel). With the plugin off, what leads to
+  `routedWhy` for Usage's Requests, in `names.js`; `newGroupWith`,
+  `routingGroupsFor` and `routingAddMember` for Providers;
+  `panelRoutingShown` for the panel). With the plugin off, what leads to
   the page goes with it: the nav and panel tabs, the guide's Open Routing,
   Providers' "Make a routing group of …" (`data-feature="routing"`) and a
   model chip's "Add to routing group…" (`groupsOn` in `modelorder.js`), the

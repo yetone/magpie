@@ -10,6 +10,10 @@ import (
 // tenth of its process's memory and a seventh of the CPU its start took. It is
 // served with those late, and panelparts.js, which only the panel's page
 // has, reads them once the panel wants them after all.
+//
+// The window itself starts without the scripts of its two largest pages, the
+// Library's and Routing's, which are read as one of them is first opened
+// (windowparts.js).
 
 // windowScripts are the page's scripts that the panel starts without. The
 // Routing page's own draws the panel's Routing tab too, and is read as that
@@ -32,6 +36,14 @@ var windowScripts = []string{
 	"plugins/routing/proof.js",
 }
 
+// pageScripts are the scripts that the window starts without, too: each is
+// read as a page of its own is first opened.
+var pageScripts = []string{
+	"plugins/library/artifacts.js",
+	"plugins/library/client.js",
+	"plugins/routing/client.js",
+}
+
 // windowStyles are the stylesheets only those pages wear. What of them the
 // panel's tabs wear too is in app.css, but for the saved groups' (saved.js
 // asks for routing.css before it draws them).
@@ -49,17 +61,33 @@ var windowStyles = []string{
 // content, for panelparts.js. It is made for each load, of which a panel
 // has one: kept, it would weigh on the server for good.
 func panelPage(page []byte) []byte {
-	out := make([]byte, 0, len(page))
+	return partsPage(page, windowScripts, windowStyles, "app.js", "panelparts.js")
+}
+
+// mainPage is the page for the window, and for a browser's `magpie web`.
+// windowparts.js stands after the last of its late scripts, ahead of app.js:
+// a window that opens on one of their pages has them run where they stood.
+func mainPage(page []byte) []byte {
+	return partsPage(page, pageScripts, nil, pageScripts[len(pageScripts)-1], "windowparts.js")
+}
+
+// partsPage is the page with these scripts and stylesheets late, and after
+// the script named the loader (lateparts.js) and what says when it reads.
+func partsPage(page []byte, scripts, styles []string, after, parts string) []byte {
+	out := make([]byte, 0, len(page)+1024)
 	for line := range bytes.Lines(page) {
-		if name, ok := tagFile(line, `<script src="`); ok && slices.Contains(windowScripts, name) {
+		script, isScript := tagFile(line, `<script src="`)
+		if isScript && slices.Contains(scripts, script) {
 			line = bytes.Replace(line, []byte(`<script `), []byte(`<script type="late" `), 1)
 		}
-		if name, ok := tagFile(line, `<link rel="stylesheet" href="`); ok && slices.Contains(windowStyles, name) {
+		if name, ok := tagFile(line, `<link rel="stylesheet" href="`); ok && slices.Contains(styles, name) {
 			line = bytes.Replace(line, []byte(`rel="stylesheet"`), []byte(`rel="late"`), 1)
 		}
 		out = append(out, line...)
-		if name, ok := tagFile(line, `<script src="`); ok && name == "app.js" {
-			out = append(out, versionedPage([]byte(`<script src="panelparts.js"></script>`+"\n"))...)
+		if isScript && script == after {
+			for _, name := range []string{"lateparts.js", parts} {
+				out = append(out, versionedPage([]byte(`<script src="`+name+`"></script>`+"\n"))...)
+			}
 		}
 	}
 	return out

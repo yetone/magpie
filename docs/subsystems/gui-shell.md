@@ -125,11 +125,12 @@ own, and `index.html` names the scripts and stylesheets of every page.
 panel the same document with the parts only the window's pages need
 (`windowScripts`, `windowStyles`) named but not read: a script as
 `type="late"`, a stylesheet as `rel="late"`. A disabled stylesheet wouldn't
-do, for Chromium reads it ahead all the same. The window's page is
-unchanged, and the two have an ETag each.
+do, for Chromium reads it ahead all the same. The window's page leaves out
+parts of its own (below), and the two have an ETag each.
 [`panelparts.js`](../../internal/gui/assets/panelparts.js), which only the
 panel's page has, right after `app.js`, reads them when they are wanted,
-each once and in its place:
+each once and in its place, with what
+[`lateparts.js`](../../internal/gui/assets/lateparts.js) gives both pages:
 
 - the Routing page's script and styles as the pointer comes over the
   Routing tab, or as the tab opens, by a key or because it was the one left
@@ -154,6 +155,38 @@ comes after the start. `panel_page_test.go` holds the lists to the document
 and fails when a script that is kept calls a function of one that isn't,
 and `panel-page-parts.test.cjs` compares the panel with one that had
 everything from the start, in both engines.
+
+### What the window's page leaves for later
+
+The Library's and Routing's scripts are the two largest a page of the window
+has (2 MB between them), and a window that shows neither ran both. `mainPage`
+serves the window the document with `pageScripts` named as `type="late"`, and
+[`windowparts.js`](../../internal/gui/assets/windowparts.js), where the last
+of them was, stands in for their pages:
+
+- `magpie.later(plugin, part)` ([plugin runtime](plugin-runtime.md)) puts an
+  empty page where each goes, in the sidebar's order, with its title and the
+  tabs it has (`libTabs`, from what the Library kept of them last time). The
+  button that hides the accounts is one of three `app.js` keeps alike from
+  its start on, so Routing's is there from the start too and is put into the
+  page once that is drawn;
+- `show` reads a page's script before it opens it, and the page before stays
+  up till then. The pointer coming down on a page's name in the sidebar has
+  it on its way. The last page asked for is the one shown, and a script that
+  didn't come is said in the status line and asked for again the next time;
+- a window that opens on one of these pages (`view`, `magpie.lastView`, a
+  shared group's or library's link) has the script written into the page in
+  its place, before `app.js`, as if it had never been late;
+- what other pages ask of Routing's script (`openRoute`, `newGroupWith`,
+  `routingOpenGroup`, `routingGroupsFor`, `routingAddMember`) and the
+  settings search's groups (`routingRead`) read it first.
+
+So nothing reads `/api/gateway/groups`, the last requests' traces or the
+Library's twenty-second poll before something that shows them was opened. What
+a kept script calls of Routing's stays in `routing/names.js` (`kindName`,
+`purposeOf`, `routedWhy`, `routeOf`). `panel_page_test.go` holds this list
+too, and `window-page-parts.test.cjs` compares each page with a window's that
+had every script from the start.
 
 ### The window asked for a page while it is up
 

@@ -52,7 +52,7 @@ func TestWebCompresses(t *testing.T) {
 		}
 		path := "/" + f
 		if f == "index.html" {
-			path, want = "/", servedPage(spokenPage(want, readsIn(httptest.NewRequest("GET", "/", nil))))
+			path, want = "/", mainPage(servedPage(spokenPage(want, readsIn(httptest.NewRequest("GET", "/", nil)))))
 		}
 		rec := get(path, browser, "")
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {

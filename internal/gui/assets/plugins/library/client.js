@@ -16,15 +16,6 @@ function libKey() {
 }
 
 
-// libHidden: an entry is hidden on the Library's pages with the plugin's
-// agent it covers, the same client (TRAE CN with trae-local,
-// one_client.go), with every detected host app that shares its folder
-// when the CLI itself isn't here (GitHub Copilot with VS Code /
-// Copilot (JetBrains), #10798), as with its own id
-const libHidden = (a) => isHidden(a)
-  || !!a.covers?.some((id) => isHidden({ id }))
-  || !!(a.sharedBy?.length && a.sharedBy.every((id) => isHidden({ id })));
-
 magpie.plugin("library", (ctx) => {
   // every check of the plugin's below is libHidden's; bare { id } checks
   // (Instructions rows, omp/pi views) look up covers and sharedBy on lib.agents
@@ -1686,30 +1677,14 @@ magpie.plugin("library", (ctx) => {
     }
     return new Set(now.split(",").filter(Boolean));
   }
-  function allTabs(n = () => "") {
-    const off = tabsAgentless() ? null : untaken();
-    return tabsAgentless() ? [
-      ["instructions", t("Instructions")],
-      ["memory", t("Memory")],
-      ["mcp", t("MCP servers") + n("mcp")],
-      ["skills", t("Skills") + n("skills")],
-    ] : [
-      ["instructions", t("Instructions")],
-      ["memory", t("Memory")],
-      ["mcp", t("MCP servers") + n("mcp")],
-      ["skills", t("Skills") + n("skills")],
-      ["hooks", t("Hooks") + n("hooks")],
-      ["env", t("Environment variables") + n("env")],
-      ["subagents", t("Subagents") + n("subagents")],
-      ["commands", t("Slash commands") + n("commands")],
-      ["rules", t("Rules") + n("rules")],
-      ["plugins", t("Claude plugins") + n("plugins")],
-      ["rtk", "RTK"],
-      ["bili", "billion-context"],
-      ["ctxmode", "context-mode"],
+  function allTabs(n) {
+    const few = tabsAgentless();
+    if (few) return libTabs(few, n);
+    const off = untaken();
+    return libTabs(few, n, [
       ...(hasPi() ? [["pi", t("Pi packages")]] : []),
       ...(hasOmp() ? [["omp", t("omp plugins")]] : []),
-    ].filter(([id]) => !off.has(id) || id === askedTab);
+    ]).filter(([id]) => !off.has(id) || id === askedTab);
   }
   const hiddenTabs = () => new Set(String(ctx.config.hide || "").split(",").map((x) => x.trim()).filter(Boolean));
   let askedTab = ""; // a hidden tab another page opened, shown while it is open

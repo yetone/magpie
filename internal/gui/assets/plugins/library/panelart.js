@@ -158,3 +158,40 @@ function libWay(name, label, cls) {
   line.append(go);
   return [line];
 }
+
+// libHidden: an entry is hidden on the Library's pages with the plugin's
+// agent it covers, the same client (TRAE CN with trae-local,
+// one_client.go), with every detected host app that shares its folder
+// when the CLI itself isn't here (GitHub Copilot with VS Code /
+// Copilot (JetBrains), #10798), as with its own id
+function libHidden(a) {
+  return isHidden(a)
+    || !!a.covers?.some((id) => isHidden({ id }))
+    || !!(a.sharedBy?.length && a.sharedBy.every((id) => isHidden({ id })));
+}
+
+// libTabs: the Library's tabs, [id, name]: the few that need no agent on
+// this computer, or every one; n is what follows a name that is counted,
+// more what only some have. Here, as the window's sidebar lists them
+// before the Library's own script is read (windowparts.js).
+function libTabs(few, n = () => "", more = []) {
+  const all = [
+    ["instructions", t("Instructions")],
+    ["memory", t("Memory")],
+    ["mcp", t("MCP servers") + n("mcp")],
+    ["skills", t("Skills") + n("skills")],
+  ];
+  return few ? all : [
+    ...all,
+    ["hooks", t("Hooks") + n("hooks")],
+    ["env", t("Environment variables") + n("env")],
+    ["subagents", t("Subagents") + n("subagents")],
+    ["commands", t("Slash commands") + n("commands")],
+    ["rules", t("Rules") + n("rules")],
+    ["plugins", t("Claude plugins") + n("plugins")],
+    ["rtk", "RTK"],
+    ["bili", "billion-context"],
+    ["ctxmode", "context-mode"],
+    ...more,
+  ];
+}

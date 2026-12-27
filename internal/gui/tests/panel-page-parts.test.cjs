@@ -19,7 +19,7 @@ const scripts = list("windowScripts"), styles = list("windowStyles");
 function panelPage(html) {
   for (const s of scripts) html = html.replace(`<script src="${s}">`, `<script type="late" src="${s}">`);
   for (const s of styles) html = html.replace(`<link rel="stylesheet" href="${s}">`, `<link rel="late" href="${s}">`);
-  return html.replace('<script src="app.js"></script>\n', (s) => s + '<script src="panelparts.js"></script>\n');
+  return html.replace('<script src="app.js"></script>\n', (s) => s + '<script src="lateparts.js"></script>\n<script src="panelparts.js"></script>\n');
 }
 
 const now = Date.now(), H = 3600e3;
