@@ -467,6 +467,10 @@ func builtinAbouts() map[string]About {
 			Website:     "https://github.com/Wox-launcher/Wox",
 			Description: "Cross-platform launcher for macOS, Windows, and Linux with AI chat.",
 		},
+		"pi-roam": {
+			Website:     "https://github.com/earendil-works/pi",
+			Description: "Server you run yourself to open Pi sessions in a browser or on a phone.",
+		},
 		"juggler": {
 			Website:     "https://juggler.studio",
 			Description: "Cross-platform AI coding workbench with a desktop app and local server.",

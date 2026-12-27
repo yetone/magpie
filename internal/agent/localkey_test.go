@@ -51,6 +51,8 @@ func TestKeyHereRekeysEveryAgent(t *testing.T) {
 	qwenpawFixture(t, home)
 	// Open DeepTutor, once it has made its model catalog
 	deeptutorFixture(t, home)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	setPort(t, 3591)
 	var wired []*Agent
 	for _, a := range All() {

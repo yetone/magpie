@@ -208,6 +208,9 @@ type fieldJSON struct {
 	// groups doesn't, each with why (provider.UnservedGroups): its
 	// picker shows them, not to be picked
 	Unserved []unservedJSON `json:"unserved,omitempty"`
+	// Wire: it connects the agent and says nothing of what a new session
+	// starts on (agent.Field.Wire)
+	Wire bool `json:"wire,omitempty"`
 	// Setting is a plugin agent's own setting's row (agent.Field.Setting)
 	Setting *settingJSON `json:"setting,omitempty"`
 	// Gone is the user's pick a sync took off the field, its model no
@@ -303,6 +306,8 @@ type agentJSON struct {
 	// Menu: its own model menu is the models picked here, no one model to
 	// start on (agent.ListsModels): ZCode's, Cursor Private Inference's
 	Menu bool `json:"menu,omitempty"`
+	// MenuLive: and it takes a change as it runs (agent.MenuLive)
+	MenuLive bool `json:"menuLive,omitempty"`
 	// NoNames: its own list doesn't name magpie's models as Names in agents'
 	// lists says (agent.NoNames), for that setting to say so
 	NoNames bool `json:"noNames,omitempty"`
@@ -4820,7 +4825,7 @@ func state() stateJSON {
 			Fields: agentFields(a, vals), Own: ownFields(a, vals),
 		}
 		aj.Models = agentModelCount(a, aj.Fields)
-		aj.Menu = a.ListsModels
+		aj.Menu, aj.MenuLive = a.ListsModels, a.MenuLive
 		aj.NoNames = a.NoNames
 		aj.Drift = a.Drift()
 		aj.Wired = a.Wired()

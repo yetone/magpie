@@ -170,6 +170,10 @@ type Field struct {
 	// a profile sync, but no picker on the Agents page draws them (Pi's
 	// compat knobs, pi_compat.go).
 	CLI bool
+	// Wire fields only put magpie in the agent's list or take it out, and
+	// the agent starts a new session on a model of its own choosing (Pi
+	// Roam): its opened row doesn't show one under New sessions.
+	Wire bool
 	// Own fields are the user's own settings of the agent's, never
 	// magpie's wiring (Claude Code's permission mode): magpie writes one
 	// only when the user picks it, so Disconnect, Reapply and a restore
@@ -270,6 +274,9 @@ type Agent struct {
 	// list magpie writes into its files, magpieModels(id), where its only
 	// field puts magpie in its picker (ZCode, Pencil: #1508)
 	ListsModels bool
+	// MenuLive: it reads that list as it runs, so a change of the models
+	// picked shows without a restart (Pi Roam)
+	MenuLive bool
 	// NoNames: the agent's own list doesn't name magpie's models as
 	// Names in agents' lists says (provider.Labels): magpie hands it the
 	// models' ids alone, its format having no name for one (Goose, Hermes,

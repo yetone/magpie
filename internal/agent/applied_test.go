@@ -221,6 +221,8 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 	qwenpawFixture(t, home)
 	// Open DeepTutor, once it has made its model catalog
 	deeptutorFixture(t, home)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	for _, a := range All() {
 		// agy's gateway is in the command that starts it, in no file (its
 		// Check is TestAgy's)

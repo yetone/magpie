@@ -54,6 +54,8 @@ func TestMarkedLinesEveryAgent(t *testing.T) {
 	t.Cleanup(func() { claudeManaged = managed })
 	startAlma(t)
 	startShelley(t)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	host := strings.TrimPrefix(gateway.URL(), "http://")
 	var marked []string
 	for _, a := range All() {

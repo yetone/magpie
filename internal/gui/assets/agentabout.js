@@ -61,6 +61,17 @@ window.agentAboutRows = function (a, kv, line) {
   if (url) kv(t("Website"), line(siteLink(a, url)));
 };
 
+// agentMenuRows: where the models picked here show in the agent, and that a
+// change waits for its next start, unless it reads the list as it runs
+// (agent.MenuLive, Pi Roam)
+window.agentMenuRows = function (a, kv, line) {
+  const p = [line(t(a.menuLive ? "The models picked here show in {agent}'s model menu; switch among them there."
+    : "{agent}'s model menu lists the models picked here; switch among them there. It reads the list as it starts: quit and reopen it after a change.", { agent: a.name }))];
+  // its 3p window has no Chinese (GZXYMH on X)
+  if (a.id === "claude-desktop" && /^zh/.test(locale)) p.push(el("div", "ag-vl ag-warn ag-desktop-lang")), p[1].append(el("span", "ag-dot"), el("span", "", t("On magpie, Desktop shows Anthropic's gateway window, which has no Chinese; disconnect it for Chinese.")));
+  kv(t("In {agent}", { agent: a.name }), ...p);
+};
+
 window.agentAboutPanel = function (a) {
   const box = el("div", "ag-exp ag-exp-about");
   const settings = el("div", "ag-settings");

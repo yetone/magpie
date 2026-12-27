@@ -2409,12 +2409,8 @@ function connectPanel(a, { fields, fieldBtn }) {
       parts.unshift(w, line(appBackRestart()));
     }
     kv(t("In {agent}", { agent: a.name }), ...parts);
-  } else if (menuFromList(a)) {
-    const p = [line(t("{agent}'s model menu lists the models picked here; switch among them there. It reads the list as it starts: quit and reopen it after a change.", { agent: a.name }))];
-    // its 3p window has no Chinese (GZXYMH on X)
-    if (a.id === "claude-desktop" && /^zh/.test(locale)) p.push(el("div", "ag-vl ag-warn ag-desktop-lang")), p[1].append(el("span", "ag-dot"), el("span", "", t("On magpie, Desktop shows Anthropic's gateway window, which has no Chinese; disconnect it for Chinese.")));
-    kv(t("In {agent}", { agent: a.name }), ...p);
-  } else if (AIR_KINDS.has(kindOf(a))) kv(t("In {agent}", { agent: a.name }), ...airSaid(a, line));
+  } else if (menuFromList(a)) window.agentMenuRows?.(a, kv, line); // agentabout.js
+  else if (AIR_KINDS.has(kindOf(a))) kv(t("In {agent}", { agent: a.name }), ...airSaid(a, line));
   // Claude Magpie.app (#5671), macOS only
   if (a.id === "claude-desktop" && a.isolated) kv(t("Separate app"), desktopIsolatedLine(a.isolated), ...(a.isolated.on ? [isoLazy("desktopIsolatedMore", a.isolated)] : []));
   // Hermes's other profiles and its side tasks' models, drawn by
@@ -2510,7 +2506,7 @@ function connectPanel(a, { fields, fieldBtn }) {
   // what a new session starts on: optional, the agent's own last pick
   // unset; Codex's is the very value its /model picks, so one choice
   // the model it starts on is on the row; what goes with it here
-  if (fields) {
+  if (fields && !a.fields.every((f) => f.wire)) {
     // each setting named, as the tray panel's opened rows name them
     for (const b of fields.querySelectorAll(":scope > .field")) {
       const f = a.fields.find((x) => x.key === b.dataset.key);

@@ -49,6 +49,8 @@ func TestDisconnectStaysThroughSync(t *testing.T) {
 	startShelley(t) // so does Shelley its models
 	os.MkdirAll(filepath.Join(home, ".hanako", "agents", "hana"), 0o755)
 	os.WriteFile(filepath.Join(home, ".hanako", "agents", "hana", "config.yaml"), []byte("agent:\n  name: Hana\n"), 0o644)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	for _, a := range All() {
 		if a.Launch != nil || a.Native != nil || a.WSL != "" || len(a.Fields) == 0 {
 			continue

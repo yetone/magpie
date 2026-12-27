@@ -21,7 +21,7 @@ window.agentWindowFill = function (list, a) {
   const main = a.fields.find((f) => f.key === "model");
   const models = (main?.options || []).filter((o) => o.value && !o.reset && !o.run && !o.custom);
   const save = (map) => writingPrefs(api("settings/agent-contexts", { agent: kind, contexts: map }))
-    .then((ns) => { prefs = ns; renderSettings(); draw(true); status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok"); }).catch(settingsErr);
+    .then((ns) => { prefs = ns; renderSettings(); draw(true); a.menuLive ? status(t("Saved"), "ok", 1500) : status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok"); }).catch(settingsErr);
 
   // a size typed when none of the menu's is it: one length, 300k or 1.5m
   const typeIn = (b, cur, done) => {

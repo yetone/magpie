@@ -34,6 +34,8 @@ func TestBiliChainIsStillMagpie(t *testing.T) {
 	qwenpawFixture(t, home)
 	// Open DeepTutor, once it has made its model catalog
 	deeptutorFixture(t, home)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	setPort(t, 3592)
 	const gw = "http://127.0.0.1:3592"
 	const lane = "http://127.0.0.1:18787/bili/"

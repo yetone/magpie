@@ -63,6 +63,8 @@ func TestPortMovesEveryAgent(t *testing.T) {
 	qwenpawFixture(t, home)
 	// Open DeepTutor, once it has made its model catalog
 	deeptutorFixture(t, home)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	setPort(t, 3591)
 	if gateway.URL() != "http://127.0.0.1:3591" {
 		t.Fatalf("Settings' port isn't the gateway's: %s", gateway.URL())

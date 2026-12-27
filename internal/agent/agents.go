@@ -565,6 +565,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		newMax(home),
 		popAgent(home),
 		piDesktop(home),
+		piRoam(home),
 		liveAgent(home),
 		raycast(home),
 		tinycast(home),
@@ -1125,6 +1126,8 @@ func objectPairs(raw []byte) orderedJSON {
 //   - Feynman (feynman.go) runs its bundled Pi 1.7.0 on its own folder,
 //     with extensions of its own (Pi packages it installs) that magpie
 //     hasn't tried with Gemini's API, so it goes the way Pi's folder does.
+//   - Pi Roam (piroam.go) asks through a pi-ai and a harness of its own,
+//     which magpie hasn't tried with Gemini's API either.
 //
 // Google's Interactions API (catalog.Model.Interactions) is Pi's own
 // folder's alone, and its callers hand it a model with Interactions only
@@ -1133,7 +1136,7 @@ func objectPairs(raw []byte) orderedJSON {
 // Feynman, StepCode and Aside run a Pi of their own that magpie hasn't
 // tried there.
 func piAsked(agentID string, m catalog.Model) catalog.Model {
-	if agentID == "stepcode" || agentID == "pi" || agentID == "mu" || agentID == "feynman" {
+	if agentID == "stepcode" || agentID == "pi" || agentID == piRoamID || agentID == "mu" || agentID == "feynman" {
 		m.APIs = slices.DeleteFunc(slices.Clone(m.APIs), func(a string) bool { return a == string(provider.Gemini) })
 	}
 	if agentID != "pi" {

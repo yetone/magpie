@@ -211,7 +211,7 @@ func fieldsOf(a *agent.Agent, vals map[string]string, own bool) []fieldJSON {
 			gone = f.Gone()
 		}
 		out = append(out, fieldJSON{Key: f.Key, Label: f.Label, Value: vals[f.Key], Options: opts,
-			Unserved: unservedIn(opts, i == 0 && !own, unserved), Setting: settingOf(f.Setting), Gone: gone})
+			Unserved: unservedIn(opts, i == 0 && !own, unserved), Setting: settingOf(f.Setting), Gone: gone, Wire: f.Wire})
 	}
 	return out
 }

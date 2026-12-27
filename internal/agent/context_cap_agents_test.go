@@ -26,6 +26,8 @@ func TestEveryAgentFollowsContextCap(t *testing.T) {
 	startShelley(t)
 	os.MkdirAll(filepath.Join(home, ".hanako", "agents", "hana"), 0o755)
 	os.WriteFile(filepath.Join(home, ".hanako", "agents", "hana", "config.yaml"), []byte("agent:\n  name: Hana\n"), 0o644)
+	// Pi Roam, once it has started a Pi
+	piRoamAdd(t, home, "default", "")
 	if err := provider.Save(provider.Provider{ID: "v", Name: "V", Chat: "https://example.test/v1", Key: "k",
 		Models: []string{"big", "plain-model-of-no-window"}}); err != nil {
 		t.Fatal(err)
