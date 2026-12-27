@@ -631,6 +631,9 @@ Over a wallpaper that ground is frosted glass (`--wall-bar` and
 `--wall-bar-blur` in `wallCSS`), as the editor's Save bar and the bars
 over picked rows (`wallBars`) are: the card's whole colour was a black
 block over the picture (chen, 12-23, `wallpaper-frosted-bars.test.cjs`).
+The Save bar's ground is a `::before` too, from ring to ring as the
+heading's is and down to the ring at the group's end; drawn on the bar's
+own box it left the group's glass bare at both sides (chen, 12-27).
 The Gateway page's picked model is glass too, a pointed row's
 (`--wall-hover`) with its ring, where it was a block of the accent; under
 Increase contrast it stays `--sel`. A row is lit only for a model the user

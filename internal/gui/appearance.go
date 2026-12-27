@@ -159,8 +159,9 @@ var wallOpaque = []string{
 var wallGlass = []string{".xq-box", ".xq-divider span", ".xq-bok"}
 
 // wallBars are the bars of wallOpaque that stay in sight while a page's rows
-// scroll under them. (.lib-subbar has its own glass.)
-const wallBars = ".rt-gedit>.bar,#view-groups .rt-gsel,#view-providers .pv-sel,.lib-pickbar"
+// scroll under them. (.lib-subbar has its own glass; a routing group's title
+// and Save bar draw theirs in a ::before.)
+const wallBars = "#view-groups .rt-gsel,#view-providers .pv-sel,.lib-pickbar"
 
 // wallCSS draws s's picture behind the window's pages: under a veil of
 // the theme's background (one colour, the top layer), and under the cards
@@ -176,7 +177,7 @@ const wallBars = ".rt-gedit>.bar,#view-groups .rt-gsel,#view-providers .pv-sel,.
 const (
 	// Interactive rows/tiles over wallpaper that used opaque --pill/--pill-hover
 	// on hover: lift to frosted glass with a subtle inner border (chen on Discord).
-	wallHoverRows = ".pm-rrow:hover:not(:focus-visible),.pm-pop:hover:not(:focus-visible),.pm-act.ghost:hover:not(:disabled)," +
+	wallHoverRows = ".pm-rrow:hover:not(:focus-visible),.pm-pop:hover:not(:focus-visible),.pm-check:not([aria-disabled=\"true\"]):hover:not(:focus-visible),.pm-act.ghost:hover:not(:disabled)," +
 		".sv-strip:hover,.sv-group:hover,.call:hover," +
 		".row.sess:hover,.led-rank .rk:hover,.chart .bar:hover,.sess-bar:hover,.sess-skill:hover,.sess-weeks .bar:hover," +
 		".ctx-row:hover,.ctx-sess-row:hover,.ctx-vi-head:hover," +
@@ -233,7 +234,7 @@ func wallCSS(s settings.Settings) string {
 	// the picture itself, which hides them.
 	fmt.Fprintf(&b, "%s{--wall-bar:color-mix(in srgb,var(--wall-card) 56%%,transparent);--wall-bar-blur:blur(18px) saturate(1.35)}\n", body)
 	fmt.Fprintf(&b, "%[1]s.linux{--wall-bar:linear-gradient(color-mix(in srgb,var(--wall-card) %[2]d%%,transparent),color-mix(in srgb,var(--wall-card) %[2]d%%,transparent)),var(--ground);--wall-bar-blur:none}\n", body, wallPane)
-	fmt.Fprintf(&b, "%[1]s .view :is(%[2]s),%[1]s .view .rt-gedit>.ehead.stuck::before{background:var(--wall-bar);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, wallBars)
+	fmt.Fprintf(&b, "%[1]s .view :is(%[2]s),%[1]s .view .rt-gedit>:is(.ehead.stuck,.bar)::before{background:var(--wall-bar);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, wallBars)
 	// the masking demo's boxes. The label on its dashed line stays whole in
 	// the Linux app, which blurs nothing: the dashes would strike it through.
 	fmt.Fprintf(&b, "%[1]s{--wall-glass:color-mix(in srgb,var(--wall-card) 56%%,transparent)}\n%[1]s .view :is(%[2]s){background:var(--wall-glass);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, strings.Join(wallGlass[:2], ","))

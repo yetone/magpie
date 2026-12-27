@@ -1128,8 +1128,16 @@ body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 4p
 .rt-groups > .rt-gedit + * { border-top-color: transparent; }
 /* the editor's Cancel and Add stay in sight, the bar's ground down to the
    window's edge: the view's own foot padding (.view, body.window and the
-   phone page's in app.css) under it had shown as a gap (Jiabubu on Discord) */
-.rt-gedit > .bar { position: sticky; bottom: calc(-1 * var(--vfoot, 4px)); z-index: 3; background: var(--ged-bg, var(--card)); padding-bottom: calc(10px + var(--safe, 0px)); margin-bottom: calc(-10px - var(--safe, 0px)); }
+   phone page's in app.css) under it had shown as a gap (Jiabubu on Discord).
+   The ground reaches the ring at both sides and at the group's end, as the
+   held heading's does: glass over a picture, it stopped short of the
+   group's edges (chen on Discord). Its line stays the fields' width */
+.rt-gedit > .bar { position: sticky; bottom: calc(-1 * var(--vfoot, 4px)); z-index: 3; padding-bottom: calc(10px + var(--safe, 0px)); margin-bottom: calc(-10px - var(--safe, 0px)); }
+.rt-gedit > .bar::before {
+  content: ""; position: absolute; z-index: -1;
+  top: -1px; bottom: -2.5px; left: calc(1.5px - var(--ged-px)); right: calc(1.5px - var(--ged-px));
+  border-radius: 0 0 9.5px 9.5px; background: var(--ged-bg, var(--card));
+}
 body.window .rt-gedit > .bar { --vfoot: 8px; }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .rt-gedit > .bar { --vfoot: max(12px, env(safe-area-inset-bottom)); --safe: env(safe-area-inset-bottom, 0px); } }
 .rt-gedit > .bar > button.text:not(.danger) { height: 28px; padding: 0 12px; border-radius: 7px; font-size: 13px; }

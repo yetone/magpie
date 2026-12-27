@@ -7,8 +7,14 @@
 //   itself instead, so no row reads through it.
 // - a provider's row under the pointer takes a routing group's row's own
 //   shade, where it showed nothing.
-// Under Increase contrast both stay whole, and without a picture nothing
-// of either changes. Both engines, dark and light.
+// And on 2026-12-27:
+// - an opened group's Save bar left the group's own glass bare at both of
+//   its sides: its ground reaches the group's ring, as the title's does,
+//   and at the group's end its foot.
+// - Plugins' "Check for updates" under the pointer was a dark block beside
+//   the source picker, which is glass: they take one shade.
+// Under Increase contrast all stay whole, and without a picture nothing
+// of any changes. Both engines, dark and light.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -42,7 +48,9 @@ function serve(theme, css) {
     if (url.pathname === "/api/settings") return json(settings);
     if (url.pathname === "/api/appearance/css") return json({ css, key: css ? ",1" : "" });
     if (url.pathname === "/api/appearance/wallpaper") return r.fulfill({ contentType: "image/svg+xml", body: PIC });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.5.0", movable: [], plugins: ["opencode-a-auth", "@magpie-community/opencode-b-auth", "github:me/opencode-x-auth"].map((spec) => (
+      { spec, package: spec.replace("github:me/", ""), providers: ["A"], version: "1.0.0", latest: spec.startsWith("github:") ? undefined : "1.0.0", moved: [] })) });
+    if (url.pathname === "/api/plugins/listings") return json({ listings: [] });
     if (url.pathname === "/api/groups") return json(groups);
     if (url.pathname === "/api/providers") return json({ providers, presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname === "/api/gateway/trace") {
@@ -75,6 +83,13 @@ async function look(loc, pseudo) {
     if (l) return l;
   }
 }
+// the box an element's ground fills: its ::before's where it draws one, else
+// its own
+const ground = (loc) => loc.evaluate((e) => {
+  const r = e.getBoundingClientRect(), s = getComputedStyle(e, "::before");
+  if (s.content === "none") return { left: r.left, right: r.right, bottom: r.bottom, pseudo: "" };
+  return { left: r.left + parseFloat(s.left), right: r.right - parseFloat(s.right), bottom: r.bottom - parseFloat(s.bottom), pseudo: "::before" };
+});
 const glass = (l, what) => {
   assert.ok(alpha(l.bg) > 0.4 && alpha(l.bg) < 0.75, `${what} is no glass: ${JSON.stringify(l)}`);
   assert.match(l.blur, /blur\(/, `${what} blurs nothing: ${JSON.stringify(l)}`);
@@ -103,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await other.hover();
       const row = await look(other); // the shade a provider's row is to take
       await page.locator(".rt-group", { hasText: "Sol" }).locator(".main").click();
-      const head = page.locator(".rt-gedit > .ehead"), bar = page.locator(".rt-gedit > .bar");
+      const head = page.locator(".rt-gedit > .ehead"), bar = page.locator(".rt-gedit > .bar"), sheet = page.locator(".rt-groups > .rt-gedit");
       await head.waitFor();
       // the group opening puts the page back where it was, so scroll until the
       // title is held
@@ -115,15 +130,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".rt-gedit > .ehead.stuck").waitFor();
       if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `bars-${engine}-${name.replace(/ /g, "-")}.png`) });
       held(await look(head, "::before"), "the held title");
-      if (key) held(await look(bar), "the Save bar");
+      const g = await ground(bar), box = await sheet.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+      for (const [l, what] of [[await ground(head), "the held title"], [g, "the Save bar"]]) {
+        const gap = [l.left - box.left, box.right - l.right];
+        assert.ok(gap.every((d) => d > 0.9 && d < 2.1), `${what}'s ground stops ${gap.map((d) => d.toFixed(1)).join(" and ")}px short of the group's sides, not at its 1.5px ring`);
+      }
+      held(await look(bar, g.pseudo), "the Save bar");
       if (key === "40") {
         await page.evaluate(() => document.body.classList.add("linux"));
-        for (const [l, what] of [[await look(head, "::before"), "the held title"], [await look(bar), "the Save bar"]]) {
+        for (const [l, what] of [[await look(head, "::before"), "the held title"], [await look(bar, g.pseudo), "the Save bar"]]) {
           assert.equal(l.blur, "none", what);
           assert.match(l.image, /gradient.*wallpaper/, `${what} in the Linux app isn't laid over the picture: ${JSON.stringify(l)}`);
           assert.equal(alpha(l.bg), 1, `${what} in the Linux app lets the rows through: ${JSON.stringify(l)}`);
         }
+        await page.evaluate(() => document.body.classList.remove("linux"));
       }
+      // the group's end, where the bar is back in its own place
+      let end;
+      for (let i = 0; i < 60; i++) {
+        end = (await sheet.evaluate((e) => e.getBoundingClientRect().bottom)) - (await ground(bar)).bottom;
+        if (Math.abs(end) < 12 && await sheet.evaluate((e) => e.getBoundingClientRect().bottom < innerHeight - 20)) break;
+        await page.mouse.wheel(0, 90);
+        await page.waitForTimeout(100);
+      }
+      assert.ok(end > 0.9 && end < 2.1, `the Save bar's ground ends ${end.toFixed(1)}px above the group's foot, not at its 1.5px ring`);
+      if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `end-${engine}-${name.replace(/ /g, "-")}.png`) });
 
       await page.goto("http://magpie.test/?view=providers");
       const first = page.locator("#providers > .row.provider").first();
@@ -144,6 +175,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#pvSelect").click();
       await page.locator("#pvSel").waitFor();
       held(await look(page.locator("#pvSel")), "the bar over picked providers");
+
+      await page.goto("http://magpie.test/?view=plugins");
+      await page.locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: "Installed" }).first().click();
+      const check = page.locator(".pm-check:visible"), from = page.locator(".pm-pop:visible").first();
+      await check.waitFor();
+      const under = async (b) => {
+        await page.mouse.move(2, 2);
+        const still = await look(b);
+        let l;
+        for (let i = 0; i < 40; i++) {
+          await b.hover();
+          l = await b.evaluate(async (e) => { await Promise.all(e.getAnimations().map((a) => a.finished.catch(() => {}))); const s = getComputedStyle(e); return { bg: s.backgroundColor, ring: s.boxShadow, blur: s.backdropFilter || s.webkitBackdropFilter || "none" }; });
+          if (l.bg !== still.bg) break;
+          await page.waitForTimeout(50);
+        }
+        return l;
+      };
+      const pick = await under(from), upd = await under(check);
+      if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `check-${engine}-${name.replace(/ /g, "-")}.png`) });
+      assert.deepEqual(upd, pick, "Check for updates under the pointer isn't the source picker's shade beside it");
       assert.deepEqual(errors, []);
     });
   }
