@@ -4835,8 +4835,17 @@ balance, models, sign-in refreshes), the Codex relay and a plugin's
 fetch in the plugin host (`followed` in `host.js`, see
 [provider plugins](provider-plugins.md)) follow a redirect
 only to the request's origin, or from http to https on its host
-(`provider.KeepsCredentials` in
-[`redirect.go`](../../internal/provider/redirect.go)). Go would follow one
+(`redirect.Keep` in [`redirect.go`](../../internal/redirect/redirect.go);
+`provider.KeepsCredentials` is the same). So do the requests that aren't a
+provider's: a model list (`internal/catalog`: OpenAI's, Anthropic's,
+Gemini's and DashScope's), a push to Bark and the chat services, the site a
+routing group, plugin or skill is shared on, the update taken from an
+upstream magpie, whose key it is asked with, and an MCP server's sign-in and
+relay (`KeepSecure`, which allows http only on a loopback server).
+[Setup sync](sync-backup.md) and the [Library](library.md)'s MCP requests
+have rules of their own. `TestEveryClientHasARule` finds every `http.Client`
+and every use of Go's default one, and fails on one that neither has a rule
+nor is named there with why it needs none. Go would follow one
 anywhere, https to http included, and keep `x-api-key`, `x-goog-api-key`,
 `api-key` and a provider's own headers on it, and `Authorization` too
 when only the port differs. A redirect elsewhere is the answer, a 3xx
@@ -4844,7 +4853,9 @@ the route reports as the vendor's failure. No vendor magpie speaks to
 redirects its API to another origin; a file a vendor answers by URL is
 fetched unsigned, by `vendorClient`. `TestRedirectKeepsTheKeyAtItsOrigin`,
 `TestRedirectNeverDowngrades`, `TestNativeRedirectKeepsTheKey`,
-`TestChatRedirectKeepsTheKey`. magpie ships and lists no third-party search endpoint; the URL
+`TestChatRedirectKeepsTheKey`, `TestAListsKeyStaysAtItsOrigin`,
+`TestASignInStaysAtItsOrigin`, `TestMCPProxyKeepsTheSignInAtItsServer`,
+`TestUpstreamsKeyStaysAtIt`. magpie ships and lists no third-party search endpoint; the URL
 is only ever the user's.
 
 A value the user set is never replaced by the vendor's default. In

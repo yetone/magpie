@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/redirect"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -45,8 +46,10 @@ func (e *errStalled) Error() string {
 // syncClient is the client every sync server is reached with: WebDAV, S3,
 // Azure, Google Drive (its sign-in's token exchange too) and GitHub. Its
 // requests go through Sync and backup's own proxy (SyncProxy) when one is
-// set, else the global one.
-var syncClient = &http.Client{Transport: stallTransport{http.DefaultTransport}}
+// set, else the global one. A read the server sends elsewhere (a cloud
+// drive's own signed address) is followed with nothing of the sync's
+// sign-in, and nothing else is.
+var syncClient = &http.Client{Transport: stallTransport{http.DefaultTransport}, CheckRedirect: redirect.Bare}
 
 // moved is whether the global proxy moved since the last sync request:
 // the sync rides http.DefaultTransport, whose idle connections a switch

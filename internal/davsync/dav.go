@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/redirect"
 )
 
 // folder and file are where the backup lives under the address given.
@@ -232,6 +233,11 @@ func (d *dav) send(ctx context.Context, method, u string, body []byte, h map[str
 		res.Body.Close()
 		return nil, err
 	}
+	// one that wasn't followed (redirect.Bare)
+	if to := redirect.Where(res); to != "" {
+		res.Body.Close()
+		return nil, fmt.Errorf("the WebDAV server redirects to %s (HTTP %d), where the sync isn't sent: set that address if the server has moved there", to, res.StatusCode)
+	}
 	return res, nil
 }
 
@@ -303,7 +309,8 @@ func (d *dav) there(ctx context.Context, u string) bool {
 		return true
 	}
 	res.Body.Close()
-	return res.StatusCode >= 200 && res.StatusCode < 300
+	// one sent elsewhere isn't one that isn't there
+	return res.StatusCode >= 200 && res.StatusCode < 400
 }
 
 // get reads the backup; nil data and no error when there is none yet, and
