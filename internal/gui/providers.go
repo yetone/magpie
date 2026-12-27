@@ -3272,7 +3272,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// FreeOnly, for save: the editor's Free only, kept with no
 			// model picked; a save that leaves it out keeps it
 			FreeOnly *bool `json:"freeOnly"`
-			// ListOff, for save: Fetch the model list unticked; a save
+			// ListOff, for save and model preview: Fetch the model list unticked; a save
 			// that leaves it out keeps it
 			ListOff *bool `json:"listOff"`
 			// Hours, for off: switched off for that many hours, then on
@@ -5022,6 +5022,26 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			ask := *p
 			if req.Typed {
 				ask = withCerts(typed(*p, in, req.Decisions, req.Proxy, req.InsecureTLS, req.HTTP1), p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
+			}
+			// Re-enabled before Save (#11022). Preview the list with the
+			// saved key and typed endpoints. Refetch would update the live
+			// catalog and could drop saved picks even if the user cancels.
+			if req.Typed && p.ListsOff() && req.ListOff != nil && !*req.ListOff {
+				ask.ListOff = false
+				ms, err := ask.List(ctx)
+				if err != nil {
+					fail(rw, provider.WithRemoteReachHint(ask, err))
+					return
+				}
+				preview := make([]modelJSON, 0, len(ms))
+				for _, m := range ms {
+					preview = append(preview, modelJSON{ID: m.ID, Name: m.Name})
+				}
+				writeJSON(rw, struct {
+					Count   int         `json:"count"`
+					Preview []modelJSON `json:"preview"`
+				}{len(preview), preview})
+				return
 			}
 			// the list before, for how the fetched one differs from it
 			before, had := p.ListedIDs()

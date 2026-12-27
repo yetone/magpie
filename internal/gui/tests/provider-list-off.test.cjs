@@ -32,6 +32,9 @@ function serve(lang, list, saves) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json({ providers: list, presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname === "/api/provider/models") {
+      return json({ count: 1, preview: [{ id: "preview-model" }] });
+    }
     if (url.pathname === "/api/provider/save") {
       saves.push(req.postDataJSON());
       return json({ providers: list, presets: [], excluded: [], gateway: { running: true, window: true } });
@@ -82,11 +85,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal(await editor.locator(".mfoot .hint").count(), 0, "no vendor-list hint");
             await tick.check();
             assert.equal(await fetchBtn.isVisible(), true, "ticked again: Fetch models is back");
+            const asked = page.waitForRequest("**/api/provider/models");
+            await fetchBtn.click();
+            assert.equal((await asked).postDataJSON().listOff, false, "fetch uses the unsaved tick");
+            const preview = editor.locator('.mchip[data-model="preview-model"]');
+            await preview.waitFor();
+            assert.equal(saves.length, 0, "fetch did not save the provider");
+            await tick.uncheck();
+            await preview.waitFor({ state: "hidden" });
+            await tick.check();
+            await preview.click();
           }
           await editor.locator(".bar button.primary").click();
           for (let i = 0; i < 100 && !saves.length; i++) await page.waitForTimeout(20);
           assert.equal(saves.length, 1);
           assert.equal(saves[0].listOff, kind === "on", "the Save sends the tick");
+
+          if (kind === "off") {
+            assert.ok(saves[0].models.includes("preview-model"), "the pick from the preview is saved");
+            assert.ok(saves[0].models.includes("ep-20261108-abcde"), "the manual pick stays");
+          }
 
           // a signed-in account lists its models as its sign-in does
           await page.locator(".row.provider", { hasText: "Codex" }).click();

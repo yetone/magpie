@@ -64,7 +64,16 @@ window.refetchModels = async function refetchModels(p, refresh) {
     // and a plugin's options as the form has them, saved or not
     // (withtee on X: "Free models only" turned off still listed the
     // free models alone until a Save)
-    const r = await api("provider/models", { ...asTyped(), ...(draft?.pluginOptions ? { pluginOptions: draft.pluginOptions } : {}), id: p.id });
+    const form = draft;
+    const body = { ...asTyped(), id: p.id };
+    if (form?.pluginOptions) body.pluginOptions = form.pluginOptions;
+    if (p.takesListOff && form) body.listOff = !!form.listOff;
+    const r = await api("provider/models", body);
+    if (r.preview) {
+      if (draft !== form || editing !== p.id) return;
+      previewLists.set(form, r.preview);
+      unpickedShown = p.id;
+    }
     // picks the vendor dropped leave this editor's draft too, or Save put them back
     if (r.dropped?.length && editing === p.id && draft) draft.chosen = draft.chosen.filter((x) => !r.dropped.includes(x));
     // its only picks dropped: the editor waits for them, as reopened it would (awayText)
@@ -75,6 +84,7 @@ window.refetchModels = async function refetchModels(p, refresh) {
     const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...fetchSaid(r, editing === p.id && draft?.chosen),
       ...(r.unread ? [t("{n} of {m} keys not read", { n: r.unread, m: r.keys })] : [])].join(" · ");
     status(said, r.unread ? "warn" : "ok", statusShown(said, 3500) + 1000);
+    if (r.preview) return renderProviders();
     // the redraw keeps the draft and its picks (#464)
     await loadProviders();
   } catch (e) { statusErr(e); refresh.classList.remove("busy"); }

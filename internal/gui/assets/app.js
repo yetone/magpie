@@ -11352,7 +11352,11 @@ const queuedSaid = (x) => t("Queued at its vendor, not answered: {queue}", { que
 // (no status), such as an account set not to serve the model, in the
 // window's language (xybioinfo on X)
 const testSaid = (x) => { const e = x.error || "", w = t(e); return x.status ? `${x.status} · ${tHint(e)}` : w !== e ? w : tHint(e); };
+// A preview fetched before Save belongs only to this editor draft.
+const previewLists = new WeakMap();
 function renderModels(p) {
+  const preview = p.listOff && !draft.listOff && previewLists.get(draft);
+  if (preview) p = { ...p, models: preview };
   // a chip's dot: how its model answered, when it has been asked
   const tested = (c, id) => {
     const got = modelTests[p.id];
@@ -12234,7 +12238,7 @@ function renderModels(p) {
     const [ltk, lcb] = tick(t("Fetch the model list"), !draft.listOff);
     ltk.classList.add("list-on");
     const showFetch = () => { refresh.hidden = !!draft.listOff; if (forget) forget.hidden = !!draft.listOff; };
-    lcb.onchange = () => { draft.listOff = !lcb.checked; showFetch(); };
+    lcb.onchange = () => { draft.listOff = !lcb.checked; showFetch(); if (previewLists.has(draft)) renderProviders(); };
     showFetch();
     box.append(ltk);
   }
