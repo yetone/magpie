@@ -406,6 +406,26 @@ func browserUploadRefusal(args json.RawMessage) string {
 	return ""
 }
 
+// browserAddressRefusal is why the address browser_navigate's or
+// browser_tabs's args name isn't opened in the browser: a file: address on
+// another computer, which Windows would sign the user in to (uncpath). An
+// address that isn't a string, which the extension would make one of, is
+// refused.
+func browserAddressRefusal(args json.RawMessage) string {
+	var a map[string]json.RawMessage
+	if json.Unmarshal(args, &a) != nil || a["url"] == nil {
+		return "" // no address: the extension says so
+	}
+	var url string
+	if json.Unmarshal(a["url"], &url) != nil {
+		return "url is a string: the address to open"
+	}
+	if why := uncpath.AddressOnWindows(url); why != "" {
+		return "Magpie Browser " + why
+	}
+	return ""
+}
+
 // call hands a tool call to the extension and waits for its MCP result.
 func (b *browserRelay) call(ctx context.Context, session, tool string, args json.RawMessage) (json.RawMessage, error) {
 	c := b.forSession(session)
@@ -721,10 +741,15 @@ func (s *Server) browserToolCall(r *http.Request, name string, raw json.RawMessa
 			return said(toolResult("Calls now go to "+c.id+" ("+c.name()+"). browser_tabs lists its tabs.", false))
 		}
 	}
-	if p.Name == "browser_upload" {
-		if why := browserUploadRefusal(p.Arguments); why != "" {
-			return said(toolResult(why, true))
-		}
+	why := ""
+	switch p.Name {
+	case "browser_upload":
+		why = browserUploadRefusal(p.Arguments)
+	case "browser_navigate", "browser_tabs":
+		why = browserAddressRefusal(p.Arguments)
+	}
+	if why != "" {
+		return said(toolResult(why, true))
 	}
 	out, err := s.browser.call(r.Context(), session, p.Name, p.Arguments)
 	if err != nil {

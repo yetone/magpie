@@ -142,3 +142,47 @@ func TestElsewhere(t *testing.T) {
 		t.Error("only Windows opens such a path so")
 	}
 }
+
+// The addresses are as Edge on Windows 11 parsed them: what it took for the
+// host is what its \\host\share would be signed in to.
+func TestAddressOnWindows(t *testing.T) {
+	t.Setenv("USERDNSDOMAIN", "")
+	for _, u := range []string{
+		"file://evil.example/share/x.html",
+		"FILE://evil.example/share",
+		"file:evil.example/share",
+		"file:/evil.example/share",
+		"file:////evil.example/share",
+		"file://///evil.example/share",
+		`file:\\evil.example\share`,
+		"file:///.//evil.example/share",
+		"file:///a/%2E%2e//evil.example/share",
+		"file://evil%2eexample/share",
+		"file://me@evil.example/share",
+		"file://evil.example@80/share",
+		"file://./UNC/evil.example/share",
+		"file://?/UNC/evil.example/share",
+		"file://C:evil.example/share",
+		"file://93.184.216.34/share",
+		"view-source:file://evil.example/x",
+		"View-Source: view-source:file://evil.example/x",
+		" \u00a0\ufefffile://evil.example/x",
+		"\x01file://evil.example/x",
+		"\tfi\tle:/\n/evil.example/share",
+	} {
+		if AddressOnWindows(u) == "" {
+			t.Errorf("%q is opened", u)
+		}
+	}
+	for _, u := range []string{
+		"", "evil.example", "https://evil.example/file://evil.example/x", "http://localhost:3000", "about:blank",
+		"files.example/a", "view-source:https://evil.example/",
+		"file:///C:/Users/me/a.html", "file://C:/a.html", "file:/c|/a.html", "file:C:/a//b.html", "file:///C:",
+		"file:///Users/me/a//b.html", "file:///home/me/../you/a.html", "file:///",
+		"file://localhost/a.html", "file://nas/share/a.html", "file://nas.local/share", "file://192.168.1.9/share",
+	} {
+		if why := AddressOnWindows(u); why != "" {
+			t.Errorf("%q: %s", u, why)
+		}
+	}
+}
