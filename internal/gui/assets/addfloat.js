@@ -3,8 +3,10 @@
 // search, Select, Hide accounts, Add provider; chen on Discord) and the
 // add sheet's (Back to added, the single search, Custom provider,
 // Import…), so none of them scrolls away. Once something scrolls under
-// one, .stuck fades in its frosted backdrop. app.js renderProviders
-// imports this as the page first draws.
+// one, .stuck fades in its frosted backdrop. The catalog under the list has
+// Custom provider and Import… in its own row, which does scroll away: those
+// dock into #pvHead as it goes under (addcatalog.js dockTools). app.js
+// renderProviders imports this as the page first draws.
 window.addToolsFloat = function () {
   const v = $("#view-providers");
   for (const head of v.querySelectorAll("#pvHead, #addSheet > .row-head")) {
@@ -16,6 +18,7 @@ window.addToolsFloat = function () {
       : box.getBoundingClientRect().top + box.clientTop + parseFloat(getComputedStyle(box).paddingTop) - (box === v ? v.scrollTop : 0);
     head.classList.toggle("stuck", !v.hidden && !head.closest("[hidden]") && head.getBoundingClientRect().top - at > 2);
   }
+  window.dockTools?.();
 };
 $("#view-providers").addEventListener("scroll", () => addToolsFloat(), { passive: true });
 addEventListener("resize", () => addToolsFloat());

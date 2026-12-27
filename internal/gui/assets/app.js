@@ -9290,7 +9290,7 @@ function closeModal() {
     // list, gives the focus back to its option
     const sheet = $(adding ? "#addSheet" : "#pvBelow");
     if (!sheet.hidden && !$("#view-providers").hidden) {
-      const option = addReturnPick && sheet.querySelector(`[data-pick="${CSS.escape(addReturnPick)}"]`);
+      const at = `[data-pick="${CSS.escape(addReturnPick || "")}"]`, option = !adding && $("#pvDock:not([inert]) " + at) || sheet.querySelector(at);
       (option || sheet.querySelector(".find"))?.focus(NO_SCROLL);
     }
   });

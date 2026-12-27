@@ -332,6 +332,7 @@ window.catalogTools = function () {
   c.title = t("any OpenAI or Anthropic compatible URL");
   c.onclick = () => reEdit({ custom: true });
   const imp = el("button", "text", t("Import…"));
+  imp.dataset.pick = "import";
   imp.title = t("Bring over providers set up in other apps");
   imp.onclick = openImportApps;
   return [c, imp];
@@ -347,6 +348,7 @@ window.drawBelow = function () {
   const box = $("#pvBelow"), active = document.activeElement;
   // drawn again, it gives the focus back to the tile that had it
   const pick = box.contains(active) && active.closest("[data-pick]")?.dataset.pick;
+  if (dock.childElementCount && !dock.inert) fillDock();
   if (!adding) sheetAt = { counted: new Set(), shone: 0 };
   belowQuery = pvQuery;
   inSight.disconnect();
@@ -362,7 +364,102 @@ window.drawBelow = function () {
   if (pick && $("#modal").hidden) box.querySelector(`[data-pick="${CSS.escape(pick)}"]`)?.focus(NO_SCROLL);
 };
 // findBelow: the page's search changed (findProviders)
-window.findBelow = () => { if (belowQuery !== pvQuery) drawBelow(); };
+window.findBelow = () => {
+  if (belowQuery === pvQuery) return;
+  drawBelow();
+  dockTools();
+};
+
+// The catalog's two tools dock into the page's held head, before Add
+// provider, once their own row has gone under it, and are given back as it
+// comes out again (yetone: 向上滚动这两个按钮消失之后，为什么不会自动吸附到这个
+// Header上). They are a second pair: the row keeps its own, so the page's
+// height never changes and nothing under the pointer moves. What stands
+// before them in the head slides over, and they come up into the room it
+// made. The dock is empty while it is away, so a dialog folds back into the
+// button that is there. addfloat.js asks at every scroll, resize and redraw.
+const dock = el("span", "pv-dock");
+dock.id = "pvDock";
+dock.hidden = true;
+$("#addProvider").before(dock);
+function fillDock() {
+  const pick = dock.contains(document.activeElement) && document.activeElement.dataset.pick;
+  dock.replaceChildren(...catalogTools());
+  dock.fitted = "";
+  if (pick) dock.querySelector(`[data-pick="${pick}"]`).focus(NO_SCROLL);
+}
+// fitDock: the head stays as tall as it is without them. Where the words
+// don't fit, the least needed go first (app.css, .pv-head[data-dock]):
+// Custom provider is Custom, Hide accounts its eye, Add provider its plus.
+// Whether they fit at all is what it says. Asked at every scroll, it lays
+// out again only for another width, other words or a neighbour that grew.
+let dockNo = "";
+function fitDock(head) {
+  const key = head.clientWidth + lang, custom = dock.firstElementChild;
+  const fits = () => head.offsetHeight <= dock.tall && $("#pvQ").offsetLeft >= 0;
+  if (dock.fitted === key && fits()) return true;
+  if (!custom || dockNo === key) return false;
+  const words = (short) => {
+    custom.lastChild.data = t(short ? "Custom" : "Custom provider");
+    custom.ariaLabel = short ? t("Custom provider") : null;
+  };
+  dock.hidden = true;
+  delete head.dataset.dock;
+  dock.tall = head.offsetHeight;
+  dock.hidden = false;
+  for (const step of [0, 1, 2, 3]) {
+    if (step < 2) words(step);
+    head.dataset.dock = step;
+    head.style.setProperty("--dock-w", Math.ceil(dock.getBoundingClientRect().width) + "px");
+    if (fits()) return dock.fitted = key, true;
+  }
+  delete head.dataset.dock;
+  dockNo = key;
+  return false;
+}
+window.dockTools = function () {
+  const head = $("#pvHead"), row = $("#pvBelow .add-tools"), was = !dock.hidden && !dock.inert;
+  const r = row?.getClientRects()[0], under = head.getBoundingClientRect().bottom;
+  // in as the row is half covered, out as it is nearly clear: a scroll
+  // resting between the two turns nothing back and forth
+  let on = !!r && under > 0 && (was ? r.top < under - 4 : r.top + r.height / 2 < under);
+  if (on && was && fitDock(head) || !on && !was) return;
+  const rest = [...head.children].filter((x) => x !== dock && x.getClientRects().length), box = (x) => x.getBoundingClientRect();
+  const from = rest.map(box), still = calm() || !r, at = [dock.offsetLeft, dock.offsetTop];
+  for (const x of [dock, ...rest]) for (const a of x.getAnimations()) if (a.id === "dock") a.cancel();
+  dock.style.translate = "";
+  if (on) {
+    dock.inert = false;
+    fillDock();
+    on = fitDock(head);
+  }
+  if (!on) {
+    // the keyboard goes on from the same button in the row
+    const pick = dock.contains(document.activeElement) && document.activeElement.dataset.pick;
+    if (pick && r) row.querySelector(`[data-pick="${pick}"]`).focus(NO_SCROLL);
+    dock.inert = true;
+    delete head.dataset.dock;
+    // out of the head's row at once, fading where it was
+    dock.style.translate = at.join("px ") + "px";
+  }
+  const go = (x, frames, o) => { const a = x.animate(frames, o); a.id = "dock"; return a; };
+  // each neighbour goes over from where it was, held by the side it keeps
+  // (Add provider's is its right); one that is wider again opens to it
+  let moved = false, wider = false;
+  rest.forEach((x, i) => {
+    const now = box(x), side = x.id === "addProvider" ? "right" : "left", by = from[i][side] - now[side], more = Math.max(0, now.width - from[i].width);
+    if (Math.abs(by) < 1 && more < 1) return;
+    moved ||= Math.abs(by) >= 1;
+    wider ||= more >= 1;
+    const cut = (px) => side === "left" ? `inset(-4px ${px || -4}px -4px -4px)` : `inset(-4px -4px -4px ${px || -4}px)`;
+    if (!still) go(x, [{ transform: `translateX(${by}px)`, clipPath: cut(more) }, { transform: "none", clipPath: cut(0) }], { duration: 220, easing: "cubic-bezier(.77, 0, .175, 1)" });
+  });
+  const easing = "cubic-bezier(.23, 1, .32, 1)", away = { opacity: 0, transform: still ? "none" : "translateY(8px)" }, here = { opacity: 1, transform: "none" };
+  if (on) return go(dock, [away, here], { duration: 160, delay: moved && !still ? 130 : 0, fill: "backwards", easing });
+  const gone = () => { dock.hidden = true; dock.replaceChildren(); };
+  if (was && r && !(still && wider)) go(dock, [here, away], { duration: 120, easing }).onfinish = gone;
+  else gone();
+};
 
 // toCatalog: Add provider glides the page down to the catalog under the list
 // (yetone: 点击这个按钮应该是特别丝滑地滚动到下面。动画要特别令人舒适), its

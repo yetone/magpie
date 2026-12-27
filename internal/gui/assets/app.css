@@ -3555,6 +3555,8 @@ body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-
   #view-providers .pv-head { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; }
   #view-providers .pv-head > .pv-q { order: 2; flex: 1 1 100%; width: 100%; }
   #view-providers .pv-head > .pv-add { margin-left: auto; }
+  #view-providers .pv-head[data-dock] > .pv-q { flex: 1 1 calc(100% - var(--dock-w) - 9px); width: auto; min-width: 90px; }
+  #view-providers .pv-head > .pv-dock { order: 2; }
 }
 /* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
 .fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
@@ -4838,8 +4840,8 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
   font-variant-numeric: tabular-nums; line-height: 1;
 }
 @media (prefers-reduced-motion: reduce) { #addSheet .pv-back svg { transition: none; } #addSheet .pv-back:hover svg { transform: none; } }
-.sheet .row-head .custom { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
-.sheet .row-head .custom:hover, .sheet .row-head .custom.on { color: var(--accent); background: var(--accent-soft); }
+.sheet .row-head .custom, .pv-dock .custom { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+:is(.sheet .row-head, .pv-dock) .custom:is(:hover, .on) { color: var(--accent); background: var(--accent-soft); }
 .sheet .add-tools { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .sheet .add-tools > button { flex: none; }
 /* the search as wide as its hint (app.js wholeHint), shrinking smoothly when squeezed */
@@ -4860,6 +4862,12 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
 #pvBelow > .row-head::after { content: none; }
 #pvBelow .add-tools { order: 0; flex: 0 1 auto; margin-left: auto; }
 #pvBelow .tiles > :is(.kind, .kind-row):first-child, #pvBelow .kind-row:first-child .kind { padding-top: 12px; }
+/* those two in the page's held head once their row is under it (dockTools);
+   where the words don't fit, Hide accounts is its eye and then Add provider
+   its plus (fitDock), their names still read out */
+#view-providers .pv-dock { display: flex; align-items: center; gap: 6px; flex: none; }
+#view-providers .pv-dock[inert] { position: absolute; top: 0; left: 0; }
+#view-providers .pv-head:is([data-dock="2"], [data-dock="3"]) > .rt-mask > span, #view-providers .pv-head[data-dock="3"] > .pv-add > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* the list's head (#pvHead: the search, Select, Hide accounts, Add
    provider) and the add sheet's (Back to added, the single search, Custom
    provider, Import…) stay pinned at the top of #view-providers on every
@@ -6481,6 +6489,8 @@ body.panel .modal { padding: 16px 12px; }
   body.web #view-providers .pv-head { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; }
   body.web #view-providers .pv-head > .pv-q { order: 2; flex: 1 1 100%; width: 100%; }
   body.web #view-providers .pv-head > .pv-add { margin-left: auto; }
+  body.web #view-providers .pv-head[data-dock] > .pv-q { flex: 1 1 calc(100% - var(--dock-w) - 9px); width: auto; min-width: 90px; }
+  body.web #view-providers .pv-head > .pv-dock { order: 2; }
   body.web #ledgerPane .sess-tools > .sess-filter { flex: 1 1 50%; width: auto; min-width: 0; }
   body.web #ledgerPane .sess-tools > #ledExport { order: 2; padding: 8px 2px 8px 6px; }
   body.web #ledgerPane .sess-tools .segs .opt { height: 28px; }
