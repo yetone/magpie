@@ -94,6 +94,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" });
         t.after(() => ctx.close());
         const page = await ctx.newPage();
+        // as on a Mac: on Linux magpie draws no glass, wherever the test runs
+        await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
         page.setDefaultTimeout(15000);
         page.setDefaultNavigationTimeout(60000);
         page.errors = [];

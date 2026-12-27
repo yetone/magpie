@@ -111,6 +111,8 @@ const shot = async (page, name) => {
 async function open(browser, lang, width, wall, view) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
   const page = await ctx.newPage();
+  // as on a Mac: on Linux magpie draws no glass, wherever the test runs
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];

@@ -204,6 +204,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await t.test("the two trade places as one motion", async () => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 760 } });
       const page = await context.newPage();
+      // as on a Mac: on Linux magpie has no such motion, wherever the test runs
+      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve("en"));
@@ -304,6 +306,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await t.test("a transition that never ends is cut short", async () => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 760 } });
       const page = await context.newPage();
+      // as on a Mac: on Linux magpie has no such motion, wherever the test runs
+      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(() => {

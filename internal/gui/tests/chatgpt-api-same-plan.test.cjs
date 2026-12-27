@@ -102,7 +102,7 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
       // title into data-held-title to render it in the hint card (#10822).
       const [tip, sameTip] = await page.evaluate((k) => [t(k), k], tipKey);
       if (lang !== "en") assert.notEqual(tip, sameTip, `${at}: ${lang} has its own words for the tooltip`);
-      assert.ok((await row.locator(".aq").getAttribute("title")).includes(tip), `${at}: the line says where the reading is from`);
+      assert.ok((await row.locator(".aq").evaluate((n) => n.title || n.dataset.heldTitle || "")).includes(tip), `${at}: the line says where the reading is from`);
       // its resets, used from here with the Codex account: Cancel spends nothing
       const chip = row.locator(".aq-resets");
       assert.equal((await chip.textContent()).trim(), w.two, `${at}: the plan's resets`);

@@ -51,8 +51,8 @@ function serve(lang, saves) {
 
 const words = {
   en: { save: "Save", one: "glm-6.3 isn't listed now", two: "2 picked models aren't listed now", hint: "glm-6.3: not in its list now" },
-  zh: { save: "保存", one: "glm-6.3 目前不在列表中", two: "所选的 2 个模型目前不在列表中", hint: "glm-6.3：供应商目前没有列出" },
-  "zh-TW": { save: "儲存", one: "glm-6.3 目前不在列表中", two: "所選的 2 個模型目前不在列表中", hint: "glm-6.3：供應商目前沒有列出" },
+  zh: { save: "保存", one: "glm-6.3 目前不在列表中", two: "所选的 2 个模型目前不在列表中", hint: "glm-6.3：不在供应商当前的模型列表中" },
+  "zh-TW": { save: "儲存", one: "glm-6.3 目前不在列表中", two: "所選的 2 個模型目前不在列表中", hint: "glm-6.3：不在供應商目前的模型清單中" },
   ja: { save: "保存", one: "glm-6.3 は現在リストにありません", two: "選択した 2 件のモデルは現在リストにありません", hint: "glm-6.3：現在リストにないため" },
   de: { save: "Speichern", one: "glm-6.3 ist derzeit nicht gelistet", two: "2 gewählte Modelle sind derzeit nicht gelistet", hint: "glm-6.3: derzeit nicht in der Liste" },
   ko: { save: "저장", one: "glm-6.3은(는) 지금 목록에 없음", two: "선택한 모델 2개가 지금 목록에 없음", hint: "glm-6.3: 지금 목록에 없어서" },
