@@ -615,7 +615,7 @@ func piecesOf(data []byte) *pieces {
 		note(path, key, s)
 		return s
 	}}
-	w.value(w.ws(0), "", "")
+	w.value(w.ws(0), "", "", 0)
 	return p
 }
 

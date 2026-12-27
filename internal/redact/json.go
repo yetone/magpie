@@ -372,6 +372,11 @@ func decodeTokenStr(raw []byte, esc bool) (string, bool) {
 	return unquoteJSONString(raw)
 }
 
+// maxScanDepth is how deep a value may sit in the JSON read here, as deep as
+// encoding/json reads. Every walk that goes into itself keeps to it: a body
+// is a caller's or a vendor's, 30 MB of "[" is one too, and a Go stack that
+// overflows ends the whole process, with nothing to recover it. What is
+// nested deeper is no JSON to a walk, so it is masked, or put back, as text.
 const maxScanDepth = 10000
 
 func (s *byteScanner) skipValue(i int) (int, bool) {
@@ -1272,7 +1277,7 @@ func skipKeyEarly(flags uint8, key string) bool {
 // b comes back as it is if nothing changed; if it isn't JSON, ok is false.
 func walk(b []byte, fn func(path, key, s string) string) (out []byte, ok bool) {
 	w := walker{in: b, fn: fn}
-	i, good := w.value(w.ws(0), "", "")
+	i, good := w.value(w.ws(0), "", "", 0)
 	if !good || w.ws(i) != len(b) {
 		return b, false
 	}
@@ -1294,7 +1299,7 @@ func walk(b []byte, fn func(path, key, s string) string) (out []byte, ok bool) {
 // retained past fn's return.
 func walkNoPath(b []byte, fn func(key, s string) string) (out []byte, ok bool) {
 	w := walkerNoPath{in: b, fn: fn}
-	i, good := w.value(w.ws(0), "")
+	i, good := w.value(w.ws(0), "", 0)
 	if !good || w.ws(i) != len(b) {
 		return b, false
 	}
@@ -1323,8 +1328,8 @@ func (w *walkerNoPath) ws(i int) int {
 	return i
 }
 
-func (w *walkerNoPath) value(i int, key string) (int, bool) {
-	if i >= len(w.in) {
+func (w *walkerNoPath) value(i int, key string, depth int) (int, bool) {
+	if i >= len(w.in) || depth > maxScanDepth {
 		return i, false
 	}
 	switch w.in[i] {
@@ -1352,7 +1357,7 @@ func (w *walkerNoPath) value(i int, key string) (int, bool) {
 			if i >= len(w.in) || w.in[i] != ':' {
 				return i, false
 			}
-			if i, ok = w.value(w.ws(i+1), k); !ok {
+			if i, ok = w.value(w.ws(i+1), k, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)
@@ -1372,7 +1377,7 @@ func (w *walkerNoPath) value(i int, key string) (int, bool) {
 		}
 		for {
 			var ok bool
-			if i, ok = w.value(i, key); !ok {
+			if i, ok = w.value(i, key, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)
@@ -1462,7 +1467,7 @@ func (w *walker) str(i int) (end int, escaped, ok bool) {
 // the walk read the earlier one's copy.
 func walkFlags(b []byte, ri *rootIndex, onlyMask, excludeMask uint8, log walkLog, fn func(flags uint8, key, s string) string) bool {
 	w := flagWalker{in: b, ri: ri, onlyMask: onlyMask, excludeMask: excludeMask, fn: fn, walkLog: log}
-	i, good := w.value(w.ws(0), "", ri.rootFlags)
+	i, good := w.value(w.ws(0), "", ri.rootFlags, 0)
 	return good && w.ws(i) == len(b)
 }
 
@@ -1576,8 +1581,8 @@ func (w *flagWalker) skip(i int) (int, bool) {
 	return sc.skipValue(i)
 }
 
-func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
-	if i >= len(w.in) {
+func (w *flagWalker) value(i int, key string, flags uint8, depth int) (int, bool) {
+	if i >= len(w.in) || depth > maxScanDepth {
 		return i, false
 	}
 	if end, known := w.past.over(i); known > 0 {
@@ -1615,7 +1620,7 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 			if w.ri.exact != nil {
 				w.path = appendKey(w.path, k)
 			}
-			i, ok = w.value(w.ws(i+1), k, flags)
+			i, ok = w.value(w.ws(i+1), k, flags, depth+1)
 			w.path = w.path[:prev]
 			if !ok {
 				return i, false
@@ -1650,7 +1655,7 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 					w.path = strconv.AppendInt(w.path, int64(n), 10)
 				}
 				var ok bool
-				i, ok = w.value(i, key, flags)
+				i, ok = w.value(i, key, flags, depth+1)
 				w.path = w.path[:prev]
 				if !ok {
 					return i, false
@@ -1730,8 +1735,8 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 	}
 }
 
-func (w *walker) value(i int, path, key string) (int, bool) {
-	if i >= len(w.in) {
+func (w *walker) value(i int, path, key string, depth int) (int, bool) {
+	if i >= len(w.in) || depth > maxScanDepth {
 		return i, false
 	}
 	switch c := w.in[i]; c {
@@ -1758,7 +1763,7 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 			if i >= len(w.in) || w.in[i] != ':' {
 				return i, false
 			}
-			if i, ok = w.value(w.ws(i+1), join(path, k), k); !ok {
+			if i, ok = w.value(w.ws(i+1), join(path, k), k, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)
@@ -1779,7 +1784,7 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 		for n := 0; ; n++ {
 			var ok bool
 			// an array's strings are under the key the array is
-			if i, ok = w.value(i, join(path, strconv.Itoa(n)), key); !ok {
+			if i, ok = w.value(i, join(path, strconv.Itoa(n)), key, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)

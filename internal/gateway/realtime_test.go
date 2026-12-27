@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,7 @@ func (u *rtUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseNow()
+	c.SetReadLimit(realtimeReadLimit)
 	ctx := context.Background()
 	for {
 		typ, b, err := c.Read(ctx)
@@ -353,6 +355,35 @@ func TestRealtimeMasked(t *testing.T) {
 	u.mu.Unlock()
 	if strings.Contains(sent, secret) || !strings.Contains(sent, "key ") {
 		t.Fatalf("the vendor was sent %s", sent)
+	}
+	c.Close(websocket.StatusNormalClosure, "")
+	rtClosed(t, u)
+}
+
+// A frame is a caller's bytes, read by nothing before the masker: one of
+// nothing but "[" is masked as text and sent on, and the gateway goes on
+// serving. Followed down it overflowed the stack, which ends the process.
+func TestRealtimeDeepFrame(t *testing.T) {
+	was := debug.SetMaxStack(32 << 20) // of 1 GB, which takes a frame of 12 MB
+	defer debug.SetMaxStack(was)
+	u, _, ts := rtServe(t)
+	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+		t.Fatal(err)
+	}
+	const plan = "/v1/realtime?model=plan/qwen-audio-3.0-realtime-plus"
+	c, resp, err := rtDial(t, ts, plan, nil)
+	if err != nil {
+		t.Fatalf("%v %v", err, resp)
+	}
+	c.SetReadLimit(8 << 20)
+	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
+	rtSend(t, c, websocket.MessageText, strings.Repeat("[", 1<<20)+`"key `+secret+`"`)
+	rtRead(t, c)
+	u.mu.Lock()
+	sent := u.frames[0]
+	u.mu.Unlock()
+	if strings.Contains(sent, secret) || !strings.Contains(sent, `"key `) {
+		t.Errorf("the vendor was sent …%s", sent[max(0, len(sent)-120):])
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 	rtClosed(t, u)
