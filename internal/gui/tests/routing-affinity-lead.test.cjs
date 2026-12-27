@@ -10,8 +10,8 @@ const { chromium, webkit } = require("playwright");
 // Routing page says so, naming the chat's model.
 const words = {
   en: ["where this session's", "claude-opus-5-5", "one account"],
-  zh: ["这个会话的", "claude-opus-5-5", "一个账号"],
-  "zh-TW": ["這個會話的", "claude-opus-5-5", "一個帳號"],
+  zh: ["此会话的", "claude-opus-5-5", "一个账号"],
+  "zh-TW": ["此會話的", "claude-opus-5-5", "一個帳號"],
   ja: ["このセッションの", "claude-opus-5-5", "1 つのアカウント"],
   de: ["dieser Sitzung", "claude-opus-5-5", "einem Konto"],
 };
