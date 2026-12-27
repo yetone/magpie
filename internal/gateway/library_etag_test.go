@@ -3,7 +3,10 @@ package gateway
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/access"
 )
 
 // A magpie using this one's Library reads it every minute (frankittee
@@ -43,5 +46,34 @@ func TestSharedLibraryTagged(t *testing.T) {
 	lib = `{"texts":{"default":"two"}}`
 	if w := get(tag); w.Code != 200 || w.Body.String() != lib || w.Header().Get("ETag") == tag {
 		t.Fatalf("changed: %d %q, ETag %q", w.Code, w.Body.String(), w.Header().Get("ETag"))
+	}
+}
+
+// The Library's skills and prompts are the user's own words and scripts:
+// a key held to models or to some MCP servers is told none of them, as
+// get_skill gives it none.
+func TestSharedLibraryNotToAHeldKey(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	was := SharedLibrary
+	SharedLibrary = func() ([]byte, error) { return []byte(`{"texts":{"default":"my words"}}`), nil }
+	t.Cleanup(func() { SharedLibrary = was })
+	keys, secrets := newCaller(t, "Laptop", "Models", "Servers")
+	if _, err := access.Update("models-key", access.Change{Key: keys[1].ID, Models: []string{"openai/gpt-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := access.Update("mcp-key", access.Change{Key: keys[2].ID, MCP: []string{"github"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	for i, want := range []int{http.StatusOK, http.StatusForbidden, http.StatusForbidden} {
+		r := httptest.NewRequest("GET", "/v1/magpie/library", nil)
+		r.RemoteAddr, r.Host = "192.0.2.7:4000", "127.0.0.1:3425"
+		r.Header.Set("Authorization", "Bearer "+secrets[i])
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || strings.Contains(w.Body.String(), "my words") != (want == http.StatusOK) {
+			t.Errorf("%s: %d %s, want %d", keys[i].Name, w.Code, w.Body, want)
+		}
 	}
 }
