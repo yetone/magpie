@@ -604,6 +604,13 @@ untitled), one gone takes its names with it, and one without
 `agent_session_records` yet names none. Another path never inherits a
 store's names.
 
+Reading any SQLite store costs memory that SQLite's allocator (modernc's)
+keeps once the store is closed, up to the most it ever held: only its
+`Trim` hands the empty regions back, and nothing in the library calls it.
+[`giveback.go`](../../internal/sqlitedb/giveback.go) does, 30 seconds after
+a store was opened and then after 30, 60, 120 and 240 more, for a read that
+was still going, and not again until the next store is opened.
+
 The read is behind the same session consent as the CLIs: each lookup
 asks `Reads` for Claude Code, Codex and agy now, the store is read for
 the allowed ones only, and the names of an agent turned off are dropped at
