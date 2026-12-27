@@ -98,8 +98,11 @@ func TestSessionsListMakesOnlyTheGatewayRowsItShows(t *testing.T) {
 		}
 		var ext []sessions.ExternalSession
 		title := sessions.GatewayTitler()
-		for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, keys)) {
-			ext = append(ext, gatewayListed(g, title))
+		hidden := sessions.GatewayHidden()
+		for _, g := range usage.GatewaySessions(time.Time{}, keys) {
+			if !hidden(g.Agent, g.ID, g.Last) {
+				ext = append(ext, gatewayListed(g, title))
+			}
 		}
 		all := sessions.MergeExternal(list, ext)
 		all = all[:min(n, len(all))]

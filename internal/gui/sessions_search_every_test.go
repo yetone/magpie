@@ -88,6 +88,7 @@ func TestSessionsSearchEveryAgent(t *testing.T) {
 			return hits
 		}
 	}
+	usage.ForgetGatewaySessions()
 	if got, want := search("connection+pool"), []string{"claude " + cl, "codex " + cx, "pi ses_1"}; !slices.Equal(got, want) {
 		t.Fatalf("every agent's: %v, want %v", got, want)
 	}
@@ -96,5 +97,21 @@ func TestSessionsSearchEveryAgent(t *testing.T) {
 	}
 	if got := search("moonstone"); len(got) != 0 {
 		t.Fatalf("the gateway's record of a session Claude Code keeps: %v", got)
+	}
+	// a search, of every agent or one, and a delete find the gateway's
+	// sessions without building, and then keeping, every one's days and costs
+	for _, r := range []struct{ method, path, body, want string }{
+		{"GET", "/api/sessions/search?agent=pi&q=tenant", "", "ses_1"},
+		{"POST", "/api/sessions/delete", `{"agent":"pi","ids":["ses_1"]}`, "ses_1"},
+		{"GET", "/api/sessions/search?agent=*&q=tenant", "", `"total":2`},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(r.method, r.path, strings.NewReader(r.body)))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), r.want) {
+			t.Fatalf("%s: %d %s", r.path, w.Code, w.Body)
+		}
+	}
+	if usage.GatewaySessionsKept() {
+		t.Fatal("searching built the gateway sessions' projection and kept it")
 	}
 }

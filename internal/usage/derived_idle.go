@@ -9,48 +9,72 @@ import (
 
 // derivedIdle is how long what is kept of each chunk by its serial (its
 // message keys, match hints, first time and heat before a cut) stays
-// after the last pairing or heatmap that read it. Each is read again from
-// its chunk on the next ask. They were kept by turns, and with no turn
+// after the last pairing or heatmap that read it, and the gateway
+// sessions' projection after the last ask for it. Each is read again from
+// the log on the next ask. The chunks' were kept by turns, and with no turn
 // while nobody looked they stayed for the life of the process: ~4 MB of
 // message keys alone in a real history's idle heap.
 const derivedIdle = 3 * time.Minute
 
-var derivedKept struct {
+// idleKept is something kept that goes once nothing has used it for
+// derivedIdle.
+type idleKept struct {
 	last  atomic.Int64
 	armed atomic.Bool
 	off   bool
+	drop  func() int // lets it go, and says how much of it there was
 }
 
-func init() { derivedKept.off = testing.Testing() }
+// derivedKept is the per-chunk caches' clock, gatewayKept the gateway
+// sessions' projection's. Each has its own: the Requests page asks for the
+// heatmap every few seconds, and would hold the projection it never reads.
+var derivedKept, gatewayKept idleKept
+
+func init() {
+	derivedKept.off, gatewayKept.off = testing.Testing(), testing.Testing()
+	derivedKept.drop = dropDerived
+	gatewayKept.drop = func() int {
+		if ForgetGatewaySessions() {
+			return 1
+		}
+		return 0
+	}
+}
 
 // derivedUsed notes a read of the per-chunk caches and arms the idle
 // check.
-func derivedUsed() {
-	if derivedKept.off {
+func derivedUsed() { derivedKept.used() }
+
+// derivedIdleCheck is the per-chunk caches' check.
+func derivedIdleCheck() { derivedKept.check() }
+
+// used notes a use and arms the idle check.
+func (k *idleKept) used() {
+	if k.off {
 		return
 	}
-	derivedKept.last.Store(time.Now().UnixNano())
-	if derivedKept.armed.CompareAndSwap(false, true) {
-		time.AfterFunc(derivedIdle, derivedIdleCheck)
+	k.last.Store(time.Now().UnixNano())
+	if k.armed.CompareAndSwap(false, true) {
+		time.AfterFunc(derivedIdle, k.check)
 	}
 }
 
-// derivedIdleCheck lets the per-chunk caches go once nothing has read
-// them for derivedIdle, or looks again when that will be.
-func derivedIdleCheck() {
-	if derivedKept.off { // a test's timer, after it ended
-		derivedKept.armed.Store(false)
+// check lets what is kept go once nothing has used it for derivedIdle, or
+// looks again when that will be.
+func (k *idleKept) check() {
+	if k.off { // a test's timer, after it ended
+		k.armed.Store(false)
 		return
 	}
-	if left := derivedIdle - time.Since(time.Unix(0, derivedKept.last.Load())); left > 0 {
-		time.AfterFunc(left, derivedIdleCheck)
+	if left := derivedIdle - time.Since(time.Unix(0, k.last.Load())); left > 0 {
+		time.AfterFunc(left, k.check)
 		return
 	}
 	at := time.Now().UnixNano()
-	n := dropDerived()
-	derivedKept.armed.Store(false)
-	if derivedKept.last.Load() > at && derivedKept.armed.CompareAndSwap(false, true) {
-		time.AfterFunc(derivedIdle, derivedIdleCheck) // read again meanwhile
+	n := k.drop()
+	k.armed.Store(false)
+	if k.last.Load() > at && k.armed.CompareAndSwap(false, true) {
+		time.AfterFunc(derivedIdle, k.check) // used again meanwhile
 	}
 	if n > 0 {
 		debug.FreeOSMemory()

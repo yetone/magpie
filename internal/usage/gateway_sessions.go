@@ -327,6 +327,7 @@ func GatewaySessionByID(agent, id string, nativeKeys map[string]bool) (GatewaySe
 type gatewayProjectionEntry struct {
 	version  uint64
 	meta     string
+	clients  string         // clientAgentsKey, which meta has too
 	zone     *time.Location // the zone its days are dates in
 	sessions []GatewaySession
 	byID     map[string]int
@@ -344,8 +345,10 @@ var gatewayCache struct {
 }
 
 func gatewayProjection() gatewayProjectionEntry {
+	gatewayKept.used()
 	snapshot := readLogSnapshot()
 	meta := usagePriceCacheKey(time.Now())
+	clients := clientAgentsKey()
 	// read before the lock: it reads settings.json
 	alias := provider.UsageAlias()
 	// the zone the sessions' days are dates in: Settings' time zone moves it
@@ -356,7 +359,7 @@ func gatewayProjection() gatewayProjectionEntry {
 		return *e
 	}
 	ss, prefix := foldGateway(snapshot, meta, zone, alias, gatewayCache.prefix)
-	e := gatewayProjectionEntry{version: snapshot.version, meta: meta, zone: zone, sessions: ss, byID: make(map[string]int, len(ss))}
+	e := gatewayProjectionEntry{version: snapshot.version, meta: meta, clients: clients, zone: zone, sessions: ss, byID: make(map[string]int, len(ss))}
 	for i, s := range ss {
 		e.byID[s.Agent+"|"+s.ID] = i
 	}
@@ -369,7 +372,9 @@ func gatewayProjection() gatewayProjectionEntry {
 
 // ForgetGatewaySessions lets go of the kept projection and the prefix it
 // is counted on from, once no page has asked for sessions for a while
-// (the app's statsIdle, or its page gone away). They were kept for the
+// (the app's statsIdle, or its page gone away) or nothing has read it for
+// derivedIdle (gatewayKept): the hourly distilling and the Sessions page
+// ask for no stats, and what they built stayed. They were kept for the
 // life of the process: the warm-up builds them at start, so a window that
 // never showed Sessions again held them too, ~90 MB of a 140 MB idle heap
 // over 250k calls in 17k gateway sessions (Yuanshennbon32 on X: magpie on

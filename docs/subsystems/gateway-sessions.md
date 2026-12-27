@@ -28,6 +28,13 @@ asked for two minutes or the app's page has gone away (`letGoStats`,
 kept for the life of the process, and the start's warm-up builds it, so an
 idle app held it too: ~90 MB of a 140 MB idle heap over 250k calls in 17k
 gateway sessions (`TestForgetGatewaySessionsLetsGo`, `TestIdleStatsLetGo`).
+It also goes three minutes after its last reader, whoever built it
+(`gatewayKept`, `TestIdleGatewayProjectionLetGo`): the hourly distilling and
+the Sessions page's list ask for no stats, so the stats' clock never ran. A
+search and a delete don't build it: they only need which sessions there are
+and when each was last used, and count that alone (`usage.GatewayLasts`, a
+name and a time a session, its full blocks counted once;
+`TestGatewayLastsAreTheProjections`, `TestSessionsSearchEveryAgent`).
 The warm-up builds it only while the Sessions or Usage built-in is on, the
 pages that show it (`warmSteps`, `pageShown`, `TestWarmUpOnlyForPagesShown`).
 It reads the Usage page's calls first and counts the stats after them, so the

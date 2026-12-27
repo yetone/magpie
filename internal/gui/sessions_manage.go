@@ -59,7 +59,7 @@ func otherKeys(s sessions.Session) []string {
 
 // listedGateway are the gateway sessions the session lists show: not those
 // deleted here (sessions.DeleteGateway) and not used since.
-func listedGateway(gs []usage.GatewaySession) []usage.GatewaySession {
+func listedGateway(gs []usage.GatewayLast) []usage.GatewayLast {
 	hidden := sessions.GatewayHidden()
 	out := gs[:0:0]
 	for _, g := range gs {
@@ -627,7 +627,7 @@ func searchSessions(ctx context.Context, agentID, query string, typed bool, budg
 			jobs = append(jobs, searchJob{sessions.Session{Gateway: true, Agent: m.Agent, ID: m.ID}, m.Last})
 		}
 	}
-	for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, nil)) {
+	for _, g := range listedGateway(usage.GatewayLasts()) {
 		if g.Agent == agentID && !native[g.ID] {
 			jobs = append(jobs, searchJob{sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID}, g.Last})
 		}
@@ -655,7 +655,7 @@ func searchEvery(ctx context.Context, query string, typed bool, budget time.Dura
 	if err != nil && !errors.Is(err, sessions.ErrNoWords) {
 		return out, err
 	}
-	listed := listedGateway(usage.GatewaySessions(time.Time{}, nil))
+	listed := listedGateway(usage.GatewayLasts())
 	of := map[string]bool{}
 	for _, g := range listed {
 		of[g.Agent] = true
@@ -806,11 +806,11 @@ type DeletedSessions struct {
 func deleteSessions(agentID string, ids []string) DeletedSessions {
 	// the gateway sessions as listed: those with no native session
 	native := sessions.NativeIDs(map[string]bool{agentID: true})[agentID]
-	listed := map[string]usage.GatewaySession{}
+	listed := map[string]usage.GatewayLast{}
 	// every gateway session by its key, whose record a native
 	// session's delete hides (sessions.DeleteSeen)
 	seen := map[string]bool{}
-	for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, nil)) {
+	for _, g := range listedGateway(usage.GatewayLasts()) {
 		seen[g.Agent+"|"+g.ID] = true
 		if g.Agent == agentID && !native[g.ID] {
 			listed[g.ID] = g
@@ -854,7 +854,7 @@ func TrashAgentSessions(agentID string) DeletedSessions {
 		}
 	}
 	native := sessions.NativeIDs(map[string]bool{agentID: true})[agentID]
-	for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, nil)) {
+	for _, g := range listedGateway(usage.GatewayLasts()) {
 		if g.Agent == agentID && !native[g.ID] && !have[g.ID] {
 			have[g.ID] = true
 			ids = append(ids, g.ID)
