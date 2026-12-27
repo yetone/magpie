@@ -190,6 +190,7 @@ type byteScanner struct {
 	ri       rootIndex
 	signedIn []int     // for each value signed, in order, where what holds it starts
 	past     partsPast // the list elements passed over, those ahead
+	ahead    readAhead // what the last object read told
 }
 
 // mark gives the value that starts at v a flag. The first n of opens hold
@@ -392,6 +393,49 @@ func (s *byteScanner) skipValueFast(i int, depth int) (int, bool) {
 	return s.skipValueDepth(i, depth, false)
 }
 
+// readAhead is what passing over one object's members told about what is
+// in them.
+type readAhead struct {
+	obj      int       // where the object starts
+	from, to int       // from its first member read to the end of the last
+	ends     []readEnd // of the objects and arrays in objects there, in order
+	noting   bool
+}
+
+type readEnd struct{ start, end int }
+
+// shortRead is how short an object or an array is left out of readAhead:
+// one like it is as soon read again.
+const shortRead = 128
+
+// memberEnd is where a member of the object at obj ends, its value at i.
+// scanValue passes over each member, to know what the object is, before it
+// goes into the member and passes over that one's: read anew each time,
+// what sits deep was read once for every level above it, and 250 KB nested
+// 8,000 deep took 0.6 seconds. So the outermost object's reads keep where
+// all in them end, for the objects in it.
+func (s *byteScanner) memberEnd(obj, i, depth int) (int, bool) {
+	ra := &s.ahead
+	if s.in[i] != '{' && s.in[i] != '[' {
+		return s.skipValueFast(i, depth)
+	}
+	if i >= ra.from && i < ra.to {
+		n, ok := slices.BinarySearchFunc(ra.ends, i, func(e readEnd, i int) int { return e.start - i })
+		if ok {
+			return ra.ends[n].end, true
+		}
+		return s.skipValueFast(i, depth)
+	}
+	if ra.obj != obj {
+		ra.obj, ra.from, ra.ends = obj, i, ra.ends[:0]
+	}
+	ra.noting = true
+	end, ok := s.skipValueFast(i, depth)
+	ra.noting = false
+	ra.to = end
+	return end, ok
+}
+
 func (s *byteScanner) skipValueDepth(i, depth int, checkEsc bool) (int, bool) {
 	if i >= len(s.in) || depth > maxScanDepth {
 		return i, false
@@ -423,9 +467,23 @@ func (s *byteScanner) skipValueDepth(i, depth int, checkEsc bool) (int, bool) {
 			if i >= len(s.in) || s.in[i] != ':' {
 				return i, false
 			}
-			i, ok = s.skipValueDepth(s.ws(i+1), depth+1, checkEsc)
+			i = s.ws(i + 1)
+			note := -1
+			if s.ahead.noting && i < len(s.in) && (s.in[i] == '{' || s.in[i] == '[') {
+				note = len(s.ahead.ends)
+				s.ahead.ends = append(s.ahead.ends, readEnd{start: i})
+			}
+			i, ok = s.skipValueDepth(i, depth+1, checkEsc)
 			if !ok {
 				return i, false
+			}
+			if note >= 0 {
+				if e := &s.ahead.ends[note]; i-e.start < shortRead {
+					// nor is anything in it longer
+					s.ahead.ends = s.ahead.ends[:note]
+				} else {
+					e.end = i
+				}
 			}
 			i = s.ws(i)
 			if i < len(s.in) && s.in[i] == ',' {
@@ -623,13 +681,14 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 				case "role":
 					role = ""
 				}
-				ok = false
 				if depth == 0 {
 					// what is in it is walked below
 					v1, ok = s.past.valueEnd(v0)
-				}
-				if !ok {
-					v1, ok = s.skipValueFast(v0, depth+1)
+					if !ok {
+						v1, ok = s.skipValueFast(v0, depth+1)
+					}
+				} else {
+					v1, ok = s.memberEnd(start, v0, depth+1)
 				}
 				if !ok {
 					return v0, false

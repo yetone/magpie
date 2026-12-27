@@ -4,6 +4,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A body or a reply nested deeper than any reader of JSON goes into ends
@@ -60,5 +61,35 @@ func TestDeepJSONStillWalked(t *testing.T) {
 	}
 	if back := RestoreJSON(got); string(back) != body {
 		t.Errorf("not put back: %d bytes of %d", len(back), len(body))
+	}
+}
+
+// How long a body takes to mask goes by its length, not by how deep what
+// is in it sits: each object was read once for every one above it, so
+// these took seconds each.
+func TestDeepJSONTakesNoTime(t *testing.T) {
+	const n, most = maxScanDepth/2 - 10, 500 * time.Millisecond
+	in := `{"type":"tool_use","input":{"to":"alice@nightjar.io"}},[0` + strings.Repeat(",0", 100_000) + `]`
+	for name, c := range map[string][2]string{
+		"alone":          {`{"k":[`, `]}`},
+		"before another": {`{"k":[`, `],"b":{"c":[]}}`},
+		"after another":  {`{"b":{"c":[]},"k":[`, `]}`},
+	} {
+		body := []byte(`{"messages":[` + strings.Repeat(c[0], n) + in + strings.Repeat(c[1], n) + `]}`)
+		took := most
+		for try := 0; try < 3 && took >= most; try++ {
+			Forget()
+			at := time.Now()
+			got, hits := MaskJSON(body, Options{Personal: true})
+			took = time.Since(at)
+			if hits == 0 || strings.Contains(string(got), "alice@nightjar.io") {
+				t.Fatalf("%s: the address wasn't masked", name)
+			}
+		}
+		if took >= most {
+			t.Errorf("%s: %d KB took %v to mask", name, len(body)>>10, took)
+		} else {
+			t.Logf("%s: %d KB in %v", name, len(body)>>10, took)
+		}
 	}
 }
