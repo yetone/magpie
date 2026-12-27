@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { intoSight } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const sub = (n, off) => ({ spec: "opencode-" + n + "-auth", ownName: n, providers: [], version: "1.0.0", moved: [], off });
@@ -141,7 +142,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // each button is put on screen first, so the click itself scrolls
           // nothing and any move is the page's
           const delta = button("opencode-Delta-auth", await tr("Switch off"));
-          await delta.scrollIntoViewIfNeeded();
+          await intoSight(delta);
           await page.waitForTimeout(150);
           const row = (spec) => view.locator(`.pm-row[data-spec="${spec}"]`);
           let at = await top(row("opencode-Charlie-auth"));
@@ -154,7 +155,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // and one switched on comes back, the head over it where it was
           // (the browser lowers the scroll by the row it took in above)
           const bravo = button("opencode-Bravo-auth", await tr("Switch on"));
-          await bravo.scrollIntoViewIfNeeded();
+          await intoSight(bravo);
           await page.waitForTimeout(150);
           at = await top(fold);
           await bravo.click();

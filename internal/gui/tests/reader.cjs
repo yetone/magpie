@@ -503,4 +503,15 @@ async function leftStill(page, chip) {
   return moved;
 }
 
-module.exports = { press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus, leftStill };
+// intoSight is scrollIntoViewIfNeeded for a control in a list that is drawn
+// again as the page's answers come in: the element found before such a draw
+// is gone by the scroll ("not attached"), so it is found again. What isn't
+// there at all still fails, as it did.
+async function intoSight(locator) {
+  for (let i = 0; ; i++) {
+    try { return await locator.scrollIntoViewIfNeeded(); }
+    catch (e) { if (i > 8 || !/not attached/.test(e.message)) throw e; }
+  }
+}
+
+module.exports = { intoSight, press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus, leftStill };
