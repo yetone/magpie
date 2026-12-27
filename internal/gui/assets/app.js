@@ -7243,49 +7243,6 @@ function sortBy(list, items, onPick) {
 // a comparer of names for a pick: A→Z, or Z→A
 const byName = (pick, nameOf = (x) => x.name) => (a, b) => (pick === "za" ? -1 : 1) * nameOf(a).localeCompare(nameOf(b));
 
-// A small highlighter for the four snippet dialects: strings, comments,
-// keywords, numbers, calls, and the env vars and flags shells care about.
-const KEYWORDS = {
-  python: /^(from|import|def|return|await|async|for|in|if|else|None|True|False)$/,
-  node: /^(import|from|const|let|await|async|new|return|function|export|default)$/,
-  shell: /^(export|curl)$/,
-  curl: /^(curl|curl\.exe)$/,
-};
-function highlight(code, lang) {
-  const re = lang === "node"
-    ? /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\/\/.*)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)(?=\s*\()|([A-Za-z_$][\w$]*)|(\s+|.)/g
-    : /("(?:[^"\\]|\\.)*"|'[^']*')|(#.*)|(\b\d+(?:\.\d+)?\b(?=[,\s\]}]))|(-{1,2}[A-Za-z][\w-]*)|([A-Z][A-Z0-9_]+)(?==)|([A-Za-z_][\w.]*)(?=\s*\()|([A-Za-z_][\w.]*)|(\\\n|`\n)|(\s+|.)/g;
-  const out = document.createDocumentFragment();
-  const kw = KEYWORDS[lang] || KEYWORDS.shell;
-  let m;
-  while ((m = re.exec(code))) {
-    // an unquoted value after "=" is a string too; found here, as a
-    // lookbehind in the pattern is a syntax error before Safari 16.4 (#220)
-    if (lang !== "node" && !m[1] && code[m.index - 1] === "=") {
-      const v = /\S+/y;
-      v.lastIndex = m.index;
-      const s = v.exec(code);
-      if (s) {
-        out.append(el("span", "tk-s", s[0]));
-        re.lastIndex = m.index + s[0].length;
-        continue;
-      }
-    }
-    let cls = "";
-    if (lang === "node") {
-      if (m[1]) cls = "s"; else if (m[2]) cls = "c"; else if (m[3]) cls = "n";
-      else if (m[4]) cls = kw.test(m[4]) ? "k" : "f"; else if (m[5] && kw.test(m[5])) cls = "k";
-    } else {
-      if (m[1]) cls = "s"; else if (m[2]) cls = "c"; else if (m[3]) cls = "n"; else if (m[4]) cls = "o";
-      else if (m[5]) cls = "v"; else if (m[6]) cls = kw.test(m[6]) ? "k" : "f"; else if (m[7] && kw.test(m[7])) cls = "k";
-      else if (m[9]) cls = "o";
-    }
-    if (cls) out.append(el("span", "tk-" + cls, m[0]));
-    else out.append(m[0]);
-  }
-  return out;
-}
-
 // The request archive: each call, secrets out, kept in sync's S3 bucket (or Azure Blob container) or
 // else a folder here (gateway/archive*.go), read back by its Usage row. Its
 // switch is over that list (Jorben); where it keeps is its tooltip, a failed
