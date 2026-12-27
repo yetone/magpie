@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -84,6 +85,45 @@ func TestCodexKeysTextAndSize(t *testing.T) {
 	for n, want := range map[int]string{128000: "128K", 1000000: "1M", 2000000: "2M", 1050000: "1050K", 128500: "128500"} {
 		if got := tokensSize(n); got != want {
 			t.Errorf("tokensSize(%d) = %q; want %q", n, got, want)
+		}
+	}
+}
+
+// The Agents page's row says where Codex's two compactions start on the
+// model it runs (zhDoveLie on X: 650K behind 272K), from the settings as a
+// write answers them, and only while background compaction is on.
+func TestSettingsSayCodexCompactionPoints(t *testing.T) {
+	h := sandboxHome(t)
+	if _, err := provider.Add(provider.Provider{ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1", Key: "sk-relay",
+		Models: []string{"big"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "big", Context: 1000000}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(h, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h, ".codex", "config.toml"), []byte("model = \"relay/big\"\nmodel_provider = \"magpie\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		s    settings.Settings
+		want *agent.CodexAsyncPoints
+	}{
+		{settings.Settings{}, nil},
+		{settings.Settings{CodexAsyncCompact: true}, &agent.CodexAsyncPoints{Model: "relay/big", Async: 650000, Normal: 272000, Late: true, Use: 19}},
+		{settings.Settings{CodexAsyncCompact: true, CodexAsyncCompactPercent: 19}, &agent.CodexAsyncPoints{Model: "relay/big", Async: 190000, Normal: 272000}},
+	} {
+		if err := settings.Save(c.s); err != nil {
+			t.Fatal(err)
+		}
+		got := settingsState().CodexAsyncAt
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("on %v at %d%%: %+v; want %+v", c.s.CodexAsyncCompact, c.s.CodexAsyncCompactPercent, got, c.want)
+		}
+		if s := settings.Load(); s.CodexAsyncCompactPercent != c.s.CodexAsyncCompactPercent {
+			t.Errorf("the share was changed to %d", s.CodexAsyncCompactPercent)
 		}
 	}
 }

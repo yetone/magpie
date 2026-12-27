@@ -3,22 +3,26 @@
 // On, and with it on the share of the window Codex starts at, typed as a
 // percent (empty: Codex's own 65%). Each posts settings/codex-async-compact
 // on its own, a value that isn't 0 to 100 is refused before anything is
-// sent, and nothing scrolls the page. Every language, Chromium and WebKit;
-// no backend, the API is faked here.
+// sent, and nothing scrolls the page. While it's on, a line says where it and
+// the normal compaction start on the model Codex runs, says so when the
+// normal one comes first, and offers a share that doesn't. Every language,
+// Chromium and WebKit; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, agentRow, openAgentSettings } = require("./reader.cjs");
+const { watchSettingsReads, agentRow, openAgentSettings, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
-function serve(lang, posts, extra = {}) {
+// at(settings): what the backend answers of the two points under them
+function serve(lang, posts, extra = {}, at) {
   let settings = { theme: "light", lang, tray: "panel", currency: "usd", version: "0.1.900", dir: "~/.config/magpie", gateway: "http://127.0.0.1:3425", proxyNow: "none", proxySource: "none", visionModels: [], imageGenModels: [], titleModels: [], workbuddyCheckins: [], lanURLs: [], redactWords: [], trayUsageEvery: 3, ...extra };
   const models = ["deepseek-v4-flash", "deepseek-v4-pro"].map((id) => ({ id, name: id, on: true, context: 1000000 }));
   const provider = { id: "deepseek", name: "DeepSeek", icon: "generic", chat: "https://api.deepseek.example/v1", responses: "", anthropic: "", models, agents: [], key: { set: true, masked: "sk-…1234" }, ready: true, compacts: { "*": 500000, "deepseek-v4-flash": 272000 } };
   const providers = { providers: [provider], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const answer = () => at ? { ...settings, codexAsyncAt: at(settings) } : settings;
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -35,11 +39,11 @@ function serve(lang, posts, extra = {}) {
       const body = req.postDataJSON();
       posts.push({ path: url.pathname, body });
       settings = { ...settings, codexAsyncCompact: body.on, ...(body.percent !== undefined ? { codexAsyncCompactPercent: body.percent } : {}) };
-      return json(settings);
+      return json(answer());
     }
     if (url.pathname === "/api/settings") {
       if (req.method() === "POST") posts.push({ path: url.pathname, body: req.postDataJSON() });
-      return json(settings);
+      return json(answer());
     }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
@@ -83,6 +87,40 @@ const appNote = {
   de: "Die Codex-App kann die Hintergrundkomprimierung mit einem eigenen Online-Experiment wieder ausschalten; die Codex CLI folgt dieser Einstellung.",
   ko: "Codex 앱은 자체 온라인 실험으로 백그라운드 컴팩션을 다시 끌 수 있어요. Codex CLI는 이 설정을 따라요.",
 };
+
+// zhDoveLie on X: at 65% of a 1M window the background one waited for 650K
+// and the normal one ran at 272K. late, use and small are the line then; ok
+// is it once the share comes first; own is a key in Codex's config.toml.
+const points = {
+  en: { ok: "relay/big: background compaction at 190K, normal at 272K", late: "relay/big: normal compaction comes first, at 272K; the background one would only start at 650K", use: "Use 19%", small: "After the change, a model with a 272K window starts at 52K", own: "Background compaction: Codex's config.toml sets features.async_compaction, which comes first" },
+  zh: { ok: "relay/big：190K 开始后台压缩，272K 开始普通压缩", late: "relay/big：普通压缩在 272K 就先开始了，后台压缩要到 650K 才开始", use: "改为 19%", small: "改了以后，272K 窗口的模型到 52K 就会开始后台压缩" },
+  "zh-TW": { ok: "relay/big：190K 開始背景壓縮，272K 開始一般壓縮", late: "relay/big：一般壓縮在 272K 就先開始了，背景壓縮要到 650K 才開始", use: "改為 19%", small: "改了以後，272K 視窗的模型到 52K 就會開始背景壓縮" },
+  ja: { ok: "relay/big：バックグラウンド圧縮は 190K、通常の圧縮は 272K で始まります", late: "relay/big：通常の圧縮が先に 272K で始まり、バックグラウンド圧縮は 650K まで始まりません", use: "19% にする", small: "変更すると、ウィンドウが 272K のモデルは 52K でバックグラウンド圧縮が始まります" },
+  de: { ok: "relay/big: Hintergrundkomprimierung ab 190K, normale ab 272K", late: "relay/big: Die normale Komprimierung kommt zuerst, bei 272K; die im Hintergrund würde erst ab 650K beginnen", use: "19 % nehmen", small: "Nach der Änderung komprimiert ein Modell mit 272K-Fenster schon ab 52K im Hintergrund" },
+  ko: { ok: "relay/big: 백그라운드 컴팩션은 190K, 일반 컴팩션은 272K에서 시작해요", late: "relay/big: 일반 컴팩션이 272K에서 먼저 시작돼요. 백그라운드 컴팩션은 650K가 되어야 시작해요", use: "19%로 바꾸기", small: "바꾸면 컨텍스트 윈도우가 272K인 모델은 52K부터 백그라운드 컴팩션을 시작해요" },
+};
+const pointsAt = (s) => (s.codexAsyncCompactPercent ? { model: "relay/big", async: 10000 * s.codexAsyncCompactPercent, normal: 272000 }
+  : { model: "relay/big", async: 650000, normal: 272000, late: true, use: 19, small: 272000, smallAt: 51680 });
+// the line is read whole: inside the row, no piece cut off, the page no wider
+const fits = (page) => page.evaluate(() => {
+  const n = document.querySelector("#codexAsyncRow .codex-async-at"), row = n.closest(".row").getBoundingClientRect();
+  const all = [n, ...n.querySelectorAll("*")].map((e) => [e, e.getBoundingClientRect()]);
+  return { inside: all.every(([, r]) => r.left >= row.left - 1 && r.right <= row.right + 1 && r.bottom <= row.bottom + 1),
+    whole: all.every(([e]) => (e.scrollWidth <= e.clientWidth + 1 || !e.clientWidth) && getComputedStyle(e).textOverflow !== "ellipsis"),
+    page: document.documentElement.scrollWidth <= innerWidth + 1 };
+});
+const whole = { inside: true, whole: true, page: true };
+// how far apart the line's rows of words are, the button's among them
+const gaps = (page) => page.evaluate(() => {
+  const at = [], walk = document.createTreeWalker(document.querySelector("#codexAsyncRow .codex-async-at"), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const r = document.createRange();
+    r.selectNodeContents(walk.currentNode);
+    for (const b of r.getClientRects()) at.push(b.top + b.height / 2);
+  }
+  const rows = at.sort((a, b) => a - b).filter((y, i) => !i || y - at[i - 1] > 4);
+  return rows.slice(1).map((y, i) => y - rows[i]);
+});
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: the row says the Codex app can turn it off, only where the app reads it`, async (t) => {
@@ -185,4 +223,83 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
     });
   }
+  test(`${engine}: the row says where the two compactions start, and offers a share when the normal one comes first`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    const open = async (lang, width, extra, at) => {
+      const page = await (await browser.newContext({ viewport: { width, height: 720 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [], posts = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve(lang, posts, extra, at));
+      await watchSettingsReads(page);
+      await page.goto("http://magpie.test/?view=agents");
+      await openAgentSettings(page);
+      await page.locator("#codexAsyncSegs .compact-at").waitFor();
+      return { page, errors, posts, line: page.locator("#codexAsyncRow .codex-async-at") };
+    };
+    for (const lang of Object.keys(points)) for (const width of ["zh", "de"].includes(lang) ? [390, 420, 980, 1280] : [390, 1280]) await t.test(`${lang}, ${width}px`, async () => {
+      const w = points[lang];
+      const { page, errors, posts, line } = await open(lang, width, { codexAsyncCompact: true }, pointsAt);
+      await line.waitFor();
+      const use = line.locator("button");
+      assert.equal(await use.textContent(), w.use);
+      assert.equal(await line.textContent(), w.late + w.use + w.small);
+      assert.deepEqual(await fits(page), whole);
+      const apart = await gaps(page);
+      assert(apart.length && Math.max(...apart) - Math.min(...apart) < 2, `the rows of words are ${apart.map((n) => n.toFixed(1))}px apart`);
+      assert.deepEqual(posts, [], "the share was set with nothing pressed");
+      await reach(page, use);
+      const top = () => page.locator("#view-agents").evaluate((v) => v.scrollTop), before = await top();
+      await use.click();
+      await page.waitForFunction((words) => document.querySelector("#codexAsyncRow .codex-async-at")?.textContent === words, w.ok);
+      assert.deepEqual(posts, [{ path: "/api/settings/codex-async-compact", body: { on: true, percent: 19 } }]);
+      assert.equal(await page.locator("#codexAsyncRow input.compact-num").inputValue(), "19%");
+      assert.equal(await use.count(), 0, "nothing left to press");
+      assert.equal(await top(), before, "the button scrolled the page");
+      assert.deepEqual(await fits(page), whole);
+      // no larger than what the row says of itself
+      const [said, own] = await page.evaluate(() => [".codex-async-at", ".sub"].map((q) => parseFloat(getComputedStyle(document.querySelector("#codexAsyncRow " + q)).fontSize)));
+      assert(said <= own, `the line is ${said}px, the row's own words ${own}px`);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+    await t.test("nothing said with the switch off, or with no window known", async () => {
+      for (const [extra, at] of [[{}, pointsAt], [{ codexAsyncCompact: true }, () => undefined]]) {
+        const { page, errors, posts, line } = await open("en", 900, extra, at);
+        assert.equal(await line.count(), 0, JSON.stringify(extra));
+        assert.deepEqual([posts, errors], [[], []]);
+        await page.close();
+      }
+    });
+    await t.test("a key of the user's in config.toml is named, with no share offered over it", async () => {
+      const own = "features.async_compaction";
+      for (const [at, words] of [[{ model: "relay/big", async: 650000, normal: 272000, late: true, own }, points.en.late + points.en.own], [{ own }, points.en.own]]) {
+        const { page, errors, line } = await open("en", 390, { codexAsyncCompact: true }, () => at);
+        await line.waitFor();
+        assert.equal(await line.textContent(), words);
+        assert.equal(await line.locator("button").count(), 0);
+        assert.deepEqual(await fits(page), whole);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    });
+    await t.test("read again when the model or its window changed since", async () => {
+      let at = { model: "relay/big", async: 650000, normal: 272000, late: true, use: 19 }, reads = 0;
+      const { page, errors, posts, line } = await open("en", 900, { codexAsyncCompact: true }, () => (reads++, at));
+      await line.waitFor();
+      assert.equal(await line.textContent(), points.en.late + points.en.use);
+      const settled = reads;
+      // drawn again with nothing changed: no more reads
+      await page.evaluate(() => { renderAgents(); renderAgents(); });
+      assert.equal(reads, settled, "the settings were read again for nothing");
+      at = { model: "relay/small", async: 176800, normal: 244800 };
+      await page.evaluate(() => { state.agents.find((x) => x.id === "codex").fields.find((f) => f.key === "model").value = "relay/small"; renderAgents(); });
+      await page.waitForFunction(() => document.querySelector("#codexAsyncRow .codex-async-at")?.textContent === "relay/small: background compaction at 177K, normal at 245K");
+      assert.equal(reads, settled + 1, "read once");
+      assert.deepEqual([posts, errors], [[], []]);
+      await page.close();
+    });
+  });
 }

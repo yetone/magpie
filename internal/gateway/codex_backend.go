@@ -3126,23 +3126,12 @@ func codexMerged(own []any, cached, audio bool) []any {
 	// the windows the user set on the codex provider, as /v1/models says
 	// them (#674); a cached entry, which keeps what magpie handed Codex
 	// last, takes the account's own list's back when none is set
-	window, capAt := provider.CodexNativeWindow(cached), settings.Ref().ContextCap
 	// and the thresholds the user set there, which Codex compacts at
 	// within that window
-	compact := provider.CodexNativeCompact()
+	sizes := provider.CodexNativeSizes(cached)
 	for _, m := range own {
 		if o, ok := m.(map[string]any); ok {
-			slug, _ := o["slug"].(string)
-			base, _ := o["context_window"].(float64) // decoded backend or cache JSON
-			top, _ := o["max_context_window"].(float64)
-			if n, most, ok := window(slug, int(base), int(top)); ok {
-				codexcat.Window(o, n, most)
-			} else {
-				// none the user set: the longest context for every model
-				// holds (settings.ContextCap)
-				codexcat.Cap(o, capAt)
-			}
-			codexcat.Compacts(o, compact(slug), cached)
+			sizes(o)
 		}
 	}
 	// The backend lists every model the ChatGPT account can reach. When the

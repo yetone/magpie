@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -238,7 +239,7 @@ func asyncReadAt(path, syncKey, stashKey string) TuneSetting {
 	if s.CodexAsyncCompact {
 		p := s.CodexAsyncCompactPercent
 		if p == 0 {
-			p = 65
+			p = codexcat.AsyncPercent
 		}
 		out.Value = strconv.Itoa(p)
 	}

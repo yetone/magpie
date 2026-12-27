@@ -14,9 +14,9 @@ import (
 // added left out, and a field of the wrong type read as missing.
 func TestCacheListingsAgreeWithEntries(t *testing.T) {
 	home := v1Home(t, `{"etag":"W/\"a+magpie-0011\"","models":[
-		{"slug":"gpt-6","display_name":"GPT-6","priority":2,"visibility":"list"},
+		{"slug":"gpt-6","display_name":"GPT-6","priority":2,"visibility":"list","context_window":272000,"max_context_window":872000,"auto_compact_token_limit":200000},
 		{"slug":"gpt-hide","display_name":"Hidden","priority":9,"visibility":"hide"},
-		{"slug":"odd","display_name":7,"priority":"first","visibility":true},
+		{"slug":"odd","display_name":7,"priority":"first","visibility":true,"context_window":"272K","auto_compact_token_limit":null},
 		{"slug":"relay/glm-5","display_name":"GLM-5","priority":30,"visibility":"list"},
 		{"slug":"mine","description":"Mine via magpie","visibility":"list"},
 		{"display_name":"no slug"}]}`)
@@ -28,7 +28,7 @@ func TestCacheListingsAgreeWithEntries(t *testing.T) {
 		name, _ := e["display_name"].(string)
 		at, _ := e["priority"].(float64)
 		vis, _ := e["visibility"].(string)
-		if got, want := listed[slug], (CacheListing{name, int(at), vis}); got != want {
+		if got, want := listed[slug], (CacheListing{name, int(at), vis, tokens(e["context_window"]), tokens(e["max_context_window"]), tokens(e["auto_compact_token_limit"])}); got != want {
 			t.Errorf("%s: listing %+v, entry says %+v", slug, got, want)
 		}
 	}

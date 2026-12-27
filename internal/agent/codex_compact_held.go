@@ -93,17 +93,28 @@ func DropCodexCompactHolds(home string) error {
 // Long conversations can't compact past that model's own window: Codex
 // compacts at 90% of it (zgjfjfl on Discord, 10-31: a relay's gpt-6-A).
 func CodexModel(home string) string {
-	path := filepath.Join(here(tuneHome(home)).codexHome(), "config.toml")
-	m, _ := edit.GetTOMLTop(path, "model")
-	p, _ := edit.GetTOMLTop(path, "model_provider")
-	if name, _ := edit.GetTOMLTop(path, "profile"); name != "" {
-		t, _ := edit.GetTOMLTable(path, "profiles."+tomlQuoted(name))
-		m, p = cmp.Or(t["model"], m), cmp.Or(t["model_provider"], p)
-	}
+	m, p := codexRuns(filepath.Join(here(tuneHome(home)).codexHome(), "config.toml"))
 	if p != magpieID {
 		return ""
 	}
 	return m
+}
+
+// codexRuns is the model the Codex config at path runs and the provider it
+// runs it on, "" where it names none.
+func codexRuns(path string) (model, provider string) {
+	return codexSet(path, "model"), codexSet(path, "model_provider")
+}
+
+// codexSet is key as the Codex config at path has it: the profile's the
+// config picks, else the top-level one; "" where neither has it.
+func codexSet(path, key string) string {
+	v, _ := edit.GetTOMLTop(path, key)
+	if name, _ := edit.GetTOMLTop(path, "profile"); name != "" {
+		t, _ := edit.GetTOMLTable(path, "profiles."+tomlQuoted(name))
+		return cmp.Or(t[key], v)
+	}
+	return v
 }
 
 // compactValue is a size as written (128_000 too), or the text as it is.

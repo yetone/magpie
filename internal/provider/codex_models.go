@@ -1196,6 +1196,30 @@ func CodexNativeCompact() func(slug string) int {
 	return func(slug string) int { return settings.AtPercent(cmp.Or(compactOf(&s, "codex", slug), typed), pct) }
 }
 
+// CodexNativeSizes puts the windows and thresholds the user set for the
+// ChatGPT account's own models on an entry of Codex's list: the gateway does
+// it to each entry it hands Codex, and the Agents page to the one it counts
+// Codex's compaction points from (agent.CodexAsyncPointsNow). cached is an
+// entry of Codex's own cache, which keeps what magpie handed Codex last and
+// takes the account's own window back when none is set.
+func CodexNativeSizes(cached bool) func(e map[string]any) {
+	window, capAt := CodexNativeWindow(cached), settings.Ref().ContextCap
+	compact := CodexNativeCompact()
+	return func(e map[string]any) {
+		slug, _ := e["slug"].(string)
+		base, _ := e["context_window"].(float64) // decoded backend or cache JSON
+		top, _ := e["max_context_window"].(float64)
+		if n, most, ok := window(slug, int(base), int(top)); ok {
+			codexcat.Window(e, n, most)
+		} else {
+			// none the user set: the longest context for every model
+			// holds (settings.ContextCap)
+			codexcat.Cap(e, capAt)
+		}
+		codexcat.Compacts(e, compact(slug), cached)
+	}
+}
+
 // codexWindowsTag is the windows and thresholds the user set on the codex
 // provider, for the ETag of Codex's list: setting one, or taking it away,
 // has Codex ask for the list again.

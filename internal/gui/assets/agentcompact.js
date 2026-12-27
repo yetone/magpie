@@ -468,9 +468,47 @@ window.compactOwnLines = function (box, s) {
 // drawn with the rest: the sheet is measured right after (#6373).
 window.agentCompactFill = function (list, a, ids) {
   if (ids.includes("fullContextRow")) compactFill(list, a);
+  if (ids.includes("codexAsyncRow")) asyncAgain();
   for (const f of a.own || []) if (f.setting && !f.setting.advanced) list.append(settingRow(a, f));
   ownFieldsFold(list, a);
   if (a.fields.length) agentWindowFill(list, a);
+};
+
+// asyncAtLine: where the background compaction and the normal one start on
+// the model Codex runs now (agent.CodexAsyncPointsNow, zhDoveLie on X: at
+// 65% of a 1M window the background one waited for 650K while the normal one
+// ran at 272K, 20 times in a session). When the background one
+// is no sooner, the line says so and offers a share that is, written only
+// when pressed. The share is one for every model, so where it would have a
+// smaller window compact much earlier, that is said under the button.
+const asyncAtLine = function (at, setAsync) {
+  const line = el("div", "compact-own codex-async-at"), said = [];
+  const n = { model: at.model, async: ctxShort(at.async), normal: ctxShort(at.normal) };
+  if (at.model) said.push(at.late ? t("{model}: normal compaction comes first, at {normal}; the background one would only start at {async}", n)
+    : t("{model}: background compaction at {async}, normal at {normal}", n));
+  if (at.own) said.push(t("Background compaction: Codex's config.toml sets {key}, which comes first", { key: at.own }));
+  for (const words of said) line.append(el("div", "", words));
+  if (!at.use) return line;
+  const use = el("button", "text", t("Use {n}%", { n: at.use }));
+  use.onclick = () => setAsync({ on: true, percent: at.use });
+  line.lastChild.append(use);
+  if (at.small) line.append(el("div", "codex-async-small", t("After the change, a model with a {window} window starts at {at}", { window: ctxShort(at.small), at: ctxShort(at.smallAt) })));
+  return line;
+};
+// what the line was worked out from, as far as this page changes it without
+// reading the settings again: Codex's model, and the window and the size to
+// compact at set on its provider. An answer under another key is read again
+// as Codex's row is drawn, once
+let asyncFor;
+const asyncKey = () => {
+  const model = state?.agents?.find((x) => x.id === "codex")?.fields?.find((f) => f.key === "model")?.value || "";
+  const p = providers?.providers?.find((x) => model.startsWith(x.id + "/"));
+  return JSON.stringify([model, p?.contexts, p?.compacts]);
+};
+const asyncAgain = () => {
+  if (!prefs?.codexAsyncCompact || prefs !== asyncFor?.s || asyncFor.key === asyncKey()) return;
+  asyncFor.key = asyncKey();
+  loadSettings().catch(() => {});
 };
 
 // drawCodexAsync: Codex's background compaction (#2490), Settings' row
@@ -478,6 +516,7 @@ window.agentCompactFill = function (list, a, ids) {
 // written where magpie routes Codex (codex_async.go). app.js imports this
 // when it draws the row, out of the core script.
 window.drawCodexAsync = function (s) {
+  if (s !== asyncFor?.s) asyncFor = { s, key: asyncKey() };
   drawCodexImages(s);
   const setAsync = (body) => prefWrite(api("settings/codex-async-compact", body));
   const asyncSegs = segs([["off", t("Off")], ["on", t("On")]], s.codexAsyncCompact ? "on" : "off", (v) => setAsync({ on: v === "on" }));
@@ -497,9 +536,10 @@ window.drawCodexAsync = function (s) {
   // a Codex here before 0.163, or of no known version (codexAsyncHeld)
   const held = s.codexAsyncCompact && s.codexAsyncHeld || [], box = el("div");
   box.append(asyncRow);
-  if (held.length) box.append(el("div", "hint codex-async-held", codexHeld(held)));
+  if (s.codexAsyncCompact && s.codexAsyncAt) box.append(asyncAtLine(s.codexAsyncAt, setAsync));
+  if (held.length) box.append(el("div", "compact-own codex-async-held", codexHeld(held)));
   // the Codex app's own experiment comes before config.toml in its threads
   // (agent.CodexAsyncApp, LemonFish233 on X); the CLI follows the row
-  if (s.codexAsyncCompact && s.codexAsyncApp) box.append(el("div", "hint codex-async-app", t("The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.")));
+  if (s.codexAsyncCompact && s.codexAsyncApp) box.append(el("div", "compact-own codex-async-app", t("The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.")));
   $("#codexAsyncSegs").replaceChildren(box);
 };

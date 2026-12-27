@@ -907,6 +907,10 @@ type settingsJSON struct {
 	// whether the Codex app read it then, whose own experiment can turn
 	// background compaction off in its threads (agent.CodexAsyncApp)
 	CodexAsyncApp bool `json:"codexAsyncApp,omitempty"`
+	// where the background compaction and the normal one start on the
+	// model Codex runs, and a share that starts the first early enough,
+	// while background compaction is on (agent.CodexAsyncPointsNow)
+	CodexAsyncAt *agent.CodexAsyncPoints `json:"codexAsyncAt,omitempty"`
 	// the keys this machine's Codex config has that Codex reads before
 	// Long conversations (model_context_window,
 	// model_auto_compact_token_limit; agent.CodexCompactHeld), written
@@ -1252,6 +1256,7 @@ func settingsState() settingsJSON {
 	s.CodexWarmed, s.ClaudeWarmed = latest(provider.CodexWarmed()), latest(provider.ClaudeWarmed())
 	s.CodexUsers, s.ClaudeUsers = loginUsers("codex"), loginUsers("claude")
 	s.CodexAsyncHeld, s.CodexAsyncApp = agent.CodexAsyncHeld(), agent.CodexAsyncApp()
+	s.CodexAsyncAt = agent.CodexAsyncPointsNow("")
 	s.CodexCompactKeys = codexKeysText(agent.CodexCompactHeld(""))
 	s.ClaudeCache = claudeCacheState()
 	s.ClaudeAttribution = agent.ClaudeAttribution("")

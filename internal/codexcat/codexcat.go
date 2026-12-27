@@ -676,25 +676,7 @@ func entriesAt(ms []catalog.Model, after int, effort string, audio bool) []any {
 		if slug, ok := OwnSlug(m); ok && own[slug] != nil {
 			raw := own[slug]
 			e := ownEntry(raw, m.ID, shownName(m), priority)
-			// the window as magpie resolves it — the one the user set,
-			// else the account's list's — not the cache's, which is what
-			// magpie last handed Codex (#674)
-			Window(e, m.Context, 0)
-			// and where the user has Codex compact it, at the percent
-			// picked for Codex, as the entries magpie makes say it: the
-			// threshold set on the model or its provider, else the Compact
-			// at picked for Codex, which holds on Codex's own models too;
-			// under magpie's default another magpie's model keeps the
-			// limit that magpie gave it, as listedEntry keeps it.
-			// hxy920830 on X: a Remote magpie's codex/gpt-6.2-astra, 872K
-			// window, took this branch from the local Codex's cache and
-			// lost both the remote's 272K and the local 272K picked, so
-			// Codex ran it toward 90% of 872K
-			at := cmp.Or(m.Compact, work.CompactTyped())
-			if at == 0 && !strings.HasPrefix(m.ID, "codex/") {
-				at = listedLimit(m.Codex)
-			}
-			Compacts(e, settings.AtPercent(at, work.CompactPercent("codex")), true)
+			ownSizes(e, m, work)
 			if v1 || m.AgentsV1 {
 				Stamp(e)
 			}
@@ -766,41 +748,7 @@ func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, wor
 		// (catalog.MagpieAdded)
 		e.Description = m.Name + " (text only: Accepts images is in its provider's Model settings in magpie) via magpie"
 	}
-	if c := m.Context; c > 0 {
-		// the model's or its provider's threshold, else the one for
-		// every model (#876), which by default holds an OpenAI model
-		// to the window Codex's own catalog does (Working: GPT-6.1
-		// Terra's 500K, @flower__daisy on X); one at or above c is
-		// its whole window.
-		// A DeepSeek model too, though DeepSeek's own Codex setup
-		// compacts at none of its 1M: magpie's 272K came of a
-		// DeepSeek report (e950eb080: turns of ~550K waited 70-90s
-		// for a first token), and Full window or the model's own
-		// Compact at gives it the whole window
-		w := Working(work, m.ID, c)
-		if m.Compact > 0 {
-			w = min(c, m.Compact)
-		}
-		e.Context = &c
-		// at the percent of that window the user picked for Codex
-		// (AgentCompactPcts), the whole window's under Full window:
-		// Codex has no percent of its own, only this limit in tokens
-		if p := work.CompactPercent("codex"); p > 0 && p < 100 {
-			w = settings.AtPercent(w, p)
-		}
-		if w < c {
-			e.AutoCompact = &w
-		}
-	} else if w := cmp.Or(m.Compact, unknownWorking(work, m.ID)); w > 0 {
-		// a window magpie doesn't know (a relay listing none, a
-		// model models.dev lacks): Codex compacts at no point on an
-		// entry with neither a window nor a limit, and after the
-		// vendor's "too long" it only errors again until a manual
-		// /compact (jiangguochao666 on X). The threshold alone is
-		// one Codex compacts at (ModelInfo::auto_compact_token_limit)
-		w = settings.AtPercent(w, work.CompactPercent("codex"))
-		e.AutoCompact = &w
-	}
+	e.Context, e.AutoCompact = madeSizes(m, work)
 	e.Truncation.Mode, e.Truncation.Limit = "tokens", 10000
 	if deepSeek(m.ID) {
 		// as DeepSeek's own Codex setup has its models (its
@@ -1517,6 +1465,9 @@ type CacheListing struct {
 	Name       string
 	Priority   int
 	Visibility string
+	// its window, the most it takes and the limit Codex compacts it at, in
+	// tokens; 0 where the entry has none
+	Context, MaxContext, Compact int
 }
 
 // CacheListings is CacheEntries' slugs with only what finds or lists one,
@@ -1556,6 +1507,7 @@ func parseListings(b []byte) (map[string]CacheListing, error) {
 			Description any `json:"description"`
 			Priority    any `json:"priority"`
 			Visibility  any `json:"visibility"`
+			entrySizes
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(b, &cache); err != nil {
@@ -1571,7 +1523,8 @@ func parseListings(b []byte) (map[string]CacheListing, error) {
 		name, _ := m.Name.(string)
 		at, _ := m.Priority.(float64)
 		vis, _ := m.Visibility.(string)
-		out[slug] = CacheListing{name, int(at), vis}
+		window, most, limit := m.tokens()
+		out[slug] = CacheListing{name, int(at), vis, window, most, limit}
 	}
 	return out, nil
 }
@@ -1893,45 +1846,7 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 	desc, _ := e["description"].(string)
 	// another magpie's entry ends so already: said once
 	e["description"] = cmp.Or(m.Note, strings.TrimSuffix(strings.TrimSpace(desc), " via magpie"), m.Name) + " via magpie"
-	if c := m.Context; c > 0 {
-		// the window magpie resolves (the user's, else this entry's own),
-		// and where the user has Codex compact it, theirs alone: not
-		// magpie's default working window, as the vendor said its own
-		Window(e, c, 0)
-		w := c
-		if m.Compact > 0 {
-			w = min(c, m.Compact)
-		} else if work.CompactAt > 0 {
-			w = work.Working(c)
-		}
-		// and the percent of it the user picked for Codex
-		// (AgentCompactPcts)
-		w = settings.AtPercent(w, work.CompactPercent("codex"))
-		if w < c {
-			e["auto_compact_token_limit"] = w
-		}
-	} else if w, p := m.Compact, work.CompactPercent("codex"); w > 0 || work.CompactAt > 0 && !work.FullContext || p > 0 && p < 100 {
-		w = cmp.Or(w, work.CompactAt)
-		if w == 0 || p > 0 && p < 100 {
-			// the percent picked is of the vendor's own window, else of
-			// the threshold the user set
-			if n, ok := e["context_window"].(float64); ok && n > 0 && (w == 0 || int(n) < w) {
-				w = int(n)
-			}
-			w = settings.AtPercent(w, p)
-		}
-		// no window magpie knows: the user's threshold still holds,
-		// under the vendor's own window and limit where it says them
-		if n, ok := e["context_window"].(float64); ok && n > 0 && int(n) <= w {
-			w = 0
-		}
-		if l, ok := e["auto_compact_token_limit"].(float64); ok && l > 0 && int(l) < w {
-			w = 0
-		}
-		if w > 0 {
-			e["auto_compact_token_limit"] = w
-		}
-	}
+	listedSizes(e, m, work)
 	// the levels, where the user's differ from the vendor's: those the
 	// vendor lists kept as it wrote them, with their descriptions
 	listed, _ := e["supported_reasoning_levels"].([]any)
