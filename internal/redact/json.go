@@ -1272,9 +1272,10 @@ func skipKeyEarly(flags uint8, key string) bool {
 }
 
 // walk calls fn with every string value in the JSON document b — its path
-// (keys and indexes joined by dots) and the key it is under — and writes
-// what fn returns in its place. Everything else is kept byte for byte, and
-// b comes back as it is if nothing changed; if it isn't JSON, ok is false.
+// (keys and indexes joined by dots, or pathOver for a long one) and the key
+// it is under — and writes what fn returns in its place. Everything else is
+// kept byte for byte, and b comes back as it is if nothing changed; if it
+// isn't JSON, ok is false.
 func walk(b []byte, fn func(path, key, s string) string) (out []byte, ok bool) {
 	w := walker{in: b, fn: fn}
 	i, good := w.value(w.ws(0), "", "", 0)
@@ -1449,6 +1450,28 @@ func join(path, k string) string {
 		return k
 	}
 	return path + "." + k
+}
+
+// A walk tells the path of each string, a copy of every key above it: with
+// one key of a megabyte over many strings, or 10,000 arrays in one another,
+// the copies took the size of the reply times over, and a vendor's or a
+// relay's reply of 12 MB ended the process for want of memory. A path of
+// more than pathMost bytes or pathDeep steps is pathOver, and so is all
+// under it: the paths looked for here are short ones ("type",
+// "choices.0.delta.content"), and a string at pathOver is of no text a
+// stream goes on with (pieces.of).
+const (
+	pathMost = 256
+	pathDeep = 32
+	pathOver = "\x00"
+)
+
+// down is the path of k in what is at path, which is depth steps down.
+func (w *walker) down(path, k string, depth int) string {
+	if path == pathOver || depth >= pathDeep || len(path)+1+len(k) > pathMost {
+		return pathOver
+	}
+	return join(path, k)
 }
 
 // str is the end of the string literal that starts at i.
@@ -1763,7 +1786,7 @@ func (w *walker) value(i int, path, key string, depth int) (int, bool) {
 			if i >= len(w.in) || w.in[i] != ':' {
 				return i, false
 			}
-			if i, ok = w.value(w.ws(i+1), join(path, k), k, depth+1); !ok {
+			if i, ok = w.value(w.ws(i+1), w.down(path, k, depth), k, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)
@@ -1784,7 +1807,7 @@ func (w *walker) value(i int, path, key string, depth int) (int, bool) {
 		for n := 0; ; n++ {
 			var ok bool
 			// an array's strings are under the key the array is
-			if i, ok = w.value(i, join(path, strconv.Itoa(n)), key, depth+1); !ok {
+			if i, ok = w.value(i, w.down(path, strconv.Itoa(n), depth), key, depth+1); !ok {
 				return i, false
 			}
 			i = w.ws(i)
