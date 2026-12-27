@@ -3711,7 +3711,8 @@ RS256 alone, signed by a key from the issuer's discovery document's https
 audience and claims, and a `jti` traded once until it expires. A token is
 judged only against rules naming its `iss`, so it can't make magpie fetch
 from a URL of its choosing. Keys are cached an hour per issuer, read by
-one request at a time, asked again for an unknown `kid` at most every 10s,
+one request at a time and to the end even when its caller hangs up (a
+made-up token starts one too), asked again for an unknown `kid` at most every 10s,
 and the last good keys keep serving while the issuer is down; with none
 ever read nothing is let in. A matching token gets `access.IssueKey` under
 the rule's key, named `repo@ref (run N)`, living no longer than the rule,
@@ -3725,7 +3726,8 @@ only while magpie is shared and past the allow list, and a refused token
 counts against `tooManyAuthFails` as a wrong key does. A read-only key is
 refused it. Covered by `TestOIDCTokenTradedForKey`
 ([`oidc_keys_test.go`](../../internal/gateway/oidc_keys_test.go)),
-`TestMatchEachCheck`, `TestKeysCachedAndKept`, `TestUnreadKeysLetNothingIn`
+`TestMatchEachCheck`, `TestKeysCachedAndKept`,
+`TestHungUpCallerKeepsKeysRead`, `TestUnreadKeysLetNothingIn`
 and `TestAddRefuses` ([`oidc_test.go`](../../internal/oidc/oidc_test.go)).
 Not tried: a real GitHub Actions run against a shared magpie.
 

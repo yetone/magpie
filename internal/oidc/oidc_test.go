@@ -175,6 +175,28 @@ func TestUnreadKeysLetNothingIn(t *testing.T) {
 	}
 }
 
+// A caller who hangs up doesn't cut the issuer's keys short: a made-up token
+// needs no key, and the read it starts is the one every token waits for.
+func TestHungUpCallerKeepsKeysRead(t *testing.T) {
+	is := oidctest.New(t)
+	r, err := oidc.Add(oidc.Rule{Key: issuerKey(t), Issuer: is.URL, Claims: map[string]string{"repository": "acme/app"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, hangUp := context.WithCancel(context.Background())
+	hangUp()
+	stray := is.AddKey(t, "spare")
+	if _, _, err := oidc.Match(gone, is.Sign(t, "made-up", claims(is, r.Audience, nil), stray)); err == nil {
+		t.Fatal("a made-up token matched")
+	}
+	if _, _, err := oidc.Match(context.Background(), is.Sign(t, "k1", claims(is, r.Audience, nil))); err != nil {
+		t.Fatal("a real token after it:", err)
+	}
+	if n := is.Fetches.Load(); n != 1 {
+		t.Fatalf("keys read %d times, want 1", n)
+	}
+}
+
 // A rule that would let in any repository's workflow on GitHub, a key not
 // let issue keys, and a TTL out of bounds are refused.
 func TestAddRefuses(t *testing.T) {

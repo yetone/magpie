@@ -272,7 +272,11 @@ func publicKey(ctx context.Context, iss, kid string) (*rsa.PublicKey, error) {
 		done := make(chan struct{})
 		ks.loading, ks.tried = done, now
 		sets.Unlock()
-		keys, err := fetchKeys(ctx, iss)
+		// read to its end though the caller hangs up: the read counts for
+		// every token, and one cut off would turn them all away until the
+		// next may start (refetchGap), at the word of anyone who names the
+		// issuer in a made-up token
+		keys, err := fetchKeys(context.WithoutCancel(ctx), iss)
 		sets.Lock()
 		if err == nil {
 			ks.keys, ks.fetched = keys, Now()
