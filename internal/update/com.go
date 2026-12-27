@@ -52,13 +52,14 @@ var comLauncher []byte
 // comDir is the folder the magpie command of the app at exe is kept in and
 // PATH names: the app's own, unless downloads land there. In PATH, Downloads
 // or the Desktop would have whatever is saved there next, a git.exe or a
-// claude.cmd, run as that command in every terminal, so the command of an
-// app there goes where the app would be installed (installTarget). It is ""
-// when that can't be: another magpie is installed there, or this build has
-// no launcher to put in it.
+// claude.cmd, run as that command in every terminal, and so would a folder
+// other accounts of the computer can put one in (D:\Tools). The command of
+// an app there goes where the app would be installed (installTarget). It is
+// "" when that can't be: another magpie is installed there, or this build
+// has no launcher to put in it.
 func comDir(exe string) string {
 	dir := filepath.Dir(exe)
-	if !downloadFolder(dir) {
+	if !downloadFolder(dir) && (comLauncher == nil || !othersMayAdd(dir)) {
 		return dir
 	}
 	to := installTarget()

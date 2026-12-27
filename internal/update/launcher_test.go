@@ -45,7 +45,7 @@ func TestLauncherRunsWithEveryArgument(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := filepath.Join(dir, "claude-magpie")
-	if err := writeLauncher(l, launcherText(runtime.GOOS, prog, "claude", "run")); err != nil {
+	if err := writeLauncher(prog, l, launcherText(runtime.GOOS, prog, "claude", "run")); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := proc.Command(l, "-p", "a b", `"q"`, "$HOME", "--help").CombinedOutput(); err != nil {
@@ -66,7 +66,7 @@ func TestLauncherLeavesTheUsersOwnFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte(own), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeLauncher(p, launcherText("linux", "/opt/magpie", "claude", "run")); err == nil {
+	if err := writeLauncher("/opt/magpie", p, launcherText("linux", "/opt/magpie", "claude", "run")); err == nil {
 		t.Fatal("the user's own claude-magpie was written over")
 	}
 	if b, _ := os.ReadFile(p); string(b) != own {
@@ -79,7 +79,7 @@ func TestLauncherLeavesTheUsersOwnFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := launcherText("linux", "/new/magpie", "claude", "run")
-	if err := writeLauncher(p, text); err != nil {
+	if err := writeLauncher("/opt/magpie", p, text); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != text {

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // A launcher is a command of its own a terminal runs, which runs magpie
@@ -103,28 +105,47 @@ func addLauncherBeside(v *CLI, name string, args ...string) error {
 		return err
 	}
 	p := filepath.Join(filepath.Dir(v.Command), LauncherFile(runtime.GOOS, name))
-	return writeLauncher(p, launcherText(runtime.GOOS, prog, args...))
+	return writeLauncher(prog, p, launcherText(runtime.GOOS, prog, args...))
 }
 
 // writeLauncher writes text to p, unless a file there is the user's own.
-func writeLauncher(p, text string) error {
+// On Windows it is beside exe, or in magpie's own folder, and only the user
+// may change it: one that another account of this computer put there is
+// that account's to change after, so it is written anew.
+func writeLauncher(exe, p, text string) error {
 	if b, err := os.ReadFile(p); err == nil {
-		if string(b) == text {
+		if string(b) == text && appdir.TrustBeside(exe, p) {
 			return nil
 		}
 		if !strings.Contains(string(b), launcherMark) {
 			return fmt.Errorf("%s is there already, and isn't magpie's: nothing was written", p)
 		}
 	}
-	tmp := p + ".magpie-new"
-	if err := os.WriteFile(tmp, []byte(text), 0o755); err != nil {
+	return writeScript(p, text)
+}
+
+// writeScript writes the script text to p, all at once, for the user alone
+// to change (appdir.CreateProgram).
+func writeScript(p, text string) error {
+	f, err := appdir.CreateProgram(filepath.Dir(p), ".magpie-script-*")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, p); err != nil {
+	tmp := f.Name()
+	_, err = f.WriteString(text)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o755)
+	}
+	if err == nil {
+		err = os.Rename(tmp, p)
+	}
+	if err != nil {
 		os.Remove(tmp)
-		return err
 	}
-	return nil
+	return err
 }
 
 // RemoveLauncher takes the launcher name out, where magpie wrote it.

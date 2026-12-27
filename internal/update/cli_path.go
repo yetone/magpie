@@ -191,6 +191,9 @@ func addCLI(shell string) (*CLI, error) {
 		if v.Ours {
 			return v, nil
 		}
+		if v.Dir == "" && v.Windows && !downloadFolder(filepath.Dir(exe)) {
+			return nil, fmt.Errorf("every account on this computer can put programs in the folder magpie runs from (%s), so it isn't put on your PATH: move magpie to a folder of its own under your user folder, open it from there, then add the command", filepath.Dir(exe))
+		}
 		if v.Dir == "" && v.Windows {
 			return nil, fmt.Errorf("downloads land in the folder magpie runs from (%s), so it isn't put on your PATH: move magpie to a folder of its own, open it from there, then add the command", filepath.Dir(exe))
 		}
@@ -435,12 +438,11 @@ func writeShim(exe string) (string, error) {
 		return "", nil
 	}
 	p := filepath.Join(filepath.Dir(exe), shimName)
-	if !appdir.TrustBeside(exe, p) {
-		os.Remove(p) // another account's: theirs to change after, too
-	} else if b, err := os.ReadFile(p); err == nil && string(b) == shimText(exe) {
+	// another account's is theirs to change after, too
+	if b, err := os.ReadFile(p); err == nil && string(b) == shimText(exe) && appdir.TrustBeside(exe, p) {
 		return p, nil
 	}
-	if err := os.WriteFile(p, []byte(shimText(exe)), 0o755); err != nil {
+	if err := writeScript(p, shimText(exe)); err != nil {
 		return "", fmt.Errorf("writing %s, which runs %s as magpie: %w", p, filepath.Base(exe), err)
 	}
 	return p, nil

@@ -205,8 +205,11 @@ func writeErr(err error) error {
 	return err
 }
 
-// othersFolder is appdir's; tests set it.
-var othersFolder = appdir.OthersFolder
+// othersFolder and othersMayAdd are appdir's; tests set them.
+var (
+	othersFolder = appdir.OthersFolder
+	othersMayAdd = appdir.OthersMayAdd
+)
 
 // KeepProgram has only the user change the running magpie, on Windows,
 // where another drive lets every account of the computer (appdir).
@@ -215,8 +218,17 @@ func KeepProgram() {
 	if err != nil {
 		return
 	}
-	app := InstalledApp()
-	if err := appdir.KeepProgram(exe, app != "" && samePath(exe, app)); err != nil {
+	keepProgram(exe, InstalledApp())
+}
+
+// keepProgram is KeepProgram for the program at exe, app being where
+// magpie is installed.
+func keepProgram(exe, app string) {
+	var beside []string
+	for name := range Launchers {
+		beside = append(beside, LauncherFile("windows", name))
+	}
+	if err := appdir.KeepProgram(exe, app != "" && samePath(exe, app), beside...); err != nil {
 		log.Println("magpie's own program:", err)
 	}
 }

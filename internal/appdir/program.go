@@ -15,7 +15,10 @@ var ErrOthersFolder = errors.New("another account on this computer can change wh
 func OthersFolder(dir string) error { return nil }
 
 // KeepProgram has nothing to keep here.
-func KeepProgram(exe string, installed bool) error { return nil }
+func KeepProgram(exe string, installed bool, beside ...string) error { return nil }
+
+// OthersMayAdd says nothing here: a file's mode says who may change it.
+func OthersMayAdd(dir string) bool { return false }
 
 // MkdirProgram is os.MkdirAll.
 func MkdirProgram(dir string) error { return os.MkdirAll(dir, 0o755) }

@@ -55,7 +55,9 @@ func OthersFolder(dir string) error {
 // files magpie runs from beside it. The folders it is in stay where they
 // are too (holdAbove). It is ErrOthersFolder when one of them is another
 // account's, who can put another there all the same.
-func KeepProgram(exe string, installed bool) error {
+//
+// beside are the names of more files the user's terminal runs from there.
+func KeepProgram(exe string, installed bool, beside ...string) error {
 	dir := filepath.Dir(exe)
 	if remote(dir) {
 		return nil
@@ -65,7 +67,7 @@ func KeepProgram(exe string, installed bool) error {
 	}
 	holdAbove(exe)
 	// a file moved here kept what it had where it was
-	for _, name := range []string{filepath.Base(exe), "magpie.com", "magpie.cmd", "conpty"} {
+	for _, name := range append([]string{filepath.Base(exe), "magpie.com", "magpie.cmd", "conpty"}, beside...) {
 		onlyMineToChange(filepath.Join(dir, name))
 	}
 	return OthersFolder(exe)
@@ -82,6 +84,46 @@ func onlyMineToChange(path string) {
 	if err := rewrite(path, readOnly, true); err != nil {
 		log.Printf("appdir: %s stays open to this computer's other accounts: %v", path, err)
 	}
+}
+
+// mayAdd is what it takes to put a file or a folder in a folder, or to
+// give oneself that.
+const mayAdd = 0x2 | 0x4 | // FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY
+	windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
+
+// OthersMayAdd is whether another account of this computer can put a
+// program in the folder dir: it is that account's, or lets everyone, as
+// what is made at the top of a drive does. On the user's PATH, what they
+// put there would run as the command it is named after.
+func OthersMayAdd(dir string) bool {
+	if remote(dir) {
+		return false
+	}
+	if whose(dir) == anothers {
+		return true
+	}
+	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		return false
+	}
+	if acl == nil {
+		return true // no list: everyone may do anything
+	}
+	for i := range uint32(acl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(acl, i, &ace) != nil {
+			return true
+		}
+		if ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE == 0 &&
+			ace.Mask&mayAdd != 0 && everyone((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+			return true
+		}
+	}
+	return false
 }
 
 // MkdirProgram makes the folder dir, for a program: only the user may
