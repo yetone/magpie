@@ -40,6 +40,7 @@ type endedAI struct {
 	words   string
 	code    string   // the refusal's code, model_not_found unless set
 	refused []string // each model it turned away
+	down    bool     // its /models fails
 }
 
 func newEndedAI(list ...string) *endedAI {
@@ -48,9 +49,13 @@ func newEndedAI(list ...string) *endedAI {
 
 func (o *endedAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	o.mu.Lock()
-	list, ends, gone, words, code := o.list, o.ends, o.gone, o.words, o.code
+	list, ends, gone, words, code, down := o.list, o.ends, o.gone, o.words, o.code, o.down
 	o.mu.Unlock()
 	if strings.HasSuffix(r.URL.Path, "/models") {
+		if down {
+			http.Error(w, "bad gateway", 502)
+			return
+		}
 		rows := []map[string]any{}
 		for _, id := range list {
 			row := map[string]any{"id": id, "object": "model", "owned_by": "openai"}
@@ -571,7 +576,7 @@ func TestAPickedModelThatEndedSaysWhy(t *testing.T) {
 			if err := provider.Delete("b"); err != nil {
 				t.Fatal(err)
 			}
-			if w := chatSpeak(s); w.Code != 404 || !strings.Contains(w.Body.String(), tc.speech+"magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini.") {
+			if w := chatSpeak(s); w.Code != 404 || !strings.Contains(w.Body.String(), tc.speech+"magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini or DeepSeek.") {
 				t.Fatalf("no other, read-aloud: %d %s", w.Code, w.Body)
 			}
 			if w := chatHear(t, s); w.Code != 404 || !strings.Contains(w.Body.String(), tc.heard+hearPick) {
@@ -605,7 +610,7 @@ func TestOpenAIAloneHasNoSpeechAfterTheDay(t *testing.T) {
 	o := newEndedAI("gpt-6", "tts-1", "whisper-1", "gpt-transcribe")
 	s := openAIUp(t, o)
 	clockAt(t, speechAfter)
-	const said = "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini."
+	const said = "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini or DeepSeek."
 	if w := chatSpeak(s); w.Code != 501 || !strings.Contains(w.Body.String(), said) {
 		t.Fatalf("read-aloud: %d %s", w.Code, w.Body)
 	}
@@ -635,7 +640,7 @@ func TestOpenAIAloneHasNoSpeechAfterTheDay(t *testing.T) {
 	s = openAIUp(t, o)
 	clockAt(t, speechBefore)
 	o.retire(openAIWords, "tts-1")
-	if w := chatSpeak(s); w.Code != 404 || !strings.Contains(w.Body.String(), "OpenAI no longer serves tts-1. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini.") {
+	if w := chatSpeak(s); w.Code != 404 || !strings.Contains(w.Body.String(), "OpenAI no longer serves tts-1. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini or DeepSeek.") {
 		t.Fatalf("read-aloud: %d %s", w.Code, w.Body)
 	}
 	if c := s.CheckPipeline(context.Background(), PipelineSpeech); c.OK {
@@ -679,6 +684,22 @@ func TestCallBarReadsAnEndedVoice(t *testing.T) {
 	pickSpeech(t, "", "")
 	if got := said(); strings.Count(string(js), `"`+got+`": "`) != 5 {
 		t.Errorf("not in the words of all five languages: %q", got)
+	}
+	// nor is there one Automatic takes, but one to pick: the call bar's words
+	// for it, and Quick check's (#6589)
+	page, err := os.ReadFile("../gui/assets/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deepSeekKey(t)
+	picks := []string{said(), autoNone[catalog.ServesSpeech], autoNone[catalog.ServesTranscription]}
+	if picks[0] != speechEndedPick {
+		t.Errorf("with DeepSeek's to pick: %q", picks[0])
+	}
+	for _, words := range append(picks, speechEndedSaid) {
+		if n, m := strings.Count(string(js), `"`+words+`": "`), strings.Count(string(page), `"`+words+`": "`); n != 5 || m != 5 {
+			t.Errorf("in %d languages of the call bar's and %d of Quick check's: %q", n, m, words)
+		}
 	}
 }
 

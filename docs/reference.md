@@ -3456,8 +3456,8 @@ It exposes:
 | `/v1/messages`           | Anthropic Messages         |
 | `/v1/messages/count_tokens` | Anthropic token counting |
 | `/v1beta/models/{model}:generateContent` | Google Gemini (also `:streamGenerateContent`, `:countTokens`) |
-| `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech to text (multipart, passed through) |
-| `/v1/audio/speech`       | OpenAI text to speech (JSON in, the vendor's audio or SSE streamed back) |
+| `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech to text (multipart, passed through; DeepSeek's own is asked at its API) |
+| `/v1/audio/speech`       | OpenAI text to speech (JSON in, the vendor's audio or SSE streamed back; DeepSeek's own is asked at its API) |
 | `/v1/models`, `/v1beta/models` | the catalog            |
 | `/v1/codex/models`       | the catalog as Codex's `model_catalog_url` reads it ([Codex on another computer](#providers-and-the-gateway)) |
 | `/api/version`, `/api/tags`, `/api/show` | the catalog as an Ollama server lists it, for a client that takes a custom endpoint only as Ollama (below) |
@@ -3548,6 +3548,26 @@ models are named `provider/model`.
   The answer comes back in the vendor's own format (`json`, `text`, `srt`,
   `vtt`). A provider with no OpenAI-style API is refused; one that has no
   such endpoint answers its own 404.
+- DeepSeek's own speech APIs, with a key of DeepSeek's at
+  `api.deepseek.com`, are two models: `deepseek/deepseek-transcribe`
+  (`/v1/audio/transcriptions`) and `deepseek/deepseek-tts`
+  (`/v1/audio/speech`). The ids are magpie's; DeepSeek's APIs name no
+  model. They are in Settings › Models › Speech as DeepSeek ASR and
+  DeepSeek TTS, and Automatic takes them only when no other provider has a
+  model of that kind.
+  - `deepseek-transcribe` takes a 16-bit PCM WAV (at 8000, 16000, 22050,
+    24000, 32000, 44100 or 48000 Hz) or Opus audio in an Ogg or WebM file,
+    at most 8 MiB and 120 seconds; any other file is a 400 that says so.
+    `response_format` is `json`, `text` or `verbose_json` (with no
+    segments); `srt`, `vtt`, `timestamp_granularities` and
+    `/v1/audio/translations` are a 400. `prompt` and `language` have no
+    field there and aren't sent.
+  - `deepseek-tts` reads up to 10,000 characters in one of DeepSeek's
+    voices, `stella` or `tide` (an OpenAI voice becomes the nearer one).
+    The answer is a WAV, or its samples alone for `pcm`; asked for `mp3`,
+    `opus`, `aac` or `flac` it is a WAV too, and its `Content-Type` says
+    so. `speed` and `instructions` are left out; `stream_format: "sse"` is
+    a 400.
 - Text to speech (`/v1/audio/speech`) takes OpenAI's JSON body
   (`model`, `input`, `voice`, `response_format`, `speed`, `instructions`,
   `stream_format`), its `model` a magpie id such as

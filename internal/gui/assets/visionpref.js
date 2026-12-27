@@ -128,14 +128,17 @@ function renderImageGen(s, keep, box) {
 // being the row's setting and auto the model Automatic takes today: the day
 // it ends; once it has come, for a model the user picked, that another is to
 // be picked, or a provider added when auto has none; for Automatic, only
-// said when nothing takes over, that another provider is needed.
+// said when nothing takes over, that another provider is needed. ends.other:
+// auto has none, and there is another to pick (gateway.Ending).
 function endsLine(ends, picked, auto) {
   if (!ends) return [];
   const at = { model: ends.model, date: ends.day };
   return [el("div", "sub wraps model-ends" + (ends.past && picked ? " err" : ""),
-    !ends.model ? t("OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.")
-    : !picked ? t("OpenAI ends {model} on {date}. Add another provider before then, such as Gemini.", at)
-    : ends.past && !auto ? t("OpenAI ended {model} on {date}. Add another provider, such as Gemini.", at)
+    !ends.model ? ends.other ? t("OpenAI ended its text-to-speech models on 2027-01-06. Pick another model here.")
+      : t("OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini or DeepSeek.")
+    : !picked ? ends.other ? t("OpenAI ends {model} on {date}. Pick another model here before then.", at)
+      : t("OpenAI ends {model} on {date}. Add another provider before then, such as Gemini or DeepSeek.", at)
+    : ends.past && !auto && !ends.other ? t("OpenAI ended {model} on {date}. Add another provider, such as Gemini or DeepSeek.", at)
     : ends.past ? t("OpenAI ended {model} on {date}. Pick another model here.", at)
     : t("OpenAI ends {model} on {date}.", at))];
 }

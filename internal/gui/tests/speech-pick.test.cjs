@@ -80,13 +80,14 @@ const want = {
 // a row whose model OpenAI stops serving, by its state's …Ends: a model
 // picked, before that day and after; Automatic's, with nothing to take over;
 // OpenAI's speech over, with nothing left; and a model picked that ended with
-// no other to pick
+// no other to pick. The last two are Automatic's when it has no other to
+// take and there is one to pick (ends.other): before the day, and after
 const ends = {
-  en: ["OpenAI ends tts-1 on 2027-01-06.", "OpenAI ended tts-1 on 2027-01-06. Pick another model here.", "OpenAI ends tts-1 on 2027-01-06. Add another provider before then, such as Gemini.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.", "OpenAI ended tts-1 on 2027-01-06. Add another provider, such as Gemini."],
-  zh: ["OpenAI 将于 2027-01-06 停用 tts-1。", "OpenAI 已于 2027-01-06 停用 tts-1。请在这里另选一个模型。", "OpenAI 将于 2027-01-06 停用 tts-1。请在此之前添加另一个供应商，例如 Gemini。", "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个有这类模型的供应商，例如 Gemini。", "OpenAI 已于 2027-01-06 停用 tts-1。请添加另一个供应商，例如 Gemini。"],
-  "zh-TW": ["OpenAI 將於 2027-01-06 停用 tts-1。", "OpenAI 已於 2027-01-06 停用 tts-1。請在這裡另選一個模型。", "OpenAI 將於 2027-01-06 停用 tts-1。請在此之前新增另一個供應商，例如 Gemini。", "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個有這類模型的供應商，例如 Gemini。", "OpenAI 已於 2027-01-06 停用 tts-1。請新增另一個供應商，例如 Gemini。"],
-  ja: ["OpenAI は 2027-01-06 に tts-1 の提供を終了します。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。ここで別のモデルを選んでください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了します。それまでに、Gemini など別のプロバイダを追加してください。", "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini など、このモデルがある別のプロバイダを追加してください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。Gemini など、別のプロバイダを追加してください。"],
-  de: ["OpenAI stellt tts-1 am 2027-01-06 ein.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Wähle hier ein anderes Modell.", "OpenAI stellt tts-1 am 2027-01-06 ein. Füge vorher einen anderen Anbieter hinzu, etwa Gemini.", "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter mit einem solchen Modell hinzu, etwa Gemini.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini."],
+  en: ["OpenAI ends tts-1 on 2027-01-06.", "OpenAI ended tts-1 on 2027-01-06. Pick another model here.", "OpenAI ends tts-1 on 2027-01-06. Add another provider before then, such as Gemini or DeepSeek.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini or DeepSeek.", "OpenAI ended tts-1 on 2027-01-06. Add another provider, such as Gemini or DeepSeek.", "OpenAI ends tts-1 on 2027-01-06. Pick another model here before then.", "OpenAI ended its text-to-speech models on 2027-01-06. Pick another model here."],
+  zh: ["OpenAI 将于 2027-01-06 停用 tts-1。", "OpenAI 已于 2027-01-06 停用 tts-1。请在这里另选一个模型。", "OpenAI 将于 2027-01-06 停用 tts-1。请在此之前添加另一个供应商，例如 Gemini 或 DeepSeek。", "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个有这类模型的供应商，例如 Gemini 或 DeepSeek。", "OpenAI 已于 2027-01-06 停用 tts-1。请添加另一个供应商，例如 Gemini 或 DeepSeek。", "OpenAI 将于 2027-01-06 停用 tts-1。请在此之前另选一个模型。", "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请在这里另选一个模型。"],
+  "zh-TW": ["OpenAI 將於 2027-01-06 停用 tts-1。", "OpenAI 已於 2027-01-06 停用 tts-1。請在這裡另選一個模型。", "OpenAI 將於 2027-01-06 停用 tts-1。請在此之前新增另一個供應商，例如 Gemini 或 DeepSeek。", "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個有這類模型的供應商，例如 Gemini 或 DeepSeek。", "OpenAI 已於 2027-01-06 停用 tts-1。請新增另一個供應商，例如 Gemini 或 DeepSeek。", "OpenAI 將於 2027-01-06 停用 tts-1。請在此之前另選一個模型。", "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請在這裡另選一個模型。"],
+  ja: ["OpenAI は 2027-01-06 に tts-1 の提供を終了します。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。ここで別のモデルを選んでください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了します。それまでに、Gemini や DeepSeek など別のプロバイダを追加してください。", "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini や DeepSeek など、このモデルがある別のプロバイダを追加してください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。Gemini や DeepSeek など、別のプロバイダを追加してください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了します。それまでに、ここで別のモデルを選んでください。", "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。ここで別のモデルを選んでください。"],
+  de: ["OpenAI stellt tts-1 am 2027-01-06 ein.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Wähle hier ein anderes Modell.", "OpenAI stellt tts-1 am 2027-01-06 ein. Füge vorher einen anderen Anbieter hinzu, etwa Gemini oder DeepSeek.", "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter mit einem solchen Modell hinzu, etwa Gemini oder DeepSeek.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini oder DeepSeek.", "OpenAI stellt tts-1 am 2027-01-06 ein. Wähle vorher hier ein anderes Modell.", "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Wähle hier ein anderes Modell."],
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -193,16 +194,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const width of [980, 420]) {
         await t.test(`${lang} at ${width}px: a row says the day its model ends, in one line of its own`, async () => {
           const day = { model: "tts-1", day: "2027-01-06" }, none = { textToSpeechAuto: "", textToSpeechModels: [] };
-          for (const [i, [name, state, button]] of [
+          const own = { id: "deepseek/deepseek-tts", name: "DeepSeek TTS", provider: "deepseek", providerName: "DeepSeek", icon: "deepseek" };
+          const left = { textToSpeechAuto: "", textToSpeechModels: [{ id: "openai/tts-1", name: "tts-1", provider: "openai", providerName: "OpenAI", icon: "openai" }, own] };
+          for (const [i, [name, state, button, says = i]] of [
             ["picked", { textToSpeech: "openai/tts-1", textToSpeechEnds: day }, "tts-1 · OpenAI"],
             ["picked-ended", { textToSpeech: "openai/tts-1", textToSpeechAuto: "volc/doubao-seed-tts-2.0", textToSpeechEnds: { ...day, past: true } }, "tts-1 · OpenAI"],
             ["automatic", { textToSpeechEnds: day }, `${w.auto} · tts-1 · OpenAI`],
             ["none-left", { ...none, textToSpeechEnds: { day: day.day, past: true } }, null],
             ["picked-ended-alone", { textToSpeech: "openai/tts-1", textToSpeechAuto: "", textToSpeechEnds: { ...day, past: true } }, "tts-1 · OpenAI"],
+            ["automatic-pick", { ...left, textToSpeechAuto: "openai/tts-1", textToSpeechEnds: { ...day, other: true } }, `${w.auto} · tts-1 · OpenAI`],
+            ["none-left-pick", { ...left, textToSpeechEnds: { day: day.day, past: true, other: true } }, null],
+            ["picked-ended-pick", { ...left, textToSpeech: "openai/tts-1", textToSpeechEnds: { ...day, past: true, other: true } }, "tts-1 · OpenAI", 1],
           ].entries()) {
-            const page = await open(lang, settingsPayload(lang, state), width, []);
+            const posted = [], page = await open(lang, settingsPayload(lang, state), width, posted);
             const row = page.locator("#textToSpeechRow"), line = row.locator(".model-ends");
-            assert.equal((await line.textContent()).trim(), ends[lang][i], name);
+            assert.equal((await line.textContent()).trim(), ends[lang][says], name);
             assert.equal(await page.locator("#speechList .sub").count(), 1, name + ": the only line of both rows");
             // told at rest and whole, not held for the pointer as a row's
             // explanation is
@@ -216,6 +222,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.mouse.wheel(0, (await row.boundingBox()).y - 380);
             await page.waitForFunction(() => { const r = document.querySelector("#textToSpeechRow").getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 60; });
             shots.push([`${lang}-${width}-ends-${name}`, await page.screenshot()]);
+            if (state.textToSpeechEnds.other) {
+              // the row's list has the one to pick, by its own name
+              await click(page, row.locator("button.rt-cond"));
+              await page.locator("#pop").waitFor({ state: "visible" });
+              const items = await page.locator("#list li:not(.group)").allInnerTexts();
+              assert(items.some((x) => x.includes("DeepSeek TTS")), name + ": " + items.join(" | "));
+              await pickItem(page, page.locator("#list li:not(.group)", { hasText: "DeepSeek TTS" }));
+              await page.waitForFunction(() => document.querySelector("#textToSpeechRow button.rt-cond")?.textContent.trim() === "DeepSeek TTS · DeepSeek");
+              assert.equal(posted.at(-1).textToSpeech, own.id, name);
+            }
             assert.deepEqual(page.errors, []);
             await page.context().close();
           }

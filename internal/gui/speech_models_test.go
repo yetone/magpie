@@ -163,3 +163,51 @@ func TestSpeechRowsSayTheLastDay(t *testing.T) {
 	pick("", "", "")
 	want("nothing left", nil, &gateway.Ending{Day: "2027-01-06", Past: true}, nil)
 }
+
+// DeepSeek's own speech APIs are in the rows' lists under their own names
+// (#6589), and OpenAI's last day says to pick one there rather than to add
+// a provider, for as long as Automatic doesn't take them by itself.
+func TestSpeechRowsOfferDeepSeek(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, p := range []provider.Provider{
+		{ID: "deepseek", Name: "DeepSeek", Preset: "deepseek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"deepseek-v4-flash"}},
+		{ID: "oa", Name: "My OpenAI", Chat: "https://api.openai.com/v1", Key: "k", Models: []string{"tts-1", "whisper-1"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		day        string
+		auto, hear string
+		speaks     gateway.Ending
+		hears      gateway.Ending
+	}{
+		{"2026-12-28", "oa/tts-1", "oa/whisper-1", gateway.Ending{Model: "tts-1", Day: "2027-01-06", Other: true}, gateway.Ending{Model: "whisper-1", Day: "2027-02-26", Other: true}},
+		{"2027-01-06", "", "oa/whisper-1", gateway.Ending{Day: "2027-01-06", Past: true, Other: true}, gateway.Ending{Model: "whisper-1", Day: "2027-02-26", Other: true}},
+	} {
+		at, err := time.Parse(time.DateOnly, c.day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(provider.EndClockForTest(func() time.Time { return at }))
+		s := settingsState()
+		if s.TextToSpeechAuto != c.auto || s.SpeechToTextAuto != c.hear {
+			t.Errorf("%s: automatic speaks with %q and hears with %q", c.day, s.TextToSpeechAuto, s.SpeechToTextAuto)
+		}
+		if s.TextToSpeechEnds == nil || *s.TextToSpeechEnds != c.speaks || s.SpeechToTextEnds == nil || *s.SpeechToTextEnds != c.hears {
+			t.Errorf("%s: the rows say %+v and %+v", c.day, s.TextToSpeechEnds, s.SpeechToTextEnds)
+		}
+		for _, row := range []struct {
+			ms       []modelRef
+			id, name string
+		}{{s.TextToSpeechModels, "deepseek/deepseek-tts", "DeepSeek TTS"}, {s.SpeechToTextModels, "deepseek/deepseek-transcribe", "DeepSeek ASR"}} {
+			if !slices.ContainsFunc(row.ms, func(m modelRef) bool { return m.ID == row.id && m.Name == row.name && m.PName == "DeepSeek" }) {
+				t.Errorf("%s: %s isn't listed: %+v", c.day, row.id, row.ms)
+			}
+		}
+	}
+}

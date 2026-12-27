@@ -1057,7 +1057,10 @@ served only in the shell, in a browser with `MediaRecorder`.
   speech-to-text model (`AudioModel(catalog.ServesTranscription)`,
   Automatic the first one a provider serves) through `transcribe` as
   the `artifacts` agent, so masking, routing and Usage are the
-  transcription route's. With no such model, or with it off, it answers `unavailable`,
+  transcription route's. The recording goes as the browser made it, except
+  to DeepSeek, which takes no WebM (its Opus is put in an Ogg) and no MP4
+  (a WKWebView older than Safari 18.4 records nothing else, and is told
+  so). With no such model, or with it off, it answers `unavailable`,
   and at most 120 pieces a minute per artifact (`rate_limited`).
 - While it listens, the shell shows "Listening" and Stop at the bottom.
   Stop, Escape in the shell, or an Escape in the page that nothing there

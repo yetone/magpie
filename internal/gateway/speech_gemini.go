@@ -37,7 +37,9 @@ type vendorAsk struct {
 	body []byte
 	// ctype is body's Content-Type; empty means "application/json".
 	ctype string
-	proto provider.Protocol
+	// accept is the Accept it is sent with; empty means "application/json".
+	accept string
+	proto  provider.Protocol
 	// answer is given the request's context, for an answer that is a URL
 	// to fetch the audio from (DashScope's)
 	answer func(ctx context.Context, b []byte) (out []byte, ctype string, in, outTokens int, err error)
@@ -116,11 +118,12 @@ func geminiVoice(v string) string {
 
 // nativeAt asks a DashScope plan's qwen-audio TTS model on its own API
 // (speech_dashscope.go), Xiaomi MiMo's on its Chat Completions
-// (speech_xiaomi.go), and a Gemini TTS model on generateContent: the input to read,
-// the instructions on how beside it or before it (geminiSpeechStyled), in
-// one prebuilt voice, answered with audio alone. speed
-// has no Gemini field and is left out. The answer is 24 kHz PCM, given back
-// as a WAV, or raw for response_format pcm; mp3, opus, aac and flac are
+// (speech_xiaomi.go), DeepSeek's own at its TTS (speech_deepseek.go), and a
+// Gemini TTS model on generateContent: the input to read, the instructions
+// on how beside it or before it (geminiSpeechStyled), in one prebuilt
+// voice, answered with audio alone. speed has no Gemini field and is left
+// out. The answer is 24 kHz PCM, given back as a WAV, or raw for
+// response_format pcm; mp3, opus, aac and flac are
 // answered as a WAV too, with its own Content-Type, since magpie has no
 // encoder for them and OpenAI's clients ask mp3 by default (a 400 would
 // fail them all, while players read a WAV by its header). A streamed
@@ -134,6 +137,9 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 	}
 	if xiaomiSpeaks(p, model) {
 		return sp.xiaomiSpeech(p, model)
+	}
+	if deepSeekAudio(p, model, catalog.ServesSpeech) {
+		return sp.deepSeekSpeech()
 	}
 	base := strings.TrimRight(geminiSpeechBase(p, model), "/")
 	if base == "" {

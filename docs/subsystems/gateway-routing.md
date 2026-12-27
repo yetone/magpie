@@ -3494,6 +3494,49 @@ one is refused locally. The pages send neither, so `servingEach` and
 `TestXiaomiMiMoMadeVoicesNotOffered`), while `/v1/models?kind=speech`
 lists them.
 
+DeepSeek's own speech APIs ([the ASR and TTS pages](https://api-docs.deepseek.com),
+read 12-28, #6589) are at two addresses that name no model, so magpie
+gives each an id: `deepseek-transcribe` and `deepseek-tts`
+([`audio_models.go`](../../internal/provider/audio_models.go)), which
+`catalog.ServesOf` classes by its rules for any vendor's. `PlanTranscribers` and
+`PlanSpeakers` have them for a provider asked at `api.deepseek.com` with a
+key (`DeepSeekOwnAudio`, by the host, so a custom provider there has them),
+and for no other: not a relay with DeepSeek's preset, a sign-in, a plugin,
+another magpie, or a provider whose model list is off. They are in no chat
+list and no group magpie makes. The requests are in
+[`speech_deepseek.go`](../../internal/gateway/speech_deepseek.go):
+
+- **Text to speech** (`speechRequest.deepSeekSpeech`): `POST
+  /v1/tools/tts` with `text`, `voice_id` (`deepSeekVoice`: `tide` for
+  OpenAI's male voices, `stella` for its others and for none, another
+  name as it is) and `format: "wav"`, sent with `Accept: */*` (`vendorAsk.accept`)
+  since the answer is audio. It is 24 kHz 16-bit mono PCM and nothing
+  else, so the answer is raw samples for `pcm` and a WAV under
+  `audio/wav` for the rest, as Gemini's is. A WAV made while it is sent
+  names no true length; magpie writes the header again. `speed` and
+  `instructions` have no field and are left out. An answer that isn't such
+  a WAV, or that is cut short, is a 502.
+- **Speech to text** (`audioForm.deepSeekTranscription`): `POST
+  /v1/tools/asr` with a form of `file` alone; `prompt` and `language` have
+  no field. DeepSeek takes a 16-bit PCM WAV or Ogg Opus, ≤8 MiB and ≤120
+  seconds. A WebM, which a browser's recorder makes for a page's
+  dictation, has its Opus packets put in an Ogg
+  ([`webm_opus.go`](../../internal/gateway/webm_opus.go), `oggFromWebM`):
+  nothing is encoded again. Any other file is a 400 that names what
+  DeepSeek takes (`deepSeekASRTakes`): magpie has no decoder, and adds
+  none. That is an MP4 too, the one format a WKWebView older than Safari
+  18.4 records. The text comes back as `json`, `text` or `verbose_json`
+  with the seconds in `usage` (`duration_ms`); `srt`, `vtt`,
+  `timestamp_granularities` and translations are 400s, since DeepSeek
+  gives no timings and makes no translation.
+
+A page's call voice names the sound by its `Content-Type`
+(`synthesizeCallTTS`), so a WAV isn't played as an MP3. DeepSeek's TTS
+websocket, OCR, search, fetch and files aren't served this way; the ones
+over HTTP are on the native route. `speech_deepseek_test.go`,
+`webm_opus_test.go`, `TestOtherVendorsAudioAsItWas` (what each other
+vendor is sent, byte for byte), `TestDeepSeekOwnAudio`.
+
 Volcengine Ark's Agent Plan (the `volcengine` preset's `agent` region)
 names its speech models the same way: `doubao-seed-tts-2.0` in
 `Speakers`, `doubao-seed-asr-2.0` in `Transcribers` (Hank on Discord).
@@ -6361,6 +6404,36 @@ rows are drawn by `visionpref.js` (`renderSpeech`).
 `TestSpeechModelsListed`, `TestSpeechPicksChecked`,
 `speech-pick.test.cjs`.
 
+Automatic takes DeepSeek's own two last (`autoAudio.last`,
+`provider.DeepSeekSpeech`, the same at another magpie), and only when there
+is no other model of the kind: they came after people had set up another
+vendor's, and nobody's audio should start going to DeepSeek by itself.
+Two cases are on purpose:
+
+- A model of another vendor that has ended or is retired, and is still in
+  that vendor's list, keeps DeepSeek's out of Automatic
+  (`autoAudio.over`), and so does one the request at hand was just refused
+  by. Automatic then has no model, and the user picks DeepSeek's in the
+  row's list, which has it by its own name. The row, the call bar, Quick
+  check and the routes say to pick one (`audioLeft`, `Ending.Other`,
+  `speechEndedPick`, `autoNone`), not to add a provider.
+- Once that vendor's list was read and no longer has the model, there is no
+  other, and Automatic takes DeepSeek's, as for a user with a DeepSeek key
+  alone. A list that wasn't read isn't that: a fetch that failed or named
+  no model leaves the list read before it, and while a provider that is on
+  has none magpie can read (`Provider.ListUnread`: never fetched, lost, or
+  kept by an old version), what it serves is unknown and DeepSeek's stays
+  out (`othersUnread`). A relay that answers no model list at all counts as
+  that, so beside one DeepSeek's is picked by hand, once.
+
+A pick, or a request that names the model, is served whatever the rest is.
+`TestAutomaticNeverMovesToDeepSeek`,
+`TestAutomaticTakesARemotesDeepSeekLast`,
+`TestAnEndedModelLeavesDeepSeekToTheUser`,
+`TestARetiredAnswerDoesNotGoOnToDeepSeek`,
+`TestAnUnreadListIsNotGoneForDeepSeek`, `TestListUnread`,
+`TestSpeechRowsOfferDeepSeek`.
+
 ### Models a vendor ends
 
 OpenAI ends every model of `/v1/audio/speech` on 2027-01-06 and all but
@@ -6399,7 +6472,8 @@ that model, never a bare 404) and hasn't listed since.
   another while Automatic has one to give (`speechToTextAuto`,
   `textToSpeechAuto`, `imageGenAuto`), else to add a provider, as the call
   bar does (`endedSaid`). With OpenAI alone after 2027-01-06, the row,
-  Quick check and the routes say `speechEndedSaid`.
+  Quick check and the routes say `speechEndedSaid`; with DeepSeek's to
+  pick, `speechEndedPick`.
 
 `TestOpenAIEndsAreDays`, `TestARetiredModelComesBackWithTheList`,
 `TestEndsOn`, `model_end_test.go`, `TestSpeechRowsSayTheLastDay`,

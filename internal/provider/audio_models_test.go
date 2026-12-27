@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -144,5 +146,117 @@ func TestAudioModelsIncludeCodexDictation(t *testing.T) {
 	}
 	if !p.AccountServes("me@example.com", "my-stt") {
 		t.Fatal("AccountServes barred aliased codex-transcribe")
+	}
+}
+
+// DeepSeek's own speech APIs have an id each, magpie's, at DeepSeek's host
+// with a key and nowhere else: not a relay that calls itself DeepSeek, a
+// plugin, a sign-in or another magpie (#6589). They are read as what they
+// are, and none is among the models an agent is offered or a routing group
+// is made of.
+func TestDeepSeekOwnAudio(t *testing.T) {
+	azureHome(t)
+	key := func(preset, base string) Provider {
+		return Provider{ID: "deepseek", Name: "DeepSeek", Preset: preset, Chat: base, Key: "k", Models: []string{"deepseek-v4-flash"}}
+	}
+	pp := plugin.Provider{ID: "deepseek", Models: []plugin.Model{{ID: "deepseek-v4-flash"}}}
+	account := key("", "https://api.deepseek.com/v1")
+	account.Account = &Account{Agent: "deepseek", models: func() []catalog.Model { return nil }}
+	noList := key("deepseek", "https://api.deepseek.com/v1")
+	noList.ListOff = true
+	for name, c := range map[string]struct {
+		p    Provider
+		want bool
+	}{
+		"DeepSeek":                    {key("deepseek", "https://api.deepseek.com/v1"), true},
+		"without the /v1":             {key("deepseek", "https://api.deepseek.com"), true},
+		"added by hand":               {key("", "https://API.DeepSeek.com/v1"), true},
+		"a relay":                     {key("deepseek", "https://relay.example/v1"), false},
+		"a relay's look-alike":        {key("deepseek", "https://api.deepseek.com.relay.example/v1"), false},
+		"DeepSeek's name in the path": {key("deepseek", "https://relay.example/api.deepseek.com/v1"), false},
+		"another magpie":              {key(RemoteMagpiePreset, "https://api.deepseek.com/v1"), false},
+		"a sign-in":                   {account, false},
+		"a plugin":                    {Provider{ID: "deepseek", Chat: "https://api.deepseek.com/v1", Account: &Account{Agent: "plugin", plugin: &pp, models: func() []catalog.Model { return pluginCatalog(pp) }}}, false},
+		"its model list turned off":   {noList, false},
+	} {
+		var got []string
+		for _, m := range c.p.AudioModels() {
+			got = append(got, m.ID+" "+m.Name+" "+m.Serves)
+		}
+		slices.Sort(got)
+		want := []string{"deepseek-transcribe DeepSeek ASR " + catalog.ServesTranscription, "deepseek-tts DeepSeek TTS " + catalog.ServesSpeech}
+		if !c.want {
+			want = nil
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q", name, got)
+		}
+		// what is asked for and picked is read from the plan's lists
+		got = nil
+		for _, m := range append(c.p.PlanTranscribers(), c.p.PlanSpeakers()...) {
+			got = append(got, m.ID+" "+m.Name+" "+m.Serves)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s's plan: %q", name, got)
+		}
+	}
+	for id, kind := range map[string]string{DeepSeekSpeaker: catalog.ServesSpeech, DeepSeekTranscriber: catalog.ServesTranscription, "deepseek-v4-flash": "", "deepseek-ocr": ""} {
+		if got := catalog.ServesOf(id); got != kind {
+			t.Errorf("%s is read as %q, want %q", id, got, kind)
+		}
+	}
+
+	if err := Save(key("deepseek", "https://api.deepseek.com/v1")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Find("deepseek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := KeptListing(*p)
+	for _, m := range slices.Concat(p.Available(), p.Exposed(), l.Available, l.Exposed, l.Newest) {
+		if m.ID != "deepseek-v4-flash" {
+			t.Errorf("offered as a chat model: %+v", m)
+		}
+	}
+}
+
+// ListUnread tells a list magpie doesn't have from one that names nothing.
+func TestListUnread(t *testing.T) {
+	azureHome(t)
+	p := Provider{ID: "v", Name: "V", Chat: "https://v.example/v1", Key: "k", Models: []string{"chat-1"}}
+	if !p.ListUnread() {
+		t.Error("never fetched")
+	}
+	if err := catalog.SaveLive("v", "https://v.example/v1", []catalog.Model{{ID: "chat-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.ListUnread() {
+		t.Error("fetched")
+	}
+	b, err := os.ReadFile(catalog.LivePath("v"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"broken":                         string(b[:len(b)/2]),
+		"kept before lists had the rest": strings.Replace(string(b), `"kinded"`, `"other"`, 1),
+	} {
+		if err := os.WriteFile(catalog.LivePath("v"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !p.ListUnread() {
+			t.Error(name)
+		}
+	}
+	if err := os.Remove(catalog.LivePath("v")); err != nil {
+		t.Fatal(err)
+	}
+	if !p.ListUnread() {
+		t.Error("lost")
+	}
+	account := Provider{ID: "c", Account: &Account{Agent: "claude"}}
+	if account.ListUnread() {
+		t.Error("a sign-in whose models are magpie's own")
 	}
 }

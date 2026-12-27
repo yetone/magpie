@@ -404,7 +404,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			if nat.exchange != nil {
 				b, code, err = nat.exchange(s.metered(c.p.Via(ctx), c.p, ""), &http.Client{Transport: s.client.Transport, CheckRedirect: provider.KeepsCredentials})
 			} else {
-				b, got, code, err = s.retrieveSigned(ctx, c.p, nat.proto, nat.url, ctype, "application/json", out, nat.sign)
+				b, got, code, err = s.retrieveSigned(ctx, c.p, nat.proto, nat.url, ctype, cmp.Or(nat.accept, "application/json"), out, nat.sign)
 			}
 			if err == nil {
 				if b, got, natIn, natOut, err = nat.answer(ctx, b); err != nil {

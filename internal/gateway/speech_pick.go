@@ -88,11 +88,25 @@ func (c *audioChoice) after() bool {
 	return true
 }
 
-// other is whether there is another model than c's, one Automatic would take.
+// other is whether there is another model than c's, for Automatic to take or
+// for the user to pick.
 func (c *audioChoice) other() bool {
 	a := autoAudio{day: provider.EndToday(), asIs: c.asIs, passed: append(slices.Clone(c.ended), c.ref)}
 	servingEach(c.kind, a.take)
-	return a.pick() != ""
+	return a.pick() != "" || a.last != ""
+}
+
+// audioLeft is whether serving, ServingAll(kind)'s, has a model the user can
+// pick on day (2006-01-02) though Automatic takes none: DeepSeek's own
+// (autoAudio).
+func audioLeft(serving []string, day string) bool {
+	a := autoAudio{day: day}
+	for _, r := range serving {
+		if !a.take(r) {
+			break
+		}
+	}
+	return a.pick() == "" && a.last != ""
 }
 
 // autoAudio is how Automatic takes a model of the ones serving, offered in
@@ -100,7 +114,12 @@ func (c *audioChoice) other() bool {
 // serves it on day (provider.ModelEndedBy). A model with a last day is kept
 // until it: a voice in use doesn't change, nor what it costs, before it
 // must. Only another model of the same key that does the same for no more
-// (provider.ModelNext) takes its place sooner.
+// (provider.ModelNext) takes its place sooner. DeepSeek's own speech APIs
+// (#6589) are taken only when there is no other, so no one's audio goes to
+// DeepSeek in place of the vendor it went to before magpie knew them. One
+// that has ended or is retired still counts as another while it is listed,
+// and a vendor whose list magpie couldn't read may have one (othersUnread):
+// the user is told so, and picks DeepSeek's.
 type autoAudio struct {
 	day    string   // 2006-01-02
 	asIs   bool     // audioChoice.asIs
@@ -108,6 +127,8 @@ type autoAudio struct {
 
 	ref, pid, next string
 	spare          string // one that doesn't do all an asIs request asks
+	last           string // DeepSeek's own (provider.DeepSeekSpeech), for no other
+	over           bool   // another vendor's was there and is no longer served
 }
 
 // take is offered ref, false once the choice is made.
@@ -120,12 +141,21 @@ func (a *autoAudio) take(ref string) bool {
 		return true
 	}
 	p, err := provider.Find(pid)
-	if slices.Contains(a.passed, ref) || err == nil && (p.APIModelHidden(id) || p.ModelEndedBy(id, a.day)) {
+	own := err == nil && p.DeepSeekSpeech(id)
+	if err == nil && p.APIModelHidden(id) {
+		return true
+	}
+	if slices.Contains(a.passed, ref) || err == nil && p.ModelEndedBy(id, a.day) {
+		a.over = a.over || !own
 		return true
 	}
 	if a.ref != "" {
 		a.ref = ref
 		return false
+	}
+	if own {
+		a.last = cmp.Or(a.last, ref)
+		return true
 	}
 	if a.asIs && err == nil && p.OpenAIs() && manyLanguages(id) {
 		a.spare = cmp.Or(a.spare, ref)
@@ -138,7 +168,26 @@ func (a *autoAudio) take(ref string) bool {
 	return a.next != ""
 }
 
-func (a *autoAudio) pick() string { return cmp.Or(a.ref, a.spare) }
+func (a *autoAudio) pick() string {
+	if ref := cmp.Or(a.ref, a.spare); ref != "" {
+		return ref
+	}
+	if a.last == "" || a.over || othersUnread() {
+		return ""
+	}
+	return a.last
+}
+
+// othersUnread is whether a provider that is on, other than DeepSeek's own
+// API, has a list magpie couldn't read (provider.ListUnread): it may serve
+// audio, and most likely did if its list was lost, so Automatic doesn't take
+// DeepSeek's as the only model there is. A list that was read and no longer
+// has the vendor's audio models is another thing: they are gone.
+func othersUnread() bool {
+	return slices.ContainsFunc(provider.All(), func(p provider.Provider) bool {
+		return p.On() && !p.DecideOnly() && !p.ServesNone() && !p.DeepSeekOwnAudio() && p.ListUnread()
+	})
+}
 
 // AudioModel is audioModel's model: "" when it is off or nothing serves
 // kind's API.
@@ -190,6 +239,9 @@ type Ending struct {
 	Model string `json:"model,omitempty"`
 	Day   string `json:"day"`
 	Past  bool   `json:"past,omitempty"`
+	// Other: Automatic takes no other model, and there is one to pick
+	// (audioLeft)
+	Other bool `json:"other,omitempty"`
 }
 
 // PickEnding is the Ending of ref (provider/model), a model the user picked
@@ -220,12 +272,16 @@ func AudioEnding(kind, picked string, serving []string) *Ending {
 		return nil
 	case "":
 	default:
-		return PickEnding(picked)
+		e := PickEnding(picked)
+		if e != nil {
+			e.Other = audioLeft(serving, provider.EndToday())
+		}
+		return e
 	}
 	auto := FirstServingIn(serving)
 	if auto == "" {
 		if speechEnded(kind) {
-			return &Ending{Day: provider.SpeechEndsOn, Past: true}
+			return &Ending{Day: provider.SpeechEndsOn, Past: true, Other: audioLeft(serving, provider.EndToday())}
 		}
 		return nil
 	}
@@ -233,6 +289,7 @@ func AudioEnding(kind, picked string, serving []string) *Ending {
 	if e == nil || firstServingOn(serving, e.Day) != "" {
 		return nil
 	}
+	e.Other = audioLeft(serving, e.Day)
 	return e
 }
 
@@ -245,8 +302,34 @@ func speechEnded(kind string) bool {
 }
 
 // speechEndedSaid is what is said of it, by Quick check in the user's
-// language too (i18n.js).
-const speechEndedSaid = "OpenAI ended its text-to-speech models on " + provider.SpeechEndsOn + ". Add another provider that has one, such as Gemini."
+// language too (i18n.js), and speechEndedPick what is said when there is
+// another model to pick (audioLeft).
+const (
+	speechEndedSaid = "OpenAI ended its text-to-speech models on " + provider.SpeechEndsOn + ". Add another provider that has one, such as Gemini or DeepSeek."
+	speechEndedPick = "OpenAI ended its text-to-speech models on " + provider.SpeechEndsOn + ". Pick another model in Settings › Models › Speech."
+)
+
+// autoNone is what is said when Automatic has no model of kind and there is
+// one to pick (audioLeft), by Quick check in the user's language too.
+var autoNone = map[string]string{
+	catalog.ServesSpeech:        "Automatic has no text-to-speech model. Pick one in Settings › Models › Speech.",
+	catalog.ServesTranscription: "Automatic has no speech-to-text model. Pick one in Settings › Models › Speech.",
+}
+
+// audioNone is why kind has no model though it isn't off: that OpenAI's have
+// ended, that the user has to pick the one there is, or none.
+func audioNone(kind, none string) string {
+	left := audioLeft(ServingAll(kind), provider.EndToday())
+	switch ended := speechEnded(kind); {
+	case ended && left:
+		return speechEndedPick
+	case ended:
+		return speechEndedSaid
+	case left:
+		return autoNone[kind]
+	}
+	return none
+}
 
 // pickEnded is whether v, a Speech pick, is a model whose last day has come
 // at a provider that is on: its vendor's list may leave it out now, and it
@@ -293,7 +376,7 @@ func endedSaid(p provider.Provider, model, kind string, c *audioChoice, retired 
 	todo := "Ask for another " + word + " model."
 	switch {
 	case c != nil && !c.other():
-		todo = "magpie has no other " + word + " model set up: add a provider that has one, such as Gemini."
+		todo = "magpie has no other " + word + " model set up: add a provider that has one, such as Gemini or DeepSeek."
 	case c != nil:
 		todo = "Pick another " + word + " model in magpie's Settings › Models › Speech."
 	}
@@ -411,7 +494,8 @@ func audioMember(kind string, ms []provider.Member, serving []string) bool {
 }
 
 // audioUnset is what a route that needs kind's model says when there is
-// none: that it is off in Settings, or that nothing serves it.
+// none: that it is off in Settings, that nothing serves it, or that the one
+// there is has to be picked (audioNone).
 func audioUnset(kind, none string) string {
 	if AudioOff(kind) {
 		if kind == catalog.ServesSpeech {
@@ -419,8 +503,5 @@ func audioUnset(kind, none string) string {
 		}
 		return "speech to text is off in magpie's Settings › Models › Speech"
 	}
-	if speechEnded(kind) {
-		return speechEndedSaid
-	}
-	return none
+	return audioNone(kind, none)
 }

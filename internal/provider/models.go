@@ -295,6 +295,20 @@ func (p *Provider) Fetched() (time.Time, bool) {
 	return t, ok
 }
 
+// ListUnread is whether p's vendor has a list to ask and magpie holds none
+// it can read: not fetched yet, every fetch so far failed or answered with
+// no model, forgotten, its file broken, or one kept before lists had the
+// models made for other APIs (catalog.LiveKinded). What the vendor serves
+// is then not known, which isn't that it serves nothing. A fetch that fails
+// leaves the list read before it as it was, so that one is read.
+func (p *Provider) ListUnread() bool {
+	if !p.lists() || p.DecideOnly() || p.Account != nil && p.Account.fetch == nil {
+		return false // no list, or its models are the ones magpie has
+	}
+	_, ok := catalog.LiveAll(p.ID)
+	return !ok || !catalog.LiveKinded(p.ID)
+}
+
 // Listed is when the models listed now were had from the vendor: fetched
 // for a built-in, listed by its plugin for a plugin's.
 func (p *Provider) Listed() (time.Time, bool) {
@@ -1678,15 +1692,17 @@ func (p *Provider) PlanRerankers() []catalog.Model {
 }
 
 // PlanSpeakers are the text-to-speech models the preset names, served on
-// /v1/audio/speech.
+// /v1/audio/speech, and DeepSeek's own at its API.
 func (p *Provider) PlanSpeakers() []catalog.Model {
-	return p.planMedia(func(r *Region) []string { return r.Speakers }, false, false, catalog.ServesSpeech)
+	return append(p.planMedia(func(r *Region) []string { return r.Speakers }, false, false, catalog.ServesSpeech),
+		p.deepSeekAudio(DeepSeekSpeaker, "DeepSeek TTS", catalog.ServesSpeech)...)
 }
 
 // PlanTranscribers are the speech-to-text models the preset names, served
-// on /v1/audio/transcriptions.
+// on /v1/audio/transcriptions, and DeepSeek's own at its API.
 func (p *Provider) PlanTranscribers() []catalog.Model {
-	return p.planMedia(func(r *Region) []string { return r.Transcribers }, false, false, catalog.ServesTranscription)
+	return append(p.planMedia(func(r *Region) []string { return r.Transcribers }, false, false, catalog.ServesTranscription),
+		p.deepSeekAudio(DeepSeekTranscriber, "DeepSeek ASR", catalog.ServesTranscription)...)
 }
 
 // PlanRetrieval are the preset's models of kind's (catalog.ServesEmbedding,

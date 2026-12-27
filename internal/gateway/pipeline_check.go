@@ -194,8 +194,8 @@ func (s *Server) CheckPipeline(ctx context.Context, kind string) PipelineCheck {
 				if kind == PipelineSpeech {
 					c.Error = "Text to speech is off"
 				}
-			} else if speechEnded(api) {
-				c.Error = speechEndedSaid
+			} else {
+				c.Error = audioNone(api, c.Error)
 			}
 			return c
 		}

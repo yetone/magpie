@@ -1,0 +1,177 @@
+== speech deepseek/deepseek-tts 
+POST https://relay.example/v1/audio/speech
+Authorization: Bearer key-deepseek
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"model\":\"deepseek-tts\",\"voice\":\"onyx\"}"
+
+== speech deepseek/deepseek-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
+POST https://relay.example/v1/audio/speech
+Authorization: Bearer key-deepseek
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"instructions\":\"Whisper.\",\"model\":\"deepseek-tts\",\"response_format\":\"pcm\",\"speed\":1.25,\"voice\":\"onyx\"}"
+
+== speech openai/gpt-4o-mini-tts 
+POST https://api.openai.com/v1/audio/speech
+Authorization: Bearer key-openai
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"model\":\"gpt-4o-mini-tts\",\"voice\":\"onyx\"}"
+
+== speech openai/gpt-4o-mini-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
+POST https://api.openai.com/v1/audio/speech
+Authorization: Bearer key-openai
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"instructions\":\"Whisper.\",\"model\":\"gpt-4o-mini-tts\",\"response_format\":\"pcm\",\"speed\":1.25,\"voice\":\"onyx\"}"
+
+== speech xiaomi/mimo-v2.5-tts 
+POST https://api.xiaomimimo.com/v1/chat/completions
+Accept: application/json
+Authorization: Bearer key-xiaomi
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"audio\":{\"format\":\"mp3\",\"voice\":\"mimo_default\"},\"messages\":[{\"content\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"role\":\"assistant\"}],\"model\":\"mimo-v2.5-tts\",\"stream\":false}"
+
+== speech xiaomi/mimo-v2.5-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
+POST https://api.xiaomimimo.com/v1/chat/completions
+Accept: application/json
+Authorization: Bearer key-xiaomi
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"audio\":{\"format\":\"pcm16\",\"voice\":\"mimo_default\"},\"messages\":[{\"content\":\"Whisper.\",\"role\":\"user\"},{\"content\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"role\":\"assistant\"}],\"model\":\"mimo-v2.5-tts\",\"stream\":false}"
+
+== speech google/gemini-2.5-flash-preview-tts 
+POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent
+Accept: application/json
+Content-Type: application/json
+User-Agent: magpie/dev
+X-Goog-Api-Key: key-google
+
+"{\"contents\":[{\"parts\":[{\"text\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\"}],\"role\":\"user\"}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Algenib\"}}}}}"
+
+== speech google/gemini-2.5-flash-preview-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
+POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent
+Accept: application/json
+Content-Type: application/json
+User-Agent: magpie/dev
+X-Goog-Api-Key: key-google
+
+"{\"contents\":[{\"parts\":[{\"text\":\"Whisper.: Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\"}],\"role\":\"user\"}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Algenib\"}}}}}"
+
+== speech dash/qwen-audio-tts 
+POST https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer
+Accept: application/json
+Authorization: Bearer key-dash
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":{\"format\":\"mp3\",\"text\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"voice\":\"longanlingxin\"},\"model\":\"qwen-audio-tts\"}"
+
+== speech dash/qwen-audio-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
+POST https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer
+Accept: application/json
+Authorization: Bearer key-dash
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":{\"format\":\"pcm\",\"instruction\":\"Whisper.\",\"rate\":1.25,\"text\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"voice\":\"longanlingxin\"},\"model\":\"qwen-audio-tts\"}"
+
+== transcription deepseek/deepseek-transcribe speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://relay.example/v1/audio/transcriptions
+Authorization: Bearer key-deepseek
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndeepseek-transcribe\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nmagpie\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: application/octet-stream\r\n\r\nRIFFD\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\n--BOUNDARY--\r\n"
+
+== transcription deepseek/deepseek-transcribe speech.webm []
+POST https://relay.example/v1/audio/transcriptions
+Authorization: Bearer key-deepseek
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndeepseek-transcribe\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.webm\"\r\nContent-Type: application/octet-stream\r\n\r\n\x1aEߣwebm\r\n--BOUNDARY--\r\n"
+
+== transcription deepseek/deepseek-asr speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://relay.example/v1/audio/transcriptions
+Authorization: Bearer key-deepseek
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndeepseek-asr\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nmagpie\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: application/octet-stream\r\n\r\nRIFFD\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\n--BOUNDARY--\r\n"
+
+== transcription deepseek/deepseek-asr speech.webm []
+POST https://relay.example/v1/audio/transcriptions
+Authorization: Bearer key-deepseek
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndeepseek-asr\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.webm\"\r\nContent-Type: application/octet-stream\r\n\r\n\x1aEߣwebm\r\n--BOUNDARY--\r\n"
+
+== transcription openai/whisper-1 speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://api.openai.com/v1/audio/transcriptions
+Authorization: Bearer key-openai
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nmagpie\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: application/octet-stream\r\n\r\nRIFFD\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\n--BOUNDARY--\r\n"
+
+== transcription openai/whisper-1 speech.webm []
+POST https://api.openai.com/v1/audio/transcriptions
+Authorization: Bearer key-openai
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.webm\"\r\nContent-Type: application/octet-stream\r\n\r\n\x1aEߣwebm\r\n--BOUNDARY--\r\n"
+
+== transcription xiaomi/mimo-v2.5-asr speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://api.xiaomimimo.com/v1/chat/completions
+Accept: application/json
+Authorization: Bearer key-xiaomi
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"asr_options\":{\"language\":\"en\"},\"messages\":[{\"content\":[{\"input_audio\":{\"data\":\"data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\",\"format\":\"wav\"},\"type\":\"input_audio\"}],\"role\":\"user\"}],\"model\":\"mimo-v2.5-asr\",\"stream\":false}"
+
+== transcription xiaomi/mimo-v2.5-asr speech.webm []
+== transcription dash/qwen-audio-asr speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation
+Accept: application/json
+Authorization: Bearer key-dash
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":{\"messages\":[{\"content\":[{\"input_audio\":{\"data\":\"data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\"},\"type\":\"input_audio\"}],\"role\":\"user\"}]},\"model\":\"qwen-audio-asr\",\"parameters\":{\"format\":\"wav\",\"language_hints\":[\"en\"]}}"
+
+== transcription dash/qwen-audio-asr speech.webm []
+POST https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation
+Accept: application/json
+Authorization: Bearer key-dash
+Content-Type: application/json
+User-Agent: magpie/dev
+
+"{\"input\":{\"messages\":[{\"content\":[{\"input_audio\":{\"data\":\"data:audio/webm;base64,GkXfo3dlYm0=\"},\"type\":\"input_audio\"}],\"role\":\"user\"}]},\"model\":\"qwen-audio-asr\",\"parameters\":{\"format\":\"webm\"}}"
+
+== transcription dash/fun-asr-flash speech.wav ["language" "en" "prompt" "magpie" "response_format" "json"]
+POST https://dashscope.aliyuncs.com/compatible-mode/v1/audio/transcriptions
+Authorization: Bearer key-dash
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nfun-asr-flash\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nmagpie\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: application/octet-stream\r\n\r\nRIFFD\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\n--BOUNDARY--\r\n"
+
+== transcription dash/fun-asr-flash speech.webm []
+POST https://dashscope.aliyuncs.com/compatible-mode/v1/audio/transcriptions
+Authorization: Bearer key-dash
+Content-Type: multipart/form-data; boundary=BOUNDARY
+User-Agent: magpie/dev
+
+"--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nfun-asr-flash\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.webm\"\r\nContent-Type: application/octet-stream\r\n\r\n\x1aEߣwebm\r\n--BOUNDARY--\r\n"

@@ -701,7 +701,12 @@ func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) ca
 	if rec.Body.Len() == 0 {
 		return callVoice{why: sampleRefuse(http.StatusBadGateway, "upstream_error", "the text-to-speech model answered with no sound")}
 	}
-	return callVoice{audio: base64.StdEncoding.EncodeToString(rec.Body.Bytes()), mime: "audio/mpeg"}
+	// as the vendor made it: one with no MP3 is given back as a WAV
+	mt := rec.Header().Get("Content-Type")
+	if !strings.HasPrefix(mt, "audio/") {
+		mt = "audio/mpeg"
+	}
+	return callVoice{audio: base64.StdEncoding.EncodeToString(rec.Body.Bytes()), mime: mt}
 }
 
 // runCallModelTurn is one turn of the model: what the viewer said, with the
