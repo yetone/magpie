@@ -728,11 +728,17 @@ func groupHeld(c *candidate, gs []provider.Group) string {
 	return ""
 }
 
+// onAccountOf is whether m is sent on the account or key of its provider
+// whose stable id is account: any, when it names none of its own.
+func onAccountOf(m provider.Member, account string) bool {
+	return m.Account == "" || (access.Identity{Accounts: []string{m.Account}}).AllowsAccount(m.Provider.ID, account)
+}
+
 // memberHeld is the name of g, the group m is a member of, when m names
 // an account of its own (Member.Account, EastonXvii on X) other than c's;
 // "" when it names none or c's.
 func memberHeld(c *candidate, m provider.Member, g provider.Group) string {
-	if m.Account == "" || (access.Identity{Accounts: []string{m.Account}}).AllowsAccount(c.p.ID, c.p.AccountID()) {
+	if onAccountOf(m, c.p.AccountID()) {
 		return ""
 	}
 	if len(m.Via) > 0 {

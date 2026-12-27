@@ -117,7 +117,7 @@ func doctorConfig(on []provider.Provider, entries []provider.Entry) Finding {
 			weights = append(weights, fmt.Sprintf("%s=%d", id, w))
 		}
 		slices.Sort(weights)
-		gs = append(gs, map[string]any{"id": g.ID, "routing": g.Routing, "affinity": g.Affinity, "members": bare(g.Members), "off": bare(g.Off),
+		gs = append(gs, map[string]any{"id": g.ID, "routing": g.Routing, "affinity": g.Affinity, "members": bare(g.Members), "off": bare(g.Off), "ruleOnly": bare(g.RuleOnly),
 			"weights": bare(weights), "noReroute": g.NoReroute, "sink": g.Sink, "noSink": g.NoSink})
 	}
 	byID := func(a, b map[string]any) int { return cmp.Compare(a["id"].(string), b["id"].(string)) }

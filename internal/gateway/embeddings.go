@@ -181,8 +181,18 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			call.refused = true
 			s.record(call)
 			return
-		} else if len(paused) > 0 {
-			p, model = ms[0].Provider, ms[0].Model // not the paused one, when planning finds none
+		}
+		// and one kept for rules, which are for chats
+		var reserved []provider.RuleOnly
+		if ms, reserved = provider.RuleOnlyOut(g, ms, provider.NoRules); len(ms) == 0 && len(reserved) > 0 {
+			call.Status, call.Error = 400, ruleOnlyRecord(reserved)
+			writeError(w, provider.Chat, 400, ruleOnlyError(asked, reserved))
+			call.refused = true
+			s.record(call)
+			return
+		}
+		if len(paused)+len(reserved) > 0 {
+			p, model = ms[0].Provider, ms[0].Model // not one left out, when planning finds none
 		}
 	}
 	call.To = provider.Chat

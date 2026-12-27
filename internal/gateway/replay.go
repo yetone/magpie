@@ -244,7 +244,7 @@ func Replay(g provider.Group, ms []provider.Member, routes []Route) ReplayResult
 	case provider.Manual:
 		out.FallbackTo = g.Picked()
 	case provider.Ordered:
-		if len(ms) > 0 && len(ms[0].Path) > 0 {
+		if ms, _ := provider.RuleOnlyOut(g, ms, provider.NoRules); len(ms) > 0 && len(ms[0].Path) > 0 {
 			out.FallbackTo = ms[0].Path[0]
 		}
 	}

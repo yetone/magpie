@@ -793,8 +793,8 @@ func ruledEntry(e *Entry, g Group, ms []Member, entries []Entry) {
 		// it, and a longer one may still be taken by a rule before
 		fits := x.Context
 		for _, m := range ms {
-			if r.Names(m.ID) {
-				continue
+			if r.Names(m.ID) || g.IsRuleOnly(m.ID) {
+				continue // one kept for the rules gets none but those before send it
 			}
 			if y, ok := of(m.ID); ok && y.Context > 0 && y.Context < r.Tokens {
 				fits = 0 // a request shorter than the rule's length may not fit it

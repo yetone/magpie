@@ -982,7 +982,7 @@ func stepRule(g provider.Group, tr turnRule, q provider.RuleRequest) int {
 	up := q
 	up.Intent = provider.IntentHard
 	i := provider.MatchRule(g.Rules, up)
-	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use {
+	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use || g.IsRuleOnly(g.Rules[i].Use) {
 		return -1
 	}
 	return i
@@ -1032,7 +1032,7 @@ func downRule(g provider.Group, tr turnRule, q provider.RuleRequest) int {
 	dn := q
 	dn.Intent = provider.IntentEasy
 	i := provider.MatchRule(g.Rules, dn)
-	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use {
+	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use || g.IsRuleOnly(g.Rules[i].Use) {
 		return -1
 	}
 	return i
@@ -1322,6 +1322,9 @@ func keepsMember(g provider.Group, ms []provider.Member, tr turnRule, q provider
 	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use {
 		return false, nil
 	}
+	if g.IsRuleOnly(tr.use) && !slices.Contains(hit.uses(), tr.use) {
+		return false, nil // kept for the rules that name it, and this one doesn't
+	}
 	if g.Affinity == provider.AffinityTurn || g.Affinity == provider.AffinityOff {
 		return false, nil
 	}
@@ -1364,6 +1367,9 @@ const compactOut = 4000
 func compactStays(g provider.Group, ms []provider.Member, ctx map[string]int, tr turnRule, hit *RuleHit, tokens int, now time.Time) (bool, *RuleCost) {
 	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use {
 		return false, nil
+	}
+	if g.IsRuleOnly(tr.use) && !slices.Contains(hit.uses(), tr.use) {
+		return false, nil // kept for the rules that name it, and this one doesn't
 	}
 	if g.Affinity == provider.AffinityTurn || g.Affinity == provider.AffinityOff {
 		return false, nil
@@ -1510,51 +1516,53 @@ func keepsEffort(tr turnRule, pick string, tokens int, now time.Time) bool {
 // nestedRules looks at the rules of each group in the group that the one
 // going first is of, outermost first: a group's rules pick among its own
 // members as the group's do, keeping what they decided for the turn by
-// their own key (at, the group's, and the group's way down), asking ask
-// of the message as the group's own rules do. It gives what each decided
-// and their keys. A group's Stays goes before its rules, as the group's
-// own does (stays). req is nil where no group has any rules.
-func (s *Server) nestedRules(stays *nestedStays, at string, req *Request, agent string, ask classifier, ms []provider.Member, cands []candidate, pl planned, aff *Affinity, picked string, seen bool) ([]NestedRule, []string, []candidate, planned) {
+// their own key (nestedLook.key), asking the message's classifier as the
+// group's own rules do. It gives what each decided and their keys. A
+// group's Stays goes before its rules, as the group's own does (stays).
+// Members the rules of such a group keep and didn't name leave all, and the
+// way down begins again without them: who goes first may be of another
+// group now.
+func (l *nestedLook) nestedRules(stays *nestedStays, all []provider.Member, cands []candidate, pl planned, aff *Affinity) ([]NestedRule, []string, []candidate, planned) {
+	begun := *aff
+again:
+	*aff = begun
+	stays.forget()
 	var out []NestedRule
 	var keys []string
+	ms, cs, csPl := all, cands, pl
 	for depth := 0; ; depth++ { // as deep as the one going first is
-		i := slices.IndexFunc(ms, func(m provider.Member) bool { return len(cands) > 0 && ofMember(&cands[0], m) })
+		i := slices.IndexFunc(ms, func(m provider.Member) bool { return len(cs) > 0 && ofMember(&cs[0], m) })
 		if i < 0 || len(ms[i].Via) <= depth {
-			break
+			return out, keys, cs, csPl
 		}
 		lead := ms[i]
 		sub := lead.Via[depth]
-		at += ">" + sub.ID
-		cands, pl = stays.keep(sub, reached(ms, lead.Path[:depth+1]), cands, pl, aff)
-		if req == nil || !sub.Ruled() {
-			continue
-		}
-		var subMs []provider.Member
-		for _, m := range ms {
-			if len(m.Path) > depth+1 && m.Path[depth] == lead.Path[depth] {
-				subMs = append(subMs, m.Below(depth+1))
+		ruled := l.req != nil && sub.Ruled()
+		var h *RuleHit
+		if ruled {
+			h = l.decide(ms, lead, depth)
+			if stay, kept, left := l.sends.left(all); len(kept) > 0 {
+				all = stay
+				cands, pl = candsWithout(cands, pl, left)
+				goto again
 			}
 		}
-		// the outermost pick stands (#4358): a group in the group asked
-		// once one above it has picked only pays for an answer the turn
-		// would throw away
-		h := ruleIn(at, sub, subMs, req, agent, ask, picked, seen)
-		seen = h != nil && !h.Waits // what moves the turn further down saw it begin
-		keys = append(keys, at)
-		out = append(out, NestedRule{Group: sub.ID, Name: sub.Name, Rule: h})
-		if h != nil && h.Pick != "" && picked == "" {
-			picked = h.Pick
+		cs, csPl = stays.keep(sub, reached(ms, lead.Path[:depth+1]), cs, csPl, aff)
+		if !ruled {
+			continue
 		}
+		keys = append(keys, l.key(lead, depth))
+		out = append(out, NestedRule{Group: sub.ID, Name: sub.Name, Rule: h})
 		if h == nil || h.Use == "" {
 			continue
 		}
-		cands, pl = ruleOver(h, subMs, cands, pl, aff, lead.Via[:depth+1])
-		if led := ruleLed(h, subMs, cands); strings.HasPrefix(led, provider.GroupPrefix) {
+		subMs := below(ms, lead, depth)
+		cs, csPl = ruleOver(h, subMs, cs, csPl, aff, lead.Via[:depth+1])
+		if led := ruleLed(h, subMs, cs); strings.HasPrefix(led, provider.GroupPrefix) {
 			// further down, the way the group it chose has its models
 			ms = homed(ms, append(slices.Clone(lead.Path[:depth+1]), led))
 		}
 	}
-	return out, keys, cands, pl
 }
 
 // named reports whether m is the group's member id: the model, or one of

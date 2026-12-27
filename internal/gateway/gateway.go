@@ -4464,6 +4464,31 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if ruleReq != nil && g.Ruled() {
 		hit = ruleFor(ruleAt, g, ms, ruleReq, ruleAgent, ask, "")
 	}
+	// the members kept for the group's rules are out of it for a request
+	// none sends them (Group.RuleOnly), as one a pause rule holds is;
+	// those a group in it keeps, once its rules are looked at
+	whole := ms
+	var sends *ruleSends
+	var reserved []provider.RuleOnly
+	onlyByRule := func(aff *Affinity) {
+		call.Status, call.Error = 400, ruleOnlyRecord(reserved)
+		at := groupRef(g, ms)
+		at.Paused, at.RuleOnly = paused, reserved
+		rt := s.trace.beginFor(r, Route{Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Kind: call.Kind, For: call.For, Model: call.Model, Provider: p.ID, Group: at, Rule: hit, Affinity: aff})
+		s.trace.update(rt, func(t *Route) {
+			t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, time.Since(start).Milliseconds()
+		})
+		call.Route = rt.ID
+		writeError(w, from, 400, ruleOnlyError(call.Model, reserved))
+		turnedAway()
+	}
+	if isGroup && provider.HasRuleOnly(g, ms) {
+		sends = newRuleSends(g, hit, ruleReq != nil)
+		if ms, reserved, _ = sends.left(ms); len(ms) == 0 {
+			onlyByRule(nil)
+			return
+		}
+	}
 	if !isGroup && ask != nil {
 		if by := provider.ModelEffortBy(p.ID, model); by != "" {
 			// the decision model the user had pick this model's reasoning
@@ -4577,7 +4602,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// the room a cap keeps on an account or key is the check's to use
 		// (maoye_eth on X): its fallbacks and groups are passed in plan
 		p.CapsPassed = true
-		ms = capsPassing(ms)
+		ms, whole = capsPassing(ms), capsPassing(whole)
 	}
 	// a careful provider's capped accounts read again now where what is
 	// known of their usage is too old to send on (plugins#349)
@@ -4605,7 +4630,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// a routing group: every member's keys or accounts weighed together
 		cands, pl = planGroupFor(g, ms, from, planned{size: len(body)})
 		group = groupRef(g, ms)
-		group.Paused = paused
+		group.Paused, group.RuleOnly = paused, reserved
 		scope, mode, rotate = provider.GroupPrefix+g.ID, g.Affinity, routingOf(g.Routing) == provider.Rotate
 		spread = spreadsSessions(mode, g.Routing)
 		leadScope = scope
@@ -4620,13 +4645,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 	} else {
 		// a routing group among the fallbacks is routed as a request to it
-		// would be, its pause rules too (pausedOut's)
+		// would be, its pause rules too (pausedOut's); no other rule of it
+		// is looked at, so none sends it a member kept for them
 		pausedIn := func(fg provider.Group, fms []provider.Member) []provider.Member {
 			folder := ""
 			if provider.PausesByFolder(fg, fms) {
 				folder = factsOf(from, body).dir
 			}
 			kept, _ := provider.PausedOut(fg, fms, ruleAgent, folder, ruleClock(), amountUsed)
+			kept, _ = provider.RuleOnlyOut(fg, kept, provider.NoRules)
 			return kept
 		}
 		cands, pl = s.planFor(p, model, from, pausedIn, planned{size: len(body)})
@@ -4827,7 +4854,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if from == provider.Anthropic {
 			msg = quotaResetHint(msg, cappedQuotaResetBack(held, time.Now()))
 		}
-		writeError(w, from, 429, msg)
+		writeError(w, from, 429, msg+ruleOnlyNote(reserved))
 		turnedAway()
 		return
 	}
@@ -4846,7 +4873,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// magpie: that list is what to change, or the accounts (#8603,
 		// #9749)
 		msg := keyListsError(keyWho, call.Model, pl)
-		writeError(w, from, 403, msg)
+		writeError(w, from, 403, msg+ruleOnlyNote(reserved))
 		turnedAway()
 		return
 	}
@@ -4855,20 +4882,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// every one left was held by a group in the group, or a group a
 		// fallback reached, held to other accounts
 		call.Status, call.Error = 403, "every account outside the group's accounts"
-		writeError(w, from, 403, groupsHeldError(call.Model, pl.left))
+		writeError(w, from, 403, groupsHeldError(call.Model, pl.left)+ruleOnlyNote(reserved))
 		turnedAway()
 		return
 	}
 	if len(cands) == 0 && someOf(pl.left, func(w *Weighed) bool { return w.Barred }) && !someOf(pl.left, func(w *Weighed) bool { return !w.Barred && !w.StandIn }) {
 		// every account or key there is was set not to serve the model
 		call.Status, call.Error = 403, "every account barred"
-		writeError(w, from, 403, barredError(call.Model, pl.left))
+		writeError(w, from, 403, barredError(call.Model, pl.left)+ruleOnlyNote(reserved))
 		turnedAway()
 		return
 	}
 	if len(cands) == 0 {
 		call.Status, call.Error = 404, "no member ready"
-		writeError(w, from, 404, fmt.Sprintf("none of %s's models is ready", call.Model))
+		writeError(w, from, 404, fmt.Sprintf("none of %s's models is ready", call.Model)+ruleOnlyNote(reserved))
 		turnedAway()
 		return
 	}
@@ -4880,6 +4907,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// by another.
 	// (affineAt moves none of them where they are: it answers with a list
 	// of its own, or this one as it came)
+	look := &nestedLook{at: ruleAt, req: ruleReq, agent: ruleAgent, ask: ask, seen: hit != nil && !hit.Waits, sends: sends}
+	if hit != nil {
+		look.picked = hit.Pick
+	}
 	before, beforeAff, plBefore := len(cands), cands, pl
 	inOrder := routingOf(p.Routing) == provider.Ordered
 	if isGroup {
@@ -4901,6 +4932,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		underWay.hold(lead)
 		underWay.lead = lead
 	}
+	if cands, pl = look.whereItIs(scope, stickAt, mode, r, plain, hit, ms, cands, pl); len(cands) < before {
+		ms, reserved, _ = sends.left(whole)
+		if len(cands) == 0 {
+			onlyByRule(nil)
+			return
+		}
+		before, beforeAff, plBefore = len(cands), cands, pl
+	}
 	cands, pl, aff, stuck := affineAt(stickAt, scope, mode, rotate, spread, inOrder, hit != nil && hit.Ended > 0, r.Header, from, plain, cands, pl)
 	if isGroup && rotate && aff.Why == "new-turn" && anyStaysPut(ms) {
 		sticks.Lock()
@@ -4913,12 +4952,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if factsOf(from, plain).summary {
 		cands, pl = stayCompacted(scope, stuck, compactedKin(r.Header, affinity, metadata), aff, cands, pl)
 	}
-	if isGroup && g.NoReroute && mode == provider.AffinityStrict && aff.Why == "gone" {
+	if isGroup && g.NoReroute && mode == provider.AffinityStrict && aff.Why == "gone" && !leftBehind(stuck, whole, ms) {
 		// the key or account a strict conversation is on is gone from
 		// the group, and the user set it to be refused then, not routed
 		// anew: on another account it reads the old one's history in a
 		// cache of its own (Anifalak on Discord). A 400, which agents
-		// don't retry; a new conversation is routed as usual
+		// don't retry; a new conversation is routed as usual. One on a
+		// member kept for rules that don't send it this turn moves on
 		call.Status, call.Error = 400, "strict conversation's account gone"
 		// on the Routing page with the group and why, not as one
 		// turned away before routing (turnedAwayRoute)
@@ -4979,17 +5019,31 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		stays = &nestedStays{scope: provider.GroupPrefix + g.ID, words: words, outer: stuck, id: affinity, in: r.Header, from: from, written: plain, hold: underWay.hold}
 	}
 	if (ruleReq != nil || stays != nil) && !modelRuled(hit, ms, cands) {
-		picked := ""
-		if hit != nil {
-			picked = hit.Pick
-		}
 		staysNow := stays
 		if leadAccount != "" {
 			staysNow = nil // sealed to the account its lead is on
 		}
 		// a group in it the turn is moved into part way through decides
 		// then, when this group saw the turn begin (ruleIn)
-		nested, nestedAt, cands, pl = s.nestedRules(staysNow, ruleAt, ruleReq, ruleAgent, ask, ruled, cands, pl, aff, picked, hit != nil && !hit.Waits)
+		nested, nestedAt, cands, pl = look.nestedRules(staysNow, ruled, cands, pl, aff)
+	}
+	if sends != nil {
+		// what no rule looked at by now names stays out: a failover into
+		// a group in the group later doesn't look at its rules
+		sends.done = true
+		var out func(*candidate) bool
+		ms, reserved, out = sends.left(whole)
+		cands, pl = candsWithout(cands, pl, out)
+		strictLeft, _ = candsWithout(strictLeft, planned{}, out)
+		if stays != nil {
+			stays.left, _ = candsWithout(stays.left, planned{}, out)
+		}
+		if len(cands) == 0 {
+			onlyByRule(aff)
+			return
+		}
+		group = groupRef(g, ms)
+		group.Paused, group.RuleOnly = paused, reserved
 	}
 	if stays != nil && len(stays.left) > 0 {
 		strictAlone, strictLeft = true, append(strictLeft, stays.left...)
@@ -5203,7 +5257,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// unmasked: masked by PromptText when it went whole (#3973)
 	promptRead := s.inspectPrompt(tr, from, body, body, sentWhole)
 	lastTried := &noProvider // the last try's, for its model's context window and the usage's endpoint
-	skipped := passedOver(staysHere)
+	skipped := append(passedOver(staysHere), ruleOnlySkips(reserved)...)
 	sent := ""       // the reasoning the last try's model was asked for
 	wentAt := ""     // and the level that went, once translated (wireEffort, #1636)
 	wentTier := ""   // the service tier the last try went out at (noteWireTier, #1784)

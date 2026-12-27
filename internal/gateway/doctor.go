@@ -288,6 +288,7 @@ func (d *doctorLook) fallback(id string) []fellSeat {
 	}
 	if g, ms, ok := provider.FallbackGroup(id); ok {
 		ms, _ = provider.PausedOut(g, ms, "", "", d.now, amountUsed)
+		ms, _ = provider.RuleOnlyOut(g, ms, provider.NoRules)
 		pl := planned{dry: true}
 		put(planFallbackGroup(g, ms, planFrom, &pl))
 	} else if p, model, ok := provider.ResolveRoute(id); ok {
@@ -458,6 +459,10 @@ func (d *doctorLook) group(g provider.Group, ms []provider.Member) seatState {
 	kept, paused := provider.PausedOut(g, ms, "", "", d.now, amountUsed)
 	if len(kept) == 0 && len(paused) > 0 {
 		return seatState{can: seatNo, why: "a rule of its own pauses every model in it now"}
+	}
+	kept, reserved := provider.RuleOnlyOut(g, kept, provider.NoRules)
+	if len(kept) == 0 && len(reserved) > 0 {
+		return seatState{can: seatNo, why: "every model in it now takes only what a rule sends it"}
 	}
 	cs, pl := planGroupAs(g, kept, planFrom, true)
 	best := seatState{}

@@ -767,6 +767,7 @@ func (m model) viewGroup() string {
 	b.WriteString(pad + "  " + sFaint.Render(tr("models · the first that can take a request gets it")) + "\n")
 	hits := provider.PatternHits(g)
 	memFrom, memTo, ruleFrom, ruleTo := groupWindow(len(g.Members), len(g.Rules), m.gsel, m.groupRows(g, len(hits)))
+	unruled := g.Unruled()
 	for i := memFrom; i < memTo; i++ {
 		id := g.Members[i]
 		shown := provider.WithMemberEffort(id, g.GroupEffort(id)) // a group in it at a level of its own
@@ -785,6 +786,11 @@ func (m model) viewGroup() string {
 		}
 		if slices.Contains(g.Matched, id) {
 			name += sMuted.Render(" · " + tr("by pattern"))
+		}
+		if slices.Contains(unruled, id) {
+			name += sMuted.Render(" · "+tr("only by rule")) + sBad.Render(" · "+tr("no rule names it"))
+		} else if g.IsRuleOnly(id) {
+			name += sMuted.Render(" · " + tr("only by rule"))
 		}
 		if m.memberOff(id) {
 			name += sMuted.Render(" · " + tr("switched off: skipped until it is on again"))

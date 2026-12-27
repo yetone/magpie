@@ -144,6 +144,7 @@ func (s *Server) relaySearchers(r *http.Request, model string) []searchTarget {
 			keep := groupKeeps(who, g, ms)
 			ms = slices.DeleteFunc(slices.Clone(ms), func(m provider.Member) bool { return !keep[m.Provider.ID+"/"+m.Model] })
 		}
+		ms, _ = provider.RuleOnlyOut(g, ms, provider.NoRules)
 		cs, _ = s.planGroup(keyRouted(access.Caller(r.Context()), g.Live()), ms, provider.Responses)
 	} else {
 		p, bare, ok := provider.Resolve(model)

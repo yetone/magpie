@@ -488,6 +488,11 @@ func (g *Group) RenameMember(from, to string) {
 			g.Off[i] = to
 		}
 	}
+	for i, o := range g.RuleOnly {
+		if o == from {
+			g.RuleOnly[i] = to
+		}
+	}
 	g.renameWeights(func(m string) string {
 		if m == from {
 			return to

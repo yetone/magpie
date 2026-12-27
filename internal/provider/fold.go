@@ -160,6 +160,9 @@ func foldRefs(f file, s *settings.Settings) map[string][]string {
 		for _, m := range g.Off {
 			note(at+"off", m)
 		}
+		for _, m := range g.RuleOnly {
+			note(at+"ruleOnly", m)
+		}
 		for m, w := range joinWeights(g.Weights, g.WeightTenths) {
 			note(at+"weight"+FormatWeight(w), m)
 		}
@@ -376,6 +379,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		g.Placed = compact(mapEach(g.Placed, ref))
 		g.Seen = compact(mapEach(g.Seen, ref))
 		g.Off = compact(mapEach(g.Off, ref))
+		g.RuleOnly = compact(mapEach(g.RuleOnly, ref))
 		g.renameWeights(ref)
 		g.Caps = renamedWeights(g.Caps, ref)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, ref)

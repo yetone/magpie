@@ -82,3 +82,49 @@ func TestGroupSpeedCLI(t *testing.T) {
 		t.Fatalf("speed=warp: %v", err)
 	}
 }
+
+// rule-only= keeps members for the group's rules (#2101): shown so, and one
+// no rule names as sent nothing; empty lets every member take any request.
+func TestGroupRuleOnlyCLI(t *testing.T) {
+	groupsHome(t)
+	if err := provider.Save(provider.Provider{ID: "oa", Name: "OpenAI", Key: "k", Responses: "https://api.openai.com/v1", Models: []string{"gpt-6.1-sol", "gpt-6.1-mini"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := addGroup("Sol", []string{"models=oa/gpt-6.1-sol,oa/gpt-6.1-mini"}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := setGroup("sol", []string{"rule-only=gpt-6.1-mini,oa/gpt-6.1-mini"})
+	if err != nil || !slices.Equal(g.RuleOnly, []string{"oa/gpt-6.1-mini"}) {
+		t.Fatalf("%v: %v", g.RuleOnly, err)
+	}
+	line := func(id string) string {
+		t.Helper()
+		out, err := said(t, func() error { return showGroup(g) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(out, "\n") {
+			if strings.Contains(l, id+" ") {
+				return l
+			}
+		}
+		t.Fatalf("no %s in\n%s", id, out)
+		return ""
+	}
+	if l := line("oa/gpt-6.1-mini"); !strings.Contains(l, "only by rule") || !strings.Contains(l, "no rule names it") {
+		t.Fatalf("shown %q", l)
+	}
+	if l := line("oa/gpt-6.1-sol"); strings.Contains(l, "rule") {
+		t.Fatalf("shown %q", l)
+	}
+	g.Rules = []provider.Rule{{Use: "oa/gpt-6.1-mini", Tokens: 1000}}
+	if l := line("oa/gpt-6.1-mini"); !strings.Contains(l, "only by rule") || strings.Contains(l, "no rule names it") {
+		t.Fatalf("with a rule, shown %q", l)
+	}
+	if g, err = setGroup("sol", []string{"rule-only="}); err != nil || len(g.RuleOnly) != 0 {
+		t.Fatalf("rule-only= %v %v", g.RuleOnly, err)
+	}
+	if _, err = setGroup("sol", []string{"rule-only=nobody"}); err == nil {
+		t.Fatal("a model not in the group was kept")
+	}
+}

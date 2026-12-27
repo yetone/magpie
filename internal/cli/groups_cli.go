@@ -66,6 +66,9 @@ const groupUsage = `usage:
                                           speed=fast|ultrafast|standard (the group's own: every model with a fast mode
                                           and none of its own above is sent at it; standard, the default, leaves it to the agent),
                                           standard=<m1>[,m2…] (the models left at the agent's own speed whatever speed= says),
+                                          rule-only=<m1>[,m2…] (the models that take only the requests a rule of the
+                                          group sends them: for any other they are out of the group, not tried and
+                                          not a fallback; one no rule names is sent nothing; empty for none),
                                           weight=<m1>=<n>[,m2=<n>…] (each model's share under routing=weight,
                                           0.1 to 1000 with one decimal at most; a model not named keeps its own,
                                           1 by default; empty for all 1),
@@ -772,6 +775,20 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				}
 				g.SetMemberTier(id, provider.SpeedStandard)
 			}
+		case "rule-only", "only-by-rule":
+			// the members that take only what a rule of the group sends
+			// them (#2101), as they are in the group
+			g.RuleOnly = nil
+			for _, m := range splitIDs(v, inGroup(g.Members)) {
+				m, _ = provider.MemberFast(m)
+				id, perr := pickMember(g.Members, m)
+				if perr != nil {
+					return perr
+				}
+				if !slices.Contains(g.RuleOnly, id) {
+					g.RuleOnly = append(g.RuleOnly, id)
+				}
+			}
 		case "weight", "weights":
 			// each member's share when the group routes by weight (#1910):
 			// those named, the rest kept; empty for every one 1 again
@@ -838,7 +855,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				g.Review, err = pickMember(g.Members, v)
 			}
 		default:
-			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, weight, cap, listed; magpie group help)", k)
+			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, rule-only, weight, cap, listed; magpie group help)", k)
 		}
 		if err != nil {
 			return err
@@ -1573,7 +1590,7 @@ func showGroup(g provider.Group) error {
 	if g.Unlists {
 		kv("listed", "no"+muted.Render("  its models are offered through the group alone; listed=yes lists them too"))
 	}
-	names := catalogByID()
+	names, unruled := catalogByID(), g.Unruled()
 	for i, id := range g.Members {
 		k := ""
 		if i == 0 {
@@ -1600,7 +1617,13 @@ func showGroup(g provider.Group) error {
 			if slices.Contains(g.Matched, id) {
 				l += " · by pattern"
 			}
+			if g.IsRuleOnly(id) {
+				l += " · only by rule"
+			}
 			line += muted.Render("  " + l)
+			if slices.Contains(unruled, id) {
+				line += amber.Render(" · no rule names it, so nothing goes to it")
+			}
 		} else {
 			model, _ := provider.MemberEffort(id)
 			line = faint.Render(line) + amber.Render("  "+whyNotServed(model)+" now, skipped")

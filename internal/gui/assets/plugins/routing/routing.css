@@ -1356,6 +1356,9 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 .rt-gedit .fbrow .rt-macct { flex: 0 1 auto; min-width: 0; }
 /* pinned to an account the group's Accounts leave out: never sent */
 .rt-gedit .fbrow .rt-macct.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
+/* a member kept for the rules that no rule names: nothing goes to it */
+.rt-gedit .fbrow .rt-ronly.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
+.rt-onlys { display: contents; }
 .rt-gedit > .rt-gacc[hidden] { display: none; }
 /* a group bound to gateway keys (Group.Keys): a long key name ellipsizes */
 .rt-gedit > .rt-gkeys[hidden] { display: none; }

@@ -45,6 +45,8 @@ type PlanRow struct {
 	Share float64 `json:"share,omitempty"`
 	// Paused: a pause rule holds the member now.
 	Paused bool `json:"paused,omitempty"`
+	// RuleOnly: the member takes only what a rule sends it.
+	RuleOnly bool `json:"ruleOnly,omitempty"`
 	// After: how much of that rule's amount is gone and when the member
 	// is back, when it has one (provider.PauseAfter).
 	After *provider.PausedAfter `json:"after,omitempty"`
@@ -78,7 +80,8 @@ func PlanGroup(g provider.Group) GroupPlan {
 		out.Media = len(ms) > 0
 		pl.media = out.Media
 	}
-	live, paused := provider.PausedOut(g, ms, "", "", time.Now(), amountUsed)
+	open, paused := provider.PausedOut(g, ms, "", "", time.Now(), amountUsed)
+	live, _ := provider.RuleOnlyOut(g, open, provider.NoRules)
 	// the member a row is of: the one reached through the row's own
 	// groups first, as two groups in the group may each have the model
 	// on accounts of their own (abcd___1 on Discord), else the first
@@ -111,13 +114,16 @@ func PlanGroup(g provider.Group) GroupPlan {
 			out.Out = append(out.Out, PlanRow{Weighed: w, Member: memberOf(w)})
 		}
 	}
-	for _, m := range ms {
-		if len(m.Path) == 0 || slices.ContainsFunc(live, func(l provider.Member) bool {
+	among := func(ms []provider.Member, m provider.Member) bool {
+		return slices.ContainsFunc(ms, func(l provider.Member) bool {
 			return l.Provider.ID == m.Provider.ID && l.Model == m.Model && slices.Equal(l.Path, m.Path)
-		}) {
+		})
+	}
+	for _, m := range ms {
+		if len(m.Path) == 0 || among(live, m) {
 			continue
 		}
-		row := PlanRow{Weighed: Weighed{Provider: m.Provider.ID, Name: m.Provider.Name, Icon: m.Provider.Icon, Model: m.Model, Kind: "provider"}, Member: m.Path[0], Paused: true}
+		row := PlanRow{Weighed: Weighed{Provider: m.Provider.ID, Name: m.Provider.Name, Icon: m.Provider.Icon, Model: m.Model, Kind: "provider"}, Member: m.Path[0], Paused: !among(open, m), RuleOnly: among(open, m)}
 		if i := slices.IndexFunc(paused, func(p provider.Paused) bool { return p.Member == m.Spelled() }); i >= 0 {
 			row.After = paused[i].After
 		}

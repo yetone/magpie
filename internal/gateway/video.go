@@ -1251,6 +1251,11 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 			refuse(st, msg)
 			return
 		}
+		var reserved []provider.RuleOnly
+		if ms, reserved = provider.RuleOnlyOut(g, ms, provider.NoRules); len(ms) == 0 && len(reserved) > 0 {
+			refuse(400, ruleOnlyError(f.Model, reserved)) // rules are for chats
+			return
+		}
 		var keeps map[string]bool
 		if keyHeld {
 			keeps = groupKeeps(keyWho, g, ms)

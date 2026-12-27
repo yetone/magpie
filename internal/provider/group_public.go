@@ -43,7 +43,7 @@ func Publicly(s SharedGroup) (SharedGroup, error) {
 // named over itself, not only for the members (NG_shiyu on X: a weight of
 // a pattern's model named the provider as its user had).
 func (g *Group) mapRefs(to func(string) string) {
-	for _, list := range []*[]string{&g.Members, &g.Match, &g.Fast, &g.Ultra, &g.Standard, &g.Off, &g.Placed} {
+	for _, list := range []*[]string{&g.Members, &g.Match, &g.Fast, &g.Ultra, &g.Standard, &g.Off, &g.RuleOnly, &g.Placed} {
 		*list = cleanList(mapEach(*list, to))
 	}
 	for i := range g.Rules {

@@ -127,6 +127,13 @@ func anyStaysPut(ms []provider.Member) bool {
 	})
 }
 
+// forget is n as before any group kept the conversation.
+func (n *nestedStays) forget() {
+	if n != nil {
+		n.left, n.strict = nil, nil
+	}
+}
+
 // key is what sub's own stick is kept by, and its scope: the group asked
 // for's, sub's id after it, however far down and by whichever way it is
 // reached.

@@ -305,6 +305,9 @@ type GroupRef struct {
 	// Paused: the models a pause rule left out of the request, so not in
 	// Members (provider.PausedOut)
 	Paused []provider.Paused `json:"paused,omitempty"`
+	// RuleOnly: the models kept for the group's rules, none of which sent
+	// them the request, so not in Members (provider.RuleOnlyOut)
+	RuleOnly []provider.RuleOnly `json:"ruleOnly,omitempty"`
 }
 
 // SubGroup is a routing group in the group a request asked for.

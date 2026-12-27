@@ -936,6 +936,11 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 				fail(st, msg)
 				return
 			}
+			var reserved []provider.RuleOnly
+			if ms, reserved = provider.RuleOnlyOut(g, ms, provider.NoRules); len(ms) == 0 && len(reserved) > 0 {
+				fail(400, ruleOnlyError(d.Model, reserved)) // rules are for chats
+				return
+			}
 			var keeps map[string]bool
 			if keyHeld {
 				keeps = groupKeeps(keyWho, g, ms)
