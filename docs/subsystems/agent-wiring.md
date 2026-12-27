@@ -14,6 +14,29 @@ disconnected agent alone. The older `magpie <agent> default` still disconnects
 a connected agent and resets its primary field when it is already disconnected.
 For agents added through an import link, remove magpie inside the agent itself.
 
+## TeleAgent accounts
+
+Every `$XDG_CONFIG_HOME/TeleAgent/users/<uid>/TeleAgent.jsonc` (by default
+`~/.config/TeleAgent/users/<uid>/TeleAgent.jsonc`) is a separate
+`teleagent#<uid>` row with its own model choice, applied record, stash and
+Library target. A bare `teleagent` resolves only when one account makes it a
+unique prefix; with several accounts the full id is required. All accounts
+share the `teleagent` catalog and gateway key and reuse `openCodeOn`'s model
+list and synchronization. An unconnected account's Sync leaves its enabled
+list and takeover state untouched.
+
+The first takeover saves the raw `provider.magpie` and the enabled-list state
+before writing the config. An absent `enabled_providers` key means all providers
+are allowed and is left absent. For an existing list, connection strictly reads
+the JSONC, keeps every member and appends `magpie` once. Disconnect removes only
+that addition, keeps members added since and preserves an originally enabled
+`magpie` even when Sync had to restore it. It restores
+whether the key was absent or an empty array, and restores the original
+provider (or removes one that was absent). Invalid JSONC, null and a non-list
+enabled value are unknown and are never treated as an empty config. A provider
+magpie never took over is not overwritten. Model and MCP changes edit their own
+keys, so disconnecting one does not remove the other.
+
 `SyncCatalog` also updates existing managed model catalogs in secondary
 local Codex homes ([`codex_other_homes.go`](../../internal/agent/codex_other_homes.go)).
 Its catalog-only discovery, `appdir.CodexCatalogHomesIn`, includes

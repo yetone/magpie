@@ -104,6 +104,7 @@ line; agents connected to magpie lose it when it quits.
 | Codex        | `~/.codex/config.toml`            | provider, model, effort |
 | Gemini CLI   | `~/.gemini/settings.json`, `~/.gemini/.env` | auth, model |
 | OpenCode     | `~/.config/opencode/opencode.json(c)` (`$OPENCODE_CONFIG_DIR`) | model, small |
+| TeleAgent (one row per account, `teleagent#<uid>`; `teleagent` resolves only when it is the unique prefix) | `~/.config/TeleAgent/users/<uid>/TeleAgent.jsonc` | model, small (all accounts share the `teleagent` model list and `magpie-teleagent` key; original `provider.magpie` and `enabled_providers` are restored on Disconnect). Library: `AGENTS.md`, OpenCode-shaped MCP entries and `skills` beside the config; skills are copies by default, with an explicit per-account link setting taking precedence |
 | OpenChamber  | `~/.config/openchamber/preferences.json` (`$OPENCHAMBER_DATA_DIR`; magpie's provider in OpenCode's config) | model, small (its own defaults, over OpenCode's); its OpenCode lists the models picked for OpenChamber |
 | MiMo Code    | `~/.config/mimocode/mimocode.json(c)` | model, small |
 | DevEco Code  | `~/.config/deveco/deveco.json(c)` (`$DEVECO_CONFIG_DIR`; its key is `magpie-deveco`, as parts of it send OpenCode's User-Agent) | model, small |
@@ -195,7 +196,7 @@ line; agents connected to magpie lose it when it quits.
 | Shelley      | Shelley's local socket (`~/.config/shelley/shelley.sock`, `$XDG_CONFIG_HOME/shelley`, `$SHELLEY_SOCKET`; while `shelley serve` runs) | model (the default profile's; magpie's models as Shelley custom models of type `openai` at the gateway's `/v1` with Shelley's own key, one per model picked; the profile's model and thinking level are stashed and put back on Disconnect, and magpie's custom models go) |
 | Lody | Its own confirmation dialog (`lody://provider/import`); on a server with only the `lody` command, `lody agent-config import-magpie`, which asks nothing | adds selected Claude, Codex, Pi, DSH, Kimi Code, Grok and Bub Providers on the local machine; no settings edited by magpie |
 
-Provider-scoped agents (OpenCode, MiMo Code, DevEco Code, Pi, OmO, StepCode, MothX, PenguinHarness, Aside, Goose, Crush, omp, Hermes Agent) take `provider/model`.
+Provider-scoped agents (OpenCode, TeleAgent, MiMo Code, DevEco Code, Pi, OmO, StepCode, MothX, PenguinHarness, Aside, Goose, Crush, omp, Hermes Agent) take `provider/model`.
 Only agents that are installed or configured are shown.
 
 ### Notes on some agents

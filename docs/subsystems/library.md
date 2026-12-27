@@ -15,6 +15,18 @@ commands and file reads in a sandbox and gives the model only what it asks
 for, and lists, switches and copies each
 Pi's extensions and packages.
 
+## TeleAgent accounts
+
+Each `teleagent#<uid>` target points into that account's own
+`$XDG_CONFIG_HOME/TeleAgent/users/<uid>` folder (`~/.config/TeleAgent/users/<uid>`
+by default): `AGENTS.md`, OpenCode-shaped MCP entries in `TeleAgent.jsonc`, and
+`skills`. Skills are copies by default. An
+explicit `skill_how` setting for the full account id takes precedence, so
+`SetSkillHow("teleagent#<uid>", HowLink)` makes that account a link target;
+clearing it returns to the copy default. Model/provider and MCP writers edit
+separate keys in the JSONC file rather than restoring it whole, so their
+Disconnect and removal operations leave one another intact.
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |

@@ -195,6 +195,15 @@ func targetOf(a *agent.Agent) *Target {
 	}
 	h := home()
 	t := &Target{Agent: a}
+	if strings.HasPrefix(a.ID, "teleagent#") {
+		// Each TeleAgent account reads its own AGENTS.md, OpenCode-shaped
+		// MCP entries and skills beside TeleAgent.jsonc.
+		d := filepath.Dir(a.Path)
+		t.Instructions = filepath.Join(d, "AGENTS.md")
+		t.MCP = &mcpFile{Path: a.Path, Format: fmtOpenCode}
+		t.Skills = filepath.Join(d, "skills")
+		return t
+	}
 	if strings.HasPrefix(a.ID, "omp#") {
 		setOmpTarget(t, a)
 		return t

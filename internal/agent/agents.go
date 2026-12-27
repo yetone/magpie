@@ -381,6 +381,9 @@ var others = []*Agent{
 	// icon is the app's own, CatPawAI.icns of catpawai.dmg, cut to its tile
 	// (KenyonCode on X)
 	{ID: "catpaw", Name: "CatPaw", Icon: "catpaw"},
+	// TeleAgent sessions can be present without a discoverable config account;
+	// per-account agents use teleagent#uid while this names their shared source.
+	{ID: "teleagent", Name: "TeleAgent", Icon: "generic"},
 	// Proval (seoes/proval) is a code-review server the user points at a
 	// model provider in its own web dashboard, kept in its database, so
 	// there is no config magpie can write. Its model calls go out with the
@@ -613,7 +616,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		aionui(),
 		cherryStudio(home),
 		lody(home),
-	}, append(append(append(append(ompProfiles(home), miniMaxProfiles(home)...), qwenpawAgents(home)...), hermesProfileAgents(home)...), claudeDirAgents(home)...)...)
+	}, append(append(append(append(append(ompProfiles(home), miniMaxProfiles(home)...), qwenpawAgents(home)...), hermesProfileAgents(home)...), claudeDirAgents(home)...), teleAgentAgentsAt(home, cfg)...)...)
 }
 
 // ---- accessors -------------------------------------------------------------
@@ -1568,6 +1571,13 @@ func openCodeLike(at place, id, name, icon, bin, dir, auth string, ua []string, 
 			break
 		}
 	}
+	return openCodeOn(at, path, id, name, icon, bin, dir, auth, ua, aliases...)
+}
+
+// openCodeOn is openCodeLike on an already resolved config path. id is the
+// agent's catalog and gateway-key id; a caller with several config folders
+// can give the returned Agent an id of its own without splitting those lists.
+func openCodeOn(at place, path, id, name, icon, bin, dir, auth string, ua []string, aliases ...string) *Agent {
 	block := openCodeBlockAt(at, id)
 	// the file as the agent reads it: in OpenCode 2's words for an
 	// OpenCode 2, asked each time, as an update may have come since
@@ -1678,9 +1688,10 @@ func openCodeLike(at place, id, name, icon, bin, dir, auth string, ua []string, 
 // openCodeKeyAt is the key an OpenCode-shaped agent (id) sends the gateway
 // at gw: the gateway's own, which OpenCode and MiMo Code are told apart by
 // their User-Agents with, or for DevEco Code, parts of whose code still
-// send OpenCode's User-Agent, one that names it.
+// send OpenCode's User-Agent, one that names it. TeleAgent has no verified
+// User-Agent here, so its key names it too.
 func openCodeKeyAt(id, gw string) string {
-	if id == "deveco" {
+	if id == "deveco" || id == teleAgentID {
 		return agentKeyAt(id, gw)
 	}
 	return keyAt(gw)

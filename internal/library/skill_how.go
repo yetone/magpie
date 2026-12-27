@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // The ways an agent can be given its skills.
@@ -101,6 +102,10 @@ func (l *Library) copyWhy(t *Target, sharers []*Target) (why string, with []stri
 func (l *Library) howOf(id string) string {
 	if h := l.SkillHow[id]; h == HowLink || h == HowCopy {
 		return h
+	}
+	// TeleAgent accounts take copies unless this full account id says link.
+	if strings.HasPrefix(id, "teleagent#") {
+		return HowCopy
 	}
 	if l.CopySkills {
 		return HowCopy
