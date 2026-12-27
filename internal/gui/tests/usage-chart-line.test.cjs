@@ -2,9 +2,9 @@
 // The Requests tab's chart can be columns or lines (molvqingtai on Discord):
 // a pair of icons beside the metrics switches it, columns by default, and the
 // choice is kept per viewer, so a reload finds lines still picked and drawn.
-// Lines cover every metric: tokens, cost and requests stacked as the columns
-// are (the top line the total), speeds each at their own with the point's
-// own dashed. The tooltip and the ranking's emphasis work over them, the
+// Lines cover every metric: tokens, cost and requests each at their own value
+// from zero, on an axis that holds the highest line (the columns' holds their
+// sum), speeds each at their own with the point's own dashed. The tooltip and the ranking's emphasis work over them, the
 // empty period says so, a click moves nothing, a kept value that isn't
 // "line" or a read that throws is columns. Every language, light and dark,
 // wide and narrow; no backend, the API is faked.
@@ -95,16 +95,13 @@ const drawn = (p) => p.evaluate(() => {
   };
 });
 
-// the top of a stacked line chart, at the hour every model has a part in:
-// the highest line ends where the column's top did, the total's height
-const topAt = (p, h) => p.evaluate((h) => {
+// each line's y at an hour, the highest first, and the axis's top and zero
+const heightsAt = (p, h) => p.evaluate((h) => {
   // the points a line passes through: each command's last x y
-  const at = [...document.querySelectorAll("#ledChart g.ln .line")].map((x) => x.getAttribute("d").split(/[MLC]/).filter(Boolean).map((s) => s.split(" ").map(Number).slice(-2))[h]);
-  return at.reduce((a, b) => (b[1] < a[1] ? b : a));
+  const ys = [...document.querySelectorAll("#ledChart g.ln .line")].map((x) => x.getAttribute("d").split(/[MLC]/).filter(Boolean).map((s) => s.split(" ").map(Number).at(-1))[h]);
+  const grid = [...document.querySelectorAll("#ledChart .grid")].map((g) => +g.getAttribute("y1"));
+  return { ys: ys.sort((a, b) => a - b), top: Math.min(...grid), zero: Math.max(...grid) };
 }, h);
-// the top of the column whose middle is at x
-const colTop = (p, x) => p.evaluate((x) => Math.min(...[...document.querySelectorAll("#ledChart rect.col")]
-  .filter((r) => Math.abs(+r.getAttribute("x") + +r.getAttribute("width") / 2 - x) < 1).map((r) => +r.getAttribute("y"))), x);
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": the Requests tab's chart switches between columns and lines, and keeps the choice", async (t) => {
@@ -121,7 +118,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       p.on("pageerror", (e) => errors.push(e.message));
       await p.route("**/*", serve(lang, theme, empty));
       await p.goto("http://magpie.test/");
-      await p.locator('[data-view="usage"]').first().click();
+      // the second page (empty) opens on Usage, kept from the first, and a click
+      // on the sidebar's row there folds the list the tab is picked from
+      if (empty) await p.locator("#view-usage").waitFor();
+      else await p.locator('[data-view="usage"]').first().click();
       await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
       await p.locator("#ledStyle .opt").first().waitFor();
       await p.locator(empty ? "#ledChart .none" : "#ledChart svg").waitFor();
@@ -164,7 +164,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
               // reloaded, lines are still picked and drawn
               await p.reload();
-              await p.locator('[data-view="usage"]').first().click();
+              // it opens on Usage again (see open)
+              await p.locator("#view-usage").waitFor();
               await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
               await p.locator("#ledChart svg").waitFor();
               d = await drawn(p);
@@ -172,23 +173,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               assert.deepEqual(d.pressed, ["false", "true"]);
               assert.equal(d.cols, 0, "no columns left under the lines");
               assert.deepEqual(d.lines.sort(), MODELS.map((m) => m.id).sort(), "a line for each model");
-              assert.equal(d.bands, 2, "stacked: a band under each");
+              assert.equal(d.bands, 2, "a band under each, down to zero");
 
-              // the highest line at 15:00 is the largest model's own value,
-              // measured against the stacked columns' shared axis
+              // at 15:00 each line is at its model's own value, on an axis
+              // made for the highest line: the columns' holds their sum, which
+              // left a quarter of the plot and more empty over it
               for (let i = 0; i < 3; i++) {
                 await p.locator("#ledMetric .opt").nth(i).click();
                 await p.locator("#ledChart g.ln").first().waitFor();
-                const top = await topAt(p, 15);
-                await p.locator("#ledStyle .opt").nth(0).click();
-                await p.locator("#ledChart rect.col").first().waitFor();
-                const col = await colTop(p, top[0]);
-                const values = MODELS.map((m) => m.per[["tokens", "cost", "calls"][i]]);
-                const zero = Number(await p.locator("#ledChart .grid").last().getAttribute("y1"));
-                const own = zero - (zero - col) * Math.max(...values) / values.reduce((a, b) => a + b, 0);
-                assert(Math.abs(top[1] - own) < 1, `metric ${i}: the largest model at ${own}, the top line at ${top[1]}`);
-                await p.locator("#ledStyle .opt").nth(1).click();
-                await p.locator("#ledChart g.ln").first().waitFor();
+                const { ys, top, zero } = await heightsAt(p, 15);
+                const values = MODELS.map((m) => m.per[["tokens", "cost", "calls"][i]]).sort((a, b) => b - a);
+                assert.equal(ys.length, values.length);
+                const own = zero - (zero - ys[0]) * values[1] / values[0];
+                assert(Math.abs(ys[1] - own) < 1, `metric ${i}: the smaller model at ${ys[1]}, its own value at ${own}`);
+                const empty = (ys[0] - top) / (zero - top);
+                assert(empty > -0.01 && empty < 0.15, `metric ${i}: ${Math.round(empty * 100)}% of the plot is empty over the highest line`);
               }
 
               // speeds: each model's own line, over the point's own dashed
