@@ -12,13 +12,11 @@ import (
 // shows for magpie's provider is set in Codex's settings, Advanced ›
 // Account name, as well as by hand in config.toml. The field reads the
 // table's name, a hand-written one included; setting it writes that one
-// key; empty is this computer's user's name. Set before the table is
+// key; empty is "magpie". Set before the table is
 // there, it names the table the next connect writes. A name written by
 // hand afterwards stays, and Disconnect leaves the field as it is.
 func TestCodexAccountNameField(t *testing.T) {
-	named := osUserName
-	osUserName = func() string { return "Ada Lovelace" }
-	t.Cleanup(func() { osUserName = named })
+	asked := systemNames(t, true, "Ada Lovelace")
 
 	home, read := codexHome(t, "", "model = \"gpt-5.5\"\n")
 	cx := codex(home)
@@ -26,7 +24,7 @@ func TestCodexAccountNameField(t *testing.T) {
 	if f == nil || !f.Own || !f.Quiet || f.CLI || f.Live || f.Setting == nil || f.Setting.Type != "text" || !f.Setting.Advanced {
 		t.Fatalf("the field is %+v", f)
 	}
-	if s := f.Setting; s.DefaultText() != "Ada Lovelace" || s.Label != "Account name" || s.File != "config.toml" || s.Path != "model_providers.magpie.name" {
+	if s := f.Setting; s.DefaultText() != "magpie" || s.Label != "Account name" || s.File != "config.toml" || s.Path != "model_providers.magpie.name" {
 		t.Fatalf("its setting is %+v", s)
 	}
 	for _, lang := range []string{"zh", "zh-TW", "ja", "de", "ko"} {
@@ -105,12 +103,12 @@ func TestCodexAccountNameField(t *testing.T) {
 		t.Fatal("a refused name was written")
 	}
 
-	// empty: this computer's user's name, which the field reads as empty
+	// empty: "magpie", which the field reads as empty
 	if err := cx.Apply("account_name", ""); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := read(); !strings.Contains(cfg, `name = "Ada Lovelace"`) || strings.Contains(cfg, "Laptop") {
-		t.Fatalf("empty isn't the user's name:\n%s", cfg)
+	if cfg := read(); !strings.Contains(cfg, `name = "magpie"`) || strings.Contains(cfg, "Laptop") {
+		t.Fatalf("empty isn't magpie:\n%s", cfg)
 	}
 	if v := codex(home).Values()["account_name"]; v != "" {
 		t.Fatalf("the default reads %q", v)
@@ -150,14 +148,15 @@ func TestCodexAccountNameField(t *testing.T) {
 		t.Fatalf("picks %v", opts)
 	}
 	cx.OwnModels(cx.Values())
+	if *asked != 0 {
+		t.Fatalf("this computer's user's name was asked for %d times", *asked)
+	}
 }
 
 // The profile-only wiring's table (magpie.config.toml) takes the field's
 // name too, and gets it back after a Disconnect deleted that file.
 func TestCodexAccountNameFieldProfile(t *testing.T) {
-	named := osUserName
-	osUserName = func() string { return "Ada Lovelace" }
-	t.Cleanup(func() { osUserName = named })
+	asked := systemNames(t, true, "Ada Lovelace")
 
 	home, _ := codexHome(t, "", "model = \"gpt-5.5\"\n")
 	if err := codex(home).Field("scope").Set("profile"); err != nil {
@@ -190,5 +189,8 @@ func TestCodexAccountNameFieldProfile(t *testing.T) {
 	}
 	if cfg, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml")); strings.Contains(string(cfg), "model_providers") {
 		t.Fatalf("config.toml was written:\n%s", cfg)
+	}
+	if *asked != 0 {
+		t.Fatalf("this computer's user's name was asked for %d times", *asked)
 	}
 }

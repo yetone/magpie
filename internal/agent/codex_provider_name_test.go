@@ -7,47 +7,43 @@ import (
 	"testing"
 )
 
-// YUZZ on Discord: the Codex app showed the account of a Codex on magpie
-// as "magpie", the name of magpie's [model_providers.magpie], which it
-// shows in its profile menu when no ChatGPT account is signed in; and a
-// name YUZZ gave the table in config.toml was written back to "magpie" on
-// the next switch. The table is named for this computer's user, a name
-// the user gave it is kept through every write (a switch, a sync, the
-// profile-only wiring), and the provider's id stays "magpie".
-func TestCodexProviderNamedForTheUser(t *testing.T) {
-	named := osUserName
-	osUserName = func() string { return "Ada Lovelace" }
-	t.Cleanup(func() { osUserName = named })
+// The Codex app shows the name of magpie's [model_providers.magpie] as the
+// account when no ChatGPT account is signed in. It is "magpie", never a
+// name this computer has for its user (taiyanghere and Lovislexus on X).
+// A name the user gave the table was written back to "magpie" on the next
+// switch (YUZZ on Discord): it is kept through every write (a switch, a
+// sync, the profile-only wiring), and the provider's id stays "magpie".
+func TestCodexProviderNamedMagpie(t *testing.T) {
+	asked := systemNames(t, true, "Ada Lovelace")
 
-	// an old wiring's "magpie" gives way to the user's name
 	home, read := codexHome(t, "", "model = \"gpt-5.5\"\n\n[model_providers.magpie]\nname = \"magpie\"\nbase_url = \"http://127.0.0.1:1/v1\"\nwire_api = \"responses\"\n")
 	cx := codex(home)
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}
 	cfg := read()
-	if !strings.Contains(cfg, "[model_providers.magpie]\nname = \"Ada Lovelace\"\n") || !strings.Contains(cfg, `model_provider = "magpie"`) {
-		t.Fatalf("not named for the user:\n%s", cfg)
+	if !strings.Contains(cfg, "[model_providers.magpie]\nname = \"magpie\"\n") || !strings.Contains(cfg, `model_provider = "magpie"`) {
+		t.Fatalf("not named magpie:\n%s", cfg)
 	}
 	if c := cx.Check(); c != "" {
 		t.Fatal(c)
 	}
 
 	// the user's own name for it, through a switch and a sync
-	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(strings.Replace(cfg, `name = "Ada Lovelace"`, `name = "YUZZ 的电脑"`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(strings.Replace(cfg, `name = "magpie"`, `name = "YUZZ 的电脑"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cx = codex(home)
 	if err := cx.Fields[0].Set("fake/m2"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := read(); !strings.Contains(cfg, `name = "YUZZ 的电脑"`) || strings.Contains(cfg, "Ada Lovelace") || !strings.Contains(cfg, `model = "fake/m2"`) {
+	if cfg := read(); !strings.Contains(cfg, `name = "YUZZ 的电脑"`) || strings.Contains(cfg, `name = "magpie"`) || !strings.Contains(cfg, `model = "fake/m2"`) {
 		t.Fatalf("a switch: the user's name not kept:\n%s", cfg)
 	}
 	if err := cx.Sync(); err != nil {
 		t.Fatal(err)
 	}
-	if cfg := read(); !strings.Contains(cfg, `name = "YUZZ 的电脑"`) || strings.Contains(cfg, "Ada Lovelace") {
+	if cfg := read(); !strings.Contains(cfg, `name = "YUZZ 的电脑"`) || strings.Contains(cfg, `name = "magpie"`) {
 		t.Fatalf("a sync: the user's name not kept:\n%s", cfg)
 	}
 	if c := cx.Check(); c != "" {
@@ -68,10 +64,10 @@ func TestCodexProviderNamedForTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	prof, _ := os.ReadFile(cx.Path)
-	if !strings.Contains(string(prof), `name = "Ada Lovelace"`) {
-		t.Fatalf("profile table not named for the user:\n%s", prof)
+	if !strings.Contains(string(prof), `name = "magpie"`) {
+		t.Fatalf("profile table not named magpie:\n%s", prof)
 	}
-	if err := os.WriteFile(cx.Path, []byte(strings.Replace(string(prof), `name = "Ada Lovelace"`, `name = "mine"`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(cx.Path, []byte(strings.Replace(string(prof), `name = "magpie"`, `name = "mine"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := cx.Apply("model", "fake/m2"); err != nil {
@@ -79,6 +75,9 @@ func TestCodexProviderNamedForTheUser(t *testing.T) {
 	}
 	if prof, _ := os.ReadFile(cx.Path); !strings.Contains(string(prof), `name = "mine"`) {
 		t.Fatalf("profile: the user's name not kept:\n%s", prof)
+	}
+	if *asked != 0 {
+		t.Fatalf("this computer's user's name was asked for %d times", *asked)
 	}
 }
 

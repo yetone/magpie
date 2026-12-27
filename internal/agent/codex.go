@@ -837,10 +837,13 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		return (givenKey(k, "codex") || keyHolds(k, at.gwKey())) && (onGateway(u) || u == at.v1())
 	}
 	putProvider := func() error {
+		table := "model_providers." + magpieID
+		if _, err := codexNameBack(at, path, table, true); err != nil {
+			return err
+		}
 		// a table of the user's own under magpie's id is kept as written,
 		// for dropOwnTable to put back as Codex leaves magpie: Codex keys
 		// its threads on the id, so magpie's has to be there meanwhile
-		table := "model_providers." + magpieID
 		if key := at.key(codexTableWasKey); stashShared()[key] == "" {
 			t, err := edit.GetTOMLTable(path, table)
 			if err != nil {
@@ -1781,8 +1784,16 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		if on, ok := sessions.CodexThreadOn(dir, magpieID); on || !ok {
 			return nil
 		}
+		// a name magpie gave it by itself isn't kept as the user's; while
+		// that can't be told, the table stays for a later Sync
+		if known, err := codexNameBack(at, path, table, false); err != nil || !known {
+			return err
+		}
+		if t, err = edit.GetTOMLTable(path, table); err != nil || t == nil {
+			return nil
+		}
 		// the Account name field reads the same after (codexNameField)
-		if n := strings.TrimSpace(t["name"]); n == "" || n == magpieID || n == osUserName() {
+		if n := strings.TrimSpace(t["name"]); n == "" || n == magpieID {
 			forget(at.key(codexNameKey))
 		} else {
 			stash(map[string]string{at.key(codexNameKey): t["name"]})
@@ -2517,6 +2528,10 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			// a table an older magpie wrote for another app's provider
 			// goes, wired or not: Codex refuses its config with it
 			if err := tidyTables(); err != nil {
+				return err
+			}
+			// a name magpie gave its table by itself goes, wired or not
+			if _, err := codexNameBack(at, path, "model_providers."+magpieID, false); err != nil {
 				return err
 			}
 			// model_catalog_json naming magpie's list with the list gone,

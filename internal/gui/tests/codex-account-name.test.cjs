@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // YUZZ on Discord, with Codex on several computers: the account name the
 // Codex app shows for magpie's provider ([model_providers.magpie]'s name,
-// this computer's user's by default) is set in Codex's settings on its
+// "magpie" by default) is set in Codex's settings on its
 // opened row, folded under Advanced (codexNameField: agent.Field Own, a
 // text setting with config.toml for its file). The box holds the table's
 // name as it is, one the user wrote by hand included, and shows the
@@ -26,7 +26,7 @@ function codex(value) {
     own: [{
       key: "account_name", label: "account name", value, options: [],
       setting: {
-        type: "text", label: "Account name", default: "Ada Lovelace", advanced: true, file: "config.toml", path: "model_providers.magpie.name",
+        type: "text", label: "Account name", default: "magpie", advanced: true, file: "config.toml", path: "model_providers.magpie.name",
         labels: { zh: "账号名称", "zh-TW": "帳號名稱", ja: "アカウント名", de: "Kontoname" },
       },
     }],
@@ -58,7 +58,7 @@ function serve(lang, posts) {
       const body = req.postDataJSON();
       posts.push(body);
       // the field reads the default as empty
-      value = body.value === "Ada Lovelace" ? "" : body.value;
+      value = body.value === "magpie" ? "" : body.value;
       return json(state());
     }
     if (url.pathname === "/api/settings") return json(settings(lang));
@@ -129,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal(await box.getAttribute("aria-label"), w.name);
             // the name written by hand, as the table has it
             assert.equal(await box.inputValue(), "YUZZ 的电脑");
-            assert.equal(await box.getAttribute("placeholder"), "Ada Lovelace");
+            assert.equal(await box.getAttribute("placeholder"), "magpie");
 
             // Escape puts back what it had, and writes nothing
             await reach(page, box);
@@ -151,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await posted(posts, 2);
             assert.deepEqual(posts[1], { agent: "codex", field: "account_name", value: "" });
             assert.equal(await box.inputValue(), "");
-            assert.equal(await box.getAttribute("placeholder"), "Ada Lovelace");
+            assert.equal(await box.getAttribute("placeholder"), "magpie");
 
             assert.equal(await page.locator("select").count(), 0, "no native select");
             const over = await agent.locator(".ag-setting").evaluateAll((rs) => rs.filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => r.dataset.key));
