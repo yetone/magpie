@@ -1313,7 +1313,15 @@ not only the files named for the row.**
   them all in both engines, or the whole suite. A test that passes only
   while the page fits its window shows the page's behaviour on a shorter
   screen, so the issue says so rather than the window being lengthened.
-- Seen 1× (2026-12-02).
+- 590388a42c (12-27) had the editor read `d.ruleOnly`, a new field, and
+  ran eight files, each on a saved group. A draft that isn't made from a
+  saved group had no such list, so New group threw and showed nothing:
+  routing-groups-back 15 of 15 red, back-forward and group-smart-create
+  one each. The list in groupEditor that gives every draft its arrays has
+  a comment about this very fault. A new field is tried from each way a
+  draft is made (New group, from a model, market, Smart, a copy), and the
+  body names the files left out, not only those run.
+- Seen 2× (2026-12-02, 2026-12-27).
 
 **A test that breaks a shared file puts its bytes back, and its cleanup
 checks the write.**

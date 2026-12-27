@@ -40,6 +40,11 @@ const L3 = { ...L1 };
 const C1 = { id: "mine", name: "Mine", members: ["a/big", "a/small"], routing: "order" };
 const C2 = { ...C1, caps: { "a/big": 2, "a/small": 1 } };
 const C3 = { ...C1, caps: { "a/big": 3 } };
+// a member kept for its rules (Group.RuleOnly): none, then Small, then Big
+// in its place
+const O1 = { id: "mine", name: "Mine", members: ["a/big", "a/small"], routing: "order" };
+const O2 = { ...O1, ruleOnly: ["a/small"] };
+const O3 = { ...O1, ruleOnly: ["a/big"] };
 
 function serve(lang, posts, kept = [V1, V2, V3]) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -222,6 +227,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const small = "A · Small · " + await say("{n} at once", { n: 1 });
       // Now against v2: Big's 2 and Small's 1 out, Big's 3 in
       assert.deepEqual(await rows(sheet), [[await say("Requests at once"), `− ${await big(2)}|− ${small}|+ ${await big(3)}`]]);
+      await inside(page, 420, sheet.locator(".rt-ghist-diff"));
+      assert.deepEqual(errors, []);
+    });
+  }
+  for (const lang of LANGS) {
+    test(`${engine} ${lang} 420px: a member kept for its rules is told apart, though nothing else changed`, async (t) => {
+      const { page, errors, say } = await open(t, engine, lang, 420, [O1, O2, O3]);
+      await page.locator('.rt-group[data-id="mine"] .main').click({ button: "right" });
+      await page.locator(".row-menu .rm-item", { hasText: await say("History…") }).click();
+      const sheet = page.locator("#modal .rt-ghist");
+      await sheet.waitFor();
+      const items = sheet.locator(".rt-ghist-v"), only = await say("Only by rule");
+      assert.equal(await items.nth(0).locator(".what").textContent(), only);
+      assert.equal(await items.nth(1).locator(".what").textContent(), only);
+      assert.deepEqual(await rows(sheet), [[only, "− A · Small|+ A · Big"]]);
       await inside(page, 420, sheet.locator(".rt-ghist-diff"));
       assert.deepEqual(errors, []);
     });
