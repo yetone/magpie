@@ -207,7 +207,7 @@ magpie provider refresh office   <span class="c"># 重新获取列表</span></pr
 curl -s http://127.0.0.1:3425/v1/magpie/keys              <span class="c"># 你签发的密钥（已脱敏）</span>
 curl -s -X DELETE http://127.0.0.1:3425/v1/magpie/keys/k…  <span class="c"># 提前吊销</span></pre>
     </div>
-    <p>本机上的程序不带密钥即可调用；浏览器里的网页不行。其他电脑、容器或 CI 要带一把你允许签发的网关密钥来调用，它签发的每把密钥都受它约束：用不了它不能用的模型和账号，不会比它晚过期，花费也计入它的限额。关掉或删掉它，它签发的密钥立刻失效。命令行里也一样，只输出密钥本身：</p>
+    <p>本机上的程序不带密钥即可调用；浏览器里的网页不行。其他电脑、容器或 CI 要带一把你允许签发的网关密钥来调用，它签发的每把密钥都受它约束：用不了它不能用的模型和账号，不会比它晚过期，花费也计入它的限额。关掉、删掉或轮换它，它签发的密钥立刻失效。命令行里也一样，只输出密钥本身：</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-keys-cli">复制</button>

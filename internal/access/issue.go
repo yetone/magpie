@@ -3,6 +3,7 @@ package access
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -114,7 +115,7 @@ func IssueKey(in Issue) (Issued, error) {
 			return Issued{}, err
 		}
 	}
-	readOnly := in.ReadOnly
+	readOnly, issuerSum := in.ReadOnly, ""
 	if in.Issuer != "" {
 		i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == in.Issuer })
 		if i < 0 || keys[i].Off || keys[i].Secret == "" || keys[i].expired(now) {
@@ -150,7 +151,7 @@ func IssueKey(in Issue) (Issued, error) {
 				return Issued{}, fmt.Errorf("The key issuing may not use the account %s, so the key it issues can't either", a)
 			}
 		}
-		readOnly = readOnly || p.ReadOnly
+		readOnly, issuerSum = readOnly || p.ReadOnly, secretSum(p.Secret)
 	}
 	if in.Tokens < 0 || in.Cost < 0 || math.IsNaN(in.Cost) || math.IsInf(in.Cost, 0) {
 		return Issued{}, errors.New("A limit can't be negative")
@@ -173,12 +174,32 @@ func IssueKey(in Issue) (Issued, error) {
 		return Issued{}, err
 	}
 	k := Key{ID: id, Name: name, Secret: Prefix + token, Limit: lim, Models: models, Accounts: accounts,
-		ReadOnly: readOnly, Expires: expires, Issuer: in.Issuer}
+		ReadOnly: readOnly, Expires: expires, Issuer: in.Issuer, IssuerSum: issuerSum}
 	keys = append(keys, k)
 	if err := save(keys); err != nil {
 		return Issued{}, err
 	}
 	return Issued{ID: k.ID, Name: k.Name, Key: k.Secret, Expires: k.Expires, Issuer: k.Issuer, Models: models, Accounts: accounts, Limit: lim, ReadOnly: readOnly}, nil
+}
+
+// secretSum tells one value of an issuer's secret from another in the keys
+// issued under it (Key.IssuerSum). It is not the sha256 a key is proven by
+// (ProveSecret).
+func secretSum(secret string) string {
+	sum := sha256.Sum256([]byte("magpie issuer\x00" + secret))
+	return hex.EncodeToString(sum[:12])
+}
+
+// endIssued is called before issuer's secret is changed: the keys issued
+// under it by a magpie that didn't yet write down which value they were
+// issued under are marked with the one it has now, so they end with it as
+// the others do.
+func endIssued(keys []Key, issuer Key) {
+	for i := range keys {
+		if keys[i].Issuer == issuer.ID && issuer.ID != "" && keys[i].IssuerSum == "" {
+			keys[i].IssuerSum = secretSum(issuer.Secret)
+		}
+	}
 }
 
 // RevokeIssued removes the issued key id. by is the key asking: it may
@@ -252,11 +273,7 @@ func Check(secret string) (Identity, error) {
 	}
 	i := slices.IndexFunc(keys, func(k Key) bool { return subtle.ConstantTimeCompare([]byte(secret), []byte(k.Secret)) == 1 })
 	if i < 0 {
-		s := settings.Load()
-		// A read-only config directory may prevent the first store write. Never
-		// fall back after either durable marker exists, or to a revoked mirror.
-		if s.LAN && s.LANKeyID == "" && s.LANKey != "" && !strings.HasPrefix(s.LANKey, revokedLANPrefix) && !slices.ContainsFunc(keys, func(k Key) bool { return k.LAN }) && subtle.ConstantTimeCompare([]byte(secret), []byte(s.LANKey)) == 1 {
-			k := legacyLANKey(s.LANKey)
+		if k, ok := unmovedLANKey(keys); ok && subtle.ConstantTimeCompare([]byte(secret), []byte(k.Secret)) == 1 {
 			// sum as Check gives the same key once migrated, so the
 			// caller's identity is one before and after
 			return Identity{KeyID: k.ID, KeyName: k.Name, Default: true, sum: sha256.Sum256([]byte(k.Secret))}, nil
@@ -300,7 +317,10 @@ func Lately(who Identity) (Identity, bool) {
 	}
 	i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == who.KeyID })
 	if i < 0 {
-		return Identity{}, false // the legacy sharing key not yet in the store is never a browser's
+		if k, ok := unmovedLANKey(keys); ok && k.ID == who.KeyID && sha256.Sum256([]byte(k.Secret)) == who.sum {
+			return Identity{KeyID: k.ID, KeyName: k.Name, Default: true, sum: who.sum}, true
+		}
+		return Identity{}, false
 	}
 	k := keys[i]
 	if k.Off || k.Secret == "" || k.expired(Now()) || sha256.Sum256([]byte(k.Secret)) != who.sum {
@@ -381,6 +401,11 @@ func identityOf(k Key, keys []Key, now time.Time) (Identity, error) {
 		return Identity{}, &Refused{Why: fmt.Sprintf("the gateway key %q was issued under a key that is no longer enabled, so it no longer works", k.Name)}
 	}
 	p := keys[j]
+	// a key is rotated because its old value got out: what that value
+	// issued ends with it, or its holder would go on for up to MaxTTL
+	if k.IssuerSum != "" && k.IssuerSum != secretSum(p.Secret) {
+		return Identity{}, &Refused{Why: fmt.Sprintf("the gateway key %q was issued under a key that has been rotated since, so it no longer works: ask for a new one", k.Name)}
+	}
 	if p.Accounts, err = expandGroups(p.Accounts, readGroups); err != nil {
 		return Identity{}, &Refused{Why: fmt.Sprintf("the gateway key %q was issued under a key that names an account group, and magpie can't read its account groups now: %v", k.Name, err)}
 	}

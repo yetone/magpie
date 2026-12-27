@@ -3721,7 +3721,10 @@ as the issuer is now: its models are those both allow (`foldModels`; none
 in common is a refusal), its accounts are held to the issuer's
 (`foldAccounts`), it is read-only if either is, told quotas only if both
 are, and it expires when the first of them does. An issuer removed, turned
-off or expired refuses it. What it spends counts against the issuer's
+off or expired refuses it, and so does one rotated since (`Key.IssuerSum`,
+a sum of the secret it was issued under): a key is rotated because its old
+value got out, and whoever had it could have issued keys good for up to 30
+days (`TestIssuedKeysEndWhenTheirIssuerIsRotated`). What it spends counts against the issuer's
 limits too: its usage rows carry `callerIssuerId` (`usage.Record.
 CallerIssuerID`), `budget.read` and `budget.Append` count a row for both
 keys, and `budget.Reserve` reserves on both (`Identity.Issuer`). `GET
@@ -4024,11 +4027,12 @@ in either case. A heartbeat comes every 15 seconds; a write waits at most
 (`Server.streamsEnding`, closed first thing in `ListenAndServe`'s drain, so
 `Shutdown` doesn't wait its whole drain, 15 minutes on a handover, for a
 display), when the key it came with is turned off, removed or runs out
-(`access.On`, asked at most once a second when there are changes and at
+(`access.Lately`, asked at most once a second when there are changes and at
 each heartbeat), and when magpie stops being shared with a reader on
 another machine, or stops taking in the tunnel it came through
-(`keyedFrom`). A key rotated keeps its id, so a stream
-open under the old secret goes on until it reconnects. Nothing is kept on
+(`keyedFrom`). A stream open under a key's old secret ends once it is
+rotated, and one of a key held to nothing ends once the key is held to a
+budget, models or accounts (`streamCheck`). Nothing is kept on
 disk.
 
 Who reads it is who reads the usage log (`routeEventsAllowed`, as

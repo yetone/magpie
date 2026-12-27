@@ -207,7 +207,7 @@ magpie provider refresh office   <span class="c"># fetch its list again</span></
 curl -s http://127.0.0.1:3425/v1/magpie/keys              <span class="c"># the keys you issued, masked</span>
 curl -s -X DELETE http://127.0.0.1:3425/v1/magpie/keys/k…  <span class="c"># revoke one early</span></pre>
     </div>
-    <p>A program on this computer may call it with no key; a page in a browser may not. Another computer, a container or CI calls it with a gateway key you let issue keys, and every key it issues is held to that key: never a model or account it may not use, never past its own expiry, and what they spend counts against its limit. Turning it off or removing it stops its keys at once. The same from the command line, which prints the key alone:</p>
+    <p>A program on this computer may call it with no key; a page in a browser may not. Another computer, a container or CI calls it with a gateway key you let issue keys, and every key it issues is held to that key: never a model or account it may not use, never past its own expiry, and what they spend counts against its limit. Turning it off, removing it or rotating it stops its keys at once. The same from the command line, which prints the key alone:</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-keys-cli">Copy</button>

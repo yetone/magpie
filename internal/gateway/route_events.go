@@ -321,20 +321,22 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // streamCheck is whether the reader of a stream (the route events, the
-// usage stream) may still be told it: the key it came with still on, and
-// a reader from elsewhere still answered (keyedFrom: sharing, or the
+// usage stream) may still be told it: the key it came with still on by the
+// same secret (one rotated ends what its old secret opened), a key held to
+// nothing then not held to a budget, models or accounts since, and a
+// reader from elsewhere still answered (keyedFrom: sharing, or the
 // tunnel on this computer it came through). It is read again
 // at most once routeEventsRecheck, as it reads the key store and settings
 // from disk under the lock every request's key check takes.
 type streamCheck struct {
 	r       *http.Request
-	keyID   string
+	who     access.Identity
 	remote  bool
 	checked time.Time
 }
 
 func newStreamCheck(r *http.Request) *streamCheck {
-	return &streamCheck{r: r, keyID: access.Caller(r.Context()).KeyID, remote: !local(r)}
+	return &streamCheck{r: r, who: access.Caller(r.Context()), remote: !local(r)}
 }
 
 func (c *streamCheck) ok() bool {
@@ -342,7 +344,13 @@ func (c *streamCheck) ok() bool {
 		return true
 	}
 	c.checked = time.Now()
-	return (c.keyID == "" || access.On(c.keyID)) && (!c.remote || keyedFrom(c.r))
+	if c.who.KeyID != "" {
+		now, on := access.Lately(c.who)
+		if !on || heldKey(now) && !heldKey(c.who) {
+			return false
+		}
+	}
+	return !c.remote || keyedFrom(c.r)
 }
 
 // now reads it again, however lately it was read: an idle stream's

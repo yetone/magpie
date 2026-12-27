@@ -251,6 +251,11 @@ type Key struct {
 	// Issuer is the id of the key it was issued under, which bounds it
 	// (issue.go); "" for one the user made or issued themselves.
 	Issuer string `json:"issuer,omitempty"`
+	// IssuerSum tells the issuer's secret the key was issued under
+	// (secretSum): rotated since, the key stops working (identityOf), as
+	// whoever had the old value may have issued it. "" for one a magpie
+	// from before this issued, until its issuer is rotated (endIssued).
+	IssuerSum string `json:"issuerSum,omitempty"`
 	// Issues lets the key issue short-lived keys under itself
 	// (POST /v1/magpie/keys); an issued key never can.
 	Issues bool `json:"issues,omitempty"`
@@ -551,7 +556,7 @@ func List() ([]Key, error) {
 	for i := range keys {
 		k := &keys[i]
 		k.Masked = Masked(k.Secret)
-		k.Secret = ""
+		k.Secret, k.IssuerSum = "", ""
 	}
 	return keys, nil
 }
@@ -829,6 +834,7 @@ func Update(action string, in Change) (string, error) {
 				}
 				secret = Prefix + token
 			}
+			endIssued(keys, keys[i])
 			keys[i].Secret = secret
 		case "rename-key":
 			keys[i].Name = name
@@ -1231,11 +1237,20 @@ func On(id string) bool {
 			return err == nil
 		}
 	}
+	k, ok := unmovedLANKey(keys)
+	return ok && k.ID == id
+}
+
+// unmovedLANKey is the sharing key of an older magpie's Settings while it
+// isn't written to the store: a read-only config directory may prevent the
+// first write. Never after either durable marker exists (LANKeyID, a
+// sharing key among keys), nor a revoked mirror.
+func unmovedLANKey(keys []Key) (Key, bool) {
 	s := settings.Load()
-	if s.LAN && s.LANKeyID == "" && s.LANKey != "" && !strings.HasPrefix(s.LANKey, revokedLANPrefix) && !slices.ContainsFunc(keys, func(k Key) bool { return k.LAN }) {
-		return legacyLANKey(s.LANKey).ID == id
+	if !s.LAN || s.LANKeyID != "" || s.LANKey == "" || strings.HasPrefix(s.LANKey, revokedLANPrefix) || slices.ContainsFunc(keys, func(k Key) bool { return k.LAN }) {
+		return Key{}, false
 	}
-	return false
+	return legacyLANKey(s.LANKey), true
 }
 
 func legacyLANKey(secret string) Key {
@@ -1335,6 +1350,7 @@ func configureLAN(on, rotate bool) error {
 				keys = append(keys, Key{ID: id, Name: "Magpie", LAN: true})
 				i = len(keys) - 1
 			}
+			endIssued(keys, keys[i])
 			keys[i].Secret = Prefix + token
 			if err := save(keys); err != nil {
 				return err

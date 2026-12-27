@@ -109,6 +109,52 @@ func TestIssuedKeyExpiresOnEveryRoute(t *testing.T) {
 	}
 }
 
+// A key let issue got out: its owner rotates it, and the keys whoever had
+// it issued with the old value end with it, from this computer too, where
+// a key read as none would be let use everything. What the new value
+// issues goes on.
+func TestIssuedKeyEndsWhenItsIssuerIsRotatedOnEveryRoute(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	budget.Forget()
+	calls := limitedUpstream(t, 0)
+	keys, secrets := newCaller(t, "Orchestrator")
+	if _, err := access.Update("issuer-key", access.Change{Key: keys[0].ID, Issues: true}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	issue := func(by string) access.Issued {
+		return issuedFrom(t, keysCall(h, "POST", KeysPath, fromThere, by, `{"name":"theirs","ttl":"720h"}`))
+	}
+	k := issue(secrets[0])
+	if w := keysCall(h, "POST", "/v1/chat/completions", fromThere, k.Key, chatReq); w.Code != 200 {
+		t.Fatal("an issued key's request:", w.Code, w.Body.String())
+	}
+	before := calls.Load()
+	next, err := access.Update("rotate-key", access.Change{Key: keys[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []string{fromThere, fromHere} {
+		for _, rq := range [][2]string{{"POST", "/v1/chat/completions"}, {"POST", "/v1/messages"}, {"GET", "/v1/models"}, {"GET", "/v1/magpie/usage"}, {"POST", KeysPath}} {
+			body := ""
+			if rq[0] == "POST" {
+				body = chatReq
+			}
+			w := keysCall(h, rq[0], rq[1], from, k.Key, body)
+			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "rotated") {
+				t.Errorf("a key issued under a value since rotated, from %s: %s %s: %d %.200s", from, rq[0], rq[1], w.Code, w.Body.String())
+			}
+		}
+	}
+	if calls.Load() != before {
+		t.Fatal("its request reached the provider")
+	}
+	if w := keysCall(h, "POST", "/v1/chat/completions", fromThere, issue(next).Key, chatReq); w.Code != 200 {
+		t.Fatal("a key the new value issued:", w.Code, w.Body.String())
+	}
+}
+
 // Who may issue: a program fromHere over loopback with no browser's marks,
 // or a key let issue them, never a page, another computer without such a
 // key, a key not let, or an issued key; and what a key issues is held to

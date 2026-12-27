@@ -10882,7 +10882,7 @@ curl -s http://127.0.0.1:3425/v1/magpie/keys              # the keys you issued,
 curl -s -X DELETE http://127.0.0.1:3425/v1/magpie/keys/k…  # revoke one early
 ```
 
-A program on this computer may call it with no key; a page in a browser may not. Another computer, a container or CI calls it with a gateway key you let issue keys, and every key it issues is held to that key: never a model or account it may not use, never past its own expiry, and what they spend counts against its limit. Turning it off or removing it stops its keys at once. The same from the command line, which prints the key alone:
+A program on this computer may call it with no key; a page in a browser may not. Another computer, a container or CI calls it with a gateway key you let issue keys, and every key it issues is held to that key: never a model or account it may not use, never past its own expiry, and what they spend counts against its limit. Turning it off, removing it or rotating it stops its keys at once. The same from the command line, which prints the key alone:
 
 ```
 magpie gateway-key issue --ttl 1h --name sandbox-1 --models office/codex/gpt-5 --tokens 200000
