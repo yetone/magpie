@@ -182,7 +182,7 @@ func TakesBalanceQuery(p Provider) bool {
 		return true
 	}
 	p.NoBalanceProbe = false
-	return probesBalance(p)
+	return probesBalance(p) || fireworksBalanceKey(p)
 }
 
 // noProbeHosts are relays whose keys are told their balance some other
@@ -334,6 +334,9 @@ func BalanceProbeState(p Provider) (eligible, undetected bool) {
 	p = keyQueryOf(p)
 	off := p.NoBalanceProbe
 	p.NoBalanceProbe = false
+	if fireworksBalanceKey(p) {
+		return true, false // its wallet is read, or it is on a plan
+	}
 	if !probesBalance(p) {
 		return false, false
 	}

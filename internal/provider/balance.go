@@ -2105,6 +2105,9 @@ type balanceSeen struct {
 	// plan is a sub2api key's subscription plan, when its reply told
 	// one (readSub2APIPlan), for its card's plan and end
 	plan *sub2APIPlan
+	// account is whose the balance is, hashed, when that was told apart
+	// from the balance (fireworksBalance)
+	account string
 }
 
 // balanceReadMain is balanceRead without the quota groups, telling seen
@@ -2116,6 +2119,14 @@ func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount
 	// id typed as a header's name among them (userIDHeader)
 	p.Headers = userIDHeader(p.Headers)
 	src, ok := balanceSourceOf(p)
+	if !ok && fireworksBalanceKey(p) {
+		// asked in several steps, its plan first (fireworks_plan.go)
+		left, whose, err := fireworksBalance(ctx, p)
+		if seen != nil {
+			seen.account = whose
+		}
+		return left, nil, nil, nil, err == nil, !errors.Is(err, errNoBalance), err
+	}
 	if !ok && probesBalance(p) {
 		// a relay added by hand: its balance where relays tell it, or
 		// no card (balance_probe.go)
@@ -2492,7 +2503,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		}
 		src, ok := balanceSourceOf(p)
 		zen := !ok && openCodeZen(p)
-		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) && !hasQuotaGroups(p) {
+		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) && !hasQuotaGroups(p) && !fireworksBalanceKey(p) {
 			// A key with a balance the user typed has a card of its own.
 			if p.TakesOwnBalance() {
 				for _, k := range ownBalanceKeys(p) {

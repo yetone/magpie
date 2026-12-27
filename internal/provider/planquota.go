@@ -91,10 +91,11 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 			return planQuotaSource{"https://api.synthetic.new/v2/quotas", true, readSyntheticPlan, false}, true
 		case "api.fireworks.ai":
 			// a Nexus plan's key is told its month and its short window
-			// (fireworks_plan.go); a pay-as-you-go key gets no card. What
-			// the user set to be read or typed for the provider is its card
-			// instead: a quota group may read this same plan
-			if hasQuotaGroups(p) || hasBalanceSource(p) || len(p.KeyOwnBalances) > 0 {
+			// (fireworks_plan.go); a pay-as-you-go key's wallet is its
+			// card (fireworksBalance). What the user set to be read for the
+			// provider, or typed for this key, is its card instead: a quota
+			// group may read this same plan
+			if _, typed := p.KeyOwnBalance(keyID(p.Key)); typed || hasQuotaGroups(p) || hasBalanceSource(p) {
 				continue
 			}
 			return planQuotaSource{fireworksAPI, true, nil, false}, true
@@ -1077,8 +1078,8 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 		return plan, ws, false, err
 	}
 	if src.url == fireworksAPI {
-		ws, err = nexusKeyWindows(ctx, key)
-		return "", ws, false, err
+		plan, ws, err = nexusKeyWindows(ctx, key)
+		return plan, ws, false, err
 	}
 	plan, ws, err = planWindows(ctx, src, key)
 	// a key refused is refused as a team's too

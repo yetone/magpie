@@ -3,8 +3,8 @@ package provider
 // A Fireworks Nexus plan's allowance: the month's, and the short window's
 // once it has been used, told to the plan's key as Fireworks' own Nexus CLI
 // asks for it (credit-standing.mjs in fw-ai-external/nexus-cli).
-// Fireworks' pay-as-you-go keys are on the same host, and are told they
-// have none.
+// Fireworks' pay-as-you-go keys are on the same host; their wallet is read
+// by balance.go.
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,23 +129,207 @@ func fireworksRefused(status int) error {
 	return fmt.Errorf("fireworks: HTTP %d", status)
 }
 
+// fireworksTier is the plan a key's account was last told to be on.
+type fireworksTier struct {
+	tier string
+	at   time.Time
+}
+
+// fireworksTiers: each key's, by its hash. The lock is never held while
+// Fireworks is asked.
+var fireworksTiers = struct {
+	sync.Mutex
+	m map[[sha256.Size]byte]fireworksTier
+}{m: map[[sha256.Size]byte]fireworksTier{}}
+
+const fireworksTierAge = 10 * time.Minute
+
+// fireworksPlan is the tier of the Nexus plan in force on key's account
+// ("Pro"), "" when it has none. An error only while none was ever read:
+// errNoBalance when Fireworks won't say, or names no tier.
+func fireworksPlan(ctx context.Context, key, account string) (string, error) {
+	c, h := &fireworksTiers, sha256.Sum256([]byte(key))
+	c.Lock()
+	last, had := c.m[h]
+	c.Unlock()
+	if had && time.Since(last.at) < fireworksTierAge {
+		return last.tier, nil
+	}
+	tier, err := askNexusPlan(ctx, key, account)
+	if err != nil {
+		if had {
+			// a read that fails says nothing of the plan last told
+			err = nil
+		}
+		return last.tier, err
+	}
+	c.Lock()
+	c.m[h] = fireworksTier{tier, time.Now()}
+	c.Unlock()
+	return tier, nil
+}
+
+// askNexusPlan asks which Nexus plan is in force: an ACTIVE or CANCELING
+// one at once, else the first one not ENDED; "" is no plan.
+func askNexusPlan(ctx context.Context, key, account string) (string, error) {
+	var r struct {
+		NexusPlans []struct{ Tier, State string }
+	}
+	if err := fireworksRead(ctx, key, "/v1/accounts/"+url.PathEscape(account)+"/nexusPlans", &r); err != nil {
+		return "", err
+	}
+	tier, found := "", false
+	for _, p := range r.NexusPlans {
+		if p.State == "ACTIVE" || p.State == "CANCELING" {
+			tier, found = p.Tier, true
+			break
+		}
+		if !found && p.State != "ENDED" {
+			tier, found = p.Tier, true
+		}
+	}
+	if found && strings.TrimSpace(tier) == "" {
+		return "", errNoBalance // on a plan, which isn't named
+	}
+	return nexusTierName(tier), nil
+}
+
+func nexusTierName(tier string) string {
+	tier = strings.TrimSpace(tier)
+	if tier == "" {
+		return ""
+	}
+	return strings.ToUpper(tier[:1]) + strings.ToLower(tier[1:])
+}
+
+// fireworksBalanceKey says p's keys may have a Fireworks wallet to read:
+// not where the user set another query, a quota group, or Auto-detect off.
+// It is of the provider, not of one key: a balance typed for one key
+// doesn't hide another's wallet (fireworksBalance).
+func fireworksBalanceKey(p Provider) bool {
+	if p.Account != nil || p.Key == "" || p.NoBalanceProbe || strings.TrimSpace(p.BalanceURL) != "" || hasQuotaGroups(p) {
+		return false
+	}
+	return slices.ContainsFunc([]string{p.Chat, p.Anthropic, p.Responses}, func(base string) bool {
+		return hostOf(base) == "api.fireworks.ai"
+	})
+}
+
+// fireworksRead reads path's reply into v; errNoBalance when Fireworks
+// says it is not for this key.
+func fireworksRead(ctx context.Context, key, path string, v any) error {
+	_, b, status, err := fireworksGet(ctx, key, path)
+	switch {
+	case err != nil:
+		return err
+	case fireworksDenied(status):
+		return errNoBalance
+	case status != http.StatusOK || json.Unmarshal(b, v) != nil:
+		return fireworksRefused(status)
+	}
+	return nil
+}
+
+// fireworksWallet is what is left in the account's own wallet, and its
+// currency. An organization's wallet, and a 403 or 404, are errNoBalance; a
+// wallet that can't be read is an error, never a wallet of 0.
+func fireworksWallet(ctx context.Context, key, account string) (left float64, currency string, err error) {
+	var a struct{ Organization string }
+	if err := fireworksRead(ctx, key, "/v1/accounts/"+url.PathEscape(account), &a); err != nil {
+		return 0, "", err
+	}
+	if strings.TrimSpace(a.Organization) != "" {
+		return 0, "", errNoBalance
+	}
+	// a google.type.Money: units is a string, and what is 0 isn't told
+	var r struct {
+		Money struct {
+			CurrencyCode string
+			Units, Nanos any
+		}
+	}
+	if err := fireworksRead(ctx, key, "/v1/accounts/"+url.PathEscape(account)+"/balance", &r); err != nil {
+		return 0, "", err
+	}
+	amount := func(v any) (float64, bool) {
+		if v == nil {
+			return 0, true
+		}
+		return number(v)
+	}
+	units, ok := amount(r.Money.Units)
+	nanos, told := amount(r.Money.Nanos)
+	currency = strings.TrimSpace(r.Money.CurrencyCode)
+	if !ok || !told || currency == "" {
+		return 0, "", fireworksRefused(http.StatusOK)
+	}
+	return units + nanos/1e9, currency, nil
+}
+
+// fireworksBalance is what is left on p's key when it is pay-as-you-go: the
+// wallet of its account (whose, hashed), the same to each of the account's
+// keys. errNoBalance for a key on a plan, whose windows are its card, for an
+// organization's wallet and a key with a balance typed by hand. Not knowing
+// whose the key is, or on which plan, is errNoBalance too, as the plan's
+// card then says what failed; but an error for a key whose wallet was read
+// before, which keeps it.
+func fireworksBalance(ctx context.Context, p Provider) (amount, whose string, err error) {
+	if _, typed := p.KeyOwnBalance(keyID(p.Key)); typed {
+		return "", "", errNoBalance
+	}
+	o, err := fireworksOwnerOf(ctx, p.Key)
+	tier := ""
+	if err == nil {
+		tier, err = fireworksPlan(ctx, p.Key, o.account)
+	}
+	if tier != "" || err != nil && !hadReading(p.ID, keyTag("balance", p.Key)) {
+		return "", "", errNoBalance
+	}
+	if err != nil {
+		return "", "", err
+	}
+	left, currency, err := fireworksWallet(ctx, p.Key, o.account)
+	if err != nil {
+		return "", "", err
+	}
+	return money(currencySign(currency), left), keyTag("account", fireworksAPI+" "+o.account), nil
+}
+
 // nexusKeyWindows is the allowance of the Nexus plan key is on; none for a
 // key on no plan.
-func nexusKeyWindows(ctx context.Context, key string) ([]QuotaWindow, error) {
+func nexusKeyWindows(ctx context.Context, key string) (plan string, ws []QuotaWindow, err error) {
 	o, err := fireworksOwnerOf(ctx, key)
 	if err != nil || o.user == "" {
-		return nil, err
+		return "", nil, err
 	}
 	_, b, status, err := fireworksGet(ctx, key, "/v1/accounts/"+url.PathEscape(o.account)+"/users/"+url.PathEscape(o.user)+"/nexusPlanUsage")
 	switch {
 	case err != nil:
-		return nil, err
+		return "", nil, err
 	case fireworksDenied(status):
-		return nil, nil
+		return "", nil, nil
 	case status != http.StatusOK:
-		return nil, fireworksRefused(status)
+		return "", nil, fireworksRefused(status)
 	}
-	return readNexusPlan(b)
+	ws, overage, err := readNexusPlan(b)
+	if err != nil || len(ws) == 0 {
+		return "", nil, err
+	}
+	switch extra := (QuotaWindow{Name: "Extra usage", Aside: true}); overage {
+	case "OVERAGE_STATUS_DISABLED":
+		extra.Display, extra.Text = "Off", true
+		ws = append(ws, extra)
+	case "OVERAGE_STATUS_ACTIVE":
+		// past the plan it goes on on the account's wallet
+		if left, currency, err := fireworksWallet(ctx, key, o.account); err == nil {
+			extra.Balance, extra.Unit, extra.noShare = &left, currency, true
+		} else {
+			extra.Display, extra.Text = "On", true
+		}
+		ws = append(ws, extra)
+	}
+	plan, _ = fireworksPlan(ctx, key, o.account)
+	return plan, ws, nil
 }
 
 // readNexusPlan reads
@@ -158,14 +343,17 @@ func nexusKeyWindows(ctx context.Context, key string) ([]QuotaWindow, error) {
 // Claude and GPT with the user's own keys, which may be set up on the
 // account, where magpie can't see them. A request refused for it rests the
 // key as any refusal does.
-func readNexusPlan(b []byte) ([]QuotaWindow, error) {
+func readNexusPlan(b []byte) ([]QuotaWindow, string, error) {
 	type window struct {
 		StartTime, EndTime time.Time
 		UsedPercent        *float64
 	}
-	var r struct{ Monthly, RollingWindow window }
+	var r struct {
+		Monthly, RollingWindow window
+		OverageStatus          string `json:"overageStatus"`
+	}
 	if json.Unmarshal(b, &r) != nil {
-		return nil, fireworksRefused(http.StatusOK)
+		return nil, "", fireworksRefused(http.StatusOK)
 	}
 	var ws []QuotaWindow
 	add := func(name string, w window) {
@@ -186,5 +374,5 @@ func readNexusPlan(b []byte) ([]QuotaWindow, error) {
 	}
 	add("", r.RollingWindow)
 	add("Month", r.Monthly)
-	return ws, nil
+	return ws, r.OverageStatus, nil
 }

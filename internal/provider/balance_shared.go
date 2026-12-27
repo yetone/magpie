@@ -85,7 +85,7 @@ type whoseBalance struct {
 // balanceWhose is what the query seen told of whose the balance is, wide
 // as balanceRead found it.
 func balanceWhose(seen balanceSeen, wide bool) whoseBalance {
-	w := whoseBalance{wide: wide}
+	w := whoseBalance{wide: wide, account: seen.account}
 	if !seen.set || seen.body == nil {
 		return w
 	}
