@@ -118,7 +118,7 @@ func (s *Server) codexMemoryStandIn(r *http.Request, who, agent, kind, came, ask
 		if !isMemoryKind(kind) || namedByUser(came, asked) || CodexSideSet == nil || CodexSideSet("memories") {
 			return "", ""
 		}
-		to := s.codexMemorySession(r, body)
+		to := s.servedSession(r, s.codexMemoryLead(r, came, body))
 		if to == "" || to == asked {
 			return "", ""
 		}
@@ -168,6 +168,25 @@ func (s *Server) codexMemoryStandIn(r *http.Request, who, agent, kind, came, ask
 		return "", ""
 	}
 	return turn(m)
+}
+
+// codexMemoryLead is the model the conversation of a memory call that came
+// asking for a bare name is on (codexLeads.sideOf, beside), and before any
+// turn has come through a gateway just started, the one Codex's config is
+// set to with magpie as its provider (StandIn, whose agent.codexStandIn
+// reads it; CodexSideModel, which servedSession falls back on, is for a
+// Codex signed in to ChatGPT and has none then). Codex consolidates its
+// memories as it starts, so that call may be the first one: with the config
+// on codex/gpt-6.3-astra its bare gpt-6.1-terra went to a group of relays,
+// and with it on a group of relays its gpt-6-luna to the subscription
+// (JJasonSun, #11624). Only for a Codex on this computer: another's config
+// isn't the one read here.
+func (s *Server) codexMemoryLead(r *http.Request, came string, body []byte) string {
+	lead := s.codexLeads.sideOf(r, body, true)
+	if lead == "" && StandIn != nil && local(r) {
+		lead = StandIn("codex", came)
+	}
+	return lead
 }
 
 // namedByUser says a model a call came asking for, going on asked now, is

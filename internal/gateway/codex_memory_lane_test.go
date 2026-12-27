@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -168,6 +169,83 @@ func TestCodexMemoryStaysOnTheRelaysItsConversationIsOn(t *testing.T) {
 			r := lastRoute(s)
 			if (r.Moved == nil) != (tc.moved == nil) || r.Moved != nil && *r.Moved != *tc.moved {
 				t.Errorf("trace: moved %+v, want %+v", r.Moved, tc.moved)
+			}
+		})
+	}
+}
+
+// JJasonSun, #11624: the memory call is the first one a gateway just started
+// gets, before any turn it could follow. With magpie as Codex's provider it
+// follows the model Codex's config names (StandIn): the subscription's, or
+// the relays', and theirs when they lack the model asked for. A turn, once
+// one has come, goes before the config, a call from another computer isn't
+// put on this one's, and a config on a model magpie doesn't serve changes
+// nothing.
+func TestCodexMemoryBeforeAnyTurnFollowsTheConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, turn, from string
+		group                    []string // group/mine's members
+		to, model                string   // "" for the subscription
+	}{
+		{name: "the subscription", config: "codex/gpt-6-luna"},
+		{name: "a relay that serves it", config: "small/gpt-6-astra", to: "small", model: "gpt-6-luna"},
+		{name: "a group of relays without it", config: "group/mine", group: []string{"big/gpt-6-astra"}, to: "big", model: "gpt-6-astra"},
+		{name: "a turn goes before the config", config: "codex/gpt-6-luna", turn: "small2/gpt-6-astra", to: "small2", model: "gpt-6-luna"},
+		{name: "another computer", config: "small/gpt-6-astra", from: "192.0.2.7:4000"},
+		{name: "a config magpie doesn't serve", config: "gone/gpt-6-astra"},
+		{name: "no config of magpie's", config: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			own, small, small2, big := sideRelays(t)
+			relays := map[string]*sideRelay{"small": small, "small2": small2, "big": big}
+			if tc.group != nil {
+				if err := provider.SaveGroup(provider.Group{ID: "mine", Name: "Mine", Members: tc.group}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stand, side := StandIn, CodexSideModel
+			StandIn = func(agent, model string) string {
+				if agent != "codex" {
+					return ""
+				}
+				return tc.config
+			}
+			// SideModel names none with magpie as Codex's provider
+			CodexSideModel = func() string { return "" }
+			t.Cleanup(func() { StandIn, CodexSideModel = stand, side })
+			// a bare name goes to the subscription, or with this to the
+			// group of relays: the one it isn't to end on
+			SetToGroup = func(agent, gid string) bool { return agent == "codex" && tc.config == "codex/gpt-6-luna" }
+			s := New()
+			if tc.turn != "" {
+				if rec := codexCall(t, s, tc.turn, ""); rec.Code != 200 {
+					t.Fatalf("the turn: %d %s", rec.Code, rec.Body)
+				}
+				own()
+				for _, l := range relays {
+					l.asked()
+				}
+			}
+			req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"gpt-6-luna","stream":true,"input":"hi"}`))
+			req.RemoteAddr = cmp.Or(tc.from, "127.0.0.1:4000")
+			req.Header.Set("Authorization", "Bearer "+TokenFor("codex"))
+			req.Header.Set("x-codex-turn-metadata", `{"thread_source":"memory_consolidation"}`)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("memory: %d %s", rec.Code, rec.Body)
+			}
+			if got := len(own()); got != 0 != (tc.to == "") {
+				t.Errorf("the subscription was asked %d times", got)
+			}
+			for id, l := range relays {
+				got, want := l.asked(), []string(nil)
+				if id == tc.to {
+					want = []string{tc.model}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s was asked for %v, want %v", id, got, want)
+				}
 			}
 		})
 	}
