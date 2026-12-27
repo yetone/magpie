@@ -262,8 +262,12 @@ func fetch(ctx context.Context, url, path string, size int64, want string, done 
 			have = 0
 		}
 	}
+	most := size
+	if size < 0 {
+		most = fetchMost
+	}
 	if size < 0 || have < size {
-		got, err := get(ctx, url, part, have, done)
+		got, err := get(ctx, url, part, have, most, done)
 		if err != nil && ctx.Err() == nil && netproxy.BrokeOff(err) {
 			// once more over HTTP/1.1, from what is on disk: a proxy
 			// that cuts HTTP/2 streams part way carries HTTP/1.1 whole
@@ -272,7 +276,7 @@ func fetch(ctx context.Context, url, path string, size int64, want string, done 
 			if fi, serr := os.Stat(part); serr == nil {
 				have = fi.Size()
 			}
-			got, err = get(netproxy.OverHTTP1(ctx), url, part, have, done)
+			got, err = get(netproxy.OverHTTP1(ctx), url, part, have, most, done)
 		}
 		if err != nil {
 			return err
@@ -301,9 +305,17 @@ func fetch(ctx context.Context, url, path string, size int64, want string, done 
 	return os.Rename(part, path)
 }
 
+// fetchMost is the most a file whose size isn't pinned may have: the
+// largest, a pf-serve's zip, has 26 MB. A var for tests.
+var fetchMost int64 = 256 << 20
+
 // get appends what url has from byte from on to part, and says how long
 // part is now. A server that answers the whole file has it written over.
-func get(ctx context.Context, url, part string, from int64, done *atomic.Int64) (int64, error) {
+// One that sends more than most bytes isn't sending the file: it is let go
+// at once and part deleted, not written until the disk is full and only
+// then found to be wrong by its checksum (a mirror may be the one
+// answering).
+func get(ctx context.Context, url, part string, from, most int64, done *atomic.Int64) (int64, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -343,6 +355,12 @@ func get(ctx context.Context, url, part string, from int64, done *atomic.Int64) 
 		k, rerr := res.Body.Read(buf)
 		if k > 0 {
 			stall.Reset(stallAfter)
+			if n+int64(k) > most {
+				out.Close()
+				os.Remove(part)
+				done.Store(0)
+				return 0, fmt.Errorf("%s: more than the %d bytes it may have came", url, most)
+			}
 			if _, err := out.Write(buf[:k]); err != nil {
 				out.Close()
 				return n, err

@@ -122,6 +122,55 @@ func TestFetchStall(t *testing.T) {
 	}
 }
 
+// A server that sends on past the file's size is let go there, whether or
+// not the size is pinned, and leaves nothing on disk: it was written until
+// the disk was full, and only its checksum said then it was wrong.
+func TestFetchEndlessIsCutOff(t *testing.T) {
+	was := fetchMost
+	fetchMost = 2 << 20
+	t.Cleanup(func() { fetchMost = was })
+	const all = 48 << 20
+	for name, c := range map[string]struct{ have, size int64 }{
+		"of a pinned size":  {0, 1 << 20},
+		"taken up":          {1000, 1 << 20},
+		"of no pinned size": {0, -1},
+		"taken up, no size": {1000, -1},
+		"of one byte":       {0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sent atomic.Int64
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Range") != "" {
+					w.WriteHeader(http.StatusPartialContent)
+				}
+				for b := make([]byte, 64<<10); sent.Load() < all; sent.Add(int64(len(b))) {
+					if _, err := w.Write(b); err != nil {
+						return
+					}
+				}
+			}))
+			defer s.Close()
+			path := filepath.Join(t.TempDir(), "m.gguf")
+			if c.have > 0 {
+				if err := os.WriteFile(path+".part", make([]byte, c.have), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var n atomic.Int64
+			err := fetch(context.Background(), s.URL+"/m", path, c.size, strings.Repeat("0", 64), &n)
+			if err == nil || !strings.Contains(err.Error(), "more than the") {
+				t.Errorf("err = %v", err)
+			}
+			if got := sent.Load(); got >= all {
+				t.Errorf("read to its end, %d MB", got>>20)
+			}
+			if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
+				t.Errorf("what it sent is kept: %v", err)
+			}
+		})
+	}
+}
+
 // Download fetches pf-serve's zip and the model, puts each file of the
 // zip in serveDir by its name alone, and calls done once both are there.
 func TestDownloadInstalls(t *testing.T) {
