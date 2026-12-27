@@ -4,11 +4,11 @@
 
 # magpie
 
-### 所有套餐，一池通用。
+### Token 自由，数据自主。
 
 **Claude Code 用你的 ChatGPT Pro，Codex 用你的 Claude Max，Claude Desktop 用你的 GLM Coding Plan。**<br>
-买过的套餐加进 magpie 一次，所有 Agent 都能用。<br>
-套餐不再绑死在买它的那个 Agent 上，一个用完了，下一个自动接上。
+买过的套餐加进 magpie 一次，所有 Agent 都能用，一个用完了，下一个自动接上。<br>
+记忆、技能和 MCP 也不绑定某个 Agent，换一个 Agent，接着用。
 
 [![Release](https://img.shields.io/github/v/release/yetone/magpie-releases?label=release&color=111111)](https://github.com/yetone/magpie-releases/releases/latest) [![Stars](https://img.shields.io/github/stars/yetone/magpie?style=flat&color=111111)](https://github.com/yetone/magpie/stargazers) [![Discord](https://img.shields.io/badge/Discord-加入社区-5865F2?logo=discord&logoColor=white)](https://discord.gg/vGSnD3ZKQF) [![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE)<br>
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white) ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white) ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white) ![Termux](https://img.shields.io/badge/Termux-000000?logo=android&logoColor=white)
@@ -40,6 +40,7 @@ Thanks to [Kimi](https://usemagpie.ai/go/kimi-cn/readme) for supporting magpie a
 - **买过的套餐汇成一池**：你登录着的 Claude、ChatGPT、Copilot、Gemini、Grok 订阅，按 key 卖的 Coding Plan（GLM、Kimi Code、火山方舟、百炼、阶跃星辰），按量付费的 key 和本地模型。每个 Agent 都能用其中任何一个。
 - **任意 Agent 用任意模型**，在一张表里选。magpie 只改 Agent 配置里该改的那一个键。
 - **额度用完也不断**：同一个供应商的下一个账号自动接上，路由组还能换到别的模型或供应商，Agent 看不到报错。只有一个账号又没建路由组时，没有可换的，报错会原样回给 Agent。
+- **换个 Agent，不用从头再来**：记忆、技能、MCP 和指令都收在 magpie 的 **资源库** 里，存在你自己的电脑上，给哪个 Agent 打开，哪个 Agent 就能用。
 - **密钥不出你的电脑**：在 **设置 → 隐私与安全** 打开脱敏后（默认关闭），提示词里的密钥、密码、邮箱，在请求离开电脑前就在本地脱敏，回复里再换回原值。
 
 如果你用不止一个 Agent、不止一个 provider 或不止一个账号，它就适合你。如果你只用一个 Agent、只用它自家的订阅，而且够用，那就不需要 magpie。

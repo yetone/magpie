@@ -6,7 +6,8 @@ Renamed a project folder? See [relocating Claude Code sessions](session-relocati
 
 Every plan you pay for, in one pool, for any agent: Claude Code on your
 ChatGPT Pro, Codex on your Claude Max, Claude Desktop on your GLM Coding
-Plan. When one runs out, the next takes over. [usemagpie.ai](https://usemagpie.ai)
+Plan. When one runs out, the next takes over. Memory, skills and MCP servers
+aren't tied to one agent either. [usemagpie.ai](https://usemagpie.ai)
 
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/vGSnD3ZKQF)
 

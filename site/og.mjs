@@ -18,14 +18,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(here, "public");
 const url = (p) => pathToFileURL(path.join(pub, p)).href;
 
-// The line under the headline: an agent on a plan bought for another one,
-// a sentence a line where two don't fit on one.
+// The lines under the headline: an agent on a plan bought for another one,
+// a sentence a line where two don't fit on one, then what else goes with you.
 const SUB = {
-  en: "Claude Code on your ChatGPT Pro.<br>Codex on your Claude Max.",
-  zh: "Claude Code 用 ChatGPT Pro，Codex 用 Claude Max。",
-  "zh-tw": "Claude Code 用 ChatGPT Pro，Codex 用 Claude Max。",
-  ja: "Claude Code で ChatGPT Pro、Codex で Claude Max。",
-  de: "Claude Code mit Ihrem ChatGPT Pro.<br>Codex mit Ihrem Claude Max.",
+  en: "Claude Code on your ChatGPT Pro.<br>Codex on your Claude Max.<br>Memory, skills and MCP servers in every agent.",
+  zh: "Claude Code 用 ChatGPT Pro，Codex 用 Claude Max。<br>记忆、技能和 MCP，每个 Agent 都能用。",
+  "zh-tw": "Claude Code 用 ChatGPT Pro，Codex 用 Claude Max。<br>記憶、技能和 MCP，每個 Agent 都能用。",
+  ja: "Claude Code で ChatGPT Pro、Codex で Claude Max。<br>メモリ、スキル、MCP も、どのエージェントでも。",
+  de: "Claude Code mit Ihrem ChatGPT Pro.<br>Codex mit Ihrem Claude Max.<br>Gedächtnis, Skills und MCP-Server in jedem Agenten.",
 };
 // The plans that pool: subscriptions first, then coding plans sold as keys.
 const ICONS = ["claude-color", "openai", "githubcopilot", "gemini-color", "zhipu-color", "kimi", "volcengine-color", "qwen-color", "minimax-color", "deepseek-color"];
@@ -36,7 +36,8 @@ const heads = { en, ...Object.fromEntries(Object.entries(LANGS).map(([k, v]) => 
 const html = { en: "en", ...Object.fromEntries(Object.entries(LANGS).map(([k, v]) => [k, v.html])) };
 
 const page = (lang) => {
-  const [first, second] = heads[lang].replace(/<br>|<wbr>/g, "").split(/<span>|<\/span>/);
+  // a grey second half, or two lines of equal weight split by a <br>
+  const [first, second] = heads[lang].replace(heads[lang].includes("<span>") ? /<br>|<wbr>/g : /<wbr>/g, "").split(/<span>|<\/span>/);
   return `<!doctype html><html lang="${html[lang]}"><meta charset="utf-8"><style>
 * { box-sizing: border-box; margin: 0; }
 html, body { width: 1200px; height: 630px; overflow: hidden; }
