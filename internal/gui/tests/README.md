@@ -1883,6 +1883,15 @@ with no provider added. Every language, at 1280px, 900px and 420px, in
 Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER` narrows a run.
 
+`add-below-fold.test.cjs` checks that the catalog under the list folds by its
+head: open at first, only what comes after the partners folded, the choice
+kept over a reload and a redraw, with the focus on the head and no motion; a
+search, a sign-in under way and Add provider show it and leave the choice
+alone; the pressed head stays where it was, or the page shows its end where
+that would leave the window nearly blank. Every language, at 1280px, 900px
+and 420px, in Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to
+see it fail, `BROWSER` narrows a run, `SHOTS` keeps screenshots.
+
 `add-glide.test.cjs` presses Add provider and follows the page down to that
 catalog, frame by frame, on a clock of its own, so a busy machine changes
 nothing: no sheet, never back, no leap, soft at both ends, under a second,

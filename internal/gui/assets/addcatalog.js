@@ -193,7 +193,12 @@ const inSight = new IntersectionObserver((es) => {
   const ids = es.filter((e) => e.isIntersecting && e.intersectionRatio >= .5 && e.target.isConnected).map((e) => e.target.dataset.partner);
   if (ids.length) partnersSeen(ids, belowAt);
 }, { root: $("#view-providers"), threshold: .5 });
-new MutationObserver(() => { if ($("#view-providers").hidden) belowAt.counted.clear(); }).observe($("#view-providers"), { attributeFilter: ["hidden"] });
+new MutationObserver(() => {
+  if (!$("#view-providers").hidden) return;
+  belowAt.counted.clear();
+  belowAsked = false;
+  foldBelow();
+}).observe($("#view-providers"), { attributeFilter: ["hidden"] });
 
 // drawCatalog draws the sections that say query into tiles, and is whether
 // there were any. at: the place, the add sheet unless told.
@@ -258,6 +263,13 @@ window.drawCatalog = function (tiles, query, at = sheetAt) {
     }
     // under the list, the ones this visit has counted already
     partnersSeen(partners.map((p) => p.id).filter((id) => !at.below || at.counted.has(id)), at);
+  }
+  // under the list, what comes after the partners folds away (foldBelow)
+  if (at.below) {
+    const more = el("div");
+    more.id = "pvMore";
+    tiles.append(more);
+    tiles = more;
   }
   if (subs.length || inPlugins) {
     any = true;
@@ -338,6 +350,38 @@ window.catalogTools = function () {
   return [c, imp];
 };
 
+// The catalog under the list folds by its head (chen on Discord), and stays
+// so from run to run; it starts open. The partners aren't part of the fold:
+// they pay to be seen, and the owner put the catalog there for them. Nor are
+// the head's two tools, which dockTools measures. A search, and a sign-in
+// under way, show what is folded for as long as they last, and Add provider,
+// which glides here, until the page is left; none of them changes the choice.
+let belowFolded = false, belowAsked = false;
+try { belowFolded = localStorage.getItem("magpie.addBelowFolded") === "1"; } catch {}
+function foldBelow() {
+  const fold = $("#foldBelow"), more = $("#pvMore");
+  if (!fold) return;
+  const held = !!pvQuery || !!more.querySelector(".signing");
+  more.hidden = !held && belowFolded && !belowAsked;
+  fold.disabled = held;
+  fold.setAttribute("aria-expanded", String(!more.hidden));
+  fold.title = held ? "" : t(more.hidden ? "Expand" : "Collapse");
+}
+function belowHead() {
+  const fold = el("button", "fold");
+  fold.type = "button";
+  fold.id = "foldBelow";
+  fold.setAttribute("aria-controls", "pvMore");
+  fold.append(el("span", "label", t("Add a provider")), svg(CHEV_R, 11, 1.6));
+  fold.onclick = () => {
+    belowFolded = !$("#pvMore").hidden;
+    belowAsked = false;
+    try { localStorage.setItem("magpie.addBelowFolded", belowFolded ? "1" : "0"); } catch {}
+    foldBelow();
+  };
+  return fold;
+}
+
 // drawBelow draws the catalog under the Providers list, or takes it away:
 // while the sheet has the page, and where there is no list to be under (none
 // added yet is the sheet's; a providers.json that can't be read refuses
@@ -346,8 +390,8 @@ window.catalogTools = function () {
 let belowQuery = "";
 window.drawBelow = function () {
   const box = $("#pvBelow"), active = document.activeElement;
-  // drawn again, it gives the focus back to the tile that had it
-  const pick = box.contains(active) && active.closest("[data-pick]")?.dataset.pick;
+  // drawn again, it gives the focus back to the tile, or the head, that had it
+  const pick = box.contains(active) && active.closest("[data-pick]")?.dataset.pick, onFold = active?.id === "foldBelow";
   if (dock.childElementCount && !dock.inert) fillDock();
   if (!adding) sheetAt = { counted: new Set(), shone: 0 };
   belowQuery = pvQuery;
@@ -357,10 +401,12 @@ window.drawBelow = function () {
   if (adding || !providers.providers.length || providers.fileError || !providers.presets?.length) return;
   const head = el("div", "row-head"), tools = el("span", "add-tools"), tiles = el("div", "tiles");
   tools.append(...catalogTools());
-  head.append(el("span", "label", t("Add a provider")), el("span", "grow"), tools);
+  head.append(belowHead(), el("span", "grow"), tools);
   box.setAttribute("aria-label", t("Add a provider"));
   box.append(head, tiles);
   box.hidden = !drawCatalog(tiles, pvQuery, belowAt);
+  foldBelow();
+  if (onFold) $("#foldBelow").focus(NO_SCROLL);
   if (pick && $("#modal").hidden) box.querySelector(`[data-pick="${CSS.escape(pick)}"]`)?.focus(NO_SCROLL);
 };
 // findBelow: the page's search changed (findProviders)
@@ -490,6 +536,10 @@ window.toCatalog = function (e) {
     findProviders();
   }
   if (box.hidden || !scrollOnPurpose(e, 2500)) return false;
+  // it promises something to add: what is folded opens before the way there
+  // is measured
+  belowAsked = true;
+  foldBelow();
   // where the page's scroll puts the head, asked again at every frame: a
   // row above it may grow on the way (a balance come in)
   const place = () => {

@@ -4861,7 +4861,9 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
 #pvBelow > .row-head { flex-wrap: wrap; height: auto; min-height: 26px; row-gap: 4px; }
 #pvBelow > .row-head::after { content: none; }
 #pvBelow .add-tools { order: 0; flex: 0 1 auto; margin-left: auto; }
-#pvBelow .tiles > :is(.kind, .kind-row):first-child, #pvBelow .kind-row:first-child .kind { padding-top: 12px; }
+#pvBelow .tiles > :is(.kind, .kind-row):first-child, #pvBelow .kind-row:first-child .kind, #pvMore:first-child > .kind:first-child { padding-top: 12px; }
+#pvBelow .fold { flex: none; }
+#pvBelow .fold:disabled { cursor: default; opacity: 1; background: none; color: var(--faint); }
 /* those two in the page's held head once their row is under it (dockTools);
    where the words don't fit, Hide accounts is its eye and then Add provider
    its plus (fitDock), their names still read out */
