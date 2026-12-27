@@ -952,7 +952,9 @@ address, and that the page isn't magpie's, so what it says is the user's to
 check; only its Open posts /api/open, and Cancel or Escape opens nothing.
 A look-alike IDN host is named as its punycode; an address with a user
 name (vendor@elsewhere) or a javascript: one opens no dialog and nothing,
-and a plugin naming none shows no link.
+and a plugin naming none shows no link. magpie's own /go link, which opens
+unasked, and the addresses that only look like one are in
+`partners.test.cjs`.
 English and Chinese, 900 and 440 wide, Chromium and WebKit, with the API
 faked.
 

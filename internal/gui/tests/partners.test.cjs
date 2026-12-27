@@ -200,6 +200,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(counted.slice(1), [{ what: "opened", ids: ["acme"] }, { what: "keys", ids: ["acme"] }]);
       await page.context().close();
     });
+    // a partner's key page as usemagpie.ai lists it is a /go link, magpie's
+    // own, and opens unasked, counted once; an address that only looks like
+    // one still asks, and opens nothing until its Open
+    for (const [keysUrl, asks] of [
+      ["https://usemagpie.ai/go/acme/keys", false],
+      ["https://usemagpie.ai/go/acme/keys/cn", false],
+      ["http://usemagpie.ai/go/acme/keys", true],
+      ["https://usemagpie.ai/docs", true],
+      ["https://usemagpie.ai/go/../docs", true],
+      ["https://usemagpie.ai:8443/go/acme/keys", true],
+      ["https://usemagpie.ai.evil.example/go/acme/keys", true],
+      ["https://evil.example/go/acme/keys?https://usemagpie.ai/go/", true],
+    ]) {
+      await t.test((asks ? "asks first: " : "opens unasked: ") + keysUrl, async () => {
+        const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage();
+        page.setDefaultTimeout(10000);
+        const errors = [], counted = [], opened = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server("en", partners.map((p) => (p.id === "acme" ? { ...p, regions: undefined, keysUrl } : p)), counted));
+        await page.route("**/api/open", (route) => { opened.push(route.request().postDataJSON().url); return route.fulfill({ status: 204, body: "" }); });
+        const sheet = await openSheet(page);
+        await sheet.locator(".tile", { hasText: "Acme AI" }).click();
+        const dlg = page.locator("dialog.action-confirm");
+        const asked = asks ? null : page.waitForRequest("**/api/open");
+        await page.locator("#modal .editor").getByRole("button", { name: "Get a key ↗" }).click();
+        if (asks) {
+          await dlg.locator(".link-host").waitFor();
+          assert.deepEqual(opened, []);
+        } else {
+          await asked;
+          assert.equal(await dlg.count(), 0, "a dialog was shown");
+          assert.deepEqual(opened, [keysUrl]);
+        }
+        assert.deepEqual(counted.filter((c) => c.what === "keys"), asks ? [] : [{ what: "keys", ids: ["acme"] }]);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      });
+    }
     // a partner listed since the sheet last showed them puts a small dot on
     // the add button, named in its title, until the sheet shows it; one
     // added, or not listed in the page's language, doesn't

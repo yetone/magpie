@@ -7663,7 +7663,8 @@ async function uninstallMagpie(btn) {
 // openKeysPage(url, then) opens a page where an API key is made, a preset's,
 // a custom provider's or a plugin's, only once the user has seen where it
 // goes: keyspage.js's dialog, imported on the first click so it weighs
-// nothing on the core. Resolves to whether it was opened.
+// nothing on the core. magpie's own /go link opens unasked. Resolves to
+// whether it was opened.
 const openKeysPage = (url, then) => import("./keyspage.js").then(() => keysPageOpen(url, then), statusErr);
 // keyLink is the "Get a key ↗" button opening url (or what url() gives at
 // the click) through openKeysPage
