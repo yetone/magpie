@@ -761,9 +761,9 @@ func openCommand(bundle string, window, quiet bool) string {
 	// shows the tray icon alone (gui.PlainOpen), and a restart with the
 	// window up brings it back
 	if window {
-		return fmt.Sprintf("open -n %s%q --args gui", g, bundle)
+		return fmt.Sprintf("open -n %s%s --args gui", g, shellQuote(bundle))
 	}
-	return fmt.Sprintf("open -n %s%q --args tray", g, bundle)
+	return fmt.Sprintf("open -n %s%s --args tray", g, shellQuote(bundle))
 }
 
 // ReplaceBinary puts the release's build for this binary where the

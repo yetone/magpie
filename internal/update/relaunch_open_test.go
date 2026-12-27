@@ -1,6 +1,11 @@
 package update
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,10 +31,10 @@ func TestRelaunchOpen(t *testing.T) {
 		window, quiet bool
 		want          string
 	}{
-		{true, false, `open -n "/Applications/magpie.app" --args gui`},
-		{true, true, `open -n -g "/Applications/magpie.app" --args gui`},
-		{false, false, `open -n -g "/Applications/magpie.app" --args tray`},
-		{false, true, `open -n -g "/Applications/magpie.app" --args tray`},
+		{true, false, `open -n '/Applications/magpie.app' --args gui`},
+		{true, true, `open -n -g '/Applications/magpie.app' --args gui`},
+		{false, false, `open -n -g '/Applications/magpie.app' --args tray`},
+		{false, true, `open -n -g '/Applications/magpie.app' --args tray`},
 	} {
 		if got := relaunchOpen(app, c.window, c.quiet); got != c.want {
 			t.Errorf("relaunch, window %v quiet %v: %s, want %s", c.window, c.quiet, got, c.want)
@@ -39,6 +44,37 @@ func TestRelaunchOpen(t *testing.T) {
 		// would otherwise send to the one running, as quiet as Relaunch's
 		if got := openBeside(app, c.window, c.quiet); got != c.want {
 			t.Errorf("beside, window %v quiet %v: %s, want %s", c.window, c.quiet, got, c.want)
+		}
+	}
+}
+
+// The open runs in /bin/sh, which expands $ and backticks inside double
+// quotes: an app kept in a folder with one in its name was never opened
+// again after an update, and what the name held was run.
+func TestRelaunchOpenTakesThePathAsWritten(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /bin/sh")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "open"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []string{
+		"/Volumes/a$HOME b/magpie.app",
+		"/Volumes/$(echo ran)/magpie.app",
+		"/Volumes/`echo ran`/magpie.app",
+		"/Volumes/it's \"here\" \\ 工具/magpie.app",
+	} {
+		for _, line := range []string{relaunchOpen(app, true, false), openBeside(app, false, true)} {
+			cmd := exec.Command("/bin/sh", "-c", line)
+			cmd.Env = []string{"PATH=" + dir, "HOME=/home/someone"}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v: %s", line, err, out)
+			}
+			if !slices.Contains(strings.Split(string(out), "\n"), app) {
+				t.Errorf("%s opened\n%s\nwant %s", line, out, app)
+			}
 		}
 	}
 }
