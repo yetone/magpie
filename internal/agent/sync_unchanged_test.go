@@ -51,7 +51,14 @@ func TestSecondSyncWritesNothing(t *testing.T) {
 			return nil
 		}
 		rel, _ := filepath.Rel(home, p)
-		if st, err := os.Stat(p); err == nil && !st.ModTime().Equal(old) {
+		st, err := os.Stat(p)
+		// the look at the agents' sign-ins, due every 30 seconds
+		// (rememberLogins), takes this file's lock: with the last one in
+		// the test before, it comes due here and leaves its empty file
+		if err == nil && st.Size() == 0 && filepath.ToSlash(rel) == ".config/magpie/logins.json.lock" {
+			return nil
+		}
+		if err == nil && !st.ModTime().Equal(old) {
 			t.Errorf("second sync wrote %s", rel)
 		}
 		return nil
