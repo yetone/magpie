@@ -17,6 +17,6 @@ func init() {
 		One: "1 group in use", Many: "{n} groups in use",
 		InUse:  provider.NamedGroups,
 		Parts:  []pluginrt.Part{{Slot: "nav.page", Key: "routing"}},
-		Client: []string{"i18n.js", "routing.css", "client.js"},
+		Client: []string{"i18n.js", "routing.css", "shared.css", "client.js"},
 	})
 }

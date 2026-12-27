@@ -13,7 +13,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const sheets = ["app.css", "plugins.css", "plugins/library/library.css"].map((f) => path.resolve(__dirname, "../assets", f));
+const sheets = ["app.css", "plugins.css", "plugins/library/shared.css", "plugins/library/library.css"].map((f) => path.resolve(__dirname, "../assets", f));
 const probe = `<div class="modal" id=m></div><div class="pop" id=p></div>
 <div class="view"><div class="pop" id=vp></div><div class="lib-subbar" id=sb></div></div>
 <div id="view-settings"><div class="set-head" id=h>x</div></div>

@@ -18,7 +18,11 @@
   const styles = (name) => Promise.all(late('link[rel="late"]', name).map((link) => once(link, (ok, no) => {
     const come = link.cloneNode();
     come.rel = "stylesheet";
-    come.onload = () => { link.remove(); ok(); };
+    // For no medium till it is here: while a stylesheet the page wears is on
+    // its way, WebKit answers getComputedStyle with the styles from before
+    // (phonetabs.js saw room for every tab, and the bar moved under a click).
+    come.media = "not all";
+    come.onload = () => { come.sheet.media.mediaText = "all"; link.remove(); ok(); };
     come.onerror = () => { come.remove(); no(); };
     link.after(come);
   })));
@@ -32,7 +36,7 @@
     tag.after(come);
   })));
   const read = async (js, css) => {
-    await styles(css);
+    if (css || !js) await styles(css);
     if (!late('script[type="late"]', js).length) return;
     await scripts(js);
     window.translateStatic?.();

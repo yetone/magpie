@@ -20,7 +20,7 @@
     return page(v);
   };
 
-  const routing = () => read("plugins/routing/client.js", "plugins/routing/routing.css");
+  const routing = () => styles("plugins/routing/shared.css").then(() => read("plugins/routing/client.js", "plugins/routing/routing.css"));
   // The tab is empty until its script has drawn it: the panel keeps its height
   // meanwhile, or it would shrink to nothing and grow back. The glide of the
   // tab picked is kept for then, and for what the tab shows first: a skeleton

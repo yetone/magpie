@@ -28,7 +28,7 @@ const PAIRS = [
 ];
 
 const page = (theme) => `<!doctype html><html data-theme="${theme}"><head><meta charset="utf-8">
-<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/plugins/routing/routing.css"><link rel="stylesheet" href="/plugins/library/library.css">
+<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/plugins/routing/routing.css"><link rel="stylesheet" href="/plugins/routing/shared.css"><link rel="stylesheet" href="/plugins/library/shared.css"><link rel="stylesheet" href="/plugins/library/library.css">
 <style>body { margin: 0; padding: 24px; background: var(--card); } .pair { display: flex; gap: 40px; padding: 10px 0; } .pair > * { flex: none; } .rt-steps { margin: 0; padding: 0; list-style: none; }</style>
 </head><body>${PAIRS.map(([, ok, bad]) => `<div class="pair"><div class="good">${ok}</div><div class="bad-one">${bad}</div></div>`).join("")}</body></html>`;
 

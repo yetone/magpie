@@ -135,8 +135,8 @@ each once and in its place, with what
 - the Routing page's script and styles as the pointer comes over the
   Routing tab, or as the tab opens, by a key or because it was the one left
   open;
-- the Routing page's styles alone for the strip of what the groups saved
-  (`panelStyle`, asked by `saved.js`);
+- what Routing shares with other pages (`routing/shared.css`) alone for the
+  strip of what the groups saved (`panelStyle`, asked by `saved.js`);
 - all of them, in the page's order, before a page of the window's opens in
   the panel (`show`), as the Library does for an agent's Add environment
   variable.
@@ -173,10 +173,13 @@ stylesheets as they are in the tree.
 ### What the window's page leaves for later
 
 The Library's and Routing's scripts are the two largest a page of the window
-has (2 MB between them), and a window that shows neither ran both. `mainPage`
-serves the window the document with `pageScripts` named as `type="late"`, and
+has (2 MB between them), and a window that shows neither ran both. A third
+of the page's styles (390 KB) are those of single pages, too: the Library's,
+Routing's, Sessions', Masking's and Skydive's. `mainPage` serves the window
+the document with `pageScripts` named as `type="late"` and `pageStyles` as
+`rel="late"`, and
 [`windowparts.js`](../../internal/gui/assets/windowparts.js), where the last
-of them was, stands in for their pages:
+of the scripts was, stands in for their pages:
 
 - `magpie.later(plugin, part)` ([plugin runtime](plugin-runtime.md)) puts an
   empty page where each goes, in the sidebar's order, with its title and the
@@ -184,13 +187,15 @@ of them was, stands in for their pages:
   button that hides the accounts is one of three `app.js` keeps alike from
   its start on, so Routing's is there from the start too and is put into the
   page once that is drawn;
-- `show` reads a page's script before it opens it, and the page before stays
-  up till then. The pointer coming down on a page's name in the sidebar has
-  it on its way. The last page asked for is the one shown, and a script that
-  didn't come is said in the status line and asked for again the next time;
+- `show` reads a page's stylesheet and script before it opens it, and the
+  page before stays up till both are here, so no page is drawn without its
+  styles. The pointer coming down on a page's name in the sidebar has them on
+  their way. The last page asked for is the one shown, and a part that didn't
+  come is said in the status line and asked for again the next time;
 - a window that opens on one of these pages (`view`, `magpie.lastView`, a
   shared group's or library's link) has the script written into the page in
-  its place, before `app.js`, as if it had never been late;
+  its place, before `app.js`, as if it had never been late, and its
+  stylesheet asked for at once;
 - what other pages ask of Routing's script (`openRoute`, `newGroupWith`,
   `routingOpenGroup`, `routingGroupsFor`, `routingAddMember`) and the
   settings search's groups (`routingRead`) read it first.
@@ -198,9 +203,27 @@ of them was, stands in for their pages:
 So nothing reads `/api/gateway/groups`, the last requests' traces or the
 Library's twenty-second poll before something that shows them was opened. What
 a kept script calls of Routing's stays in `routing/names.js` (`kindName`,
-`purposeOf`, `routedWhy`, `routeOf`). `panel_page_test.go` holds this list
-too, and `window-page-parts.test.cjs` compares each page with a window's that
-had every script from the start.
+`purposeOf`, `routedWhy`, `routeOf`).
+
+A stylesheet in `pageStyles` has only what its own page wears. A rule for
+something that another page, a sheet or a setting draws as well goes into the
+plugin's other sheet, which the window has from the start: `routing/shared.css`
+(the saved groups, a condition's row, the model patterns), `library/shared.css`
+(what the skill check found, a skill's tag) and `redact/settings.css`
+(Settings' part of masking). A late sheet is put where its link stands, so the
+order of the rules is the document's whenever it comes. Until it is here it is
+for no medium (`media="not all"`): while a stylesheet that applies is on its
+way, WebKit answers `getComputedStyle` with the styles from before it was asked
+for, and a script that measures the page (the phone's tab bar) lays it out
+wrong. `panel_page_test.go` holds these lists too, and
+`window-page-parts.test.cjs` compares each page with a window's that had
+everything from the start.
+
+While a page's files are read, `view` in app.js still names the page before it
+and `window.comingView` the one on its way. What goes off a page that is gone
+(gateway mode, a built-in switched off) calls `leaveGone()`, which judges the
+one on its way: judged by `view` alone, a reload of Sessions in gateway mode
+landed on Providers.
 
 ### The window asked for a page while it is up
 

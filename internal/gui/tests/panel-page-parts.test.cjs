@@ -14,7 +14,7 @@ const playwright = require("playwright");
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const go = fs.readFileSync(path.join(__dirname, "../panel_page.go"), "utf8");
 const list = (name) => [...go.split(`var ${name} = []string{`)[1].split("\n}")[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-const scripts = list("windowScripts"), styles = list("windowStyles");
+const scripts = list("windowScripts"), styles = [...list("sharedStyles"), ...list("pageStyles")];
 // the page as the server gives the panel (panel_page_test.go holds it to this)
 function panelPage(html) {
   for (const s of scripts) html = html.replace(`<script src="${s}">`, `<script type="late" src="${s}">`);
@@ -69,7 +69,7 @@ async function open(t, engine, { whole = false, tab = "", saved = true, fail = (
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: answers[url.pathname] || {} });
     if (scripts.includes(name) || styles.includes(name)) {
       asked.push(name);
-      if (fail(name)) return route.abort();
+      if (await fail(name)) return route.abort();
       if (name === scripts[0]) await new Promise((r) => setTimeout(r, 300));
     }
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -97,7 +97,8 @@ const routing = async (page) => {
     return { text, seen };
   });
 };
-const tabParts = ["plugins/routing/routing.css", "plugins/routing/client.js"];
+const shared = "plugins/routing/shared.css";
+const tabParts = [shared, "plugins/routing/routing.css", "plugins/routing/client.js"];
 
 const engines = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 for (const engine of engines) {
@@ -142,7 +143,7 @@ for (const engine of engines) {
     await tabTo(page, "agents");
     await tabTo(page, "routing");
     await page.waitForTimeout(150);
-    assert.equal(asked.length, 2);
+    assert.equal(asked.length, tabParts.length);
     assert.deepEqual(errors, []);
   });
 
@@ -183,7 +184,7 @@ for (const engine of engines) {
 
   test(`${engine}: a part that didn't come is asked for again`, { timeout: 60000 }, async (t) => {
     let down = true;
-    const { page, asked, errors, fits } = await open(t, engine, { saved: false, fail: (name) => down && name === tabParts[1] });
+    const { page, asked, errors, fits } = await open(t, engine, { saved: false, fail: (name) => down && name === tabParts.at(-1) });
     await page.waitForTimeout(300);
     const n = fits.length;
     await tabTo(page, "routing");
@@ -194,8 +195,8 @@ for (const engine of engines) {
     await tabTo(page, "agents");
     await tabTo(page, "routing");
     await routing(page);
-    assert.equal(asked.at(-1), tabParts[1]);
-    assert.equal(asked.filter((n) => n === tabParts[0]).length, 1);
+    assert.equal(asked.at(-1), tabParts.at(-1));
+    for (const f of tabParts.slice(0, -1)) assert.equal(asked.filter((n) => n === f).length, 1);
     assert.deepEqual(errors, []);
   });
 
@@ -213,7 +214,18 @@ for (const engine of engines) {
     };
     const late = await look(false), whole = await look(true);
     assert.deepEqual(late.got, whole.got);
-    assert.deepEqual(late.asked, [tabParts[0]]);
+    assert.deepEqual(late.asked, [shared]);
+  });
+
+  test(`${engine}: what the groups saved is drawn once its stylesheet is here`, { timeout: 60000 }, async (t) => {
+    let come, ask;
+    const held = new Promise((ok) => (come = ok)), wanted = new Promise((ok) => (ask = ok));
+    const { page, errors } = await open(t, engine, { fail: async (name) => { if (name === shared) { ask(); await held; } } });
+    await wanted;
+    assert.equal(await page.locator(".sv-strip").count(), 0);
+    come();
+    await page.locator(".sv-strip").waitFor();
+    assert.deepEqual(errors, []);
   });
 
   test(`${engine}: a page of the window's opens in the panel as it did`, { timeout: 120000 }, async (t) => {

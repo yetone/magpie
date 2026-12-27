@@ -1,0 +1,144 @@
+/* What of the Library's styles stands off its pages too, read with every
+   page: the head and tabs Plugins has as well, the switch, a question's
+   confirm, what the check says of a skill or a plugin (skillcheck.js),
+   and the panel's artifacts (panelart.js).
+   The pages' own are in library.css, which the window reads as it comes
+   to them and the panel never does (panel_page.go). */
+/* Library: instructions, MCP servers and skills for every agent. */
+#view-library { gap: 0; }
+/* The page is drawn anew whole and put back where it was (render), and a
+   click holds what it pressed (app.js): the browser's own anchoring, which
+   WebKit lacks, picked a row of the new page and moved the view again when
+   the rows above it settled, 84px under a chip of the Select bar at 420px */
+#view-library { overflow-anchor: none; }
+/* The tabs stay at the top while the page scrolls under them, on a frosted
+   strip that shows, with a hairline, once something is beneath. At the
+   page's top nothing is: the strip is not drawn, so over a background
+   picture there is no square box around the rounded tabs (CHENGJIAHEGOXIS
+   on X). Under the tabs it is 4px out from them at the sides and the foot,
+   with the tabs' radius plus those 4px. The strip's own box keeps to the
+   view's content box and only its ::before reaches past it: a box that ran
+   past the content's end edge, by a negative margin, was 16px of sideways
+   scroll in macOS 15's WebKit, which leaves a negative margin-end out of
+   a flex scroller's scrollable width (#1236). */
+.lib-head {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 8px; flex: none;
+  margin: 0; padding: 6px 0 4px;
+}
+.lib-head::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: 0; bottom: 0; left: -4px; right: -4px; border-radius: 0 0 11px 11px;
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
+  -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
+}
+/* the window's view is padded 2px at the top: the strip reaches over it */
+body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
+/* a control reached with Tab, or brought into view, stops under the head
+   and its strip, not behind them (#8669): the room is the head's height
+   (--head-h, app.js headRoom) and 6px more. Beside the sidebar the head
+   is in the title bar, over nothing */
+body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc(var(--head-h, 0px) + 6px); }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .lib-head {
+    flex-wrap: wrap;
+    margin: -2px 0 0; padding: 8px 0 4px;
+  }
+  body.web .lib-tabs { max-width: 100%; flex-wrap: wrap; }
+}
+/* a window too narrow for the tabs and the buttons beside them (Discover,
+   Library folder, Backups) on one line has the buttons on a line of their own, at
+   its end */
+.lib-head { flex-wrap: wrap; row-gap: 4px; }
+/* eight tabs (Subagents, #2283) outgrow a narrow window in German: the
+   tabs wrap onto a second line rather than scroll the view sideways */
+.lib-tabs { max-width: 100%; flex-wrap: wrap; }
+.lib-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
+.lib-tabs .opt { height: 24px; padding: 0 12px; font-size: 12.5px; }
+.lib-body { display: flex; flex-direction: column; flex: none; }
+.lib-body.enter { animation: content-in .22s var(--ease); }
+.lib-tag { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; color: var(--fg-2); background: var(--pill); white-space: nowrap; }
+.lib-tag.warn { color: var(--amber); background: var(--amber-soft); }
+.lib-tag.warn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+/* the switch */
+.lib-switch { flex: none; position: relative; width: 32px; height: 19px; border-radius: 10px; background: var(--line); transition: background .2s var(--ease); }
+/* an empty line of text at the switch's middle: its baseline is a text
+   line's, so a form row's name sits level with it (form-align.test.cjs) */
+.lib-switch::before { content: "\200b"; font-size: 12px; line-height: 19px; }
+.lib-switch i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .22s var(--ease); }
+.lib-switch.on { background: var(--mark); }
+.lib-switch.on i { transform: translateX(13px); background: var(--card); }
+:root[data-theme="dark"] .lib-switch.on i { background: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-switch.on i { background: var(--bg); } }
+/* an icon made grey once rather than through the filter on every paint
+   (library.js, greyIcon): a picture's grey copy stands in for it, and one
+   drawn in the text's colour takes that colour grey — the same pixels.
+   The copy is hidden wherever the icon goes, not only in a chip: an
+   agent's icon is copied from one made once (agentIcon), grey copy and
+   all, into the rows of what agents have of their own too */
+.ic > img.grey { display: none; }
+.lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--fg-2); }
+.text.danger-fill { background: var(--confirm-fill); color: var(--confirm-fg); }
+.editor .editor-error:empty { display: none; }
+
+/* a list's heading: its label, and a quiet line of what it does */
+#view-library .row-head { height: auto; min-height: 26px; margin: 18px 0 6px; padding: 0 2px; gap: 12px; }
+#view-library .row-head .note { min-width: 0; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .lib-head::before { background: var(--bg); }
+}
+.art-row { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .art-row:hover { background: var(--card-2); } }
+.art-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.art-ic { display: inline-flex; color: var(--muted); flex: none; }
+
+/* The tray panel's newest artifacts (panelart.js), its Artifacts tab:
+   rows as tall as the agents', the glyph where their icon is */
+.panel-art { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.panel-art[hidden] { display: none; }
+.panel-art .row-head { padding: 0 2px 0 4px; }
+.panel-art .pa-all { flex: none; margin-left: auto; }
+.pa-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; padding: 0 12px; }
+.pa-row .art-ic { justify-content: center; }
+.pa-ago { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* the skill check (skillcheck.js): each finding's kind, file:line and
+   words; a warning marked by its tag's dot, never a stripe */
+.lib-scanbox:empty { display: none; }
+/* in an editor's label | value grid it is a row of its own, across both
+   columns: as one cell it took a label's place and moved every field
+   after it over a column (library-check-grid.test.cjs) */
+.lib-scanbox { flex: none; min-width: 0; grid-column: 1 / -1; }
+.lib-scan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-scantitle { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.lib-scantitle b { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-scanremove { flex: none; }
+.lib-scanlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lib-scanlist[hidden] { display: none; }
+.lib-scanitem { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--card-2); }
+.lib-scanhead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; }
+.lib-scankind { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.lib-scanitem.warn .lib-scankind { color: var(--amber); }
+.lib-scanitem.warn .lib-scankind::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.lib-scanat { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); color: var(--muted); background: none; border: 0; padding: 0; text-align: start; }
+button.lib-scanat { cursor: pointer; transition: color .15s ease; }
+@media (hover: hover) and (pointer: fine) { button.lib-scanat:hover { color: var(--fg); text-decoration: underline; } }
+.lib-scantext { display: block; min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.45 var(--code-font, var(--code)); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-scannotes { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; border: 0; background: none; font: inherit; font-size: 11.5px; color: var(--muted); padding: 2px 0; cursor: pointer; transition: color .15s ease; }
+/* twice, for in a skill's row library.css, read later, has .lib-row .chev */
+.lib-scannotes.lib-scannotes .chev { display: inline-flex; transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
+.lib-scannotes.lib-scannotes.open .chev { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .lib-scannotes:hover { color: var(--fg); } }
+.lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr, .lib-scanhint { font-size: 11.5px; }
+.lib-scanhint { margin-top: -2px; line-height: 1.45; color: var(--muted); }
+.lib-scanpickhint { margin-top: 0; padding: 0 4px; }
+.lib-scanlisthint { margin: 0 0 8px; padding: 0 2px; }
+.lib-scanreport { color: var(--fg-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; transition: color .15s ease, text-decoration-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .lib-scanreport:hover { color: var(--fg); text-decoration-color: currentColor; } }
+.lib-scanerr { overflow-wrap: anywhere; }
+.lib-tag:is(.lib-scantag, .lib-held) { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .lib-tag:is(.lib-scantag, .lib-held):hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
+.lib-scanunder { margin: 0 6px 6px 32px; }
+@media (prefers-reduced-motion: reduce) { .lib-scannotes.lib-scannotes .chev { transition: none; } }

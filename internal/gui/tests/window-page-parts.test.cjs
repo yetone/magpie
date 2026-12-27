@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The window's page starts without the scripts of the Library's and
 // Routing's pages (mainPage in panel_page.go), the two largest it has but
-// for its own. Each is read as one of their pages is first opened, or a
+// for its own, and without the stylesheets only one page wears. Each is read
+// as one of their pages is first opened, or a
 // button that opens one is pressed, and everything then shows as in a page
 // that had it from the start: the sidebar and its tabs, the page itself,
 // what other pages ask of them, a link into them. In Chromium and WebKit.
@@ -13,11 +14,15 @@ const playwright = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const go = fs.readFileSync(path.join(__dirname, "../panel_page.go"), "utf8");
-const scripts = [...go.split("var pageScripts = []string{")[1].split("\n}")[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-const LIBRARY = scripts.filter((s) => s.startsWith("plugins/library/")), ROUTING = scripts.filter((s) => s.startsWith("plugins/routing/"));
+const list = (name) => [...go.split(`var ${name} = []string{`)[1].split("\n}")[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const scripts = list("pageScripts"), styles = list("pageStyles");
+// a page's stylesheet is asked for ahead of its scripts
+const partsOf = (plugin) => [...styles, ...scripts].filter((s) => s.startsWith(`plugins/${plugin}/`));
+const LIBRARY = partsOf("library"), ROUTING = partsOf("routing");
 // the page as the server gives the window (panel_page_test.go holds it to this)
 function mainPage(html) {
   for (const s of scripts) html = html.replace(`<script src="${s}">`, `<script type="late" src="${s}">`);
+  for (const s of styles) html = html.replace(`<link rel="stylesheet" href="${s}">`, `<link rel="late" href="${s}">`);
   return html.replace(`src="${scripts.at(-1)}"></script>\n`, (s) => s + '<script src="lateparts.js"></script>\n<script src="windowparts.js"></script>\n');
 }
 
@@ -47,7 +52,7 @@ const answers = {
   },
 };
 
-async function open(t, engine, { whole = false, url = "/?view=usage", kept = {}, lang = "en", hide = "", slow = 0, fail = () => false, broken = false, adds = 0, api = {} } = {}) {
+async function open(t, engine, { whole = false, url = "/?view=usage", kept = {}, lang = "en", hide = "", slow = 0, fail = () => false, broken = false, adds = 0, api = {}, boot = {} } = {}) {
   const browser = await playwright[engine].launch();
   t.after(() => browser.close());
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
@@ -60,16 +65,16 @@ async function open(t, engine, { whole = false, url = "/?view=usage", kept = {},
   const said = { ...answers, "/api/state": { ...answers["/api/state"], settings: { ...answers["/api/state"].settings, lang } }, ...api };
   await page.route("**/*", async (route) => {
     const at = new URL(route.request().url()), name = at.pathname.slice(1);
-    if (at.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true, pluginConfig: hide ? { library: { hide } } : {} })};` });
+    if (at.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true, ...boot, pluginConfig: hide ? { library: { hide } } : {} })};` });
     if (at.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (at.pathname === "/api/gateway/trace" && at.searchParams.has("wait")) return new Promise(() => {});
     if (at.pathname.startsWith("/api/")) return route.fulfill({ json: said[at.pathname] || {} });
     if (name === "quotaall.js" && adds) await new Promise((r) => setTimeout(r, adds));
-    if (scripts.includes(name)) {
+    if (scripts.includes(name) || styles.includes(name)) {
       asked.push(name);
       if (fail(name)) return route.abort();
       if (slow) await new Promise((r) => setTimeout(r, slow));
-      if (broken) return route.fulfill({ contentType: "text/javascript", body: `throw new Error("broken")` });
+      if (broken && scripts.includes(name)) return route.fulfill({ contentType: "text/javascript", body: `throw new Error("broken")` });
     }
     const file = path.join(assets, at.pathname === "/" ? "index.html" : at.pathname);
     let body;
@@ -112,7 +117,7 @@ for (const engine of engines) {
   test(`${engine}: the window asks for a page's script as the page is opened, and shows it as ever`, { timeout: 180000 }, async (t) => {
     const late = await open(t, engine), whole = await open(t, engine, { whole: true });
     await late.page.waitForTimeout(800);
-    assert.deepEqual(late.asked, [], "a script came before its page was wanted");
+    assert.deepEqual(late.asked, [], "a script or stylesheet came before its page was wanted");
     const side = (page) => page.evaluate(() => [[...document.querySelectorAll("#nav [data-view]")].map((b) => [b.dataset.view, b.hidden, b.innerText]), [...document.querySelectorAll("main.view")].map((m) => m.id)]);
     assert.deepEqual(await side(late.page), await side(whole.page), "the sidebar, or the pages' order");
     const named = (page) => page.evaluate(() => ["routing", "groups", "gallery", "library", "artifacts"].map((v) => {
@@ -133,6 +138,50 @@ for (const engine of engines) {
     }
     assert.deepEqual(late.errors, []);
     assert.equal(await late.page.evaluate(() => document.querySelectorAll('script[type="late"]').length), 0);
+  });
+
+  for (const [v, sheet] of [["sessions", "plugins/sessions/sessions.css"], ["masking", "plugins/redact/redact.css"], ["skydive", "plugins/skydive/page.css"]]) {
+    test(`${engine}: ${v} is shown once its stylesheet is here, in its place among the others`, { timeout: 120000 }, async (t) => {
+      const boot = { skydive: true }; // as in the Mac app's own window, which alone has it
+      const late = await open(t, engine, { slow: 500, boot }), whole = await open(t, engine, { whole: true, boot });
+      const sheets = (page) => page.evaluate(() => [...document.styleSheets].map((s) => s.href && new URL(s.href).pathname.slice(1)).filter(Boolean));
+      assert.deepEqual(await sheets(late.page), (await sheets(whole.page)).filter((s) => !styles.includes(s)));
+      await late.page.evaluate((v) => { window.come = show(v); }, v);
+      await late.page.waitForTimeout(150);
+      assert.deepEqual(late.asked, [sheet]);
+      assert.equal(await shown(late.page), "usage", "the page came before its stylesheet");
+      await whole.page.evaluate((v) => show(v), v);
+      for (const { page } of [late, whole]) await shows(page, v);
+      await same(late.page, whole.page, v);
+      assert.deepEqual(await sheets(late.page), (await sheets(whole.page)).filter((s) => s === sheet || !styles.includes(s)));
+      assert.deepEqual(late.asked, [sheet]);
+
+      // a window that opens on it: not a moment of it without
+      const first = await open(t, engine, { slow: 500, url: "/", boot, kept: { "magpie.lastView": v } });
+      await shows(first.page, v);
+      assert.ok((await sheets(first.page)).includes(sheet), "the page came before its stylesheet");
+      assert.deepEqual(await sheets(first.page), await sheets(late.page));
+      assert.deepEqual(first.asked, [sheet]);
+      for (const { errors } of [late, whole, first]) assert.deepEqual(errors, []);
+    });
+  }
+
+  test(`${engine}: the page's styles are up to date while a stylesheet is on its way`, { timeout: 60000 }, async (t) => {
+    const { page, errors } = await open(t, engine, { slow: 500 });
+    const got = await page.evaluate(async () => {
+      const b = document.querySelector('#nav [data-view="usage"]'), display = () => getComputedStyle(b).display;
+      const had = display(), out = [];
+      const come = lateParts.styles("plugins/library/library.css").then(() => out.push("here"));
+      await new Promise((ok) => setTimeout(ok, 100));
+      b.style.display = "none";
+      out.push(display());
+      b.style.display = "";
+      out.push(display() === had);
+      await come;
+      return out;
+    });
+    assert.deepEqual(got, ["none", true, "here"]);
+    assert.deepEqual(errors, []);
   });
 
   for (const [v, files] of [["library", LIBRARY], ["groups", ROUTING]]) {
@@ -197,6 +246,29 @@ for (const engine of engines) {
     assert.equal(await shown(page), "providers", "the page left for another came all the same");
     assert.deepEqual(asked, ROUTING);
     assert.deepEqual(errors, []);
+  });
+
+  // Agents, the page a window starts from, is gone in gateway mode: the way off
+  // it is not taken while the page asked for is still on its way
+  for (const v of ["sessions", "library", "groups"]) {
+    test(`${engine}: in gateway mode a window that opens on ${v} stays on it`, { timeout: 60000 }, async (t) => {
+      const views = [], gateway = { gatewayMode: "on", gatewayOn: true, gatewayWhy: "on" };
+      const { page, errors } = await open(t, engine, {
+        slow: 300, kept: { "magpie.lastView": v }, url: v === "groups" ? "/" : `/?view=${v}`, boot: { gateway: true },
+        api: { "/api/state": { ...answers["/api/state"], settings: { ...answers["/api/state"].settings, web: true, ...gateway } } },
+      });
+      await shows(page, v);
+      await page.waitForLoadState("networkidle").catch(() => {});
+      views.push(await shown(page), await page.evaluate(() => view));
+      assert.deepEqual(views, [v, v]);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  test(`${engine}: in gateway mode a page whose stylesheet didn't come gives way to Providers, not Agents`, { timeout: 60000 }, async (t) => {
+    const { page } = await open(t, engine, { fail: () => true, url: "/?view=sessions", boot: { gateway: true } });
+    await shows(page, "providers");
+    assert.equal(await page.evaluate(() => view), "providers");
   });
 
   test(`${engine}: a script that didn't come is said, and asked for again`, { timeout: 120000 }, async (t) => {

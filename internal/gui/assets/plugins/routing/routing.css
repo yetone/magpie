@@ -1003,17 +1003,11 @@ body.panel .rt-found { border-radius: 10px; }
 .rt-gspark rect { fill: var(--fg-2); opacity: .22; }
 .rt-gspark rect.now { opacity: .5; }
 /* a pattern the group finds models by, and how many it matches now */
-.rt-group .mem.pat code, .rt-pats code { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); }
-/* a provider's patterns (pickmatch.js), laid out as a group editor's rows */
-.mpats .fbrow .n { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.mpats .fbrow .n small { color: var(--muted); font-size: 11.5px; flex: none; }
-.rt-group .mem.pat.none, .rt-pats .fbrow.none small { color: var(--amber); }
+.rt-group .mem.pat code{ font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); }
+.rt-group .mem.pat.none{ color: var(--amber); }
 /* a classifier that failed (#1929): a dot, never a stripe */
 .rt-group .mem.clsfail { color: var(--amber); }
 .rt-group .mem.clsfail .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
-.rt-patadd { display: flex; gap: 6px; align-items: center; }
-.rt-pats .fbl:not(:empty) + .rt-patadd { margin-top: 4px; }
-.rt-patadd input { flex: 1; min-width: 0; }
 /* the tags take up to half the row, onto more lines rather than pushing
    Edit and the switch out of it (young02036 on Discord) */
 .rt-group .tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 50%; }
@@ -1250,7 +1244,6 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
   body.web .rt-gedit .fbrow .n { flex: 1 1 calc(100% - 60px); white-space: normal; overflow-wrap: anywhere; }
   body.web .rt-gedit .fbrow > .grow { display: none; }
   body.web .rt-gedit .fbrow .text { min-width: 44px; }
-  body.web .rt-cond { height: auto; min-height: 44px; }
   body.web .rt-gadd { min-height: 44px; }
   body.web .rt-pool .ctl { grid-template-columns: minmax(0, 1fr); }
   body.web .rt-pool .lab small { padding-top: 6px; }
@@ -1501,37 +1494,6 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
   resize: vertical; outline: none; overflow-wrap: anywhere;
 }
 .rt-cls-prompt:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.rt-cond {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px;
-  border: 1px dashed var(--line); background: transparent; color: var(--muted);
-  font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%;
-  transition: color .15s, border-color .15s, background .15s;
-}
-.rt-cond:hover { color: var(--fg); border-color: var(--muted); }
-.rt-cond.on { border-style: solid; color: var(--fg); background: var(--card-2); }
-.rt-cond.none { border-style: dashed; color: var(--muted); background: transparent; }
-/* a chip in a Settings row too, where .row .ic makes icons 18–22px (duanckham on X) */
-.rt-cond .ic, .row .rt-cond .ic, body.window .row .rt-cond .ic { width: 14px; height: 14px; flex: none; }
-.rt-cond > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-/* a group's logos overlap in discs whose rings sit outside them: clipped, the first lost its edge */
-.rt-cond > .ic-stack { overflow: visible; }
-.rt-cond.tk { cursor: text; }
-.rt-cond.in { cursor: text; }
-.rt-cond.fd { cursor: text; }
-.rt-cond.fd input, .editor .rt-cond.fd input[type="text"] { width: 24ch; }
-.rt-cond.xf { cursor: text; }
-.rt-cond.xf input, .editor .rt-cond.xf input[type="text"] { width: 24ch; }
-/* a narrow line squeezes what was typed (it scrolls in its box), never
-   the word that says what the box is */
-.rt-cond.in > span:not(.rt-grow), .rt-cond.fd > span, .rt-cond.xf > span { flex: none; }
-.rt-cond.fd > input, .rt-cond.xf > input { min-width: 0; flex: 0 1 auto; }
-/* the intent, a sentence, shown whole: its box as wide as the words and
-   onto more lines where the line ends. A hidden copy of the words, in the
-   same cell and font, gives the box its size; the pill rounds less once
-   it is more than one line */
-.rt-cond.in { height: auto; min-height: 26px; padding-top: 2px; padding-bottom: 2px; border-radius: 13px; white-space: normal; }
-.rt-cond.in > span:first-child { align-self: flex-start; line-height: 20px; }
-.rt-cond > .rt-grow { align-self: flex-start; display: inline-grid; flex: 0 1 auto; min-width: min(6ch, 100%); max-width: 100%; overflow: visible; }
 .rt-grow::after, .rt-grow > textarea, .editor .rt-grow > textarea {
   grid-area: 1 / 1; box-sizing: border-box; margin: 0; padding: 0 2px; border: 0; min-width: 0;
   font: inherit; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -1544,37 +1506,20 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   /* a phone's page sets its boxes at 16px; a rule's fields keep the line's
      own size (iOS gets maximum-scale=1 from layout.js, so focus doesn't zoom) */
-  body.web .rt-cond input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
   body.web .rt-grow { font-size: inherit; }
   body.web .rt-grow > textarea { font-size: inherit !important; } /* app.css's line for a textarea is so too */
-  body.web .rt-cond.in { padding-top: 11px; padding-bottom: 11px; } /* the first line in the middle of the 44px pill */
   body.web .rt-grow > textarea { min-height: 0; }
 }
-/* a rule's hours: two times in the pill, typed; one that isn't a time is marked */
-.rt-cond.tm { cursor: text; }
-.rt-cond.tm input.clock, .editor .rt-cond.tm input.clock[type="text"] { width: 5.5ch; text-align: center; }
-.rt-cond.tm.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
-/* a pause's token limit: a count in the pill, typed; one that isn't is marked */
-.rt-cond.am { cursor: text; }
-.rt-cond.am > span { flex: none; }
-.rt-cond.am > input { min-width: 0; flex: 0 1 auto; text-align: center; }
 /* a phone's line holds the count or the cache reads beside it, not both */
 .rt-c[data-k="after"] { flex-wrap: wrap; }
-.rt-cond.am.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
 /* how a pill compares (aipha2025 on X): a word in the pill that opens the
    app's menu, quiet until it is pointed at */
 .rt-aopw { display: contents; }
 .rt-op { display: inline-flex; align-items: center; height: 20px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; flex: none; white-space: nowrap; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .rt-op:hover { background: var(--pill-hover, var(--pill)); } }
 .rt-op:focus-visible { outline: none; background: var(--pill-hover, var(--pill)); }
-.rt-cond.ef { cursor: default; }
-.rt-cond.rt-tx { cursor: text; }
-.rt-cond.rt-tx > span { flex: none; }
-.rt-cond.rt-tx > input { min-width: 0; flex: 0 1 auto; }
-.rt-cond.rt-tx.bad { border-style: solid; border-color: var(--amber, var(--muted)); }
 /* the time zone a rule's hours are in, when the server's clock is another */
 .rt-zone { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; }
-.rt-cond[hidden] { display: none; }
 .rt-classifier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .rt-classifier[hidden] { display: none; }
 .rt-classifier .w { color: var(--muted); font-size: 12px; }
@@ -1586,25 +1531,6 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
 /* the levels a group names for agents (#295): one toggle each */
 .rt-levels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
 .rt-levels[hidden] { display: none; }
-/* each level is picked and unpicked on its own, so it looks like the
-   provider editor's model chips (.mchip.pick): a tick in a place held
-   for it, so the chip keeps its width, and the accent when picked */
-.rt-cond.pick { padding-left: 8px; }
-.rt-cond.pick::before { content: "✓"; font-size: 10px; margin-right: -1px; visibility: hidden; }
-.rt-cond.pick.on { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.rt-cond.pick.on::before { visibility: visible; }
-/* the field is the pill: the editor's boxed input (its border and focus ring) stays off it */
-.rt-cond input, .editor .rt-cond input[type="text"], .editor .rt-cond input[type="number"], .editor .rt-cond input:focus { box-shadow: none; border-radius: 0; }
-.editor .rt-cond input:focus-visible { box-shadow: none; border-radius: 0; }
-/* a pill holding a field shows the field's focus; a button pill only the
-   keyboard's: a click's focus ring, the strongest mark in the row, stayed
-   on the chip last clicked, a chip just turned off too, and read as the
-   one picked (connor_yang on Discord). Two rules: Safari before 15.4
-   drops a whole list that names :focus-visible */
-span.rt-cond:focus-within { border-style: solid; border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.rt-cond input, .editor .rt-cond input[type="text"], .editor .rt-cond input[type="number"] { width: 7ch; height: 20px; padding: 0 2px; border: 0; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; outline: none; -moz-appearance: textfield; }
-.rt-cond input::-webkit-outer-spin-button, .rt-cond input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .rt-rwarn { color: var(--amber, var(--muted)); font-size: 11.5px; }
 .rt-rwarn:empty { display: none; }
 
@@ -1683,7 +1609,6 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .ps-dot.wait { animation: ps-wait 1.2s ease-in-out infinite; }
 .ps-dot.gone { opacity: 0; }
 @keyframes ps-wait { 50% { opacity: .45; } }
-.panel-routing { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pr-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 2px 0 4px; font-size: 12px; color: var(--muted); }
 .pr-head .rt-livedot { margin-left: 0; flex: none; }
 .pr-today { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
@@ -2117,98 +2042,9 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
    text box gives its last line to line up with */
 .rt-gshare label:has(+ div > textarea) { align-self: start; padding-top: 6px; }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .rt-gshare label:has(+ div > textarea) { padding-top: 0; } }
-
-/* ---- what the routing groups saved (saved.js) -------------------------- */
-/* one quiet figure in large type, green only where it says less: at the
-   top of the sidebar's foot, over the tray panel's tabs' lists, and over
-   the Routing groups page with its days drawn */
-.sv-side, .sv-strip, .sv-hero { font-variant-numeric: tabular-nums; }
-.sv-side[hidden], .sv-strip[hidden], .sv-hero[hidden] { display: none; }
-.sv-side, .sv-strip, .sv-hero:not([hidden]) { animation: sv-in .26s cubic-bezier(.23, 1, .32, 1) both; }
-@keyframes sv-in { from { opacity: 0; transform: translateY(3px); } }
-.sv-k { font-size: 11px; color: var(--muted); letter-spacing: .01em; }
-.sv-sub { font-size: 11.5px; color: var(--muted); }
-.sv-sub b { display: inline-block; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
-
-/* the sidebar: over Settings, a card of its own */
-.side-foot > .sv-sidebox { order: 3; }
-/* a small card and its ×, which hides the small cards and leaves the
-   Routing groups page's panel (Settings › General's Routing savings,
-   On, brings them back); with Routing savings off, nothing of it is drawn;
-   the page's panel's Hide takes the panel alone, and the line's own Hide
-   this line (Savings on group cards) takes the lines alone */
-.sv-box { position: relative; }
-.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero, .rt-gsave), :root[data-savings-panel="off"] .sv-hero, :root[data-group-savings="off"] .rt-gsave { display: none; }
-.sv-box > .sv-side { width: 100%; }
-/* .icon's 44px on a phone's page (app.css) would cover the card: drawn
-   small. Over the card's own layers */
-.sv-box > .icon.sv-x { position: absolute; z-index: 2; top: 5px; right: 5px; width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; color: var(--faint); transition: opacity .15s ease, color .15s ease, background-color .15s ease; }
-/* the sidebar's: a small round one on the card's corner, over neither of
-   its rows, so the fold's chevron and the figures keep their room in any
-   language (the side foot's padding holds what is past the card) */
-.sv-sidebox > .icon.sv-x { top: -7px; right: -8px; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .08); }
-.sv-sidebox > .icon.sv-x svg { width: 10px; height: 10px; }
-.sv-stripbox > .icon.sv-x { top: 7px; right: 4px; }
-.sv-stripbox > .sv-strip > svg { transition: opacity .15s ease; }
-/* with a mouse, there while the pointer is over the card or focus is in
-   it; on a touch screen, always */
-@media (hover: hover) and (pointer: fine) {
-  .sv-box:not(:hover, :focus-within) > .icon.sv-x { opacity: 0; pointer-events: none; }
-  .sv-box > .icon.sv-x:hover { color: var(--fg); background: var(--line); }
-  .sv-stripbox:is(:hover, :focus-within) > .sv-strip > svg { opacity: 0; }
-}
-@media (hover: none), (pointer: coarse), (pointer: none) {
-  .sv-stripbox > .sv-strip > svg { opacity: 0; }
-}
-.sv-side { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 6px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-/* what folds and opens it: a button under it all, the card's size; what
-   is drawn over it lets a press through */
-.sv-side > .sv-go { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
-.sv-side > :not(.sv-go) { position: relative; z-index: 1; pointer-events: none; }
-.sv-side:has(> .sv-go:active) { transform: scale(.98); }
-@media (hover: hover) and (pointer: fine) { .sv-side:hover { background: var(--pill); } }
-.sv-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-/* the chevron: which way a press goes, at the row's end */
-.sv-side .sv-fold { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: auto; color: var(--faint); }
-.sv-side:not(.folded) .sv-fold svg { transform: rotate(180deg); }
-.sv-side .sv-k { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-/* folded: one row, the sum and the percent */
-.sv-side.folded { padding-top: 5px; padding-bottom: 5px; }
-.sv-head .sv-v { flex: 0 1 auto; min-width: 0; white-space: nowrap; font-size: 14px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
-.sv-head .sv-pct { flex: none; font-size: 11px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; }
-.sv-side > .sv-v { font-size: 22px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-.sv-side .sv-sub { white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-.sv-spark { display: block; width: 100%; height: 20px; margin-top: 6px; overflow: visible; }
-.sv-spark .sv-area { fill: var(--green-soft); stroke: none; }
-.sv-spark .sv-line { fill: none; stroke: var(--green); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-
-/* the tray panel: one line over the tab's list */
-.sv-strip { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; margin: 0 0 8px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2); color: var(--muted); text-align: left; white-space: nowrap; transition: background-color .15s ease; }
-@media (hover: hover) and (pointer: fine) { .sv-strip:hover { background: var(--pill); } }
-.sv-strip .sv-k { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; font-size: 12px; color: var(--fg-2); }
-.sv-strip .sv-v { flex: 0 1 auto; min-width: 0; font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
-.sv-strip .sv-pct { flex: none; font-size: 11px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
-.sv-strip > svg { flex: none; color: var(--faint); }
-
-/* the Routing groups page: the figure, its days, and each group's */
-.sv-hero { display: flex; flex-direction: column; padding: 16px 18px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
-.sv-top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-.sv-top .sv-k { font-size: 12px; color: var(--fg-2); font-weight: calc(500 + var(--ui-shift, 0)); }
-.sv-top .sv-pers { align-self: center; flex: none; }
-.sv-top .sv-pers .opt { height: 20px; padding: 0 9px; font-size: 11px; }
-.sv-top :is(.sv-share, .sv-hide) { flex: none; font-size: 12px; }
+:root[data-group-savings="off"] .rt-gsave { display: none; }
 /* Share's sheet: the picture it copies, Save image and Copy image */
 .modal .editor.sv-sheet { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.sv-sheet .sv-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line), 0 1px 3px rgba(0, 0, 0, .06); background: var(--bg); }
-.sv-sheet .sv-copy { min-width: 96px; }
-/* the fold: a chevron at the row's end, up while the card is open */
-.sv-top .sv-fold { flex: none; width: 24px; height: 24px; margin-right: -6px; }
-.sv-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
-/* folding: what goes, under the row while the card closes over it */
-.sv-out { flex: none; pointer-events: none; }
-/* the row that was, where it stood, as its own parts fade */
-.sv-hero, .sv-side { position: relative; }
-.sv-ghost { pointer-events: none; }
 /* a phone's browser: drawn at the row's size, taken at 44 by its ::after,
    so the folded card stays one short row */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
@@ -2217,78 +2053,12 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
   body.web .sv-top .sv-hide { position: relative; min-height: 0; padding: 3px 7px; }
   body.web .sv-top .sv-hide::after { content: ""; position: absolute; inset: -11px 0; }
 }
-/* folded, the card is its top row: the sum and the percent beside the label */
-.sv-hero.folded { padding-top: 9px; padding-bottom: 9px; }
-/* a row too narrow for all it says: the label gives way first, then the
-   percent's words, then the sum's type shrinks (saved.js: fitRow) */
-:is(.sv-strip, .sv-hero.folded) .sv-k { flex-shrink: 9999; }
 .rt-gpage .sv-hero.folded .sv-top { gap: 10px; flex-wrap: nowrap; }
-.sv-hero.folded .sv-k { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.sv-top .sv-v { flex: 0 1 auto; min-width: 0; white-space: nowrap; font-size: 17px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
-.sv-top .sv-pct { flex: none; font-size: 11.5px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
-.sv-top .sv-none { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; padding: 0; }
-.sv-big { margin-top: 4px; font-size: 40px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.03em; color: var(--fg); white-space: nowrap; min-width: 0; }
-/* a sum too long for its card even made small (saved.js: fitSum) breaks
-   between its digits rather than leave the card */
-:is(.sv-big, .sv-side > .sv-v).sv-wrap { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
-.sv-hero .sv-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-.sv-read { margin-top: 14px; font-size: 11px; color: var(--faint); min-height: 15px; }
-.sv-chart { position: relative; height: 88px; margin-top: 4px; touch-action: pan-y; }
-.sv-chart > svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.sv-chart .sv-gap { fill: var(--green-soft); stroke: none; }
-.sv-chart .sv-alone { fill: none; stroke: var(--faint); stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.sv-chart .sv-cost { fill: none; stroke: var(--green); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.sv-rule { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line-2); pointer-events: none; }
-.sv-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
-.sv-none { padding: 18px 0 10px; font-size: 12.5px; color: var(--muted); }
-.sv-groups { display: flex; flex-direction: column; margin-top: 10px; border-top: .5px solid var(--line-2); padding-top: 4px; }
-.sv-group { display: flex; align-items: center; gap: 10px; height: 28px; margin: 0 -6px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--fg-2); text-align: left; transition: background-color .15s ease; }
-@media (hover: hover) and (pointer: fine) { .sv-group:hover { background: var(--pill); } }
-.sv-gname { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.sv-group.on { background: var(--pill); color: var(--fg); }
-.sv-group .sv-gspark { flex: none; width: 72px; height: 16px; margin: 0; }
-.sv-gsaved { flex: none; min-width: 64px; text-align: right; color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
-.sv-gpct { flex: none; min-width: 72px; text-align: right; font-size: 11.5px; color: var(--green); }
-/* how a group's figure was worked out, under its row when it is picked
-   (proof.js): quiet tables, figures in tabular digits, green only for
-   what was less; it glides open and shut from proof.js */
-/* its room is its children's margins, inside it (flow-root), so a glide
-   to 0px high leaves nothing */
-.sv-proof { display: flow-root; font-size: 11.5px; color: var(--muted); }
-.sv-proof .sv-plead, .sv-proof .sv-pnote { margin: 4px 0 6px; line-height: 1.45; }
-.sv-proof > :first-child { margin-top: 8px; }
-.sv-proof > :last-child { margin-bottom: 10px; }
-.sv-pscroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.sv-ptbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sv-ptbl th { padding: 3px 6px; font-weight: calc(500 + var(--ui-shift, 0)); font-size: 10.5px; color: var(--faint); text-align: left; border-bottom: .5px solid var(--line-2); }
-.sv-ptbl td { padding: 3px 6px; color: var(--fg-2); }
-.sv-ptbl :is(th, td):first-child { padding-left: 0; }
-.sv-ptbl :is(th, td):last-child { padding-right: 0; }
-.sv-ptbl .num { text-align: right; }
-.sv-ptbl .sv-pname { max-width: 180px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-.sv-ptbl tr.unpriced td { color: var(--faint); }
-.sv-ptbl td.less { color: var(--green); }
-.sv-ptbl tfoot td { border-top: .5px solid var(--line-2); color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
-.sv-proof .sv-pmore { margin: 6px 0 10px; font-size: 11.5px; }
-.sv-proof .sv-pcallsbox { margin-top: -4px; }
-/* a new period or group's days sweep in from the left, what was spent
-   and what it would have been drawn as the days go by; the rows come in
-   once, one after another (saved.js: sweep, enter) */
-.sv-chart.sweep > svg { animation: sv-sweep .56s cubic-bezier(.23, 1, .32, 1) both; }
-@keyframes sv-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-.sv-groups.enter > .sv-group { animation: sv-row .24s cubic-bezier(.23, 1, .32, 1) both; animation-delay: calc(min(var(--i, 0), 12) * 28ms + 120ms); }
-@keyframes sv-row { from { opacity: 0; transform: translateY(4px); } }
 .rt-gpage.max520 .sv-big { font-size: 32px; }
 .rt-gpage.max520 .sv-group .sv-gspark { width: 48px; }
 .rt-gpage.max520 .sv-top { flex-wrap: wrap; }
 /* a phone: the label and Share on a line, the periods under them */
 .rt-gpage.max520 .sv-top .sv-pers { order: 1; }
-/* motion reduced, by the system or in Settings: fades, nothing moves */
-@keyframes sv-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .sv-side, .sv-strip, .sv-hero:not([hidden]), .sv-chart.sweep > svg, .sv-groups.enter > .sv-group { animation-name: sv-fade; }
-}
-:root[data-motion="reduce"] :is(.sv-side, .sv-strip, .sv-hero:not([hidden]), .sv-chart.sweep > svg, .sv-groups.enter > .sv-group) { animation-name: sv-fade; }
 /* the Expand menu's bar pick (barShort) stands apart from the depths, a
    hairline over it */
 .rt-depth-menu .pm-item[role="menuitemcheckbox"] { position: relative; margin-top: 9px; }

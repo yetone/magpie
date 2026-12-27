@@ -22,7 +22,7 @@ function navPagesSave(k, list) {
     else localStorage.removeItem("magpie.nav" + k);
   } catch { /* not kept */ }
   navHides();
-  if (offView(view) !== view) show(offView(view));
+  leaveGone();
   navSubsAt = "";
   navSubs();
   window.renderNavPages();

@@ -28,7 +28,7 @@ const DOTS = [
 const COMPOSITED = new Set(["transform", "opacity"]);
 
 const page = (theme) => `<!doctype html><html data-theme="${theme}"><head><meta charset="utf-8">
-<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/plugins/routing/routing.css">
+<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/plugins/routing/routing.css"><link rel="stylesheet" href="/plugins/routing/shared.css">
 <style>body { margin: 0; padding: 24px; background: var(--card); } .one { padding: 14px 20px; } .rt-steps, .rt-accts { margin: 0; padding: 0; list-style: none; }</style>
 </head><body>${DOTS.map(([, html]) => `<div class="one">${html}</div>`).join("")}</body></html>`;
 

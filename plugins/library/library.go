@@ -25,6 +25,6 @@ func init() {
 		InUse:    lib.InUse,
 		Parts:    []pluginrt.Part{{Slot: "nav.page", Key: "library"}, {Slot: "nav.page", Key: "artifacts"}},
 		Settings: Settings{},
-		Client:   []string{"i18n.js", "library.css", "artifacts.js", "client.js"},
+		Client:   []string{"i18n.js", "shared.css", "library.css", "artifacts.js", "client.js"},
 	})
 }

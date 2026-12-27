@@ -21957,8 +21957,15 @@ function setGatewayMode(on, why) {
   document.body.classList.toggle("gateway-mode", on);
   if (mode !== "window") return;
   navHides();
-  if (gatewayHides(view)) show("providers");
+  leaveGone();
   navSubs();
+}
+// leaveGone goes off a page that is gone here: the one shown, or the one on
+// its way, whose files are still being read (windowparts.js). Judged by the
+// page shown alone, a reload of Sessions in gateway mode landed on Providers.
+function leaveGone() {
+  const v = window.comingView || view, to = gatewayHides(v) ? "providers" : offView(v);
+  if (to !== v) show(to);
 }
 // offView: v, or the page a plugin switched off sends it to (yyddbds)
 function offView(v) {
@@ -21993,7 +22000,7 @@ function applyFeatures(list) {
   if (mode !== "window") return;
   navHides();
   window.routingGroupsHome?.();
-  if (offView(view) !== view) show(offView(view));
+  leaveGone();
   setSetTab(setTab);
   navSubs();
 }

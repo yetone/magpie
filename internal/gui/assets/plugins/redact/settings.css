@@ -1,0 +1,53 @@
+/* Masking's rows of Settings (settings.js). The Masking page's styles are
+   in redact.css, which the window reads as it comes to it. */
+/* Masked words as dots until Show (plugins/redact/settings.js) */
+#redactList input.words.words-hidden { -webkit-text-security: disc; }
+#redactList .redact-eye { flex: none; }
+/* Masked words and Never mask, one row a value (wordList in settings.js):
+   the row's words, then the list across its width */
+.row.pref.word-rows { flex-wrap: wrap; row-gap: 8px; }
+.row.pref.word-rows .who { flex: 1 1 0; }
+.row.pref.word-rows .sub { white-space: normal; }
+/* Import…, Export and Show wrap in a narrow window rather than run past it */
+.row.pref.word-rows .val { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.row.pref.word-rows.folded > .word-list { display: none; }
+.row.pref.word-rows.folded > .val > :not(.word-count):not(.word-fold) { display: none; }
+.word-count { white-space: nowrap; }
+.word-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.word-fold svg { transition: transform .15s ease; }
+.row.pref.word-rows:not(.folded) .word-fold svg { transform: rotate(180deg); }
+.word-list { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.word-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.word-line input.words { flex: 1 1 auto; width: auto; min-width: 0; }
+.word-line .word-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; font-size: 15px; color: var(--muted); }
+.word-line.word-new .text { flex: none; }
+/* Import… under a word list: many words pasted at once, a word a line or
+   split at commas (wordList in settings.js) */
+.word-import { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.word-import textarea.word-import-in { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; font: inherit; font-size: 12px; line-height: 1.5; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+#redactList textarea.word-import-in.words-hidden { -webkit-text-security: disc; }
+.word-import-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.word-import-bar .grow { flex: 1; }
+.word-import-count { min-width: 0; }
+/* Export under a word list: Copy or Save as a file, in the app's menu,
+   whose button already names it */
+.word-export { display: inline-flex; align-items: center; gap: 3px; }
+/* Import… and Copy on the Masking rules row (ruleBulk in settings.js):
+   beside its words, the fields and the box under them across the row */
+.row.pref.rule-row.rule-bulk .who { flex: 1 1 0; }
+.rule-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+/* a button taller than the name (a phone's 44px) reaches over the row's
+   padding, so the row is no taller than before */
+.rule-tools .text { margin-block: -12px; }
+.rule-import { flex: 1 1 100%; }
+.rule-import-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; }
+.rule-import-line { display: flex; gap: 8px; min-width: 0; }
+.rule-import-line b { flex: none; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); }
+.rule-import-line code { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.word-import-count.err { color: var(--red); overflow-wrap: anywhere; }
+.rule-import .word-import-bar .segs { margin-left: 0; }
+/* All masking settings (maskSetRow in settings.js): the box across the
+   row, and the fingerprint's start as a small code */
+#maskSetRow .word-import { flex: 1 1 100%; }
+#maskSetRow .mask-print { font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--fg-2); }
+:where(html[data-fonts]) #maskSetRow .mask-print { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }

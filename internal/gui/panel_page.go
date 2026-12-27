@@ -12,8 +12,8 @@ import (
 // has, reads them once the panel wants them after all.
 //
 // The window itself starts without the scripts of its two largest pages, the
-// Library's and Routing's, which are read as one of them is first opened
-// (windowparts.js).
+// Library's and Routing's, and without the stylesheets that a single page
+// wears, which are read as that page is first opened (windowparts.js).
 
 // windowScripts are the page's scripts that the panel starts without. The
 // Routing page's own draws the panel's Routing tab too, and is read as that
@@ -44,11 +44,23 @@ var pageScripts = []string{
 	"plugins/routing/client.js",
 }
 
-// windowStyles are the stylesheets only those pages wear. What of them the
-// panel's tabs wear too is in app.css, but for the saved groups' (saved.js
-// asks for routing.css before it draws them).
-var windowStyles = []string{
+// windowStyles are the stylesheets the panel's tabs don't wear: those of
+// the window's pages (pageStyles), of Settings, and what other pages have of
+// Routing's. saved.js asks for that one before it draws the saved groups.
+var windowStyles = slices.Concat(sharedStyles, pageStyles)
+
+var sharedStyles = []string{
+	"plugins/routing/shared.css",
+	"plugins/redact/settings.css",
+}
+
+// pageStyles are the stylesheets that only one page of the window wears each:
+// the window reads them as that page is first opened. What another page wears
+// of them, a sheet, a setting or the panel, is in the shared.css or
+// settings.css beside them, or in app.css.
+var pageStyles = []string{
 	"plugins/routing/routing.css",
+	"plugins/library/library.css",
 	"plugins/sessions/sessions.css",
 	"plugins/redact/redact.css",
 	"plugins/skydive/page.css",
@@ -68,7 +80,7 @@ func panelPage(page []byte) []byte {
 // windowparts.js stands after the last of its late scripts, ahead of app.js:
 // a window that opens on one of their pages has them run where they stood.
 func mainPage(page []byte) []byte {
-	return partsPage(page, pageScripts, nil, pageScripts[len(pageScripts)-1], "windowparts.js")
+	return partsPage(page, pageScripts, pageStyles, pageScripts[len(pageScripts)-1], "windowparts.js")
 }
 
 // partsPage is the page with these scripts and stylesheets late, and after

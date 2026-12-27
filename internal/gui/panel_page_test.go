@@ -67,13 +67,13 @@ func TestPanelPageLeavesTheWindowsPartsForLater(t *testing.T) {
 			own, other      *regexp.Regexp
 			scripts, styles []string
 		}{
-			{"window", whole, windows, panels, pageScripts, nil},
+			{"window", whole, windows, panels, pageScripts, pageStyles},
 			{"panel", page, panels, windows, windowScripts, windowStyles},
 		} {
 			if got := names(late, p.page); !slices.Equal(got, p.scripts) {
 				t.Errorf("%s: the %s's late scripts are %q, want %q", lang, p.name, got, p.scripts)
 			}
-			if got := names(off, p.page); !slices.Equal(got, p.styles) {
+			if got := names(off, p.page); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(p.styles))) {
 				t.Errorf("%s: the %s's late stylesheets are %q, want %q", lang, p.name, got, p.styles)
 			}
 			if p.other.MatchString(p.page) || strings.Count(p.page, `src="lateparts.js`) != 1 {

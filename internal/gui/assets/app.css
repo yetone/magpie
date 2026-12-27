@@ -7548,3 +7548,6 @@ html:not(.omarchy) body.linux .lib-subbar { background: var(--card-2); }
 .pii { filter: blur(2.2px); opacity: .5; user-select: none; }
 .masking .pii { animation: rtpii .35s ease-out backwards; }
 @keyframes rtpii { from { filter: blur(0); opacity: 1; } }
+
+/* a session's label, on its own page and in Usage's Sessions */
+.sm-label { display: inline-block; max-width: 160px; padding: 0 6px; border-radius: 4px; background: var(--pill); color: var(--fg-2); font-size: 10.5px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

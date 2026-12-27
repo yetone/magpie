@@ -77,7 +77,7 @@ const SPOTS = 16; // each bar 1/16 of a CSS pixel lower than the one before
 // its size and place are its rule's
 const INK = `[data-m], [data-m] * { background: #000 !important; box-shadow: none !important; opacity: 1 !important; transition: none !important; }`;
 function barsPage() {
-  const css = ["app.css", "plugins/routing/routing.css", "plugins/library/library.css", "context.css"].map((f) => `<link rel="stylesheet" href="/${f}">`).join("");
+  const css = ["app.css", "plugins/routing/routing.css", "plugins/routing/shared.css", "plugins/library/shared.css", "plugins/library/library.css", "context.css"].map((f) => `<link rel="stylesheet" href="/${f}">`).join("");
   let body = "";
   BARS.forEach(([, , html], b) => {
     for (let i = 0; i < SPOTS; i++) body += `<div class="spot" data-bar="${b}" style="position:absolute;left:${10 + i * 24}px;top:${10 + b * 40 + i / SPOTS}px;width:20px">${html}</div>`;

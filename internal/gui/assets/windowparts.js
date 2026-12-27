@@ -7,11 +7,19 @@
 // page then takes the empty one's place (kernel.js) and is shown, its script
 // having run. A window that opens on one of them has its script in the
 // page's own order, as if it had never been late.
+//
+// The stylesheets that only one page wears (pageStyles) are links of
+// rel="late", and come the same way: a page is shown once its own is here.
 (() => {
-  const { late, read } = window.lateParts;
-  const LIBRARY = ["plugins/library/artifacts.js", "plugins/library/client.js"], ROUTING = ["plugins/routing/client.js"];
-  const PAGES = { artifacts: LIBRARY, library: LIBRARY, routing: ROUTING, groups: ROUTING, gallery: ROUTING };
-  const tags = (files) => (files || []).flatMap((f) => late('script[type="late"]', f));
+  const { late, styles, read } = window.lateParts;
+  const LIBRARY = ["plugins/library/library.css", "plugins/library/artifacts.js", "plugins/library/client.js"];
+  const ROUTING = ["plugins/routing/routing.css", "plugins/routing/client.js"];
+  const PAGES = {
+    artifacts: LIBRARY, library: LIBRARY, routing: ROUTING, groups: ROUTING, gallery: ROUTING,
+    sessions: ["plugins/sessions/sessions.css"], masking: ["plugins/redact/redact.css"], skydive: ["plugins/skydive/page.css"],
+  };
+  const isStyle = (f) => f.endsWith(".css");
+  const tags = (files) => (files || []).flatMap((f) => late('script[type="late"], link[rel="late"]', f));
   const kept = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
   const list = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -43,6 +51,8 @@
   if (asks.get("libshared")) for (const tag of tags(LIBRARY)) first.add(tag);
   if (asks.get("newgroup") || asks.get("shared")) for (const tag of tags(ROUTING)) first.add(tag);
   for (const tag of first) {
+    // its stylesheet comes in while the scripts run; show() waits for it
+    if (tag.localName === "link") { styles(tag.getAttribute("href").split("?")[0]).catch(() => {}); continue; }
     document.write(tag.outerHTML.replace(' type="late"', ""));
     tag.remove();
   }
@@ -53,7 +63,8 @@
     const mask = $("#rtMask");
     window.pageComing = v;
     try {
-      for (const f of files) await read(f);
+      const css = Promise.all(files.filter(isStyle).map(styles));
+      await Promise.all([css, (async () => { for (const f of files) if (!isStyle(f)) await read(f); })()]);
       // a page's script draws it once the window's own have all run
       if (document.readyState === "loading") await new Promise((ok) => document.addEventListener("DOMContentLoaded", ok, { once: true }));
     } finally {
@@ -99,14 +110,21 @@
     let asked = 0;
     window.show = (v) => {
       const my = ++asked, files = PAGES[magpie.replacing?.(v) || v];
+      window.comingView = "";
       if (!tags(files).length) return page(v);
+      window.comingView = v; // leaveGone() judges it, not the page left
       const jump = jumpNext;
       jumpNext = false;
       return load(files, v).then(() => {
         if (my !== asked) return false; // another page was asked for since
+        window.comingView = "";
         jumpNext = jump;
         return page(v);
-      }, (err) => { statusErr(err); return false; });
+      }, (err) => {
+        statusErr(err);
+        if (my === asked) { window.comingView = ""; leaveGone(); }
+        return false;
+      });
     };
     start();
   };

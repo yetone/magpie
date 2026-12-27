@@ -119,8 +119,8 @@ as" (#3897).
   page's Sessions tab (`/api/sessions`). Settings' Session terminal row
   (`data-feature="sessions"`) and Privacy's Agents' session history are its
   `settings.js`, loaded after app.js and drawn whether it is on or off.
-- **Library** (`plugins/library`, `Client: i18n.js, library.css,
-  client.js`): the page that was `library.js`. Its code runs at `mount`
+- **Library** (`plugins/library`, `Client: i18n.js, shared.css,
+  library.css, artifacts.js, client.js`): the page that was `library.js`. Its code runs at `mount`
   only, where it wires its listeners (the dialog's backdrop and Escape,
   focus and visibility reading it again, its lists' scroll), since the
   script is in before app.js. Its hooks: `open` and `relang` read
@@ -154,7 +154,7 @@ as" (#3897).
   beside it (`window.html`) is no part of the page: the app opens it
   ([Skydive](skydive.md)).
 - **Routing** (`plugins/routing`, `Client: i18n.js, routing.css,
-  client.js`): the page that was `routing.js`, Essential. Its part's `html`
+  shared.css, client.js`): the page that was `routing.js`, Essential. Its part's `html`
   is the page's head and boxes that were index.html's; the rest of the page
   is drawn by `routingPage`, run at `mount` because it builds on app.js. It
   keeps itself after that, as it did (its own `hidden`, the language, the
