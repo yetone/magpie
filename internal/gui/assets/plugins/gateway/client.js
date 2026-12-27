@@ -375,7 +375,11 @@ function renderGatewayLan() {
   choice.setAttribute("aria-label", t("Share on local network"));
   head.append(el("div", "name grow", t("Share on local network")), choice);
   // on by MAGPIE_ADDR, not by this switch: held, as Settings holds it
-  if (prefs?.onNetwork && !prefs.lan) head.title = lanHeld(prefs, choice);
+  // and says why, which a finger can't hover for: a tap says it at the foot
+  if (prefs?.onNetwork && !prefs.lan) {
+    head.title = lanHeld(prefs, choice);
+    head.onpointerup = (e) => { if (e.pointerType === "touch") status(head.title); };
+  }
   box.append(head);
   const list = el("div", "gw-urls");
   const line = (label, url) => {

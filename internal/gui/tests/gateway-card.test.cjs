@@ -181,5 +181,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.close();
       }
     });
+
+    // The reason was only the row's hover title, which a phone never shows:
+    // a tap on the held switch says it in the page's status line. A mouse
+    // has the title, and its click says nothing more.
+    test(`${engine} ${locale}: a tap on the held share switch says why it is held`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(6000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [], events = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", fixture(locale, "light", events, { lan: true, web: true, settings: { onNetwork: true, lan: false, inContainer: true, addrEnv: "0.0.0.0:3425" } }));
+      await page.goto("http://magpie.test/?view=gateway");
+      const share = page.locator("#gatewayLan .gw-share[title]");
+      await share.waitFor();
+      const why = await share.getAttribute("title"), off = share.locator(".segs button").first();
+      await off.click({ force: true });
+      assert.equal(await page.locator("#status").textContent(), "", "a mouse has the title");
+      await off.tap({ force: true });
+      await page.waitForFunction((w) => document.querySelector("#status").textContent === w, why);
+      const seen = await page.locator("#status").evaluate((s) => {
+        const r = s.getBoundingClientRect();
+        return { whole: s.scrollWidth <= s.clientWidth + 1 && s.scrollHeight <= s.clientHeight + 1, inside: r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+      });
+      if (process.env.ARTIFACT_DIR) {
+        await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${locale}-held-tap.png`) });
+      }
+      assert.deepEqual(seen, { whole: true, inside: true });
+      assert.deepEqual(events.filter((e) => e.action === "lan"), []);
+      assert.deepEqual(errors, []);
+    });
   }
 }
