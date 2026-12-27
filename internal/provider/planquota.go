@@ -3,7 +3,8 @@ package provider
 // A plan bought with an API key — Zhipu's GLM Coding Plan (and Z.ai's),
 // Kimi Code, OpenCode Go, a Command Code plan, MiniMax's Coding (Token)
 // Plan, Ollama Cloud's included allowance, a Le Chat plan's month of Mistral
-// Vibe, Synthetic's subscription plans, StepFun's Step Plan, Volcengine Ark's
+// Vibe, Synthetic's subscription plans, a Fireworks Nexus plan, StepFun's
+// Step Plan, Volcengine Ark's
 // Coding and Agent Plans, Tencent Cloud's Token Plan 企业版 and Xiaomi
 // MiMo's Token Plans — has windows of allowance like a subscription's,
 // which the vendor tells to the key (StepFun only to a sign-in,
@@ -88,6 +89,15 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 			// Synthetic's subscription plans report their windows at /v2/quotas;
 			// a usage-based-only key has none and gets no card
 			return planQuotaSource{"https://api.synthetic.new/v2/quotas", true, readSyntheticPlan, false}, true
+		case "api.fireworks.ai":
+			// a Nexus plan's key is told its month and its short window
+			// (fireworks_plan.go); a pay-as-you-go key gets no card. What
+			// the user set to be read or typed for the provider is its card
+			// instead: a quota group may read this same plan
+			if hasQuotaGroups(p) || hasBalanceSource(p) || len(p.KeyOwnBalances) > 0 {
+				continue
+			}
+			return planQuotaSource{fireworksAPI, true, nil, false}, true
 		}
 	}
 	return planQuotaSource{}, false
@@ -1065,6 +1075,10 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 	if src.url == mistralBudgetURL {
 		plan, ws, err = mistralKeyWindows(ctx, src, key)
 		return plan, ws, false, err
+	}
+	if src.url == fireworksAPI {
+		ws, err = nexusKeyWindows(ctx, key)
+		return "", ws, false, err
 	}
 	plan, ws, err = planWindows(ctx, src, key)
 	// a key refused is refused as a team's too

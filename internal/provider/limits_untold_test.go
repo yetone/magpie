@@ -18,6 +18,8 @@ func TestLimitsUntold(t *testing.T) {
 		{"a relay's preset", Provider{ID: "siliconflow", Preset: "siliconflow", Key: "k", Chat: "https://api.siliconflow.cn/v1"}, true},
 		{"a partner's preset", Provider{ID: "aigocode", Preset: "aigocode", Key: "k"}, true},
 		{"custom at a relay's host", custom("https://api.siliconflow.cn/v1"), true},
+		{"Fireworks", Provider{ID: "fireworks", Preset: "fireworks", Key: "k", Chat: "https://api.fireworks.ai/inference/v1"}, true},
+		{"Fireworks Nexus", Provider{ID: "fireworks-nexus", Preset: "fireworks-nexus", Key: "k", Chat: "https://api.fireworks.ai/inference/v1"}, true},
 
 		{"a vendor's preset", Provider{ID: "deepseek", Preset: "deepseek", Key: "k", Chat: "https://api.deepseek.com"}, false},
 		{"custom at a vendor's host", custom("https://api.deepseek.com/v1"), false},
