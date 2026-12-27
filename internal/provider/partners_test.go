@@ -503,6 +503,88 @@ func TestPartnerLogoOutlivesAProvidersSave(t *testing.T) {
 	}
 }
 
+// chen on Discord: a partner back on the list was drawn with the generic
+// icon, beside others with their logos. One that hangs no longer takes
+// the wait of the ones after it, a logo that didn't come is asked for in
+// ten minutes, not with the next hour's list, and the log says so once.
+func TestPartnerLogoMissedIsAskedForSoon(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	resetPartners()
+	t.Cleanup(resetPartners)
+	var logged bytes.Buffer
+	wasLog := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(wasLog) })
+	was, wasWait := fetchPartnerIcon, partnerLogoWait
+	t.Cleanup(func() { fetchPartnerIcon, partnerLogoWait = was, wasWait })
+	partnerLogoWait = 300 * time.Millisecond
+	var hang atomic.Bool
+	hang.Store(true)
+	var asked atomic.Int32
+	fetchPartnerIcon = func(ctx context.Context, u string) (string, error) {
+		asked.Add(1)
+		if hang.Load() && strings.Contains(u, "slow") {
+			<-ctx.Done()
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return StoreIcon([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR " + u))
+	}
+	var body atomic.Value
+	body.Store(`{"partners":[
+		{"id":"slow","name":"Slow AI","chat":"https://api.slow.example/v1","iconUrl":"https://slow.example/logo.png"},
+		{"id":"acme","name":"Acme AI","chat":"https://api.acme.example/v1","iconUrl":"https://acme.example/logo.png"},
+		{"id":"bare","name":"Bare","chat":"https://api.bare.example/v1"}]}`)
+	t.Setenv("MAGPIE_PARTNERS", partnerFeedServer(t, &body).URL)
+	icons := func() string {
+		var out []string
+		for _, p := range Partners() {
+			if strings.HasPrefix(p.Icon, iconPrefix) {
+				out = append(out, p.ID+" its own")
+			} else {
+				out = append(out, p.ID+" "+p.Icon)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	due := func() time.Duration {
+		partnerMu.Lock()
+		defer partnerMu.Unlock()
+		return time.Until(partnerNext)
+	}
+
+	fetchPartnersNow()
+	if got, want := icons(), "slow generic, acme its own, bare generic"; got != want {
+		t.Errorf("logos: %s, want %s", got, want)
+	}
+	if d := due(); d > partnerRetry {
+		t.Errorf("a logo that didn't come is asked for in %s, want %s", d.Round(time.Second), partnerRetry)
+	}
+	fetchPartnersNow()
+	const said = "partners: Slow AI's logo couldn't be fetched from https://slow.example/logo.png"
+	if n := strings.Count(logged.String(), said); n != 1 {
+		t.Errorf("logged %d times, want once:\n%s", n, logged.String())
+	}
+
+	hang.Store(false)
+	n := asked.Load()
+	fetchPartnersNow()
+	if got, want := icons(), "slow its own, acme its own, bare generic"; got != want {
+		t.Errorf("logos: %s, want %s", got, want)
+	}
+	if got := asked.Load() - n; got != 1 {
+		t.Errorf("%d logos were downloaded again, want the missing one alone", got)
+	}
+	// every logo there: the next list is an hour off
+	if d := due(); d <= partnerRetry {
+		t.Errorf("the list is asked for again in %s with every logo there, want %s", d.Round(time.Second), partnerEvery)
+	}
+	if !strings.Contains(logged.String(), "partners: Slow AI's logo is fetched from") {
+		t.Errorf("the log never says the logo came:\n%s", logged.String())
+	}
+}
+
 // partners.json says when the list was last tried and how that ended. An
 // app that kept a list from 10-20 for three days left a file that
 // couldn't tell a fetch failing every time from one that never came back,
