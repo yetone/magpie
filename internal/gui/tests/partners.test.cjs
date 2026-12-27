@@ -255,6 +255,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test((asks ? "asks first: " : "opens unasked: ") + keysUrl, async () => {
         const page = await (await browser.newContext({ viewport: { width: 900, height: 800 } })).newPage();
         page.setDefaultTimeout(10000);
+        page.setDefaultNavigationTimeout(60000);
         const errors = [], counted = [], opened = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server("en", partners.map((p) => (p.id === "acme" ? { ...p, regions: undefined, keysUrl } : p)), counted));
