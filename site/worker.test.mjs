@@ -708,7 +708,8 @@ class FakeRewriter {
         let t = await res.text();
         for (const [sel, h] of hs) {
           let inner, tail = "";
-          h.element({ setInnerContent: (x) => (inner = x), append: (x) => (tail += x) });
+          const tag = (t.match(new RegExp(`<${sel}\\b[^>]*>`)) || [""])[0];
+          h.element({ setInnerContent: (x) => (inner = x), append: (x) => (tail += x), hasAttribute: (n) => new RegExp(`\\s${n}[\\s=>]`).test(tag) });
           if (sel === "#wall" && inner !== undefined) t = t.replace(/(<div id="wall">)[\s\S]*?(<\/div>)/, (_, a, b) => a + inner + b);
           if (sel === "body") t = t.replace("</body>", tail + "</body>");
         }
@@ -1433,4 +1434,42 @@ test("notes: /api/notes takes the area headings out unless the app says areas=1"
 test("notes: the releases feed keeps a table, with its alignment", () => {
   const html = '<h3>性能</h3>\n<p>Before.</p>\n<markdown-accessiblity-table><table>\n<thead>\n<tr>\n<th>指标</th>\n<th align="right">优化前</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>a <code>x|y</code></td>\n<td align="right"><strong>−39%</strong></td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<ul>\n<li>after</li>\n</ul>';
   assert.equal(feedNotes(html), "### 性能\n\nBefore.\n\n| 指标 | 优化前 |\n| --- | ---: |\n| a `x\\|y` | **−39%** |\n\n- after");
+});
+
+// PostHog is told a page's address with its #, the links clicked and what
+// the page shows. An import link's # holds a provider's key.
+test("analytics: a page that can hold a key loads none, and no other page tells what follows its #", async () => {
+  const { readdirSync } = await import("node:fs");
+  const root = new URL("./public/", import.meta.url);
+  const pages = readdirSync(root, { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).filter((f) => f.endsWith(".html"));
+  // the pages whose script makes an import link of what it was given
+  const keyed = pages.filter((f) => /import[#?]["'`]\s*\+/.test(readFileSync(new URL(f, root), "utf8"))).sort();
+  assert.deepEqual(keyed, ["docs/import.html", "docs/ja/import.html", "docs/zh/import.html", "import.html"]);
+  const env = {
+    ASSETS: {
+      fetch: async (r) => {
+        const f = new URL(r.url).pathname.slice(1).replace(/\.html$/, "") || "index";
+        try { return new Response(readFileSync(new URL(f + ".html", root), "utf8"), { headers: { "Content-Type": "text/html; charset=utf-8" } }); } catch { return new Response("nf", { status: 404 }); }
+      },
+    },
+  };
+  const was = globalThis.HTMLRewriter;
+  globalThis.HTMLRewriter = FakeRewriter;
+  try {
+    const get = async (path) => {
+      const res = await worker.fetch(new Request(`https://usemagpie.ai${path}`, { headers: { Cookie: "lang=en" } }), env, ctx);
+      assert.equal(res.status, 200, path);
+      return res.text();
+    };
+    for (const f of keyed)
+      for (const path of ["/" + f.replace(/\.html$/, ""), "/" + f])
+        assert.doesNotMatch(await get(path), /posthog|\/r\/static/i, path);
+    for (const path of ["/docs/start", "/docs/zh/start"]) {
+      const html = await get(path);
+      assert.match(html, /posthog\.init\(/, path);
+      assert.match(html, /[{,]disable_capture_url_hashes:true[,}]/, path);
+    }
+  } finally {
+    globalThis.HTMLRewriter = was;
+  }
 });

@@ -54,7 +54,7 @@
 <url><loc>https://usemagpie.ai/docs/hermes</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/huaweicloud</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/images</loc><lastmod>2026-12-23</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/import</loc><lastmod>2026-12-22</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/import</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/integrate</loc><lastmod>2026-12-23</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/intent</loc><lastmod>2026-12-24</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/jcode</loc><lastmod>2026-11-12</lastmod></url>
@@ -100,7 +100,7 @@
 <url><loc>https://usemagpie.ai/docs/pi</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/plugins</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/privacy</loc><lastmod>2026-12-26</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/privacy</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/quota</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/qwen</loc><lastmod>2026-11-11</lastmod></url>
@@ -181,7 +181,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/hermes</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/huaweicloud</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/images</loc><lastmod>2026-12-25</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/import</loc><lastmod>2026-12-25</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/import</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/integrate</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/intent</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/jcode</loc><lastmod>2026-12-25</lastmod></url>
@@ -227,7 +227,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/pi</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/plugins</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/privacy</loc><lastmod>2026-12-26</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/privacy</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/quota</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/qwen</loc><lastmod>2026-12-25</lastmod></url>
@@ -308,7 +308,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/hermes</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/huaweicloud</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/images</loc><lastmod>2026-12-23</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/import</loc><lastmod>2026-12-22</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/import</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/intent</loc><lastmod>2026-12-24</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/jcode</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/jetbrains-air</loc><lastmod>2026-11-11</lastmod></url>
@@ -353,7 +353,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/pi</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/plugins</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/privacy</loc><lastmod>2026-12-26</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/privacy</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/quota</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/qwen</loc><lastmod>2026-11-11</lastmod></url>
