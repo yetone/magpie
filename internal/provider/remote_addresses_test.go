@@ -54,10 +54,18 @@ func TestRemoteMagpieOtherAddressesSaved(t *testing.T) {
 func TestRemoteMagpieAskedAtAnotherAddress(t *testing.T) {
 	peer := &fakePeer{cards: []SubscriptionQuota{{Provider: "codex", Name: "Codex", Kind: "subscription", Windows: []QuotaWindow{{Name: "5h", Used: 40}}}}}
 	azureHome(t)
-	dialed := dialsOut(t)
+	all := dialsOut(t)
 	srv := httptest.NewServer(peer)
 	t.Cleanup(srv.Close)
-	if err := Save(Provider{ID: "office", Name: "Office", Preset: RemoteMagpiePreset, Key: "sk-magpie-office", Chat: "http://192.168.77.5:3425", Addresses: []string{srv.URL}}); err != nil {
+	// the port is this run's own: which address answered is remembered for
+	// the process, and -count runs the test again in it
+	own := "192.168.77.5" + srv.URL[strings.LastIndex(srv.URL, ":"):]
+	// only its own address counts: the catalog, asked by whichever test
+	// read a model last, may dial models.dev meanwhile
+	dialed := func() []string {
+		return slices.DeleteFunc(all(), func(a string) bool { return a != own })
+	}
+	if err := Save(Provider{ID: "office", Name: "Office", Preset: RemoteMagpiePreset, Key: "sk-magpie-office", Chat: "http://" + own, Addresses: []string{srv.URL}}); err != nil {
 		t.Fatal(err)
 	}
 	ForgetRemoteCardsForTest()
@@ -73,8 +81,8 @@ func TestRemoteMagpieAskedAtAnotherAddress(t *testing.T) {
 	// its own address was tried (by each request then under way), and
 	// the next look goes to the one that answered
 	before := dialed()
-	if len(before) == 0 || !strings.HasPrefix(before[0], "192.168.77.5") {
-		t.Fatalf("dialled %q; want its own address tried first", before)
+	if len(before) == 0 {
+		t.Fatalf("dialled %q; want its own address tried first", all())
 	}
 	ForgetRemoteCardsForTest()
 	quotas(context.Background())
