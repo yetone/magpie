@@ -1491,6 +1491,10 @@ func revalidated(next http.Handler) http.Handler {
 			next.ServeHTTP(rw, r)
 			return
 		}
+		if r.URL.Path == "/" && r.URL.Query().Get("mode") == "panel" {
+			page = panelPage(page)
+			sum = sha256.Sum256(page)
+		}
 		rw.Header().Set("ETag", `"`+hex.EncodeToString(sum[:12])+`"`)
 		rw.Header().Set("Cache-Control", "no-cache")
 		// a file asked for by the address the page names it by, its

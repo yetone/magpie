@@ -3,6 +3,11 @@
 // first page.
 let usageHidOpen = false; // the hidden agents shown under their line
 
+// the Codexes here before 0.163 or of no known version, said on the Context
+// tab (context.js) and over an agent's compacting (agentcompact.js): here,
+// as the tray panel has the second without the first's script
+window.codexHeld = (held) => t("{who}: the share needs Codex 0.163 or later; until it's updated magpie writes only async_compaction = true, at 65%", { who: held.map((r) => t({ app: "Codex app", ide: "Codex editor extension", wsl: "Codex in WSL" }[r.kind] || "Codex CLI") + (r.version ? " " + r.version : "")).join(", ") });
+
 // What was read back from the archive, by "<date>/<id>": the archive's
 // copy, or {busy} while it is read, or {error}.
 const archivedCalls = new Map();

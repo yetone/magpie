@@ -7530,3 +7530,9 @@ html:not(.omarchy) body.linux .lib-subbar { background: var(--card-2); }
 .tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .tr-ask[hidden] { display: none; }
 .tr-ask .link { padding: 3px 2px; margin: 0 -2px; }
+
+/* an email, hidden: stand-in letters of its shape, softly blurred —
+   coming in out of focus when asked for */
+.pii { filter: blur(2.2px); opacity: .5; user-select: none; }
+.masking .pii { animation: rtpii .35s ease-out backwards; }
+@keyframes rtpii { from { filter: blur(0); opacity: 1; } }

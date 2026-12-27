@@ -117,6 +117,44 @@ go on through it. Adding a rule or an empty sheet alone lets nothing go. A
 window going out of sight needs none of this: the `magpie-out-of-sight` class
 on the root lets most of it go already.
 
+### What the tray panel's page leaves for later
+
+The panel is a page of its own (`/?mode=panel`), in a web process of its
+own, and `index.html` names the scripts and stylesheets of every page.
+`panelPage` ([`panel_page.go`](../../internal/gui/panel_page.go)) serves the
+panel the same document with the parts only the window's pages need
+(`windowScripts`, `windowStyles`) named but not read: a script as
+`type="late"`, a stylesheet as `rel="late"`. A disabled stylesheet wouldn't
+do, for Chromium reads it ahead all the same. The window's page is
+unchanged, and the two have an ETag each.
+[`panelparts.js`](../../internal/gui/assets/panelparts.js), which only the
+panel's page has, right after `app.js`, reads them when they are wanted,
+each once and in its place:
+
+- the Routing page's script and styles as the pointer comes over the
+  Routing tab, or as the tab opens, by a key or because it was the one left
+  open;
+- the Routing page's styles alone for the strip of what the groups saved
+  (`panelStyle`, asked by `saved.js`);
+- all of them, in the page's order, before a page of the window's opens in
+  the panel (`show`), as the Library does for an agent's Add environment
+  variable.
+
+The tab is empty until the script has drawn it, so the panel holds its
+height (`fit`) till the tab shows its answers, 300 ms after the script at
+most, and then glides once, as it did.
+
+One that fails to come says so and is asked for again the next time. So a
+script that the panel's tabs, menus or dialogs call at the start stays out
+of the two lists. What such code used of a listed file was moved to one that
+is kept: `agentEnvActs` and `libWay` to `library/panelart.js`, `codexHeld` to
+`usage/page.js`, a masked name's `.pii` to `app.css`. A script listed must
+run after `start.js` as well as before it; `slots.add` mounts a page that
+comes after the start. `panel_page_test.go` holds the lists to the document
+and fails when a script that is kept calls a function of one that isn't,
+and `panel-page-parts.test.cjs` compares the panel with one that had
+everything from the start, in both engines.
+
 ### The window asked for a page while it is up
 
 The panel's Settings and Manage accounts, Add a provider, a tray card and

@@ -28,8 +28,6 @@
   const CELLS = 400;
   const partName = (k) => t(PART_NAMES[k] || k);
   const partOfKind = (p, k) => (p.parts || []).find((x) => x.kind === k && x.tokens > 0);
-  // the Codexes here before 0.163 or of no known version (app.js too)
-  const codexHeld = window.codexHeld = (held) => t("{who}: the share needs Codex 0.163 or later; until it's updated magpie writes only async_compaction = true, at 65%", { who: held.map((r) => t({ app: "Codex app", ide: "Codex editor extension", wsl: "Codex in WSL" }[r.kind] || "Codex CLI") + (r.version ? " " + r.version : "")).join(", ") });
 
   const fmtK = (n) => {
     n = Math.max(0, Math.round(n || 0));
