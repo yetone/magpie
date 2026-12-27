@@ -655,7 +655,7 @@ func (s *bridge) pass(ctx context.Context, m message, body []byte) {
 		s.readSSE(resp.Body)
 		return
 	}
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+	b := readReply(resp)
 	if len(m.ID) == 0 || resp.StatusCode == http.StatusAccepted {
 		return
 	}
@@ -664,4 +664,21 @@ func (s *bridge) pass(ctx context.Context, m message, body []byte) {
 		return
 	}
 	s.write(b)
+}
+
+// replyMost is the most of an answer that is passed on.
+const replyMost = 128 << 20
+
+// readReply is resp's body as far as it came, read into a buffer of its
+// length when the gateway says it: an answer with a picture in it is
+// megabytes, and a buffer grown to that is written over several times.
+func readReply(resp *http.Response) []byte {
+	in := io.LimitReader(resp.Body, replyMost)
+	if resp.ContentLength <= 0 || resp.ContentLength > replyMost {
+		b, _ := io.ReadAll(in)
+		return b
+	}
+	b := make([]byte, resp.ContentLength)
+	n, _ := io.ReadFull(in, b)
+	return b[:n]
 }

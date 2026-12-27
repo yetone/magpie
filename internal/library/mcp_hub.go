@@ -1479,7 +1479,7 @@ type streamConn struct {
 // progress or log line goes to the call it is about (mcp_hub_notes.go).
 func (c *streamConn) read(b []byte, changed func()) {
 	var m rpcMsg
-	if json.Unmarshal(b, &m) != nil {
+	if m.read(b) != nil {
 		// a line that isn't JSON-RPC is a server logging to the wrong
 		// stream; agents pass over it too
 		return

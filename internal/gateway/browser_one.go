@@ -15,6 +15,8 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/shelf"
+	"github.com/yetone/magpie/internal/shrink"
 )
 
 // The browser MCP server lists one tool, browser, whose action names what
@@ -267,13 +269,35 @@ func browserSays(result map[string]any) {
 // thousand tokens for a window, where a Retina one is several times that.
 const browserShotWidth = 1024
 
+// browserPic is a window's picture as it came and as it goes, in the memory
+// the last one used.
+type browserPic struct{ in, out []byte }
+
+var browserPics = shelf.Of[browserPic]{New: func() *browserPic { return new(browserPic) }}
+
+// browserPicKept is the biggest picture whose memory is kept for the next:
+// a Retina window's is half a megabyte.
+const browserPicKept = 4 << 20
+
 // browserSmall is a screenshot made small enough to come with every
 // answer: no wider than browserShotWidth, a JPEG.
 func browserSmall(data string) (string, bool) {
-	b, err := base64.StdEncoding.DecodeString(data)
+	p := browserPics.Get()
+	defer func() {
+		if cap(p.in) <= browserPicKept && cap(p.out) <= browserPicKept {
+			browserPics.Put(p)
+		}
+	}()
+	b, err := base64.StdEncoding.AppendDecode(p.in[:0], eventBytes(data))
 	if err != nil {
 		return "", false
 	}
+	p.in = b
+	if small, ok := shrink.JPEG(p.out[:0], b, browserShotWidth, 70); ok {
+		p.out = small
+		return base64.StdEncoding.EncodeToString(small), true
+	}
+	// a PNG, a window no wider than that, a JPEG shrink doesn't read
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
 		return "", false

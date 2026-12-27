@@ -220,7 +220,7 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	writeJSON(w, http.StatusOK, out[0])
+	writeReply(w, out[0])
 }
 
 // searchMCPCall answers one request: its result, or its JSON-RPC error.

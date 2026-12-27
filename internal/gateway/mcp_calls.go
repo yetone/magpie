@@ -180,6 +180,10 @@ func mcpFailure(result any, rpcErr map[string]any) string {
 		}
 	case nil:
 		return ""
+	case json.RawMessage:
+		if !rawFailed(v) {
+			return ""
+		}
 	}
 	b, err := json.Marshal(result)
 	if err != nil || json.Unmarshal(b, &res) != nil || !res.IsError {

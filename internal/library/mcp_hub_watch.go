@@ -235,7 +235,7 @@ func (c *httpSession) listen(ctx context.Context, opened, changed func()) error 
 			continue
 		}
 		var m rpcMsg
-		if json.Unmarshal([]byte(e.data), &m) != nil {
+		if m.view([]byte(e.data)) != nil {
 			continue
 		}
 		switch {

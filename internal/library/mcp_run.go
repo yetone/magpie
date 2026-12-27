@@ -547,9 +547,11 @@ func runStart(s *runSession, spec runSpec, init json.RawMessage) (*runChild, jso
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
 			}
-			// a line that isn't JSON-RPC is a server logging to the
-			// wrong stream; agents pass over it too
-			if json.Unmarshal(sc.Bytes(), &m) != nil {
+			if p, ok := rpcPartsOf(sc.Bytes()); ok {
+				m.ID, m.Method = bytes.Clone(p.id), p.method
+			} else if json.Unmarshal(sc.Bytes(), &m) != nil {
+				// a line that isn't JSON-RPC is a server logging to the
+				// wrong stream; agents pass over it too
 				continue
 			}
 			line := slices.Clone(sc.Bytes())
@@ -582,7 +584,7 @@ func runStart(s *runSession, spec runSpec, init json.RawMessage) (*runChild, jso
 		select {
 		case reply, ok := <-ch:
 			var m rpcMsg
-			if ok && json.Unmarshal(reply, &m) == nil {
+			if ok && m.view(reply) == nil {
 				return &m, nil
 			}
 			h := failed("exited", "")

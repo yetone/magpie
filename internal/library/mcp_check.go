@@ -1043,7 +1043,7 @@ func checkStdioIn(ctx context.Context, s *Server, distro, dir string) ServerHeal
 			var m rpcMsg
 			// a line that isn't JSON-RPC is a server logging to the wrong
 			// stream; agents pass over it too
-			if json.Unmarshal(sc.Bytes(), &m) != nil {
+			if m.read(sc.Bytes()) != nil {
 				continue
 			}
 			select {
@@ -1536,7 +1536,7 @@ func replyOf(res *http.Response, id int, notes *callNotes, answer func(context.C
 				continue
 			}
 			var m rpcMsg
-			if json.Unmarshal([]byte(e.data), &m) != nil {
+			if m.view([]byte(e.data)) != nil {
 				continue
 			}
 			if m.is(id) {
@@ -1559,7 +1559,7 @@ func replyOf(res *http.Response, id int, notes *callNotes, answer func(context.C
 		return nil, err
 	}
 	var m rpcMsg
-	if err := json.Unmarshal(b, &m); err != nil {
+	if err := m.view(b); err != nil {
 		return nil, fmt.Errorf("not an MCP reply (%s): %s", ct, snippet(b))
 	}
 	return &m, nil
@@ -1700,7 +1700,7 @@ func checkSSE(ctx context.Context, s *Server) ServerHealth {
 				return nil, h
 			}
 			var m rpcMsg
-			if json.Unmarshal([]byte(e.data), &m) == nil && m.is(id) {
+			if m.view([]byte(e.data)) == nil && m.is(id) {
 				return &m, nil
 			}
 		}
