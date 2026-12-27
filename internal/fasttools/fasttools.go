@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // outCap is the most text a tool gives back: Antigravity keeps a longer
@@ -175,6 +177,9 @@ func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 // server's own, unless that is the plugin's folder, where Antigravity may
 // start a plugin's server.
 func root(cwd string) (string, error) {
+	if why := uncpath.Refusal(cwd); why != "" {
+		return "", fmt.Errorf("cwd %s: %s", cwd, why)
+	}
 	if !filepath.IsAbs(cwd) {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -195,15 +200,19 @@ func root(cwd string) (string, error) {
 	return filepath.Clean(cwd), nil
 }
 
-// at is p in dir: p itself when absolute.
-func at(dir, p string) string {
+// at is p in dir: p itself when absolute. One on a stranger's computer is
+// refused before anything looks at it (uncpath).
+func at(dir, p string) (string, error) {
+	if why := uncpath.Refusal(p); why != "" {
+		return "", errors.New(why)
+	}
 	if p == "" {
-		return dir
+		return dir, nil
 	}
 	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
+		return filepath.Clean(p), nil
 	}
-	return filepath.Join(dir, filepath.FromSlash(p))
+	return filepath.Join(dir, filepath.FromSlash(p)), nil
 }
 
 // shown is p as a result names it: relative to dir when inside it.

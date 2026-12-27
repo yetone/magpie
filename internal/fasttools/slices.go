@@ -58,7 +58,10 @@ func readSlices(raw json.RawMessage) (string, error) {
 }
 
 func slice(dir string, f sliceReq) string {
-	p := at(dir, f.Path)
+	p, err := at(dir, f.Path)
+	if err != nil {
+		return "## " + f.Path + "\nerror: " + err.Error()
+	}
 	name := shown(dir, p)
 	b, err := os.ReadFile(p)
 	if err != nil {

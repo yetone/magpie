@@ -64,7 +64,10 @@ func applyEdits(raw json.RawMessage) (string, error) {
 		if e.Path == "" {
 			return "", fmt.Errorf("edit %d has no path", i+1)
 		}
-		p := at(dir, e.Path)
+		p, err := at(dir, e.Path)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", e.Path, err)
+		}
 		fe := byPath[p]
 		if fe == nil {
 			fe = &fileEdit{path: p, name: shown(dir, p), mode: 0o644}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 const (
@@ -469,8 +471,7 @@ var skipDirs = []string{".git", "node_modules", ".hg", ".svn", ".venv", "venv", 
 func listFiles(dir string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	cmd.Env = gitEnv()
+	cmd := gitCommand(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if out, err := proc.OutputOf(cmd); err == nil {
 		var files []string
 		for _, f := range bytes.Split(out, []byte{0}) {
@@ -569,8 +570,67 @@ func globRE(glob string) (*regexp.Regexp, error) {
 var gitRead = []string{"status", "diff", "log", "show", "blame", "ls-files", "grep", "branch", "rev-parse", "shortlog", "describe", "ls-tree", "cat-file", "merge-base", "reflog", "tag"}
 
 // gitNever are options that would have a read-only command write a file or
-// run a program: a pager, an external diff, a text conversion.
+// run a program: a pager, an external diff, a text conversion. neverIn
+// reads a word against them the way git does.
 var gitNever = []string{"--output", "-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--filters", "--exec", "--upload-pack"}
+
+// neverIn is the option of gitNever that w is to git sub: written whole, cut
+// short (git takes --open-files for --open-files-in-pager), or, for grep,
+// behind other letters (-nO"cmd" is -n and -O"cmd").
+func neverIn(sub, w string) string {
+	if !strings.HasPrefix(w, "--") {
+		if strings.HasPrefix(w, "-O") {
+			return "-O"
+		}
+		if sub != "grep" || !strings.HasPrefix(w, "-") {
+			return ""
+		}
+		for _, c := range w[1:] {
+			if c == 'O' {
+				return "-O"
+			}
+			if strings.ContainsRune("efmABC", c) {
+				return "" // what follows is that option's value
+			}
+		}
+		return ""
+	}
+	k, _, _ := strings.Cut(w, "=")
+	if k == "--" || k == "--text" && sub != "cat-file" {
+		return "" // --text is an option of its own, but cat-file's --textconv
+	}
+	for _, n := range gitNever {
+		if strings.HasPrefix(n, k) {
+			return n
+		}
+	}
+	return ""
+}
+
+// strangersIn is why git isn't given w: it names a file on a stranger's
+// computer (uncpath), by itself, as an option's value (--file=…, -f…) or
+// behind a pathspec's signs (:(top)…). "" when it may be.
+func strangersIn(w string) string {
+	why := uncpath.Refusal(w)
+	switch {
+	case why != "":
+	case strings.HasPrefix(w, "--"):
+		if _, v, ok := strings.Cut(w, "="); ok {
+			return strangersIn(v)
+		}
+	case strings.HasPrefix(w, "-"):
+		for i := 2; i < len(w) && why == "" && isLetter(w[i-1]); i++ {
+			why = uncpath.Refusal(w[i:])
+		}
+	case strings.HasPrefix(w, ":"):
+		if i := strings.IndexAny(w, `/\`); i > 0 {
+			why = uncpath.Refusal(w[i:])
+		}
+	}
+	return why
+}
+
+func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // gitListing are the options branch and tag take only to list; a word that
 // isn't an option names a branch or tag to make, unless one of listWith
@@ -587,7 +647,7 @@ var (
 // tag and reflog, which list but can also make, move and delete.
 func onlyListing(sub string, args []string) error {
 	if sub == "reflog" {
-		if len(args) > 0 && (args[0] == "expire" || args[0] == "delete") {
+		if len(args) > 0 && slices.Contains([]string{"expire", "delete", "drop", "write"}, args[0]) {
 			return fmt.Errorf("git reflog %s: only listing", args[0])
 		}
 		return nil
@@ -618,6 +678,36 @@ func onlyListing(sub string, args []string) error {
 	return nil
 }
 
+// listed is git sub's args with the command told to list, whatever git
+// makes of a word in them: --sort and --format name no pattern, so
+// "branch --sort=refname x" would make a branch x, and a reflog command
+// this list doesn't know could change something.
+func listed(sub string, args []string) []string {
+	first := ""
+	if len(args) > 0 {
+		first = args[0]
+	}
+	switch sub {
+	case "branch":
+		if len(args) == 1 && first == "--show-current" {
+			return args // git refuses it beside --list
+		}
+		return append([]string{"--list"}, args...)
+	case "tag":
+		return append([]string{"--list"}, args...)
+	case "reflog":
+		if first == "list" || first == "exists" {
+			return args
+		}
+		if first == "show" {
+			args = args[1:]
+		}
+		// show takes log's options, -p too
+		return append([]string{"show", "--no-ext-diff", "--no-textconv"}, args...)
+	}
+	return args
+}
+
 func gitQuery(dir, args string) (string, error) {
 	words, err := splitWords(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(args), "git ")))
 	if err != nil {
@@ -630,32 +720,36 @@ func gitQuery(dir, args string) (string, error) {
 	if !slices.Contains(gitRead, sub) {
 		return "", fmt.Errorf("git %s: only read-only commands (%s)", sub, strings.Join(gitRead, ", "))
 	}
+	// the words after a -- too: it may be another option's value
+	// (grep -e -- -Ocmd), which ends nothing
 	for _, w := range words[1:] {
-		if w == "--" {
-			break
+		if neverIn(sub, w) != "" {
+			return "", fmt.Errorf("git %s %s: not in a read-only search", sub, w)
 		}
-		for _, n := range gitNever {
-			if w == n || strings.HasPrefix(w, n+"=") || len(n) == 2 && strings.HasPrefix(w, n) && !strings.HasPrefix(w, "--") {
-				return "", fmt.Errorf("git %s %s: not in a read-only search", sub, w)
+		if why := strangersIn(w); why != "" {
+			if sub == "grep" { // it can't be told from a pattern ("// TODO")
+				why += ". To search for it as text, use a query of kind text or regex"
 			}
+			return "", fmt.Errorf("git %s %s: %s", sub, w, why)
 		}
 	}
 	if err := onlyListing(sub, words[1:]); err != nil {
 		return "", err
 	}
-	full := []string{"--no-pager", "-C", dir, sub}
-	if sub == "diff" || sub == "log" || sub == "show" {
+	full := []string{sub}
+	switch sub {
+	case "diff", "log", "show":
 		full = append(full, "--no-ext-diff", "--no-textconv", "--no-color")
+	case "blame":
+		full = append(full, "--no-textconv")
 	}
 	if sub == "grep" {
 		full = append(full, "-n", "--no-color")
 	}
-	full = append(full, words[1:]...)
+	full = append(full, listed(sub, words[1:])...)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, "git", full...)
-	cmd.Env = gitEnv()
-	out, err := proc.CombinedOutputOf(cmd)
+	out, err := proc.CombinedOutputOf(gitCommand(ctx, dir, full...))
 	s := strings.TrimRight(string(out), "\n")
 	if err != nil {
 		if s == "" {
@@ -670,6 +764,15 @@ func gitQuery(dir, args string) (string, error) {
 		return "(nothing)", nil
 	}
 	return s, nil
+}
+
+// gitCommand is git with args in dir. A folder that is itself laid out as a
+// repository (HEAD, objects, refs) isn't taken for one: a project can hold
+// such a folder among its files, and its config names programs git runs.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := proc.CommandContext(ctx, "git", append([]string{"--no-pager", "-c", "safe.bareRepository=explicit", "-C", dir}, args...)...)
+	cmd.Env = gitEnv()
+	return cmd
 }
 
 // gitEnv is git's environment with nothing that would run a program.

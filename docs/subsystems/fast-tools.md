@@ -14,7 +14,12 @@ model, the gateway's or not.
     commands in one call ([`search.go`](../../internal/fasttools/search.go)).
     Regexes are multi-line (`^`/`$` per line) and CRLF files match like LF
     ones. Git takes an allow-list of read-only subcommands, and `gitNever`
-    refuses the options that would have one write, run or page.
+    refuses the options that would have one write, run or page, read the way
+    git reads them (`neverIn`): cut short (`--open-f=`), behind other letters
+    (`-nO…`), and after a `--` too, which can be another option's value.
+    `branch` and `tag` always get `--list`, `reflog` always `show` (`listed`),
+    and what shows a file runs no text conversion of the project's
+    (`--no-textconv`).
   - `read_slices`: up to 20 files' line ranges. A file over 250 lines comes
     as an outline first ([`slices.go`](../../internal/fasttools/slices.go),
     `outliners`: line patterns per extension, not a parse). An image
@@ -94,9 +99,16 @@ the mark is above 0 and plugin.json is there.
   `ErrNotOurs` when the user's own `fast-tools` plugin is there. A
   half-written folder (the mark, no plugin.json) is still magpie's, isn't a
   plugin to agy, and is written over or removed.
-- Commands run through `proc`, git with no system or global config
-  (`gitEnv`). Package-level regexps are `lazyre`, because this package's init
-  runs on every magpie launch.
+- Commands run through `proc`. Git always starts from `gitCommand`: with no
+  pager, external diff or prompt (`gitEnv`), and with
+  `safe.bareRepository=explicit`, since a folder among a project's files that
+  is laid out as a repository brings its own config, which names programs.
+  The user's own config and the workspace's `.git/config` do count.
+- On Windows a path on a stranger's computer (`uncpath`) is refused before
+  anything looks at it: a call's `cwd`, a file's path, and any word of a git
+  query (`strangersIn`).
+- Package-level regexps are `lazyre`, because this package's init runs on
+  every magpie launch.
 - When `rules` or what `Write` writes changes, raise `rulesVersion` so `Keep`
   brings every user's plugin up to date.
 - The rules and the snapshot add a way of working; they never forbid or
@@ -108,8 +120,9 @@ the mark is above 0 and plugin.json is there.
 
 - `go test ./internal/fasttools ./internal/agent -run 'Fast|Agy|Plugin|Session|Batch|Slices|Edits|Checks|Serve|Root|Hook'`
   (through `mote-run`). Each guard was broken by hand and goes red:
-  all-or-nothing edits, the git allow-list, Keep's checks, `ErrNotOurs`, the
-  plugin-folder `root` refusal, and `ownGroup`
+  all-or-nothing edits, the git allow-list and its guards
+  (`git_guard_test.go`), Keep's checks, `ErrNotOurs`, the plugin-folder
+  `root` refusal, and `ownGroup`
   (`TestRunChecksTimeoutEndsTheGroup` checks that the child is gone).
 - GUI: `internal/gui/tests/agy-fasttools.test.cjs`.
 - A real check: `magpie agy fasttools on` in a sandbox HOME, then
