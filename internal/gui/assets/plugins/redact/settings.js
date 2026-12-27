@@ -25,6 +25,61 @@ const REDACT_KINDS = [
   ["bucket", "Cloud storage buckets", "The bucket in s3://, gs://, oss://, cos:// and storage URLs; the path in it stays", false],
 ];
 
+// a rule open to change in its place; its row is in ruleedit.js, loaded
+// on its Edit (editRedactRule)
+let ruleEdit = null; // { at, was, kind, by, match, err }
+
+// renderRedactRules: the user's own secret rules (#195), all set on their own each time
+let ruleDraft = { kind: "", by: "prefix", match: "", err: "" };
+function renderRedactRules(s, row) {
+  const rules = s.redactRules || [];
+  const set = (next, done) => writingPrefs(api("settings/redact-rules", { rules: next }))
+    .then((ns) => { prefs = ns; ruleDraft.err = ""; done?.(); renderSettings(); status(t("Saved"), "ok", 1500); })
+    .catch((e) => { ruleDraft.err = e.message; statusErr(e); renderSettings(); });
+  const d = ruleDraft;
+  const kind = input(d.kind, "API_KEY");
+  const match = input(d.match, d.by === "prefix" ? "oc_sk_" : "oc_sk_[A-Za-z0-9]{20,}");
+  kind.className = "words rule-kind";
+  match.className = "words rule-match";
+  const by = segs([["prefix", t("Prefix")], ["regex", t("Regex")]], d.by, (v) => { d.by = v; match.placeholder = v === "prefix" ? "oc_sk_" : "oc_sk_[A-Za-z0-9]{20,}"; });
+  const add = el("button", "text", t("Add"));
+  add.onclick = () => {
+    d.kind = kind.value; d.match = match.value.trim();
+    if (!d.match) return match.focus();
+    const r = { kind: d.kind.trim(), [d.by === "prefix" ? "prefix" : "regex"]: d.match };
+    d.err = "";
+    set([...rules, r], () => { ruleDraft = { kind: "", by: d.by, match: "", err: "" }; });
+  };
+  for (const i of [kind, match]) {
+    i.oninput = () => { d.kind = kind.value; d.match = match.value; };
+    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") add.onclick(); };
+  }
+  row(t("Masking rules"), d.err || t("Secrets magpie doesn't know, such as a gateway's own keys: what they start with, or a regular expression. Masked while Mask secrets is on"),
+    kind, by, match, add);
+  // its words above in full, the fields on a line of their own under them
+  const head = $("#redactList").lastElementChild;
+  head.classList.add("rule-row");
+  head.querySelector(".val").classList.add("rule-add");
+  if (d.err) head.querySelector(".sub").classList.add("err");
+  // and the rules under it, each by the name its placeholders have, with
+  // Edit and Remove
+  const same = (a, b) => (a.kind || "") === (b.kind || "") && (a.prefix || "") === (b.prefix || "") && (a.regex || "") === (b.regex || "");
+  if (ruleEdit && !(rules[ruleEdit.at] && same(rules[ruleEdit.at], ruleEdit.was))) ruleEdit = null;
+  rules.forEach((r, n) => {
+    if (ruleEdit?.at === n) return window.editRedactRule(r, n, row);
+    const ed = el("button", "text rule-edit", t("Edit"));
+    ed.onclick = async () => {
+      try { await import("../../ruleedit.js"); } catch (err) { return statusErr(err); }
+      ruleEdit = { at: n, was: r, kind: r.kind || "", by: r.regex ? "regex" : "prefix", match: r.regex || r.prefix || "", err: "" };
+      renderSettings();
+      $("#redactList input.rule-match.editing")?.focus(NO_SCROLL);
+    };
+    const x = el("button", "text", t("Remove"));
+    x.onclick = () => set(rules.filter((_, i) => i !== n));
+    row(r.kind, r.prefix ? t("Starts with {p}", { p: r.prefix }) : t("Matches {re}", { re: r.regex }), ed, x);
+  });
+}
+
 // renderRedact: what the gateway masks before a request goes to a vendor —
 // secrets, personal data, the user's own words — and puts back in what the
 // vendor answers. The page says it in three parts under what masking did
