@@ -15,7 +15,7 @@ import (
 
 // magpieOnly are fields of a model a list gives an agent on this computer
 // and another magpie, never a caller the gateway is shared with.
-var magpieOnly = []string{"magpie_label", "magpie_via", "magpie_by", "magpie_prefers", "magpie_price", "native_endpoints", "service_tiers", "max_context_window", "web_search"}
+var magpieOnly = []string{"magpie_label", "magpie_via", "magpie_by", "magpie_prefers", "magpie_chat_pdf", "magpie_price", "native_endpoints", "service_tiers", "max_context_window", "web_search"}
 
 // modelsRoutes are a GET of each route that lists models or answers one,
 // with the headers it is asked with: plain, every kind, an agent's own

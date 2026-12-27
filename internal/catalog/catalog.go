@@ -64,6 +64,13 @@ type Model struct {
 	// key or ChatGPT sign-in is best asked on there, or a routing group
 	// whose members are; "" when it didn't say.
 	Prefers string `json:",omitempty"`
+	// ChatPDF, on a model of another magpie's list, is whether that magpie
+	// safely accepts inline PDFs as Chat Completions file parts for this
+	// model (magpie_chat_pdf): true for a PDF-capable Chat plugin, a model
+	// whose backend speaks a non-Chat API, a further remote-magpie hop that
+	// says the same, or a routing group containing one; false for a regular
+	// third-party Chat upstream (#934).
+	ChatPDF bool `json:",omitempty"`
 	// Interactions, on a model of a Copilot account's list, is set when
 	// the list names it on Google's Interactions API ("/interactions" in
 	// its supported_endpoints), where the gateway asks an Interactions

@@ -507,6 +507,9 @@ func Unique(ms []Model) []Model {
 		if k.Prefers == "" {
 			k.Prefers = m.Prefers
 		}
+		if m.ChatPDF {
+			k.ChatPDF = true
+		}
 		if k.Ends == "" {
 			k.Ends = m.Ends
 		}
@@ -1535,6 +1538,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		if p := EndpointAPIs([]string{r.Prefers}); len(p) == 1 {
 			m.Prefers = p[0]
 		}
+		m.ChatPDF = r.ChatPDF
 		m.Types = openAITypes(r.Types)
 		for _, s := range []*string{&m.Name, &m.Plain, &m.Shown, &m.By, &m.ByShown} {
 			*s = termsafe.Line(*s)
@@ -1700,6 +1704,9 @@ type liveModel struct {
 	// (provider.PreferredEndpoint), which native_endpoints, in the order
 	// that magpie's provider speaks them, doesn't tell
 	Prefers string `json:"magpie_prefers"`
+	// whether the remote magpie safely accepts inline PDFs as Chat file
+	// parts for this model (Model.ChatPDF)
+	ChatPDF bool `json:"magpie_chat_pdf"`
 	// the protocol family PipeLLM routes the model by: openai, anthropic
 	// or gemini
 	TypeTarget string `json:"type_target"`

@@ -2796,9 +2796,23 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// each routing group's members, looked up once a list, for
 			// another magpie's magpie_prefers
 			var membersOf func(string) []provider.Member
+			var memberHasPDF func(id, model string) bool
 			if magpie {
 				find := provider.FoundOnce(provider.GroupFinder())
 				membersOf = func(id string) []provider.Member { _, ms, _ := find(id); return ms }
+				var pdfModels map[[2]string]bool
+				memberHasPDF = func(id, model string) bool {
+					if pdfModels == nil {
+						served := provider.Served()
+						pdfModels = make(map[[2]string]bool, len(served))
+						for _, se := range served {
+							if se.Group == "" && se.Provider != nil && slices.Contains(se.Inputs, "pdf") {
+								pdfModels[[2]string{se.Provider.ID, se.Model}] = true
+							}
+						}
+					}
+					return pdfModels[[2]string{id, model}]
+				}
 			}
 			// each model by its bare id as well, after the provider/model ids,
 			// when the user asked for it (settings.BareModelIDs): a client
@@ -2907,6 +2921,14 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 					// X: a group ticked there showed none of its Codex)
 					if cards, ok := provider.GroupCards(e, membersOf); ok {
 						m["magpie_cards"] = cards
+					}
+					// whether this magpie safely takes inline PDFs as Chat
+					// file parts for this model (chatPDFOn), so another
+					// magpie forwarding through remote-magpie preserves PDFs
+					// without sending Chat file parts to third-party Chat
+					// upstreams (#934)
+					if entryChatPDF(e, membersOf, memberHasPDF) {
+						m["magpie_chat_pdf"] = true
 					}
 				}
 				// for DeepSeek Harness: the same name as its name. Its
@@ -9274,6 +9296,15 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	if relay && from == provider.Chat && chatHasCustomTool(body) {
 		relay, ownAPI = false, true
 	}
+	// an inline PDF translated into a Chat file part by another magpie
+	// (magpie_chat_pdf, e.g. for a mixed routing group) must not be relayed
+	// raw to a third-party Chat upstream (#934) or a non-PDF plugin model:
+	// drop out of relay so buildFor downgrades it back to attachmentText.
+	if relay && from == provider.Chat && translatedFromRemoteMagpie(r) &&
+		!(chatPDFOn(p, provider.Chat, model) && takesPDF(p.ID, model)) &&
+		chatHasInlinePDF(body) {
+		relay, ownAPI = false, true
+	}
 	// Codex's compaction trigger, or a compaction sealed where native
 	// compaction is on, goes as it came: a translation would leave it out
 	// (#1099)
@@ -14806,7 +14837,7 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		}
 		r = &c
 	}
-	if chatPDFOn(p, proto) && anyPart(r, isPDF) && takesPDF(p.ID, model) {
+	if chatPDFOn(p, proto, model) && anyPart(r, isPDF) && takesPDF(p.ID, model) {
 		c := *r
 		c.pdfOn = true
 		r = &c
