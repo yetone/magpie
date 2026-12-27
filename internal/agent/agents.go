@@ -2623,6 +2623,17 @@ func crushIn(at place) *Agent {
 // crushAt is Crush with its config at path and its data file at data,
 // reaching the gateway as at does.
 func crushAt(at place, path, data string) *Agent {
+	// Windows keeps the provider and the picks in the same crush.json.
+	// Give them the same draft, including across Disconnect's fields (#11639).
+	if path == data {
+		return oneWrite(at, func() {}, func(at place, files []string) *Agent {
+			return crushOn(at, files[0], files[0])
+		}, path)
+	}
+	return crushOn(at, path, data)
+}
+
+func crushOn(at place, path, data string) *Agent {
 	// a type the user set for magpie's provider is theirs (protocolKept)
 	provider := theirsKept(path, "providers."+magpieID, protocolKept(path, "providers."+magpieID, "type", crushServed,
 		func() any { return magpieProviderJSONAt("crush", "crush", at.gw()) }), "models")
@@ -2637,6 +2648,10 @@ func crushAt(at place, path, data string) *Agent {
 	setPick := func(kvs ...edit.KV) error {
 		// Crush keeps API keys in its data file, so one magpie is first to
 		// make is made readable by its owner only
+		if data == path {
+			edit.Private(data)
+			return set(kvs...)
+		}
 		if _, err := os.Lstat(data); errors.Is(err, fs.ErrNotExist) {
 			if err := os.MkdirAll(filepath.Dir(data), 0o755); err != nil {
 				return err

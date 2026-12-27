@@ -100,6 +100,55 @@ func TestCrushPickWhereCrushReadsIt(t *testing.T) {
 	}
 }
 
+// On Windows the provider and both picks share a file. Even a reader
+// between edits must see the provider and its first or last pick together.
+func TestCrushOneFile(t *testing.T) {
+	home, path := crushHome(t)
+	cr := crushAt(here(home), path, path)
+	writeFile(t, path, `{"providers":{"mine":{"type":"openai"}}}`)
+	real, err := edit.Target(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		field, value string
+		large, small bool
+	}{
+		{"model", "magpie/deepseek/pro", true, false},
+		{"small", "magpie/deepseek/flash", true, true},
+		{"model", "", false, true},
+		{"small", "", false, false},
+		{"connect", "", true, false},
+		{"small", "magpie/deepseek/flash", true, true},
+		{"disconnect", "", false, false},
+	} {
+		writes := 0
+		err := edit.Filtered(func(p string, b []byte) []byte {
+			if p == real {
+				writes++
+			}
+			return b
+		}, func() error {
+			if step.field == "connect" {
+				return cr.Connect()
+			}
+			if step.field == "disconnect" {
+				return cr.Disconnect()
+			}
+			return cr.Field(step.field).Set(step.value)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if writes != 1 || edit.HasJSON(path, "models.large") != step.large ||
+			edit.HasJSON(path, "models.small") != step.small ||
+			edit.HasJSON(path, "providers.magpie") != (step.large || step.small) ||
+			!edit.HasJSON(path, "providers.mine") {
+			t.Errorf("%+v: %d writes, got %s", step, writes, readFile(path))
+		}
+	}
+}
+
 // A pick magpie wrote to crush.json before it wrote Crush's data file still
 // reads as set where Crush has picked nothing itself, and one Crush's own
 // pick hides reads as that pick, since it is the one Crush uses.
