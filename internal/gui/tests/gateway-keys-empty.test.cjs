@@ -92,4 +92,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await page.locator("#gatewayKeys .acc[data-key]").count(), 3, "the keys read before stay");
     assert.equal(await page.locator("#gatewayKeys .none").count(), 0);
   });
+
+  // The page opened reads the keys, and is drawn as its providers come in,
+  // which reads them quietly for what each has used (#4383). Come while the
+  // first read was on its way, the quiet one took its place: an answer that
+  // failed was said nowhere, and a good one was thrown away. The first
+  // read's answer is held here until the page has been drawn.
+  for (const [what, status] of [["that can't be read is said", 500], ["that changed is shown", 200]]) {
+    test(`${engine}: back on the Gateway page, a key list ${what} though the page is drawn while it is read`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(6000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", fixture("en", "light", [], { lan: true, web: true }));
+      await page.goto("http://magpie.test/?view=gateway");
+      const rows = page.locator("#gatewayKeys .acc[data-key]");
+      await rows.nth(2).waitFor();
+      await page.locator("#activity .none").waitFor();
+      const keys = await page.evaluate(() => gatewayKeys);
+      const failed = { status: 500, json: { error: "gateway keys unreadable" } };
+      const held = [];
+      let first;
+      const asked = new Promise((r) => { first = r; });
+      await page.route("**/api/caller-keys", (route) => { held.push(route); first(); });
+      await page.evaluate(() => { show("agents"); show("gateway"); });
+      await asked;
+      await page.evaluate(() => loadProviders());
+      const load = held.shift();
+      await load.fulfill(status === 500 ? failed : { json: { keys: keys.map((k, i) => i ? k : { ...k, name: "Renamed elsewhere" }) } });
+      if (status === 500) await page.waitForFunction(() => document.body.textContent.includes("gateway keys unreadable"));
+      else await rows.first().filter({ hasText: "Renamed elsewhere" }).waitFor();
+      assert.equal(await rows.count(), 3, "every key is still listed");
+      assert.equal(await page.locator("#gatewayKeys .none").count(), 0);
+      assert.equal(held.length, 0, "the keys are read once for the visit");
+    });
+  }
 }

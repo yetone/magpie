@@ -10,6 +10,8 @@ let gatewayAccountNames = {};
 // (LeiWang_2000 on X), for the badges' words
 let gatewayAccountGroups = [];
 let gatewayKeysRead = 0;
+// gatewayKeysLoading is the read of a load on its way, 0 when none is
+let gatewayKeysLoading = 0;
 // gatewayUsageHidden: the header's Hide usage was clicked, so the keys'
 // usage lines (today, this month, in all) are left off and the list reads
 // clean (chen on Discord). Kept in settings.json (gateway-key-usage), so
@@ -88,7 +90,7 @@ for (const up of ["pointerup", "pointercancel"]) document.addEventListener(up, (
 }, true);
 
 async function loadGatewayKeys() {
-  const read = ++gatewayKeysRead;
+  const read = gatewayKeysLoading = ++gatewayKeysRead;
   try {
     const out = await api("caller-keys");
     if (read !== gatewayKeysRead) return;
@@ -108,6 +110,8 @@ async function loadGatewayKeys() {
     if (gatewayKeys !== null) return status(t(e.message), "err");
     gatewayKeysErr = e.message;
     renderGatewayKeys();
+  } finally {
+    if (gatewayKeysLoading === read) gatewayKeysLoading = 0;
   }
 }
 
@@ -118,9 +122,12 @@ async function loadGatewayKeys() {
 // It runs as the page is drawn again (the window back, a Refresh) and on
 // a timer while the page is in sight; the list is drawn again only when
 // it changed, and not while a key is being added, renamed or its limit
-// edited, nor while an action is on its way.
+// edited, nor while an action is on its way. Nor is it read while a load
+// is: the page opened reads the keys, and is drawn as its providers come
+// in, whose refresh took the load's place, so a list neither could read
+// was said nowhere (#4383).
 async function refreshGatewayKeys() {
-  if (gatewayKeys === null || gatewayKeysBusy) return;
+  if (gatewayKeys === null || gatewayKeysBusy || gatewayKeysLoading) return;
   const read = ++gatewayKeysRead;
   let out;
   try { out = await api("caller-keys"); } catch { return; }

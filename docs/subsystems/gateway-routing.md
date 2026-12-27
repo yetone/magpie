@@ -2622,7 +2622,11 @@ row of `/api/caller-keys` and every key action's answer as `spend`, and
 the Gateway page draws it under the key's row (`gatewaySpendLine`:
 Today, This month, In all, each tokens · cost in Settings' currency, the
 call counts in its tooltip; nothing for a key never used), reading it
-again every 15s while a key is on and the page is in sight. The Usage
+again every 15s while a key is on and the page is in sight. That quiet
+read (`refreshGatewayKeys`) says nothing when it fails, so it isn't sent
+while the page's own (`loadGatewayKeys`, as the page is opened) is on its
+way: it took that one's place, and a list neither could read was said
+nowhere (#4383; `gateway-keys-empty.test.cjs`). The Usage
 page's breakdown by key is its own: the Gateway keys section and the
 Requests ledger's Gateway key split count a key's own calls
 (`CallerKeyID`) over the page's period. Tests:
