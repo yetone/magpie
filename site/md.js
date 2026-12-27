@@ -74,7 +74,7 @@ export function mdHTML(src) {
 
 function blocks(lines, depth) {
   let out = "", i = 0, para = [];
-  const flush = () => { if (para.length) out += `<p>${para.map(inline).join("<br>")}</p>`; para = []; };
+  const flush = () => { if (para.length) out += `<p>${para.map((l) => inline(l)).join("<br>")}</p>`; para = []; };
   while (i < lines.length) {
     const line = lines[i];
     const fence = line.match(FENCE);

@@ -21,6 +21,12 @@ test("md: quotes, tables, rules and lines of a paragraph", () => {
     '<blockquote><p>a <strong>b</strong><br>c</p></blockquote><hr><div class="md-table"><table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div><p>x<br>y</p>');
 });
 
+// the 17th line of a paragraph on was taken for 17 deep, its marks shown
+test("md: every line of a long paragraph is drawn", () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `line ${i} is **bold**`);
+  assert.equal(mdHTML(lines.join("\n")), `<p>${lines.map((_, i) => `line ${i} is <strong>bold</strong>`).join("<br>")}</p>`);
+});
+
 test("md: plain words keep the lines, lose the marks", () => {
   assert.equal(mdPlain("# A\n## B **c** `d`\n- e\n> f\n---\n[g](https://h)\n```\n# kept\n```"), "A\nB c d\ne\nf\ng\n# kept");
 });
