@@ -260,7 +260,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // another set switched on: the instructions are written into every
       // agent, and Grok Build's still can't be stat'ed
       const saved = page.waitForResponse((r) => r.url().endsWith("/api/library/instructions/save"));
-      await press(page, page.locator(`${lib} .lib-set`).nth(1).locator(".lib-switch"));
+      await press(page, page.locator(`${lib} .lib-set`).nth(1).locator(":scope > .lib-agents > .lib-ag").first());
       await saved;
       await page.waitForFunction((v) => !document.querySelector(v).hasAttribute("aria-busy"), lib);
       await page.locator(`${lib} .lib-set.on`, { hasText: "Work" }).waitFor();
@@ -301,7 +301,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await card(page).waitFor();
       await hidden(page, "en");
       const saved = page.waitForResponse((r) => r.url().endsWith("/api/library/instructions/save"));
-      await press(page, page.locator(`${lib} .lib-set`).nth(1).locator(".lib-switch"));
+      await press(page, page.locator(`${lib} .lib-set`).nth(1).locator(":scope > .lib-agents > .lib-ag").first());
       await saved;
       await page.waitForFunction((v) => !document.querySelector(v).hasAttribute("aria-busy"), lib);
       assert.notEqual(grokTemp(1).error, grokTemp(0).error);

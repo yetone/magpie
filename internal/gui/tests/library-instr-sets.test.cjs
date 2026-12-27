@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // FremontDango on Discord: the shared instructions split into sets, each
-// switched on or off and given to the agents picked, as skills are. Every
-// set has a switch; one on has its agents' chips, on its row and opened;
+// given to the agents picked, as skills are. Every set's row has its
+// agents' chips and no switch beside them: the lit ones read it, none lit
+// is off (wwmmoossyy on X); only with no agent switched on has it a switch;
 // the agents' head names every set they read. Fate before: a set made and
 // written was read by none, the one on being the empty Default, so an agent
 // switched on while every set it reads is empty says so. Chromium and
@@ -97,24 +98,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} at ${width}px`, async () => {
         const w = words[lang];
 
-        // the Default on and empty, Work off: a switch on each, Work's
-        // turned on with the text typed in it
+        // the Default on and empty, Work off: chips on each and no switch,
+        // Work's all out; the first one lit turns it on with the text
+        // typed in it
         {
           const { ctx, page, posted } = await open(lang, width, library(false));
           assert.equal((await page.locator(`${view} .lib-reads`).textContent()).trim(), w.reads);
           const sets = page.locator(`${view} .lib-set`);
-          assert.equal(await sets.nth(0).locator(".lib-switch").getAttribute("aria-checked"), "true");
-          assert.equal(await sets.nth(1).locator(".lib-switch").getAttribute("aria-checked"), "false");
+          assert.equal(await page.locator(`${view} .lib-sets .lib-switch`).count(), 0, "a set has a switch beside its chips");
+          const lit = (n) => sets.nth(n).locator(":scope > .lib-agents > .lib-ag[data-agent]").evaluateAll((cs) => cs.map((c) => c.dataset.agent + ":" + c.getAttribute("aria-pressed")));
+          assert.deepEqual(await lit(0), ["codex:true"]);
+          assert.deepEqual(await lit(1), ["codex:false"]);
           assert.equal(await page.locator(`${view} .lib-radio, ${view} .lib-use`).count(), 0, "the old radio is gone");
           await sets.nth(1).click();
           const ta = page.locator(`${view} textarea[data-lib="set:work"]`);
           await ta.fill("Company rules.\nUse tabs.");
-          // off, a set has no chips of agents
-          assert.equal(await page.locator(`${view} .lib-setagents`).count(), 0);
-          await sets.nth(1).locator(".lib-switch").click();
+          assert.equal(await page.locator(`${view} .lib-detail .lib-agents`).count(), 0, "the opened set has its chips twice");
+          await sets.nth(1).locator('.lib-ag[data-agent="codex"]').click();
           const s = await posted(1);
           assert.equal(s.length, 1, "nothing sent");
-          assert.deepEqual(s[0].body, { setsOn: { work: true }, texts: { work: "Company rules.\nUse tabs." } });
+          assert.deepEqual(s[0].body, { setsOn: { work: true }, setAgents: { work: ["codex"] }, texts: { work: "Company rules.\nUse tabs." } });
 
           // Claude Code switched on while every set it reads is empty says so
           const sw = page.locator(`${view} .lib-list:not(.lib-sets) button.lib-switch`).first();
@@ -132,19 +135,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await work.locator(".lib-setfor .lib-ag[aria-pressed=\"true\"]").evaluateAll((cs) => cs.map((c) => c.dataset.agent)), ["codex"]);
           assert.deepEqual(await page.locator(`${view} .lib-set`).nth(0).locator(".lib-setfor .lib-ag[data-agent]").evaluateAll((cs) => cs.map((c) => c.dataset.agent + ":" + c.getAttribute("aria-pressed"))), ["claude:true", "codex:true"], "a set for every agent has them all lit");
           await work.click();
-          const chips = page.locator(`${view} .lib-setagents .lib-ag[data-agent]`);
+          assert.equal(await page.locator(`${view} .lib-detail .lib-agents`).count(), 0, "the opened set has its chips twice");
+          const chips = work.locator(".lib-setfor .lib-ag[data-agent]");
           await chips.first().waitFor();
           assert.deepEqual(await chips.evaluateAll((cs) => cs.map((c) => c.dataset.agent + ":" + c.getAttribute("aria-pressed"))), ["claude:false", "codex:true"]);
           // the row stays within the page at every width
-          const box = await page.locator(`${view} .lib-setagents`).boundingBox();
+          const box = await work.locator(".lib-setfor").boundingBox();
           assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `chips row out of the page: ${JSON.stringify(box)}`);
           await chips.nth(0).click();
           let s = await posted(1);
           assert.deepEqual(s[0].body, { setAgents: { work: ["codex", "claude"] } });
           // the answer is the same library: Codex alone lit again, and
           // taking it away switches Work off
-          await page.locator(`${view} .lib-setagents .lib-ag[data-agent="codex"][aria-pressed="true"]`).waitFor();
-          await page.locator(`${view} .lib-setagents .lib-ag[data-agent="codex"]`).click();
+          await work.locator('.lib-setfor .lib-ag[data-agent="codex"][aria-pressed="true"]').waitFor();
+          await work.locator('.lib-setfor .lib-ag[data-agent="codex"]').click();
           s = await posted(2);
           assert.deepEqual(s[1].body, { setsOn: { work: false } });
           await page.waitForFunction((x) => document.querySelector("#status").textContent.includes(x), w.off);
@@ -163,6 +167,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             s = await posted(3);
             assert.deepEqual(s[2].body, { remove: "work" });
           }
+          await ctx.close();
+        }
+
+        // All on a set that is off gives it to every agent, and with no
+        // agent switched on there is no chip: the row keeps a switch
+        {
+          const { ctx, page, posted } = await open(lang, width, library(true));
+          await page.locator(`${view} .lib-set`).nth(1).locator(":scope > .lib-agents > .lib-ag.all").click();
+          const s = await posted(1);
+          assert.deepEqual(s[0].body, { setsOn: { work: true }, setAgents: { work: ["claude", "codex"] } });
+          await ctx.close();
+        }
+        {
+          const none = library(false);
+          none.instructions.agents[1].on = false;
+          const { ctx, page, posted } = await open(lang, width, none);
+          const work = page.locator(`${view} .lib-set`).nth(1);
+          assert.equal(await page.locator(`${view} .lib-set > .lib-agents`).count(), 0);
+          await work.locator(":scope > .lib-switch").click();
+          const s = await posted(1);
+          assert.deepEqual(s[0].body, { setsOn: { work: true } });
           await ctx.close();
         }
       });

@@ -94,14 +94,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const sets = page.locator(`${view} .lib-set`);
         await sets.nth(2).waitFor();
 
-        // every part of each row on the one line of its switch, inside the
+        // every part of each row on the one line of its chevron, inside the
         // row: no part wraps under it or runs off the page
         for (let i = 0; i < 3; i++) {
           const parts = await sets.nth(i).evaluate((row) => {
-            const r = row.getBoundingClientRect(), sw = row.querySelector(":scope > .lib-switch").getBoundingClientRect();
+            const r = row.getBoundingClientRect(), chev = row.querySelector(":scope > .chev").getBoundingClientRect();
             return [...row.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => {
               const b = c.getBoundingClientRect();
-              return { cls: c.className, under: b.top >= sw.bottom, out: b.right > r.right + 0.5 || b.left < r.left - 0.5 };
+              return { cls: c.className, under: b.top >= chev.bottom, out: b.right > r.right + 0.5 || b.left < r.left - 0.5 };
             });
           });
           const bad = parts.filter((p) => p.under || p.out);

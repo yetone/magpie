@@ -134,9 +134,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await chips(page, 0), lit(...readers), "a set every agent reads has them all lit");
         assert.equal(await page.locator(`${view} .lib-set`).nth(0).locator(".lib-ag.all").getAttribute("aria-pressed"), "true");
         assert.deepEqual(await chips(page, 1), lit("codex"));
-        assert.deepEqual(await chips(page, 2), [], "a set that is off has none");
+        assert.deepEqual(await chips(page, 2), lit(), "a set that is off has them too, none lit");
         const lefts = await page.locator(`${view} .lib-set > .lib-agents`).evaluateAll((as) => as.map((a) => a.getBoundingClientRect().left));
-        assert.ok(Math.abs(lefts[0] - lefts[1]) < 1, `the chips stand in one column: ${lefts}`);
+        assert.ok(lefts.length === 3 && Math.max(...lefts) - Math.min(...lefts) < 1, `the chips stand in one column: ${lefts}`);
 
         // By agent on the card's head, all of it on one line in the window
         assert.equal((await by(page).textContent()).trim(), w.by);
@@ -149,7 +149,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // looking sends nothing: a set opened and shut, the sheet, a menu
         // closed as it was, a set unticked and ticked again
         await page.locator(`${view} .lib-set .who`).first().click();
-        await page.locator(`${view} .lib-setagents`).waitFor();
+        await page.locator(`${view} .lib-detail`).waitFor();
         await page.locator(`${view} .lib-set .who`).first().click();
         const top = await page.evaluate(() => document.scrollingElement.scrollTop);
         await by(page).click();

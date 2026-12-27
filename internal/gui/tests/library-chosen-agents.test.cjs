@@ -203,7 +203,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await chipsOf(page, chips), ["all", "claude", "codex", "+4"]);
           await page.locator(`${chips} > .lib-ag.more`).click();
           assert.deepEqual(await chipsOf(page, chips), ["all", ...IDS]);
-          assert.equal(await page.locator(`${view} .lib-set.open, ${view} .lib-setagents`).count(), 0, "the set didn't open");
+          assert.equal(await page.locator(`${view} .lib-set.open`).count(), 0, "the set didn't open");
           // one of them given it: written, and the row stays open after the redraw
           await page.locator(`${chips} > .lib-ag[data-agent="gemini"]`).click();
           for (let i = 0; i < 100 && !posts.length; i++) await page.waitForTimeout(20);

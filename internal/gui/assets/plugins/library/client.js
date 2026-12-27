@@ -4240,10 +4240,13 @@ magpie.plugin("library", (ctx) => {
 
   // a set given to the agents lit; none lit switches it off. Its key keeps
   // the set's +n open once opened, in its row and its detail alike
+  const saveSets = (c, said) => change("instructions/save", c, said).then((ok) => { if (ok) { dropDrafts(); renderSaveBars(); } });
   const giveSet = (x) => {
     const go = (next) => {
-      const c = next.length ? { setAgents: { [x.id]: next } } : { setsOn: { [x.id]: false } };
-      change("instructions/save", c, next.length ? t("{name} is for {agents}", { name: setName(x), agents: next.map(nameOf).join(", ") }) : t("No agent reads {name} now", { name: setName(x) }));
+      const said = next.length ? t("{name} is for {agents}", { name: setName(x), agents: next.map(nameOf).join(", ") }) : t("No agent reads {name} now", { name: setName(x) });
+      // off, its first agent switches it on, with what is typed in it
+      if (!x.on) { if (next.length) saveSets(withDrafts({ setsOn: { [x.id]: true }, setAgents: { [x.id]: next } }), said); return; }
+      change("instructions/save", next.length ? { setAgents: { [x.id]: next } } : { setsOn: { [x.id]: false } }, said);
     };
     go.key = "instructions set\n" + x.id;
     go.used = () => usedIn("sets", () => (lib.instructions?.sets || []).flatMap((s) => s.agents || []));
@@ -4292,10 +4295,12 @@ magpie.plugin("library", (ctx) => {
     const isOpen = openSet === x.id;
     const text = texts[x.id] ?? x.text;
     const row = el("div", "row lib-row click lib-set" + (isOpen ? " open" : "") + (x.on ? " on" : ""));
-    const sw = toggle(!!x.on, t("The agents read {name}", { name: setName(x) }), (on) => {
-      const c = withDrafts({ setsOn: { [x.id]: on } });
-      change("instructions/save", c, on ? t("{name} is on", { name: setName(x) }) : t("No agent reads {name} now", { name: setName(x) })).then((ok) => { if (ok) { dropDrafts(); renderSaveBars(); } });
-    });
+    // its agents' chips are its switch, as a skill's are: lit ones read it,
+    // none lit is off (wwmmoossyy on X). With no agent switched on there is
+    // no chip, and it keeps a switch of its own
+    const sw = readers().length ? [] : [toggle(!!x.on, t("The agents read {name}", { name: setName(x) }), (on) => {
+      saveSets(withDrafts({ setsOn: { [x.id]: on } }), on ? t("{name} is on", { name: setName(x) }) : t("No agent reads {name} now", { name: setName(x) }));
+    })];
     const who = el("div", "who");
     who.append(el("div", "name", setName(x)));
     const first = text.split("\n").find((l) => l.trim()) || "";
@@ -4303,11 +4308,11 @@ magpie.plugin("library", (ctx) => {
     // the agents it is given to, as an MCP server's row shows them: their
     // icons, each name on its chip's tooltip, not a line of names that
     // took the row's width (CyberCaius on Discord)
-    // every set on shows them, one no agent reads (switched on beside
+    // every set shows them, one that is off, one no agent reads (beside
     // another, it is for none until given some: CyberCaius) and one every
     // agent reads (wwmmoossyy on X) included, All ahead of them, as every
     // other row's chips have (xMopf7RF on X)
-    const agents = x.on && readers().length ? [agentChips(readers(), setReaders(x), giveSet(x), { all: true })] : [];
+    const agents = readers().length ? [agentChips(readers(), x.on ? setReaders(x) : [], giveSet(x), { all: true })] : [];
     if (agents.length) agents[0].classList.add("lib-setfor");
     const tags = el("div", "lib-tags");
     if (x.file) tags.append(tag(t("Your file"), "", t("Kept in {path}, not in the library: edits there reach the agents, and Save writes there", { path: tilde(x.file) })));
@@ -4340,7 +4345,7 @@ magpie.plugin("library", (ctx) => {
     } else if (iv().sets.length > 1) quickRm.push(el("div", "lib-rowacts"));
     const chev = el("span", "chev");
     chev.append(svg(CHEV_R, 11, 1.7));
-    row.append(who, tags, ...agents, ...quickRm, sw, chev);
+    row.append(who, tags, ...agents, ...quickRm, ...sw, chev);
     row.onclick = () => { openSet = isOpen ? null : x.id; removingSet = null; render(); };
     if (!isOpen) return [row];
 
@@ -4415,14 +4420,6 @@ magpie.plugin("library", (ctx) => {
       const w = el("div", "lib-linkissues");
       for (const i of issues) w.append(tag(i.target, "warn", i.why === "absolute" ? t("A full path works on this computer only: link a sub-rule by its relative path") : t("No sub-rule at this path")));
       det.append(w);
-    }
-    // on, it is for the agents lit here, out of those switched on below;
-    // none lit switches it off
-    if (x.on && readers().length) {
-      const r = el("div", "row lib-row lib-setagents");
-      r.append(el("div", "who"));
-      r.append(agentChips(readers(), setReaders(x), giveSet(x), { all: true }));
-      det.append(r);
     }
     const acts = el("div", "lib-acts");
     if (!subs.length && addingSub !== x.id) acts.append(button("+ " + t("Sub-rule"), "action lib-subadd", () => { addingSub = x.id; render(); }));

@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // xMopf7RF on X: Library › Instructions had no way to give a set to every
 // agent at once, which every other Library tab's rows have. A set's row,
-// and its chips when opened, now start with All, as an MCP server's do: it
+// chips now start with All, as an MCP server's do: it
 // gives the set to every agent switched on below (those that read
 // instructions), the same setAgents list a click on each chip would send,
 // and with every one lit it takes the set from them all, which switches it
@@ -109,11 +109,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const all = sets.nth(i).locator(":scope > .lib-agents > .lib-ag.all");
           assert.equal(await all.count(), 1, `set ${i} has All`);
           assert.equal((await all.textContent()).trim(), allWord[lang]);
-          // first in the hand, and the row still on its switch's one line
+          // first in the hand, and the row still on its arrow's one line
           assert.equal(await sets.nth(i).locator(":scope > .lib-agents > :first-child").evaluate((c) => c.dataset.all), "1");
           const bad = await sets.nth(i).evaluate((row) => {
-            const r = row.getBoundingClientRect(), sw = row.querySelector(":scope > .lib-switch").getBoundingClientRect();
-            return [...row.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => {
+            const r = row.getBoundingClientRect(), sw = row.querySelector(":scope > .chev").getBoundingClientRect();
+            return [...row.children].filter((c) => c.getBoundingClientRect().width > 0 && !c.classList.contains("chev")).map((c) => {
               const b = c.getBoundingClientRect();
               return { cls: c.className, under: b.top >= sw.bottom, out: b.right > r.right + 0.5 || b.left < r.left - 0.5 };
             }).filter((p) => p.under || p.out);
@@ -137,12 +137,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ctx.close();
       });
 
-      await t.test(`${lang} at ${width}px: an opened set's chips have All too`, async () => {
+      await t.test(`${lang} at ${width}px: an opened set has its chips on its row alone, All on them`, async () => {
         const { ctx, page, sets, sent } = await open();
         await sets.nth(0).locator(".who").click();
-        const det = page.locator(`${view} .lib-detail[data-detail="set:default"] .lib-setagents > .lib-agents`);
-        await det.waitFor();
-        const all = det.locator(":scope > .lib-ag.all");
+        await page.locator(`${view} .lib-detail[data-detail="set:default"]`).waitFor();
+        assert.equal(await page.locator(`${view} .lib-detail .lib-agents`).count(), 0, "its chips are there twice");
+        const all = sets.nth(0).locator(":scope > .lib-agents > .lib-ag.all");
         assert.equal(await all.count(), 1);
         await all.click();
         assert.deepEqual((await posted(page, sent)).map(([p, b]) => [p, sorted(b)]), [["/api/library/instructions/save", { setAgents: { default: [...readers].sort() } }]]);
