@@ -18,7 +18,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -347,7 +346,7 @@ func readBalanceSoonest(b []byte, path string, now time.Time) (time.Time, bool, 
 // the reply. A field present as JSON null, or a value not above 0 (relays
 // use both for an unlimited cap), reads as unlimited.
 func readQuotaLimit(b []byte, limit string) (float64, string, bool, bool, error) {
-	if n, err := strconv.ParseFloat(strings.ReplaceAll(limit, ",", ""), 64); err == nil {
+	if n, ok := parseAmount(strings.ReplaceAll(limit, ",", "")); ok {
 		if n <= 0 {
 			return 0, "", false, true, nil
 		}

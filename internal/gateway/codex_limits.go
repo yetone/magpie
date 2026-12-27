@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -176,7 +177,7 @@ func headerLimitsOf(h http.Header, fam string, now time.Time) []provider.CodexLi
 	for _, which := range []string{"primary", "secondary"} {
 		pre := fam + which + "-"
 		used, err := strconv.ParseFloat(strings.TrimSpace(h.Get(pre+"used-percent")), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(used) || math.IsInf(used, 0) { // ParseFloat takes the words too
 			continue
 		}
 		mins, err := strconv.ParseInt(strings.TrimSpace(h.Get(pre+"window-minutes")), 10, 64)

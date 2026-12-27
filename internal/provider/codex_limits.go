@@ -134,6 +134,7 @@ func heardWindows(ws []QuotaWindow, heard []CodexLimit) []QuotaWindow {
 			if !h.Resets.IsZero() {
 				t := h.Resets
 				w.ResetsAt, w.ResetSecs = &t, 0
+				soundTimes(&w.ResetsAt)
 			}
 			out[i] = w
 		}

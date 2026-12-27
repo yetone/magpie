@@ -2,6 +2,7 @@ package provider
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -126,7 +127,8 @@ func TestBalanceNumber(t *testing.T) {
 			t.Errorf("BalanceNumber(%q) = %v, %v; want %v", s, n, ok, want)
 		}
 	}
-	for _, s := range []string{"45%", "", "unlimited"} {
+	huge := "9" + strings.Repeat("0", 305) // a float64 still, not once it is a million of them
+	for _, s := range []string{"45%", "", "unlimited", huge + "M", huge + "k", "$" + huge} {
 		if _, ok := BalanceNumber(s); ok {
 			t.Errorf("BalanceNumber(%q) read a number", s)
 		}

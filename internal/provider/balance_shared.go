@@ -218,7 +218,7 @@ func balanceHeld(q SubscriptionQuota) (float64, bool) {
 	n, ok := BalanceNumber(q.Balance)
 	if ok && q.whose.figure != nil && math.Abs(*q.whose.figure-n) <= balanceCent/2+1e-9 {
 		// a millionth is the finest a relay's units go ($1 is 500000)
-		n = math.Round(*q.whose.figure*1e6) / 1e6
+		n = roundTo(*q.whose.figure, 1e6)
 	}
 	return n, ok
 }

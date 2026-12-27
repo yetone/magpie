@@ -324,9 +324,9 @@ func (n *wbNum) UnmarshalJSON(b []byte) error {
 		*n = 0
 		return nil
 	}
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return err
+	f, ok := parseAmount(s)
+	if !ok {
+		return fmt.Errorf("%q is not an amount", s)
 	}
 	*n = wbNum(f)
 	return nil

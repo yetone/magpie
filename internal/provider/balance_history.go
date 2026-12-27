@@ -268,7 +268,7 @@ func balanceCurrencies(s string) []currencyAmount {
 		}
 		sign := strings.TrimSpace(m[1])
 		n, err := strconv.ParseFloat(strings.ReplaceAll(m[2], ",", ""), 64)
-		if sign == "" || seen[sign] || err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		if sign == "" || seen[sign] || err != nil || !isAmount(n) {
 			return nil
 		}
 		seen[sign] = true
@@ -401,6 +401,9 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 	}
 	slope := (n*sxy - sx*sy) / den
 	icept := (sy - slope*sx) / n
+	if !isAmount(slope) || !isAmount(icept) {
+		return tr // amounts kept from before isAmount was asked of them
+	}
 	from := t0
 	xNow := now.Sub(t0).Hours() / 24
 	tr.FitFrom, tr.FitStart, tr.FitNow = &from, round4(icept), round4(icept+slope*xNow)
@@ -410,6 +413,9 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 	// still meets zero ahead (nb5p on Discord: ¥-0.03 "runs out in 2 days")
 	if slope < 0 && fit[len(fit)-1].Amount > 0 {
 		days := -icept / slope // where the line meets zero
+		if days > (balanceFitSpan+balanceRunsOutMax).Hours()/24 {
+			return tr // past any day said, and maybe past what a Duration holds
+		}
 		out := t0.Add(time.Duration(days * 24 * float64(time.Hour)))
 		if out.Before(now) {
 			out = now
@@ -454,7 +460,7 @@ func balanceFitReadings(points []BalancePoint) []BalancePoint {
 	return fit
 }
 
-func round4(v float64) float64 { return math.Round(v*1e4) / 1e4 }
+func round4(v float64) float64 { return roundTo(v, 1e4) }
 
 // noteCardHistory keeps what an account's cards among qs tell over time:
 // each window's share (noteQuotaHistory) and, for a card that tells a

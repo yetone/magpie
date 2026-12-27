@@ -1875,25 +1875,19 @@ func codexSpendWindow(u codexUsage) (QuotaWindow, bool) {
 		return QuotaWindow{}, false
 	}
 	l := u.SpendControl.IndividualLimit
-	limit, ok1 := finiteNumber(l.Limit)
-	used, ok2 := finiteNumber(l.Used)
+	limit, ok1 := number(l.Limit)
+	used, ok2 := number(l.Used)
 	if !ok1 || !ok2 || limit <= 0 || used < 0 {
 		return QuotaWindow{}, false
 	}
 	w := QuotaWindow{Name: CodexSpendLimit, Used: min(100, used/limit*100), Amount: used, Limit: limit, Unit: codexSpendUnit(l.Unit)}
-	if at, ok := finiteNumber(l.ResetAt); ok && at > 0 {
+	if at, ok := number(l.ResetAt); ok && at > 0 {
 		t := time.Unix(int64(at), 0)
 		w.ResetsAt = &t
-	} else if after, ok := finiteNumber(l.ResetAfter); ok && after > 0 {
+	} else if after, ok := number(l.ResetAfter); ok && after > 0 {
 		w.ResetSecs = int64(after)
 	}
 	return w, true
-}
-
-// finiteNumber is number, for a finite one only.
-func finiteNumber(v any) (float64, bool) {
-	n, ok := number(v)
-	return n, ok && !math.IsNaN(n) && !math.IsInf(n, 0)
 }
 
 // codexSpendUnit is a spend limit's unit as a window says it: "credit"

@@ -46,7 +46,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -221,10 +220,9 @@ func zhipuTeamOf(key string) (org, project string) {
 func zcodeNum(v any) (float64, bool) {
 	switch x := v.(type) {
 	case float64:
-		return x, true
+		return x, isAmount(x)
 	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		return f, err == nil
+		return parseAmount(x)
 	}
 	return 0, false
 }

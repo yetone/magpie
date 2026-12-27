@@ -158,3 +158,18 @@ func (c *chunks) Read(p []byte) (int, error) {
 	c.b = c.b[k:]
 	return k, nil
 }
+
+// A share that is no number is no window: strconv.ParseFloat reads the
+// words "NaN" and "Inf", and a card with one can't be written as JSON.
+func TestCodexHeaderLimitsAreNumbers(t *testing.T) {
+	for _, used := range []string{"NaN", "Inf", "-Infinity"} {
+		h := http.Header{}
+		h.Set("x-codex-primary-used-percent", used)
+		h.Set("x-codex-primary-window-minutes", "300")
+		h.Set("x-codex-secondary-used-percent", "12.5")
+		h.Set("x-codex-secondary-window-minutes", "10080")
+		if ls := codexHeaderLimits(h, time.Now()); len(ls) != 1 || ls[0].Used != 12.5 {
+			t.Errorf("%s: %+v, want the week's window alone", used, ls)
+		}
+	}
+}

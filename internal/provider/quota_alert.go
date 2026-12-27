@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -257,7 +256,7 @@ func BalanceNumber(s string) (float64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseFloat(strings.ReplaceAll(s[loc[0]:loc[1]], ",", ""), 64)
-	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+	if err != nil {
 		return 0, false
 	}
 	switch rest := strings.TrimSpace(s[loc[1]:]); {
@@ -265,6 +264,9 @@ func BalanceNumber(s string) (float64, bool) {
 		n *= 1e3
 	case strings.HasPrefix(rest, "M"):
 		n *= 1e6
+	}
+	if !isAmount(n) {
+		return 0, false
 	}
 	return n, true
 }

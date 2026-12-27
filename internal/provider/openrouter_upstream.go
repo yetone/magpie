@@ -29,7 +29,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -204,8 +203,8 @@ func (p *Provider) OpenRouterEndpoints(ctx context.Context, model string) ([]Ups
 		return nil, fmt.Errorf("OpenRouter's list can't be read: %w", err)
 	}
 	perM := func(s string) float64 {
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || f <= 0 {
+		f, ok := parseAmount(s)
+		if !ok || f <= 0 {
 			return 0
 		}
 		return f * 1e6
