@@ -55,6 +55,10 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             chan.querySelector('[data-ch="stable"] b').textContent = stable;
             chan.querySelectorAll(".v").forEach((v) => (v.textContent = "0.1.4637"));
             chan.hidden = false;
+            // on a whole pixel: between two, the engine rounds the words and
+            // the box apart, and the text above the control decides the result
+            const top = chan.getBoundingClientRect().top + scrollY;
+            chan.style.marginTop = parseFloat(getComputedStyle(chan).marginTop) + Math.ceil(top) - top + "px";
             chan.scrollIntoView({ block: "center" });
           }, { html: L.html, latest: L.dict["chan.latest"], stable: L.dict["chan.stable"] });
           await page.evaluate(() => document.fonts.ready);
