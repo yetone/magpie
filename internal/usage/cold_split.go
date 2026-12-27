@@ -1,10 +1,14 @@
 package usage
 
 import (
+	"encoding/binary"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/klauspost/compress/s2"
 )
 
 // A first start, with no sums kept on disk, built the page's cells, the
@@ -35,7 +39,7 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 	if coldSpan <= 0 {
 		return false
 	}
-	defer holdGiants()()
+	let := holdGiants()
 	first := chunkFirsts(sets)
 	oldest := time.Time{}
 	for _, set := range sets {
@@ -56,12 +60,19 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 	} else if day := time.Date(oldest.Year(), oldest.Month(), oldest.Day(), 0, 0, 0, 0, cut.Location()); from.Before(day) {
 		from = day
 	}
+	var spans []spanOf
 	for from.Before(cut) {
 		to := time.Date(from.Year(), from.Month(), from.Day()+coldSpan, 0, 0, 0, 0, cut.Location())
 		if to.After(cut) {
 			to = cut
 		}
-		lo, hi := from.Add(-heatReach), to.Add(heatReach)
+		spans = append(spans, spanOf{from: from, to: to, lo: from.Add(-heatReach), hi: to.Add(heatReach)})
+		from = to
+	}
+	parts := giantParts(spans, sets, first)
+	let()
+	for i, of := range spans {
+		lo, hi := of.lo, of.hi
 		var span [3][]*rowChunk
 		alone := map[*blockPricer]*blockPricer{}
 		for k, set := range sets {
@@ -79,8 +90,13 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 					copy := *c
 					copy.lazy = alone[b]
 					c = &copy
-				} else if c.raw == nil && (at.Before(lo) || !c.Latest.Before(hi)) {
-					if c = c.within(lo, hi); c == nil {
+				} else if of.cuts(c, at) {
+					if cut, ok := parts[c]; ok {
+						c, cut[i] = cut[i].open(), nil
+					} else {
+						c = c.within(lo, hi)
+					}
+					if c == nil {
 						continue
 					}
 				}
@@ -90,14 +106,145 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 		if coldSpanning != nil {
 			coldSpanning(chunksIn(span))
 		}
-		fn(from, to, span)
+		fn(of.from, of.to, span)
 		for _, b := range alone {
 			b.release()
 		}
-		from = to
 	}
 	return true
 }
+
+// spanOf is a span of days, and the times of the rows a pairing of it
+// reaches: from lo to before hi.
+type spanOf struct{ from, to, lo, hi time.Time }
+
+// cuts says whether c, of the oldest row at, is a session's that reaches
+// past the span: the span pairs its rows within it alone.
+func (s spanOf) cuts(c *rowChunk, at time.Time) bool {
+	return c.raw == nil && (at.Before(s.lo) || !c.Latest.Before(s.hi))
+}
+
+// giantParts is each giant session's rows within each of spans that cuts
+// it, by the span's place, folded; nil where it has none. Each is opened
+// once, before the first span is paired: opened again for every span it
+// reached, the buffer it was opened in, 37 MB for the largest of a real
+// history, was held through every pairing of a first start, with the
+// parts of the span's sessions open beside it (#2278).
+func giantParts(spans []spanOf, sets [3][]*rowChunk, first func(*rowChunk) time.Time) map[*rowChunk][]*foldedPart {
+	parts := map[*rowChunk][]*foldedPart{}
+	var scratch []byte
+	for _, set := range sets {
+		for _, c := range set {
+			at := first(c)
+			if parts[c] != nil || !isGiant(c) || c.lazy != nil || at.IsZero() {
+				continue
+			}
+			cut := make([]*foldedPart, len(spans))
+			reaches := func(s spanOf) bool { return !c.Latest.Before(s.lo) && at.Before(s.hi) && s.cuts(c, at) }
+			if !slices.ContainsFunc(spans, reaches) {
+				continue
+			}
+			openedIn(nil, c, func(open *rowChunk) {
+				for i, s := range spans {
+					if reaches(s) {
+						cut[i] = foldPart(c.withinOf(open, s.lo, s.hi), &scratch)
+					}
+				}
+			})
+			parts[c] = cut
+		}
+	}
+	return parts
+}
+
+// foldedPart is a chunk's rows and strings as they are in memory,
+// compressed a block at a time: pack's scratch for the largest part held
+// more than the buffer its session was opened in.
+type foldedPart struct {
+	c           *rowChunk // without them
+	rows, strs  int
+	size        int      // the strings' bytes
+	data, texts [][]byte // the rows', the strings'
+	lens        []byte   // the strings' lengths, uvarints
+}
+
+// foldBlock is the bytes compressed at a time.
+const foldBlock = 1 << 20
+
+// foldPart folds c, with scratch to compress into; nil of nil.
+func foldPart(c *rowChunk, scratch *[]byte) *foldedPart {
+	if c == nil {
+		return nil
+	}
+	if *scratch == nil {
+		*scratch = make([]byte, s2.MaxEncodedLen(foldBlock))
+	}
+	kept := *c
+	kept.Rows, kept.Strings = nil, nil
+	p := &foldedPart{c: &kept, rows: len(c.Rows), strs: len(c.Strings), data: foldBytes(rowBytes(c.Rows), *scratch)}
+	block := make([]byte, 0, foldBlock)
+	for _, s := range c.Strings {
+		p.size += len(s)
+		p.lens = binary.AppendUvarint(p.lens, uint64(len(s)))
+		for len(s) > 0 {
+			n := min(len(s), foldBlock-len(block))
+			block, s = append(block, s[:n]...), s[n:]
+			if len(block) == foldBlock {
+				p.texts, block = append(p.texts, foldBytes(block, *scratch)...), block[:0]
+			}
+		}
+	}
+	p.texts = append(p.texts, foldBytes(block, *scratch)...)
+	return p
+}
+
+// open is the part foldPart folded; nil of nil.
+func (p *foldedPart) open() *rowChunk {
+	if p == nil {
+		return nil
+	}
+	c := *p.c
+	c.Rows, c.Strings = make([]packedRow, p.rows), make([]string, p.strs)
+	unfoldBytes(rowBytes(c.Rows), p.data)
+	buf := make([]byte, p.size)
+	unfoldBytes(buf, p.texts)
+	text, lens := unsafe.String(unsafe.SliceData(buf), len(buf)), p.lens
+	for i := range c.Strings {
+		n, k := binary.Uvarint(lens)
+		c.Strings[i], text, lens = text[:n], text[n:], lens[k:]
+	}
+	return &c
+}
+
+// rowBytes is rows' memory: a row holds no pointer.
+func rowBytes(rows []packedRow) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(rows))), len(rows)*int(unsafe.Sizeof(packedRow{})))
+}
+
+// foldBytes is b compressed, a block at a time, by way of scratch.
+func foldBytes(b, scratch []byte) (blocks [][]byte) {
+	for len(b) > 0 {
+		n := min(len(b), foldBlock)
+		blocks = append(blocks, slices.Clone(s2.Encode(scratch, b[:n])))
+		b = b[n:]
+	}
+	return blocks
+}
+
+// unfoldBytes fills b with what foldBytes made blocks of, in this
+// process: they decode.
+func unfoldBytes(b []byte, blocks [][]byte) {
+	for _, block := range blocks {
+		n := min(len(b), foldBlock)
+		if _, err := s2.Decode(b[:n], block); err != nil {
+			panic(err)
+		}
+		b = b[n:]
+	}
+}
+
+// isGiant says whether c is opened in the buffer giants share.
+func isGiant(c *rowChunk) bool { return len(c.Archive) > 0 && c.Count >= giantRows }
 
 // within is c's rows from lo to before hi, and those of no time, as a
 // chunk of its own; nil for none. A session written over weeks was
@@ -221,7 +368,7 @@ func holdGiants() (let func()) {
 // they share. What it is given is good until it returns, its strings too,
 // and it opens nothing itself.
 func openedIn(rows *chunkRows, c *rowChunk, fn func(open *rowChunk)) {
-	if len(c.Archive) == 0 || c.Count < giantRows {
+	if !isGiant(c) {
 		fn(rows.of(c))
 		return
 	}

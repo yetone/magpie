@@ -532,9 +532,13 @@ session that reaches into several of them once for each (`coldSpans`,
 unpacked: the longest seen, 114,000 calls, takes 33 MB. Such sessions are
 unpacked one at a time in one shared buffer (`openedIn`, `giantRows`), by the
 builds and by the hashes that name finished days (`sourceDigest`), and the
-buffer goes with the last of them (`holdGiants`). Verification:
+buffer goes with the last of them (`holdGiants`). A build opens each once,
+before its first span is paired, and keeps the rows of each span compressed
+(`giantParts`, `foldedPart`) until that span's turn, so no span is paired
+with the buffer held. Verification:
 `TestGiantsShareOneBuffer`, `TestGiantsAreHashedInOneBuffer`,
-`TestGiantDigestUsesTheSharedBuffer`, `TestFirstBuildOpensGiantsInOneBuffer`.
+`TestGiantDigestUsesTheSharedBuffer`, `TestFirstBuildOpensGiantsInOneBuffer`,
+`TestGiantPartsAreWhatWithinGives`.
 
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or

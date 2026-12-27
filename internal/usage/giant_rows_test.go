@@ -185,8 +185,9 @@ func TestGiantDigestUsesTheSharedBuffer(t *testing.T) {
 }
 
 // A first build that opens its sessions in the shared buffer shows what
-// one that gives each its own does, and holds the buffer from its first
-// span to its last.
+// one that gives each its own does, and has let the buffer go before its
+// first span is paired: held through them all, it was 37 MB of a first
+// start's most live heap (#2278).
 func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
 	yesterday, _ := advanceHistory(t)
 	writeLongCodexThread(t, yesterday.AddDate(0, 0, -40), yesterday.AddDate(0, 0, -20), yesterday.AddDate(0, 0, -12), yesterday.AddDate(0, 0, -1))
@@ -227,8 +228,8 @@ func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
 	t.Cleanup(func() { coldSpan = span; coldSpanning = nil })
 	coldSpanning = func(int) {
 		spans++
-		if _, holds := giantsNow(); holds == 0 {
-			t.Error("a span was read with the buffer let go")
+		if kept, holds := giantsNow(); kept != nil || holds != 0 {
+			t.Errorf("a span is paired with the giants' buffer held: %d holds", holds)
 		}
 	}
 	whole := build()
@@ -246,5 +247,55 @@ func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
 	}
 	if kept, holds := giantsNow(); kept != nil || holds != 0 {
 		t.Errorf("the buffer stayed after the build: %d holds", holds)
+	}
+}
+
+// A giant is opened once for all the spans that cut it, and each span is
+// given of it what within would have: its rows, strings and actors.
+func TestGiantPartsAreWhatWithinGives(t *testing.T) {
+	at := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	const n = 9000 // over a week of minutes, more than a block of bytes
+	giant := &rowChunk{}
+	giant.Source.Agent, giant.Source.Key, giant.Source.Path = "codex", "k", "/s/giant"
+	for i := range n {
+		r := Row{Record: Record{Time: at.Add(time.Duration(i) * time.Minute), Agent: "codex", Model: "m" + fmt.Sprint(i%7), Input: i, Output: 1, Status: 200}}
+		r.RequestID = fmt.Sprintf("req-%0128d", i)
+		if i%5 == 0 {
+			r.Time = r.Time.In(time.FixedZone("CST", 8*3600))
+		}
+		giant.add(r, fmt.Sprint("msg-", i), int64(i), false)
+	}
+	giant = giant.pack()
+	whole, small := packedSession(t, "whole", 200), packedSession(t, "small", 99)
+	giantsAre(t, 200)
+	var spans []spanOf
+	for from := at.AddDate(0, 0, -4); from.Before(at.AddDate(0, 0, 12)); from = from.AddDate(0, 0, 2) {
+		to := from.AddDate(0, 0, 2)
+		spans = append(spans, spanOf{from: from, to: to, lo: from.Add(-heatReach), hi: to.Add(heatReach)})
+	}
+	sets := [3][]*rowChunk{{giant, small}, {giant, whole}}
+	parts := giantParts(spans, sets, func(*rowChunk) time.Time { return at })
+	if len(parts) != 1 || parts[giant] == nil {
+		t.Fatalf("%d sessions cut, want the giant alone", len(parts))
+	}
+	got := 0
+	for i, s := range spans {
+		part := parts[giant][i].open()
+		var want *rowChunk
+		if s.cuts(giant, at) {
+			want = giant.within(s.lo, s.hi)
+		}
+		if !reflect.DeepEqual(part, want) {
+			t.Fatalf("span %d: not what within gives: %v, want %v", i, part != nil, want != nil)
+		}
+		if part != nil {
+			got++
+		}
+	}
+	if got < 4 {
+		t.Errorf("%d spans have a part of it", got)
+	}
+	if size := len(rowBytes(giant.unpack().Rows)); size <= foldBlock {
+		t.Errorf("%d bytes of rows: one block", size)
 	}
 }
