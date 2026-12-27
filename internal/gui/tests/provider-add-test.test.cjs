@@ -156,6 +156,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await pe.locator(".ehead b", { hasText: "OpenAI" }).waitFor();
       await pe.locator('input[type="password"]').first().fill("sk-openai");
       const ep = pe.locator(".eps").getByRole("button", { name: L.test, exact: true });
+      // its Decisions row's script (decisionsurl.js) comes after the form is
+      // drawn, and the row puts Test 27px lower: on a busy machine, mid-click
+      await pe.locator(".eps .ep-at").waitFor();
       await still(ep, "Test under Endpoints");
       await until(async () => tests().length === 3, "the endpoints' Test asked nothing");
       const es = tests()[2].body;
