@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const urls = { chat: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1", responses: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1", anthropic: "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic" };
@@ -185,7 +186,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: Bedrock being added takes the AWS key and its token with no API key`, async (t) => {
       const { page, errors, posts } = await start(t, "fresh");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Amazon Bedrock"]').click();
       await page.locator(".editor.new").waitFor();
       await ak(page).waitFor({ state: "attached" });

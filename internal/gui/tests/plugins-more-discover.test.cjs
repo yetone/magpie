@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -80,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#view-providers").waitFor({ state: "visible" });
           // the add sheet, open still from the last search or opened now,
           // with nothing looked for
-          if (!await page.locator("#addSheet input.find").isVisible()) await page.locator("#addProvider").click();
+          if (!await page.locator("#addSheet input.find").isVisible()) await openAdd(page);
           await page.locator("#addSheet input.find").fill("");
         };
         const expectDiscover = async (why, q = "") => {

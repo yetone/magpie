@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const KEYS = "https://commandcode.ai/settings/keys";
@@ -95,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.addInitScript(() => { window.opened = []; window.open = (u) => { window.opened.push(u); return {}; }; });
       await page.route("**/*", server(lang, asked));
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       const sheet = page.locator("#addSheet");
 
       // the built-in: the key field, hidden, beside a link to the keys page
@@ -139,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await scrolls(page), before, "nothing scrolled");
 
       // a plugin's browser way: its key way offered while it waits
-      if (!(await sheet.isVisible())) await page.locator("#addProvider").click();
+      if (!(await sheet.isVisible())) await openAdd(page);
       await sheet.locator('.tile[data-pick="CmdPlug"]').click();
       box = sheet.locator(".signing");
       await box.locator("button", { hasText: "CmdPlug (browser)" }).click();

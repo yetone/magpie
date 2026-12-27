@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -138,7 +139,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ed.waitFor({ state: "detached" });
 
         // a new provider of the user's own: empty, and sent with its backup
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .row-head .custom").click();
         const fresh = page.locator(".editor.new");
         await fresh.locator('input[type="url"][placeholder="https://…/v1"]').first().fill("https://relay2.example.com/v1");
@@ -158,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => !document.querySelector(".editor.new"));
 
         // a new one: empty, and sent with the address
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         // found by name, so the tile is in view (a scroll from code is put
         // back by the page's scroll guard)
         await page.locator("#addSheet input").first().fill("Remote magpie");

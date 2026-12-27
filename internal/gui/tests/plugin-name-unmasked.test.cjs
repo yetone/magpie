@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ZEN = "OpenCode Zen Free", ACCOUNT = "lileo.sample";
@@ -62,7 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the blur is on: an account's name is hidden
         await page.waitForFunction((a) => document.querySelector(".pii") && !document.body.innerText.includes(a), ACCOUNT);
 
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator(`#addSheet .tile[data-pick="${ZEN}"]`).click();
         const choice = page.getByRole("button", { name: "Zen free access", exact: true });
         if (await choice.count()) await choice.click();
@@ -76,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // and the add sheet's tile, opened again, names it in the clear
         await page.keyboard.press("Escape");
         await page.locator("#modal").waitFor({ state: "hidden" });
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         const tile = page.locator(`#addSheet .tile[data-pick="${ZEN}"]`);
         await tile.waitFor();
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

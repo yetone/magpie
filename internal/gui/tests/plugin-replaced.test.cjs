@@ -8,6 +8,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -62,7 +63,7 @@ async function qoderTiles(page) {
   const sheet = page.locator("#addSheet");
   // with no provider yet the sheet is open already
   await page.locator(".row.provider, #addSheet .tile").first().waitFor();
-  if (!(await sheet.locator(".tile").count())) await page.locator("#addProvider").click();
+  if (!(await sheet.locator(".tile").count())) await openAdd(page);
   await sheet.locator(".tile").first().waitFor();
   return sheet.evaluate((s) => {
     const out = [];

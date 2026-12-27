@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -81,7 +82,7 @@ async function nextTo(tile, sel, what) {
 
 async function openSheet(page) {
   await page.goto("http://magpie.test/?view=providers");
-  await page.locator("#addProvider").click();
+  await openAdd(page);
   const sheet = page.locator("#addSheet");
   await sheet.locator(".tile").first().waitFor();
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
@@ -118,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await animation(), "none");
     await page.evaluate(() => window.holdStill(false));
     assert.equal(await animation(), "new-dot-in, new-dot-ring");
-    await add.click();
+    await openAdd(page);
     const tile = page.locator("#addSheet .tile .new-dot");
     assert.deepEqual(await tile.evaluate((d) => {
       // The list already drew the dot. Replay its entrance on the tile.
@@ -303,7 +304,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await nav.getAttribute("title"), title);
 
         // the sheet shows them: no dot, then or after the page comes back
-        await add.click();
+        await openAdd(page);
         await page.locator("#addSheet .tile").first().waitFor();
         assert.equal(await add.evaluate((b) => b.classList.contains("has-new")), false);
         assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), false);
@@ -327,7 +328,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the dots outlast the sheet showing them, closing and opening again
         await page.keyboard.press("Escape");
         await page.locator("#addSheet").waitFor({ state: "hidden" });
-        await add.click();
+        await openAdd(page);
         await page.locator("#addSheet .tile").first().waitFor();
         assert.deepEqual((await tileDots()).map((d) => d.name), want);
         // a dot drawn again doesn't scale in again
@@ -342,7 +343,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual((await tileDots()).map((d) => d.name), want.slice(1));
         await page.keyboard.press("Escape");
         await page.locator("#addSheet").waitFor({ state: "hidden" });
-        await add.click();
+        await openAdd(page);
         await page.locator("#addSheet .tile").first().waitFor();
         assert.deepEqual((await tileDots()).map((d) => d.name), want.slice(1));
         await page.keyboard.press("Escape");
@@ -383,7 +384,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const add = page.locator("#addProvider");
       await add.waitFor();
       assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), true);
-      await add.click();
+      await openAdd(page);
       await page.locator("#addSheet .tile").first().waitFor();
       assert.equal(await nav.evaluate((b) => b.classList.contains("has-dot")), false);
       await page.keyboard.press("Escape");

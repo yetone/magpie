@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 
 function fixture(lang) {
@@ -56,7 +57,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         const modal = page.locator("#modal");
         const kinds = [
           ["the provider editor", async () => { await page.locator('#providers .row.provider[data-id="relay"]').click(); }],
-          ["a new provider's editor, from the add sheet", async () => { await page.locator("#addProvider").click(); await page.locator("#addSheet .row-head .custom").click(); }],
+          ["a new provider's editor, from the add sheet", async () => { await openAdd(page); await page.locator("#addSheet .row-head .custom").click(); }],
         ];
         for (const [name, open] of kinds) {
           await open();

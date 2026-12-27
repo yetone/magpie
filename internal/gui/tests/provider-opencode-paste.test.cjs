@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const own = "sk-3f9a1c7e5b2d8a4c6e0f1b3d5a7c9e2f";
@@ -126,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = words[lang];
       const ed = page.locator(".editor");
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.waitForFunction(() => typeof pastedProvider === "function");
       assert.equal(await paste(page.locator("#addSheet .find"), files.openai), true);
       await ed.waitFor();
@@ -167,7 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ed = page.locator(".editor");
       const key = ed.locator(".pair input[type=password]").first();
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .row-head .custom").click();
       await ed.locator(".base-url").waitFor();
       // a window the user typed stays theirs

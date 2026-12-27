@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const presets = [
@@ -63,7 +64,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", server(lang, saves));
           await page.goto("http://magpie.test/?view=providers");
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           const tile = page.locator("#addSheet .tile", { hasText: /llama\.cpp/ });
           assert.equal(await tile.count(), 1);
           const ic = tile.locator(".ic").first();

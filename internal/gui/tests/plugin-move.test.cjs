@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const pkg = "@magpie-community/opencode-zed-auth";
@@ -195,7 +196,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Escape");
 
       // the add sheet offers Zed once, as the plugin's
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       const sheet = page.locator("#addSheet");
       await sheet.locator(".kind b", { hasText: w.subs }).waitFor();
       assert.equal(await sheet.locator('.tile[data-pick="Zed"]').count(), 1);

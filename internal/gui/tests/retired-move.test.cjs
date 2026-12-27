@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const pkg = "@magpie-community/opencode-zed-auth";
@@ -112,7 +113,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // nothing serves it and it has no row, so the add sheet (open from
       // the start: the list is empty) leaves it to the Plugins page
       const sheet = page.locator("#addSheet");
-      if (await sheet.isHidden()) await page.locator("#addProvider").click();
+      if (await sheet.isHidden()) await openAdd(page);
       await sheet.locator(".kind b", { hasText: w.subs }).waitFor();
       assert.equal(await sheet.locator('.tile[data-pick="Zed"]').count(), 0, "the add sheet offers a retired built-in nothing serves");
 
@@ -147,7 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // the add sheet offers Zed once, as the plugin's
       await page.locator("#modal").waitFor({ state: "hidden" });
-      if (await sheet.isHidden()) await page.locator("#addProvider").click();
+      if (await sheet.isHidden()) await openAdd(page);
       await sheet.locator(".kind b", { hasText: w.subs }).waitFor();
       assert.equal(await sheet.locator('.tile[data-pick="Zed"]').count(), 1);
       await page.keyboard.press("Escape");

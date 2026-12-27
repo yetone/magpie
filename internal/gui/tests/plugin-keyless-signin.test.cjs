@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {chromium,webkit}=require('playwright');
+const { openAdd } = require("./reader.cjs");
 const assets=path.resolve(__dirname,'../assets');
 for(const [engine,browserType] of Object.entries({chromium,webkit}))for(const lang of ['en','zh','zh-TW','ja','de']){
  test(`${engine} ${lang}: plugin-declared keyless access skips keys and retains one identity`,async(t)=>{
@@ -32,7 +33,7 @@ for(const [engine,browserType] of Object.entries({chromium,webkit}))for(const la
    try{return route.fulfill({body:await fs.readFile(file),contentType:{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'}[path.extname(file)]});}catch{return route.fulfill({status:404,body:''});}
   });
   await page.goto('http://magpie.test/?view=providers');
-  await page.locator('#addProvider').click();
+  await openAdd(page);
   await page.locator('#addSheet .tile[data-pick="PublicFixture"]').click();
   const choice=page.getByRole('button',{name:'Enable fixed access',exact:true});
   if(await choice.count())await choice.click();
@@ -48,7 +49,7 @@ for(const [engine,browserType] of Object.entries({chromium,webkit}))for(const la
   await page.locator('button.acc.add .n').waitFor();
   assert.equal(asked.length,lang==='en'?3:2,'explicit sign-in again makes one request');
   await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
-  await page.locator('#addProvider').click();
+  await openAdd(page);
   await page.locator('#addSheet .tile[data-pick="OrdinaryFixture"]').click();
   const ordinary=page.getByRole('button',{name:'Personal credential',exact:true});
   if(await ordinary.count())await ordinary.click();

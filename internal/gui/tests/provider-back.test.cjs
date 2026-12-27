@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const presets = ["anthropic", "openai", "deepseek"].map((id) => ({ id, name: id, icon: "openai", kind: "vendor", chat: `https://api.${id}.example.com/v1`, added: false }));
@@ -72,7 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           else assert.equal(await crumb(page), null, "no path where there is no sidebar");
 
           // the Add sheet: the path names it, and its Providers closes it
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.locator("#addSheet .tile").first().waitFor();
           if (side) {
             await page.waitForFunction((want) => JSON.stringify([...document.querySelector("#crumb").children].filter((e) => e.tagName !== "I").map((e) => (e.matches("button.crumb-up") ? "^" : "") + e.textContent)) === want,
@@ -81,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await sheetGone(page);
             assert.deepEqual(await crumb(page), [w.group, w.tab]);
             assert.equal(await page.locator("#view-providers").evaluate((v) => v.scrollTop), 0);
-            await page.locator("#addProvider").click();
+            await openAdd(page);
             await page.locator("#addSheet .tile").first().waitFor();
           }
           // Back (Command-[ / Alt+←, the mouse's Back) closes the sheet, as its Close does
@@ -105,7 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (side) assert.deepEqual(await crumb(page), [w.group, w.tab]);
 
           // one picked in the Add sheet leads back to the sheet
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.locator("#addSheet .find").fill("deepseek");
           await page.locator('#addSheet .tile[data-pick="deepseek"]').click();
           await page.locator("#modal .editor").waitFor();

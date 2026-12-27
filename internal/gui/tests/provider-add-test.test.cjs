@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const URL_ = "https://relay.example.com/v1";
@@ -89,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       };
 
       // the custom provider's add form
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .row-head .custom").click();
       const ed = page.locator(".editor.new");
       await ed.locator(".add-models").waitFor();
@@ -149,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a preset's add form: Test under Endpoints, with its preset
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .tile .n", { hasText: /^OpenAI$/ }).click();
       const pe = page.locator(".editor.new");
       await pe.locator(".ehead b", { hasText: "OpenAI" }).waitFor();

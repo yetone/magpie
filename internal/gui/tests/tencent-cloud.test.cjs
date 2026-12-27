@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -122,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: one Tencent Cloud tile, its regions picked with the segmented control`, async (t) => {
       const { page, errors, posts } = await start(t, [relay]);
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       const sheet = page.locator("#addSheet");
       await sheet.locator(".tile").first().waitFor();
       const names = await sheet.locator(".tile .n").allTextContents();
@@ -202,7 +203,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // narrow enough that the Chinese names overflow too, and tall enough
       // that the strip is in the window: a click below it picks nothing
       await page.setViewportSize({ width: 480, height: 1200 });
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Tencent Cloud"]').click();
       const strip = ed(page).locator(".segs.regions");
       await strip.waitFor();

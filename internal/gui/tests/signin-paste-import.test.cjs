@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const LINK = "https://auth.openai.com/oauth/authorize?client_id=app&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=st1";
@@ -65,7 +66,7 @@ async function open(engine, lang, log, paste, t) {
   await page.route("**/*", server(lang, log, paste));
   await page.context().route((url) => url.hostname !== "magpie.test", (route) => route.fulfill({ contentType: "text/html", body: "" }));
   await page.goto("http://magpie.test/?view=providers");
-  await page.locator("#addProvider").click();
+  await openAdd(page);
   const sheet = page.locator("#addSheet");
   await sheet.locator('.tile[data-pick="ChatGPT"]').click();
   await sheet.locator(".signing").getByRole("button", { name: W[lang].instead }).click();

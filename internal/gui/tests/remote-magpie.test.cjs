@@ -22,6 +22,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -90,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, []));
         await page.goto("http://magpie.test/?view=providers");
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         const sheet = page.locator("#addSheet");
         await sheet.locator(".tile .n", { hasText: /^OpenRouter$/ }).waitFor();
         const all = await sections(page);
@@ -169,7 +170,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.keyboard.press("Escape");
           await saved.waitFor({ state: "detached" });
         }
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         const sheet = page.locator("#addSheet");
         const tile = sheet.locator(".tile", { has: page.locator(".n", { hasText: /^Remote magpie$/ }) });
         assert.equal(await tile.getAttribute("title"), w.note);
@@ -239,7 +240,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // named, its id following; then an id of its own; MCP unticked, and
         // skills unticked and ticked again: each sent as the user left it
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await tile.click();
         await ed.locator(".ehead b", { hasText: "Remote magpie" }).waitFor();
         await ed.locator("input.endpoint").fill("192.168.1.21:3425");
@@ -252,7 +253,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ed.locator(".bar button.primary", { hasText: w.add }).click();
         await page.waitForFunction(() => !document.querySelector(".editor.new"));
         assert.deepEqual([saves[1].name, saves[1].id, saves[1].libraryMCP, saves[1].libraryShared], ["Home Lab", "home-lab", false, true]);
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await tile.click();
         await ed.locator(".ehead b", { hasText: "Remote magpie" }).waitFor();
         await ed.locator("input.endpoint").fill("192.168.1.22:3425");
@@ -264,7 +265,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual([saves[2].name, saves[2].id, saves[2].libraryMCP], ["Home Lab", "lab-2", undefined]);
 
         // another preset's editor has no endpoint field
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await sheet.locator(".tile .n", { hasText: /^OpenAI$/ }).click();
         await ed.locator(".ehead b", { hasText: "OpenAI" }).waitFor();
         assert.equal(await ed.locator("input.endpoint").count(), 0);

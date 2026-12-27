@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const from = { en: "Choose WorkBuddy's sign-in file", zh: "选择 WorkBuddy 的登录文件" };
@@ -120,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.route("**/*", server(lang, []));
           await page.goto("http://magpie.test/?view=providers");
           await page.locator("#providers .row[data-id]").first().waitFor();
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.locator(`#addSheet .tile[data-pick="${x.name}"] .n`).click();
           const box = page.locator("#addSheet .signing.plugin-ask");
           await box.locator(x.methods[0].type === "api" ? "input" : ".choices button").first().waitFor();

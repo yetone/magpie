@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ark = {
@@ -158,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: Ark being added takes an access key, DeepSeek doesn't, an ID alone is refused`, async (t) => {
       const { page, errors, posts } = await start(t, "add", true);
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       const sheet = page.locator("#addSheet");
       await sheet.locator('.tile[data-pick="DeepSeek"]').click();
       await page.locator(".editor.new").waitFor();

@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { openPart, reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { openPart, reach, watchSettingsReads, settingsDrawn, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const LINK = "https://accounts.example/o/oauth2/auth?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1%3A51234%2Fcallback&state=" + "s".repeat(80);
@@ -123,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const sign = { id: "s1", agent: "factory", state: "waiting", url: LINK, ...(linkOnly ? { linkOnly: true } : {}) };
           const { context, page, errors } = await newPage(browser, 900, server(lang, true, sign, []));
           await page.goto("http://magpie.test/?view=providers");
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           const sheet = page.locator("#addSheet");
           await sheet.locator('.tile[data-pick="Factory"] .n').click();
           const box = sheet.locator(".signing");

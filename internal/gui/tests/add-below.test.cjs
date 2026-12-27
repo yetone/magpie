@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
@@ -191,7 +192,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     await t.test("not there with the sheet open, while selecting, or with no provider", async () => {
       const { page, below, done } = await open("en", 1280);
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .tile").first().waitFor();
       assert.equal(await below.isVisible(), false);
       await page.keyboard.press("Escape");

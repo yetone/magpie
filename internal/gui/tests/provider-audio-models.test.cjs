@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 const { fixture } = require("./fixtures/caller-keys.cjs");
 const { I18N } = require("./strings.cjs").strings();
 const { clickUnset } = require("./fixtures/key-badge.cjs");
@@ -46,7 +47,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, events));
         await page.goto("http://magpie.test/?view=providers");
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .row-head .custom").click();
         const add = page.locator(".editor.new");
         await add.locator(".add-models").waitFor();

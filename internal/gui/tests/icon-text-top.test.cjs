@@ -27,7 +27,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, process.env.MAGPIE_ASSETS || "../assets");
 // pairs drawn otherwise on purpose: a piece of the icon's or the words'
@@ -270,7 +270,7 @@ async function inkTops(page, clip, parts) {
 const PAGES = [
   ["agents", "/?view=agents", "#view-agents .row.agent"],
   ["providers", "/?view=providers", "#view-providers .row.provider"],
-  ["add sheet", "/?view=providers", "#addSheet .tile", async (page) => { await page.locator("#view-providers .row.provider[data-id]").first().waitFor(); await page.locator("#addProvider").click(); }],
+  ["add sheet", "/?view=providers", "#addSheet .tile", async (page) => { await page.locator("#view-providers .row.provider[data-id]").first().waitFor(); await openAdd(page); }],
   ["plugins built-in", "/?view=plugins", "#builtinList .row", (page) => page.locator(":is(.lib-tabs .opt, .nav-s):visible").nth(0).click()],
   ["plugins discover", "/?view=plugins", `#view-plugins .pm-card[data-pkg="${HUB}"]`, (page) => page.locator(":is(.lib-tabs .opt, .nav-s):visible").nth(1).click()],
   ["plugins installed", "/?view=plugins", "#view-plugins .pm-row >> nth=3", (page) => page.locator(":is(.lib-tabs .opt, .nav-s):visible").nth(2).click()],

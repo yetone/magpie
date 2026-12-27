@@ -4849,6 +4849,7 @@ body.web .wall-folder > .wf-top { overflow-y: scroll; }
    reached by scrolling on: its head in the flow, as Turned off's, its two
    tools at the end of the line, or on one of their own where they don't fit */
 #pvBelow { margin-top: 26px; }
+#pvBelow:focus { outline: none; }
 #pvBelow > .row-head { flex-wrap: wrap; height: auto; min-height: 26px; row-gap: 4px; }
 #pvBelow > .row-head::after { content: none; }
 #pvBelow .add-tools { order: 0; flex: 0 1 auto; margin-left: auto; }

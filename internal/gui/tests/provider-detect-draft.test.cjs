@@ -15,6 +15,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const URL_ = "https://relay.example.com/v1";
@@ -82,7 +83,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }));
         await page.goto("http://magpie.test/?view=providers");
         const T = (s) => tr(lang, s);
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .row-head .custom").click();
         const ed = page.locator(".editor.new");
         await ed.locator(".detect").waitFor();

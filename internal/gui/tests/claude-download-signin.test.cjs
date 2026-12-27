@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 // provider.startClaudeSignIn's words with the download off (claudecode.Hint)
@@ -76,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, posts));
         await page.goto("http://magpie.test/?view=providers");
         // the first draw waits on the page's first reads: a load's room, not a click's (#4470)
-        await page.locator("#addProvider").click({ timeout: 60000 });
+        await openAdd(page, { timeout: 60000 });
         const sheet = page.locator("#addSheet");
         const tile = sheet.locator('.tile[data-pick="Claude"]');
         await tile.waitFor();

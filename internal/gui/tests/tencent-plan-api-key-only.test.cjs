@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const plan = { chat: "https://tokenhub.tencentmaas.com/plan/v3", responses: "https://tokenhub.tencentmaas.com/plan/v3", anthropic: "https://tokenhub.tencentmaas.com/plan/anthropic" };
@@ -121,7 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: Tencent Cloud added at its Token Plan takes the API key alone`, async (t) => {
       const { page, errors, posts, w } = await start(t, "add", [relay]);
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Tencent Cloud"]').click();
       await page.locator(".editor.new").waitFor();
       assert.deepEqual(await onlyUnderAdvanced(page), { inputs: 2, outside: 0 }, "the access key is under Advanced");

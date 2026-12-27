@@ -11,7 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { recordNavigationErrors } = require("./reader.cjs");
+const { recordNavigationErrors, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const own = "sk-ant-api03-Qx7vT2mK9pLw4RzN8bYc";
@@ -150,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }, text);
 
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       // the box says it takes a pasted URL and key; where its row has no
       // room for that whole, it says the shorter hint (app.js wholeHint)
       await page.waitForFunction(() => document.querySelector("#addSheet .find")?.style.getPropertyValue("--hint-w"));
@@ -237,7 +237,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = words[lang];
       const ed = page.locator(".editor");
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.waitForFunction(() => typeof pastedProvider === "function");
       // a one-line box runs the lines together; no paste event text to read
       const flat = `export ANTHROPIC_BASE_URL="https://api.moonshot.cn/anthropic"export ANTHROPIC_AUTH_TOKEN="${own}"`;
@@ -251,7 +251,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await ed.locator(".pair input[type=password]").first().inputValue(), own);
       // the tweet's own example has no address: it opens, saying so
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.waitForFunction(() => typeof pastedProvider === "function");
       const took = await page.locator("#addSheet .find").evaluate((i, s) => {
         const dt = new DataTransfer();
@@ -289,7 +289,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return e.defaultPrevented;
       }, text);
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .row-head .custom").click();
       await ed.locator(".base-url").waitFor();
       assert.equal(await paste(key, forms.export), true);

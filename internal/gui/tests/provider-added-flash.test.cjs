@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
@@ -149,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await page.locator("#view-providers").evaluate((v) => v.scrollTop), 0);
 
           // Add DeepSeek via Add sheet (filter on narrow viewport so the tile is in view without scrolling past subscriptions)
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           if (width < 500) await page.locator("#addSheet .find").fill("deepseek");
           await page.locator("#addSheet .tile", { hasText: "DeepSeek" }).click();
           const ed = page.locator("#modal .editor.new");
@@ -247,7 +248,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator('#providers .row.provider[data-id="p1"]').waitFor();
 
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .tile", { hasText: "DeepSeek" }).click();
         const ed = page.locator("#modal .editor.new");
         await ed.waitFor();
@@ -287,7 +288,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#pvQ").fill("p1");
         assert.equal(await page.locator('#providers .row.provider[data-id="p2"]').isHidden(), true);
 
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .tile", { hasText: "DeepSeek" }).click();
         const ed = page.locator("#modal .editor.new");
         await ed.waitFor();
@@ -330,7 +331,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator('#providers .row.provider[data-id="p1"]').waitFor();
 
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .add-tools button", { hasText: /Import/ }).click();
         const picker = page.locator("#modal .importapps");
         await picker.locator(".approw").first().waitFor();

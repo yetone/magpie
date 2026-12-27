@@ -21,6 +21,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LINK = "https://claude.example/oauth/authorize?state=abc";
@@ -99,7 +100,7 @@ async function open(browser, width, lang, id, have, linkOnly) {
   await page.route("**/*", serve(lang, id, have, linkOnly, posts));
   await page.goto("http://magpie.test/?view=providers");
   await page.locator("#providers .row[data-id]").first().waitFor();
-  await page.locator("#addProvider").click();
+  await openAdd(page);
   const sheet = page.locator("#addSheet");
   await sheet.locator(`.tile[data-pick="${id === "claude" ? "Claude" : "ChatGPT"}"] .n`).click();
   return { ctx, page, sheet, box: sheet.locator(".signing"), errors, posts };

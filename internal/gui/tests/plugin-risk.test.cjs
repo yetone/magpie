@@ -17,6 +17,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const FB_NOTE = "Floatboat bans accounts it sees used outside its desktop app.";
@@ -93,7 +94,7 @@ async function note(page, mark, touch) {
 // opens it
 async function addSheet(page) {
   await page.waitForFunction(() => typeof providers === "object" && providers);
-  if (await page.locator("#addSheet").isHidden()) await page.locator("#addProvider").click();
+  if (await page.locator("#addSheet").isHidden()) await openAdd(page);
   const sheet = page.locator("#addSheet");
   await sheet.locator('.tile[data-pick="Seatly"]').waitFor();
   return sheet;

@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Plan A on the Providers page: "Add provider" sits at the top-right of #pvHead
-// in the theme accent color, and clicking it swaps the view in place (.pv-adding)
-// to the Add catalog (#addSheet) with a "Back to added" button (#pvBack) at the
-// leading edge — never showing two search boxes on screen at once. Leaving via
+// in the theme accent color. The add sheet (#addSheet, opened from the other
+// pages; the button itself glides to the catalog under the list,
+// add-glide.test.cjs) swaps the view in place (.pv-adding) with a "Back to
+// added" button (#pvBack) at the leading edge — never showing two search boxes on screen at once. Leaving via
 // #pvBack, Escape, or the Providers nav tab restores the list's scroll position
 // and returns focus to #addProvider with no blank room left under the list.
 // Also verifies: first-use (0 providers) opens Add mode directly with no #pvBack;
@@ -15,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const presets = ["anthropic", "openai", "deepseek", "moonshot", "xai", "openrouter", "siliconflow", "groq"]
@@ -132,14 +134,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(s.pvQInView && !s.findInView, "only #pvQ is in view in list mode");
           const full = await page.evaluate(() => document.querySelector("#view-providers").scrollHeight);
 
-          // Scroll down the list, then open Add mode via #addProvider (scrolled back into view or invoked)
+          // Scroll down the list, then open Add mode
           await page.mouse.move(size.width / 2, 400);
           for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 120);
           await page.waitForTimeout(250);
           const savedScroll = await page.evaluate(() => document.querySelector("#view-providers").scrollTop);
           assert(savedScroll > 40, "list scrolled down before entering Add mode: " + savedScroll);
           // Invoke openAddSheet from scrolled position (e.g. Agents link or keyboard) and verify scroll restoration
-          await page.evaluate(() => document.querySelector("#addProvider").click());
+          await openAdd(page);
           await page.locator("#addSheet .tile").first().waitFor();
           await page.locator("#addSheet").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
 
@@ -182,10 +184,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(afterBack.focusedAdd, true, "focus returns to #addProvider");
           assert.equal(await visibleSearches(page), 1, "still 1 search box back in list mode");
 
-          // Scroll back to top and click #addProvider with a real pointer click, then close via Escape
+          // Scroll back to top and open it again, then close via Escape
           for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -150);
           await page.waitForTimeout(250);
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.locator("#addSheet .tile").first().waitFor();
           assert.equal(await visibleSearches(page), 1, "1 search box on pointer click");
           await page.locator("#addSheet .find").focus();
@@ -193,10 +195,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#addSheet").waitFor({ state: "hidden" });
           assert.equal(await page.locator("#addBackdrop").count(), 0);
 
-          // 0-match list search carries into Add catalog search when clicking Add provider
+          // 0-match list search carries into the sheet's search
           await page.locator("#pvQ").fill("deepseek");
           await page.locator("#pvNone").waitFor({ state: "visible" });
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.locator("#addSheet .tile").first().waitFor();
           assert.equal(await page.locator("#addSheet .find").inputValue(), "deepseek", "0-match query carried into Add catalog");
           assert.equal(await visibleSearches(page), 1, "still 1 search box with carried query");

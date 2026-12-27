@@ -17,6 +17,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 
@@ -116,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
 
         // the Add sheet's: Model names alone, there's nothing to update yet
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.locator("#addSheet .tile", { has: page.locator(".n", { hasText: /^Remote magpie$/ }) }).click();
         await page.locator(".editor.new label.upstream-providers").waitFor();
         laidOut(await rows(page, ["label.upstream-providers"]), ["label.upstream-providers"], words, "new");

@@ -514,4 +514,13 @@ async function intoSight(locator) {
   }
 }
 
-module.exports = { intoSight, press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus, leftStill };
+// openAdd opens the add sheet, for a test about what is in it. The Providers
+// page's own button glides to the same catalog under the list instead
+// (add-glide.test.cjs); Agents' and Routing's Add a provider open the sheet.
+async function openAdd(page, { timeout } = {}) {
+  // ready as for a press: the page is there and at rest
+  await page.locator("#addProvider").click({ trial: true, timeout });
+  await page.evaluate(() => openAddSheet());
+}
+
+module.exports = { openAdd, intoSight, press, saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors, expectStatus, leftStill };

@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.ASSET_DIR || path.resolve(__dirname, "../assets"));
 const V = "#view-providers";
@@ -64,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", server(lang));
         await page.goto("http://magpie.test/?view=providers");
         await page.locator("#providers .row[data-id]").first().waitFor();
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         const top = () => page.locator(V).evaluate((v) => v.scrollTop);
         const settle = () => page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
         const box = () => page.evaluate((v) => {
@@ -113,7 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/addfloat.js", (route) => route.fulfill({ status: 404, body: "" }));
       await page.goto("http://magpie.test/?view=providers");
       await page.locator("#providers .row[data-id]").first().waitFor();
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Claude"] .nm > .n').click();
       await page.locator("#addSheet .signing .tt").waitFor();
       assert.equal(await page.evaluate(() => typeof window.signInSeen), "undefined");

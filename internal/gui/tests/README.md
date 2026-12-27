@@ -1883,6 +1883,18 @@ with no provider added. Every language, at 1280px, 900px and 420px, in
 Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER` narrows a run.
 
+`add-glide.test.cjs` presses Add provider and follows the page down to that
+catalog, frame by frame, on a clock of its own, so a busy machine changes
+nothing: no sheet, never back, no leap, soft at both ends, under a second,
+and at rest with the catalog's head under the page's held one or at the
+page's end. A late frame is a pause; a wheel, a press or a scroll key takes
+over; a second press of the button leaves the way, frame by frame, as a
+single one's; a row that grows on the way is glided over; the partners' light waits for the landing; the next Tab is the
+catalog's; reduced motion goes there at once; a search with nothing to add
+is put away, or carried to the sheet when it finds no provider either.
+Every language, at 1280px, 900px and 420px, in both engines. A test about
+the add sheet opens it with `openAdd` (`reader.cjs`).
+
 `own-signin-remove.test.cjs` opens the Kiro subscription's accounts with
 kiro-cli's own sign-in behind one of magpie's, then alone and first: its
 Remove is there both times, its title saying magpie only hides it and it
@@ -1980,7 +1992,7 @@ drawn with no page error. It cannot run an old engine, so syntax is judged
 by the parse, not by running it.
 
 `add-button.test.cjs` keeps the Providers page's "Add provider" filled in the
-theme accent at the top-right of `#pvHead`; clicking it swaps the page in
+theme accent at the top-right of `#pvHead`; the add sheet swaps the page in
 place (`.pv-adding`) to `#addSheet` with a "Back to added" button (`#pvBack`)
 at the leading edge so only one search box is ever on screen; a 0-match list
 search carries into the catalog search; opening and closing an editor keeps

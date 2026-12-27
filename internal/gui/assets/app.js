@@ -2154,7 +2154,7 @@ async function addProviderFromAgents() {
   // in, the button drew a list of nothing and threw; read, an empty list
   // opens the sheet itself
   if (!providers) { try { await loadProviders(); } catch { return; } }
-  if (!adding) $("#addProvider")?.click();
+  if (!adding) openAddSheet();
 }
 
 // a switch line in Claude Desktop's row: #1272's largest windows, #5671's
@@ -15629,9 +15629,9 @@ function atAddress(urls, origin) {
   return out;
 }
 
-// Plan A: Add provider sits at #pvHead's top-right and swaps the Providers
-// view in place so only one search box is ever shown; Back to added returns
-// to the added list at the scroll position the reader left it at.
+// The add sheet swaps the Providers view in place so only one search box is
+// ever shown; Back to added returns to the added list at the scroll position
+// the reader left it at.
 let pvListScroll = 0;
 function openAddSheet() {
   const view = $("#view-providers"), sheet = $("#addSheet");
@@ -15652,7 +15652,9 @@ function openAddSheet() {
   const q = presetQuery ? sheet.querySelector(".find") : null;
   if (q) { q.focus(NO_SCROLL); q.select(); } else view.focus(NO_SCROLL);
 }
-$("#addProvider").onclick = openAddSheet;
+// the button glides to the catalog under the list (addcatalog.js); the sheet
+// is for where none is there, and for the pages that bring the reader here
+$("#addProvider").onclick = (e) => self.toCatalog?.(e) || openAddSheet();
 
 // closeAddSheet swaps back to the added providers list, restoring the saved
 // list scroll position and returning focus to Add provider.

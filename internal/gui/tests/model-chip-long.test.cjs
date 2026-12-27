@@ -12,7 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { inEditor } = require("./reader.cjs");
+const { inEditor, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const LONG = "accounts/fireworks/models/llama-v3p1-405b-instruct-long-context-for-a-narrow-window";
@@ -164,7 +164,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await shot("fallback");
 
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .row-head .custom").click();
       const add = page.locator(".editor.new");
       await add.locator('input[type="url"][placeholder="https://…/v1"]').first().fill("https://relay.example.com/v1");

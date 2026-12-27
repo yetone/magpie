@@ -11,7 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -54,7 +54,7 @@ function server(lang, asked, state) {
 
 async function open(page, way) {
   await page.goto("http://magpie.test/?view=providers");
-  await page.locator("#addProvider").click();
+  await openAdd(page);
   const sheet = page.locator("#addSheet");
   const tile = sheet.locator('.tile[data-pick="FakeCo"]');
   await reach(page, tile);

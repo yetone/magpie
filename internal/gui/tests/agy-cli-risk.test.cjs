@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const plugin = { id: "agy-cli", pid: "agy-cli", name: "Antigravity (local agy CLI)", icon: "antigravity-color", spec: "@magpie-community/opencode-agy-cli-auth@0.1.153", models: 4, methods: [{ type: "oauth", label: "agy" }] };
@@ -72,7 +73,7 @@ async function open(browser, lang, asked, signedIn) {
 // steps aside while the sheet's head is in sight; otherwise it opens it
 async function addSheet(page) {
   await page.waitForFunction(() => typeof providers === "object" && providers);
-  if (await page.locator("#addSheet").isHidden()) await page.locator("#addProvider").click();
+  if (await page.locator("#addSheet").isHidden()) await openAdd(page);
   return page.locator("#addSheet");
 }
 

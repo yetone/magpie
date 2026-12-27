@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const zhipu = {
@@ -161,7 +162,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: a Zhipu key being added takes its team, DeepSeek's doesn't`, async (t) => {
       const { page, errors, posts } = await start(t, "add");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       const sheet = page.locator("#addSheet");
       await sheet.locator('.tile[data-pick="DeepSeek"]').click();
       await page.locator(".editor.new").waitFor();

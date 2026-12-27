@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de", "ko"];
@@ -130,7 +131,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal((await where(page)).scroll, before, "nothing scrolled on a click in the search");
 
           // Add provider from there opens the add sheet; Back to added returns to the same place
-          await page.locator("#addProvider").click();
+          await openAdd(page);
           await page.waitForFunction(() => !document.getElementById("addSheet").hidden && document.getElementById("pvHead").hidden);
           await page.locator("#addSheet .tile").first().waitFor();
           await page.locator("#pvBack").click();

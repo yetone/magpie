@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 const assets = process.env.ASSET_DIR || path.resolve(__dirname, "../assets");
 const engines = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 
@@ -82,7 +83,7 @@ for (const engine of engines) {
       await page.locator('#providers .row[data-id="existing"]').waitFor();
       // Providers render while discovery is waiting. A late hint does not
       // rebuild the Add sheet or lose a search being typed there.
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .find").fill("OpenAI");
       assert.equal(control.scans, 1);
       assert.equal(await page.locator("#modal").isHidden(), true);
@@ -158,7 +159,7 @@ for (const engine of engines) {
     control.omitted = [];
     await reload();
     assert.equal(await page.locator("#providerDiscovery").isHidden(), true, "returning unchanged candidates stay ignored");
-    await page.locator("#addProvider").click();
+    await openAdd(page);
     await page.locator("#addSheet").getByRole("button", { name: "Import…", exact: true }).click();
     const picker = page.locator("#modal .importapps");
     await picker.locator(".approw").first().waitFor();
@@ -274,7 +275,7 @@ for (const engine of engines) {
     const { page, control } = await fixture(t, engine, "en", { defer: true });
     await page.goto("http://magpie.test/?view=providers");
     await page.locator('#providers .row[data-id="existing"]').waitFor();
-    await page.locator("#addProvider").click();
+    await openAdd(page);
     await page.locator("#addSheet").getByRole("button", { name: "Import…", exact: true }).click();
     await page.locator("#modal .approw").first().waitFor();
     await page.locator("#modal .importapps .bar .primary").click();
@@ -297,7 +298,7 @@ for (const engine of engines) {
       await page.waitForFunction(() => discoveryAt > 0);
       assert.equal(await page.locator("#providerDiscovery").isHidden(), true);
       assert.equal(await page.locator("#modal").isHidden(), true);
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .tile").first().waitFor();
       assert.deepEqual(control.posts, []);
     });
@@ -311,7 +312,7 @@ for (const engine of engines) {
       assert.equal(await page.locator("#providerDiscovery").isHidden(), true);
       assert.equal(control.reads, 0);
       // with no provider the sheet opens by itself, a moment after the scan
-      if (manualOnly !== "off") await page.locator("#addProvider").click();
+      if (manualOnly !== "off") await openAdd(page);
       await page.locator("#addSheet").getByRole("button", { name: "Import…", exact: true }).click();
       const picker = page.locator("#modal .importapps"), box = picker.locator(".approw input[type=\"checkbox\"]");
       await box.waitFor();

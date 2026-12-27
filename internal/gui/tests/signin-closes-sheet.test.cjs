@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const keyed = (i) => ({
@@ -72,7 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().route((url) => url.hostname !== "magpie.test", (route) => route.fulfill({ contentType: "text/html", body: "" }));
         await page.goto("http://magpie.test/?view=providers");
         await page.locator("#providers .row").nth(rows - 1).waitFor();
-        await page.locator("#addProvider").click();
+        await openAdd(page);
         await page.waitForTimeout(900);
         // on its name: the "Ban risk" mark beside it says why, and signs in to nothing
         await page.locator("#addSheet .tiles button .n", { hasText: lang === "zh" ? "Qoder 中国版" : "Qoder CN" }).click();

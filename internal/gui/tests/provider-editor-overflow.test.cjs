@@ -9,7 +9,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, inEditor, recordNavigationErrors } = require("./reader.cjs");
+const { provPrefsProviders, inEditor, recordNavigationErrors, openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const NAMES = { codex: "Codex", claude: "Claude Code", "agy-cli": "Antigravity CLI" };
@@ -164,7 +164,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${web ? "phone" : "window"} ${width} ${lang}: a custom provider's form keeps its rows inside`, async (t) => {
       const { page, errors } = await open(t, engine, lang, width, web);
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .row-head .custom").click();
       const row = page.locator(".editor.new .detect .detect-row");
       await row.waitFor();

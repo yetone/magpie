@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const partners = [
@@ -98,7 +99,7 @@ const block = (page) => page.locator("#addSheet .kind").first().evaluate(async (
 });
 
 async function open(page) {
-  await page.locator("#addProvider").click();
+  await openAdd(page);
   await page.locator("#addSheet .tile").first().waitFor();
   await page.locator("#addSheet .kind.lit").first().waitFor();
 }
@@ -159,7 +160,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const page = await (await browser.newContext({ viewport: { width: 900, height: 800 }, ...ctx })).newPage();
       await page.route("**/*", server("en", prefs));
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator("#addSheet .tile").first().waitFor();
       const h = await look(page);
       assert(!h.shine && !h.lit);

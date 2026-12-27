@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { inEditor } = require("./reader.cjs");
+const { inEditor, openAdd } = require("./reader.cjs");
 
 // MAGPIE_GUI_ASSETS: an older assets folder, to see the test fail on it
 const assets = path.resolve(process.env.MAGPIE_GUI_ASSETS || path.resolve(__dirname, "../assets"));
@@ -165,7 +165,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const w = words[lang];
     test(`${engine} ${lang}: Google Vertex AI is added with an API key alone, at the global address or a base URL`, async (t) => {
       const { page, errors, posts } = await start(t, lang, "express", [relay], presets(false));
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Vertex AI"]').click();
       const ed = page.locator(".editor.new");
       await ed.locator(".ehead b", { hasText: "Google Vertex AI" }).waitFor();
@@ -183,7 +183,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     test(`${engine} ${lang}: Google Vertex AI is added with its project, not a key`, async (t) => {
       const { page, errors, posts } = await start(t, lang, "add", [relay], presets(false));
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Vertex AI"]').click();
       const ed = page.locator(".editor.new");
       await ed.locator(".ehead b", { hasText: "Google Vertex AI" }).waitFor();
@@ -266,7 +266,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // another preset's editor asks for its key, and none of these
       await page.locator(".editor.new").waitFor({ state: "detached" });
-      await page.locator("#addProvider").click();
+      await openAdd(page);
       await page.locator('#addSheet .tile[data-pick="Google Gemini"]').click();
       await ed.locator(".ehead b", { hasText: "Google Gemini" }).waitFor();
       assert.equal(await ed.locator("input[type=password]:not(.proxy-credential)").count(), 1);
