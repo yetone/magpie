@@ -308,9 +308,12 @@ func toldSearches(raw json.RawMessage) (json.RawMessage, bool) {
 // cache_write_tokens (OpenRouter's), and prompt_tokens counting both, as
 // OpenAI's does. An agent reads prompt_tokens_details first, pi-ai (DeepSeek
 // Harness) even a 0 there over DeepSeek's hit, and the AI SDK nothing else.
-// Every field the upstream sent stays; a usage that already says it in
-// OpenAI's names, or tells no cache, comes back as it was, and so does one
-// that isn't an object.
+// Every field the upstream sent stays, except that a top-level
+// cached_tokens (Moonshot's), which Kimi Code reads first even at 0, and
+// Anthropic's cache_read_input_tokens are made to agree when present:
+// WorkBuddy streams both at 0 beside the real hit (#11667). A usage that
+// already says it consistently, or tells no cache, comes back as it was,
+// and so does one that isn't an object.
 func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 	var cu cUsage
 	if decodeJSON(raw, &cu) != nil {
@@ -321,7 +324,16 @@ func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 		return raw, false
 	}
 	in := u.prompt()
-	if d := cu.PromptTokensDetails; d != nil && d.CachedTokens == u.CacheRead && d.CacheWriteTokens == u.CacheWrite && cu.PromptTokens == in {
+	var stale []string // the top-level names that tell another cache read
+	for _, top := range []struct {
+		name string
+		read int
+	}{{"cached_tokens", cu.CachedTokens}, {"cache_read_input_tokens", cu.CacheReadInputTokens}} {
+		if top.read != u.CacheRead && gjson.GetBytes(raw, top.name).Exists() {
+			stale = append(stale, top.name)
+		}
+	}
+	if d := cu.PromptTokensDetails; len(stale) == 0 && d != nil && d.CachedTokens == u.CacheRead && d.CacheWriteTokens == u.CacheWrite && cu.PromptTokens == in {
 		return raw, false
 	}
 	var m map[string]json.RawMessage
@@ -333,6 +345,9 @@ func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 		details = map[string]json.RawMessage{}
 	}
 	details["cached_tokens"], _ = marshalPlain(u.CacheRead)
+	for _, name := range stale {
+		m[name] = details["cached_tokens"]
+	}
 	if _, had := details["cache_write_tokens"]; had || u.CacheWrite > 0 {
 		details["cache_write_tokens"], _ = marshalPlain(u.CacheWrite)
 	}

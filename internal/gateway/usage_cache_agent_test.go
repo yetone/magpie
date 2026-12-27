@@ -231,3 +231,47 @@ func TestPluginAgentReadsCacheTokens(t *testing.T) {
 		}
 	}
 }
+
+// Kimi Code reads Moonshot's top-level cached_tokens first, even a zero (#11667).
+func TestChatRelayTopLevelCachedTokens(t *testing.T) {
+	// WorkBuddy's usage at the end of a stream (#11667)
+	const base = `{"choices":[],"usage":{"prompt_tokens":877,"completion_tokens":8,"total_tokens":885,"prompt_tokens_details":{"cached_tokens":768},"prompt_cache_hit_tokens":768,"prompt_cache_miss_tokens":109`
+	for fields, same := range map[string]bool{
+		"":                               true,
+		`,"cached_tokens":768`:           true,
+		`,"cache_read_input_tokens":768`: true,
+		`,"cached_tokens":0`:             false,
+		`,"cached_tokens":12`:            false,
+		`,"cache_read_input_tokens":0`:   false,
+		`,"cached_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0`: false,
+	} {
+		body := base + fields + "}}"
+		var whole chatWhole
+		whole.write([]byte(body))
+		for route, got := range map[string]string{
+			"whole":  string(whole.flush()),
+			"stream": strings.TrimPrefix(string(tidyLine([]byte("data: "+body))), "data: "),
+		} {
+			if same {
+				if got != body {
+					t.Errorf("%s changed %s to %s", route, body, got)
+				}
+				continue
+			}
+			var reply struct {
+				Usage map[string]any `json:"usage"`
+			}
+			if err := json.Unmarshal([]byte(got), &reply); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"cached_tokens", "cache_read_input_tokens"} {
+				if n, had := reply.Usage[name]; had != strings.Contains(fields, `"`+name+`"`) || had && n != 768.0 {
+					t.Errorf("%s%s: %s = %v (there %v), want 768 where the vendor sent it", route, fields, name, n, had)
+				}
+			}
+			if in, total := reply.Usage["prompt_tokens"], reply.Usage["total_tokens"]; in != 877.0 || total != 885.0 {
+				t.Errorf("%s%s: prompt_tokens %v, total_tokens %v, want 877 and 885", route, fields, in, total)
+			}
+		}
+	}
+}
