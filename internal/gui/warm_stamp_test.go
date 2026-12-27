@@ -96,6 +96,36 @@ func TestWarmUpOncePerBuildAndDay(t *testing.T) {
 	}
 }
 
+// A new catalog's days are counted again after the warm-up has read the
+// history, not beside it (#2278).
+func TestWarmUpHoldsRecounts(t *testing.T) {
+	warmHere(t)
+	hold, shown := holdRecounts, pageShown
+	t.Cleanup(func() { holdRecounts = hold })
+	holds, held, read := 0, 0, 0
+	holdRecounts = func() func() {
+		holds++
+		held++
+		return func() { held-- }
+	}
+	pageShown = func(id string) bool {
+		read++
+		if held != 1 {
+			t.Error("the history is read with the counts let go")
+		}
+		return shown(id)
+	}
+	warmHistory()
+	if read == 0 || holds != 1 || held != 0 {
+		t.Errorf("%d pages read for, held %d times, %d left", read, holds, held)
+	}
+	// one that isn't due holds nothing
+	warmHistory()
+	if holds != 1 {
+		t.Errorf("held %d times, want once", holds)
+	}
+}
+
 // What the warm-up read stays when a page has asked for the history
 // meanwhile: let go, the page would read it all a second time.
 func TestWarmUpKeepsWhatAPageAsked(t *testing.T) {

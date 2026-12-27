@@ -120,7 +120,7 @@ func (s *asideSteps) quit() {
 	requestDiskSaves.Wait()
 	saveAsks()
 	asks.Lock()
-	asks.path = ""
+	asks.path, keyed = "", ""
 	asks.Unlock()
 	requestCache.Lock()
 	requestCache.root, requestCache.meta = "", ""

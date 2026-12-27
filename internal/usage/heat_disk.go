@@ -124,6 +124,7 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 	var b []byte
 	rows := lentRows()
 	defer rows.release()
+	defer holdGiants()()
 	for k, set := range settled {
 		// by path: the sets are in mtime order, so a file touched moved,
 		// and a pairing breaks its ties by path (timedRef.newer)
@@ -250,7 +251,7 @@ func sourceDigest(c *rowChunk, rows *chunkRows) [sha256.Size]byte {
 	if made {
 		h := sha256.New()
 		io.WriteString(h, c.Source.Agent+"\x00"+c.Source.Key+"\x00")
-		hashRows(h, rows.of(c))
+		openedIn(rows, c, func(open *rowChunk) { hashRows(h, open) })
 		copy(sum[:], h.Sum(nil))
 	}
 	d.Lock()

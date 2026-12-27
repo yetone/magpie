@@ -35,6 +35,7 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 	if coldSpan <= 0 {
 		return false
 	}
+	defer holdGiants()()
 	first := chunkFirsts(sets)
 	oldest := time.Time{}
 	for _, set := range sets {
@@ -107,10 +108,15 @@ func coldSpans(since, cut time.Time, sets [3][]*rowChunk, fn func(from, to time.
 // own: a copy of the whole table held the whole file's decoded strings
 // through each span it reached, 5–12 MB of a first start's most live
 // heap (241–245 MB from 250–253).
-func (c *rowChunk) within(lo, hi time.Time) *rowChunk {
-	var rows chunkRows
+func (c *rowChunk) within(lo, hi time.Time) (out *rowChunk) {
+	rows := lentRows() // every string kept is copied below
 	defer rows.release()
-	open := rows.of(c)
+	openedIn(&rows, c, func(open *rowChunk) { out = c.withinOf(open, lo, hi) })
+	return out
+}
+
+// withinOf is within of c, opened as open.
+func (c *rowChunk) withinOf(open *rowChunk, lo, hi time.Time) *rowChunk {
 	out := &rowChunk{Source: c.Source, Computer: c.Computer}
 	var actors codexActors
 	// ids is each string's id in out, plus one, and order out's strings
@@ -181,6 +187,59 @@ func (c *rowChunk) within(lo, hi time.Time) *rowChunk {
 	return out
 }
 
+// giantRows is the rows of a session opened in the buffer all such share.
+// A real history's 23,000 sessions held 1.2 M rows, a third of them in six
+// sessions of 23,000 to 114,000: the largest is 33 MB opened. Each pass
+// over them grew a buffer of its own to that, and a first start's most
+// live heap had ~110 MB of such buffers (#2278).
+var giantRows = 1 << 14
+
+// giants is the buffer giant sessions are opened in, one at a time.
+var giants struct {
+	sync.Mutex
+	b *rowBuffer
+	// holds are the passes that open them again and again: the buffer is
+	// kept until none is left.
+	holds int
+}
+
+// holdGiants keeps the giants' buffer between openings, until let.
+func holdGiants() (let func()) {
+	giants.Lock()
+	giants.holds++
+	giants.Unlock()
+	return func() {
+		giants.Lock()
+		if giants.holds--; giants.holds == 0 {
+			giants.b = nil
+		}
+		giants.Unlock()
+	}
+}
+
+// openedIn has fn read c, opened: in rows' buffer, or a giant in the one
+// they share. What it is given is good until it returns, its strings too,
+// and it opens nothing itself.
+func openedIn(rows *chunkRows, c *rowChunk, fn func(open *rowChunk)) {
+	if len(c.Archive) == 0 || c.Count < giantRows {
+		fn(rows.of(c))
+		return
+	}
+	giants.Lock()
+	defer giants.Unlock()
+	b := giants.b
+	if b == nil {
+		b = new(rowBuffer)
+	}
+	giant := chunkRows{lent: true, b: b}
+	fn(giant.of(c))
+	b.open = rowChunk{}
+	clear(b.strs[:cap(b.strs)])
+	if giants.holds > 0 {
+		giants.b = b
+	}
+}
+
 // alone is a pricer of b's prices that keeps the blocks it prices to
 // itself, until release.
 func (b *blockPricer) alone() *blockPricer {
@@ -231,12 +290,13 @@ func chunkFirsts(sets [3][]*rowChunk) func(*rowChunk) time.Time {
 				read = c.raw // the block's times are its priced copy's
 			}
 			var at time.Time
-			open := rows.of(read)
-			for i := range open.Rows {
-				if t := open.Rows[i].Time(); at.IsZero() || t.Before(at) {
-					at = t
+			openedIn(&rows, read, func(open *rowChunk) {
+				for i := range open.Rows {
+					if t := open.Rows[i].Time(); at.IsZero() || t.Before(at) {
+						at = t
+					}
 				}
-			}
+			})
 			known[c] = at
 			if c.serial != 0 {
 				firsts.Lock()

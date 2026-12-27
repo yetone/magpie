@@ -1,0 +1,250 @@
+package usage
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/yetone/magpie/internal/sessions"
+)
+
+// giantsAre makes a session of n rows a giant for the test.
+func giantsAre(t *testing.T, n int) {
+	t.Helper()
+	was := giantRows
+	giantRows = n
+	t.Cleanup(func() { giantRows = was })
+}
+
+func giantsNow() (b *rowBuffer, holds int) {
+	giants.Lock()
+	defer giants.Unlock()
+	return giants.b, giants.holds
+}
+
+// packedSession is a session of n rows, archived as a real one is.
+func packedSession(t *testing.T, name string, n int) *rowChunk {
+	t.Helper()
+	at := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	c := &rowChunk{}
+	c.Source.Agent, c.Source.Key, c.Source.Path = "codex", "k", "/s/"+name
+	for i := range n {
+		c.add(Row{Record: Record{Time: at.Add(time.Duration(i) * time.Minute), Agent: "codex", Model: name + fmt.Sprint(i%7), Input: i}}, name+"-msg", int64(i), false)
+	}
+	p := c.pack()
+	if len(p.Archive) == 0 || p.Count != n {
+		t.Fatalf("%s: %d bytes of archive, %d rows", name, len(p.Archive), p.Count)
+	}
+	return p
+}
+
+// A session of a hundred thousand rows is 33 MB opened, and a first
+// start's passes over the history opened the same few at once, each in a
+// buffer grown to them (#2278): one is open at a time, in one buffer, kept
+// while a pass goes on and let go after it.
+func TestGiantsShareOneBuffer(t *testing.T) {
+	giantsAre(t, 100)
+	small, a, b := packedSession(t, "small", 99), packedSession(t, "a", 100), packedSession(t, "b", 300)
+	var rows chunkRows
+	defer rows.release()
+	open := func(c *rowChunk) {
+		t.Helper()
+		openedIn(&rows, c, func(open *rowChunk) {
+			if giants.TryLock() {
+				giants.Unlock()
+				t.Errorf("%s: another giant could be opened beside it", c.Source.Path)
+			}
+			want := c.unpack()
+			if !reflect.DeepEqual(open.Rows, want.Rows) || !reflect.DeepEqual(open.Strings, want.Strings) {
+				t.Errorf("%s: %d rows read, not those kept", c.Source.Path, len(open.Rows))
+			}
+		})
+	}
+
+	open(a)
+	if kept, _ := giantsNow(); kept != nil {
+		t.Error("the buffer stayed though no pass goes on")
+	}
+	let, letOther := holdGiants(), holdGiants()
+	open(a)
+	kept, _ := giantsNow()
+	if kept == nil {
+		t.Fatal("the buffer went in the middle of a pass")
+	}
+	for _, s := range kept.strs[:cap(kept.strs)] {
+		if s != "" {
+			t.Fatalf("the buffer holds on to %q", s)
+		}
+	}
+	if kept.open.Rows != nil {
+		t.Error("the buffer holds on to the last one opened")
+	}
+	open(b)
+	open(a)
+	if again, _ := giantsNow(); again != kept {
+		t.Error("another buffer was made")
+	}
+	if rows.b != nil {
+		t.Error("a giant was opened in the pass's own buffer")
+	}
+	let()
+	if kept, holds := giantsNow(); kept == nil || holds != 1 {
+		t.Errorf("the buffer went with another pass going on: %d holds", holds)
+	}
+	letOther()
+	if kept, holds := giantsNow(); kept != nil || holds != 0 {
+		t.Errorf("the buffer stayed after the last pass: %d holds", holds)
+	}
+
+	// any other goes in the pass's own, beside a giant
+	giants.Lock()
+	openedIn(&rows, small, func(open *rowChunk) {
+		if len(open.Rows) != 99 {
+			t.Errorf("%d rows, want 99", len(open.Rows))
+		}
+	})
+	giants.Unlock()
+	if rows.b == nil {
+		t.Error("a small session wasn't opened in the pass's own buffer")
+	}
+}
+
+// The digests that name the settled days open every giant once: in the
+// shared buffer, whichever it is, and to the digest its rows always had.
+func TestGiantsAreHashedInOneBuffer(t *testing.T) {
+	pageHome(t)
+	const n = 5000
+	set := make([]*rowChunk, 8)
+	for i := range set {
+		set[i] = packedSession(t, fmt.Sprintf("s%02d", i), n)
+		set[i].serial = 1<<61 | uint64(i)
+	}
+	cut := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
+	key := func() string {
+		// as a start that has no digests on disk
+		os.Remove(filepath.Join(filepath.Dir(requestDiskPath()), "heat-digests.bin"))
+		sourceDigests.Lock()
+		sourceDigests.by, sourceDigests.last, sourceDigests.made = nil, nil, nil
+		sourceDigestsDisk.path, sourceDigestsDisk.kept, sourceDigestsDisk.mapped = "", nil, nil
+		hashed := sourceDigestsHashed
+		sourceDigests.Unlock()
+		k, ok := heatSettledKey(heatDiskRef{root: "r", meta: "m"}, cut, time.Time{}, Filter{}, nil, [3][]*rowChunk{set}, heatSum{})
+		if !ok {
+			t.Fatal("not named")
+		}
+		sourceDigests.Lock()
+		defer sourceDigests.Unlock()
+		if n := sourceDigestsHashed - hashed; n != len(set) {
+			t.Fatalf("%d sessions hashed, want %d", n, len(set))
+		}
+		return k
+	}
+	whole := key()
+
+	giantsAre(t, n)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := key()
+	runtime.ReadMemStats(&after)
+	if got != whole {
+		t.Errorf("named %s in the shared buffer, %s in its own", got, whole)
+	}
+	if kept, holds := giantsNow(); kept != nil || holds != 0 {
+		t.Errorf("the buffer stayed: %d holds", holds)
+	}
+	if raceOn {
+		return
+	}
+	// one buffer's rows and block, not eight times them
+	one := uint64(n * int(unsafe.Sizeof(packedRow{})))
+	if made := after.TotalAlloc - before.TotalAlloc; made > 4*one {
+		t.Errorf("%d bytes made for %d sessions of %d bytes of rows", made, len(set), one)
+	}
+}
+
+// A digest opens a giant in the shared buffer and none in the pass's.
+func TestGiantDigestUsesTheSharedBuffer(t *testing.T) {
+	pageHome(t)
+	c := packedSession(t, "one", 200)
+	c.serial = 1<<61 | 1<<20
+	giantsAre(t, 200)
+	var rows chunkRows
+	defer rows.release()
+	if sum := sourceDigest(c, &rows); sum == [sha256.Size]byte{} {
+		t.Error("no digest")
+	}
+	if rows.b != nil {
+		t.Error("a giant was opened in the pass's own buffer")
+	}
+}
+
+// A first build that opens its sessions in the shared buffer shows what
+// one that gives each its own does, and holds the buffer from its first
+// span to its last.
+func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
+	yesterday, _ := advanceHistory(t)
+	writeLongCodexThread(t, yesterday.AddDate(0, 0, -40), yesterday.AddDate(0, 0, -20), yesterday.AddDate(0, 0, -12), yesterday.AddDate(0, 0, -1))
+	at := yesterday.AddDate(0, 0, -15)
+	path := filepath.Join(sessions.CodexDir(), "sessions", at.Format("2006/01/02"), "rollout-"+at.Format("2006-01-02T15-04-05")+"-y.jsonl")
+	writeCodexCall(t, path, "y", "sy", `"vscode"`, "resp-y", "m", "high", at, 300, 30)
+	restart := func() {
+		requestCache.Lock()
+		requestCache.parts, requestCache.pageOld, requestCache.heatParts, requestCache.heatOld, requestCache.heats, requestCache.pairs, requestCache.pages = nil, nil, nil, nil, nil, nil, map[pageKey]RequestPage{}
+		requestCache.Unlock()
+		codexEffort.Lock()
+		codexEffort.periods = map[Period]*effortEntry{}
+		codexEffort.Unlock()
+		codexEffortBuilding.Lock()
+		effortOlds = map[Period]*effortOld{}
+		codexEffortBuilding.Unlock()
+		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
+			os.Remove(path)
+		}
+	}
+	t.Cleanup(restart)
+	type built struct {
+		page   RequestPage
+		heat   Heatmap
+		effort map[string][]sessions.ModelEffort
+	}
+	spans := 0
+	build := func() (b built) {
+		restart()
+		spans = 0
+		b.page = QueryPage(All, Filter{}, 0, 50)
+		b.heat = HeatmapOf(Filter{})
+		b.effort = CodexModelEffort(All)
+		return b
+	}
+	span := coldSpan
+	coldSpan = 4
+	t.Cleanup(func() { coldSpan = span; coldSpanning = nil })
+	coldSpanning = func(int) {
+		spans++
+		if _, holds := giantsNow(); holds == 0 {
+			t.Error("a span was read with the buffer let go")
+		}
+	}
+	whole := build()
+	giantsAre(t, 1)
+	got := build()
+	if spans < 2 {
+		t.Fatalf("%d spans", spans)
+	}
+	equalPage(t, got.page, whole.page)
+	if !reflect.DeepEqual(got.heat, whole.heat) {
+		t.Error("another heatmap")
+	}
+	if !reflect.DeepEqual(got.effort, whole.effort) {
+		t.Error("other efforts")
+	}
+	if kept, holds := giantsNow(); kept != nil || holds != 0 {
+		t.Errorf("the buffer stayed after the build: %d holds", holds)
+	}
+}

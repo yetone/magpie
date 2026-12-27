@@ -496,6 +496,13 @@ know the question, counts again once. Money limits are counted from the
 calls at today's prices, never from these sums. Two builds of a tree have
 one version: each is told apart by its own file's size and time, and where
 that can't be read the second asks nothing until the catalog changes.
+A start whose rows on disk were made by other code (`rowsOfOtherCode`) has
+no figures from before to show: every row is made again whatever the prices
+say. It asks before its first page instead, so the history is made once,
+under the name it keeps, not once under the old name and again behind the
+page. A count behind the page also waits while the app's warm-up reads the
+history (`usage.HoldRecounts` in `warmHistory`), so the two aren't held at
+once.
 Verification: `TestPricesAskedBehindThePage`,
 `TestAnUpdateThatPricesTheSameCountsNothing`,
 `TestPricesThatCannotBeReadAreAskedLater`, `TestQuitWhilePricesAreAsked`,
@@ -503,7 +510,21 @@ Verification: `TestPricesAskedBehindThePage`,
 `TestTierPricesAreAsked`, `TestFinishedDaysPricedByTheNewRules`,
 `TestNewRulesCountedAfterAQuit`,
 `TestNewRulesPriceTheCallsOfAGoneSession`, `TestUnreadableCatalogChangesNoSum`,
-`TestMainNamesTheBuildForPrices`.
+`TestMainNamesTheBuildForPrices`, `TestNewRowCodeCountsTheHistoryOnce`,
+`TestNewRowCodeKeepsTheNameOfTheSamePrices`,
+`TestOwnRowsAreShownWhilePricesAreAsked`,
+`TestNewRowCodeWithoutPricesAsksLater`, `TestCountsWaitForAReadOfTheHistory`,
+`TestWarmUpHoldsRecounts`.
+
+A build of the whole history goes over it in spans of time, and unpacks a
+session that reaches into several of them once for each (`coldSpans`,
+`cold_split.go`). A session of 16,384 calls or more is ~150 bytes a call
+unpacked: the longest seen, 114,000 calls, takes 33 MB. Such sessions are
+unpacked one at a time in one shared buffer (`openedIn`, `giantRows`), by the
+builds and by the hashes that name finished days (`sourceDigest`), and the
+buffer goes with the last of them (`holdGiants`). Verification:
+`TestGiantsShareOneBuffer`, `TestGiantsAreHashedInOneBuffer`,
+`TestGiantDigestUsesTheSharedBuffer`, `TestFirstBuildOpensGiantsInOneBuffer`.
 
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or

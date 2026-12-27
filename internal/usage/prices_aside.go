@@ -1,12 +1,16 @@
 package usage
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -76,6 +80,19 @@ var (
 	// answers stand, and writes them only then. asks is held for it.
 	asking = map[*heldPrices]bool{}
 
+	// keyed is the home whose catalog was named in this process: the first
+	// name of a start decides whether there is anything to hold it for.
+	// asks is held for it.
+	keyed string
+
+	// recountHolds are the reads under way that a count behind the page
+	// waits for (HoldRecounts).
+	recountHolds struct {
+		sync.Mutex
+		n    int
+		free chan struct{} // closed when n is back at 0
+	}
+
 	// asideStep, in tests, is told what the ask is about to do.
 	asideStep func(step string)
 )
@@ -104,6 +121,42 @@ func PricesAside(on bool) (was bool) {
 		asks.Unlock()
 	}
 	return was
+}
+
+// HoldRecounts has the asks behind the page wait until let is called: the
+// app's warm-up reads the whole history, and a count of the same history
+// beside it held both at once (~54 MB of 363 MB).
+func HoldRecounts() (let func()) {
+	recountHolds.Lock()
+	defer recountHolds.Unlock()
+	if recountHolds.n++; recountHolds.n == 1 {
+		recountHolds.free = make(chan struct{})
+	}
+	return sync.OnceFunc(func() {
+		recountHolds.Lock()
+		defer recountHolds.Unlock()
+		if recountHolds.n--; recountHolds.n == 0 {
+			close(recountHolds.free)
+		}
+	})
+}
+
+// untilFree waits until nothing holds the counts behind the page, and is
+// false when h was let go first.
+func (h *heldPrices) untilFree() bool {
+	for {
+		recountHolds.Lock()
+		n, free := recountHolds.n, recountHolds.free
+		recountHolds.Unlock()
+		if n == 0 {
+			return true
+		}
+		select {
+		case <-h.stop:
+			return false
+		case <-free:
+		}
+	}
 }
 
 // PricesAsked waits until no catalog's prices are being asked behind the
@@ -136,9 +189,18 @@ func pricesKey() string { return fmt.Sprintf("%s|%d", catalog.DiskKey(), recount
 // was asked under another; else the name they were last checked under, for
 // as long as it is asked behind the page or can't be read. checking is
 // held.
+//
+// A start whose rows on disk are another code's asks before its first page
+// (rowsOfOtherCode). Holding the name shows the rows made before while the
+// prices are asked, and that start has none it can show: it made every row
+// of the history under the old name, and with one price changed, all of
+// them again under the new one behind the page. On a real history that
+// was 12 s of CPU and 54 MB beside the page's own build (#2278).
 func priceKey(now string) string {
 	asks.Lock()
 	loadAsks()
+	first := keyed != asks.path
+	keyed = asks.path
 	rs := catalog.Resets()
 	st := asks.state
 	_, holding := st.Asks[heldAsk]
@@ -146,7 +208,14 @@ func priceKey(now string) string {
 		asks.Unlock()
 		return now
 	}
-	if pricesAside.Load() {
+	aside := pricesAside.Load()
+	if aside && first {
+		asks.Unlock()
+		aside = !rowsOfOtherCode() || pricesUnread(st.Base)
+		asks.Lock()
+		st = asks.state
+	}
+	if aside {
 		key := holdAsks(rs)
 		if held == nil || held.path != asks.path {
 			held = &heldPrices{path: asks.path, stop: make(chan struct{}), over: make(chan struct{})}
@@ -180,6 +249,20 @@ func priceKey(now string) string {
 	asks.Unlock()
 	saveAsks()
 	return now
+}
+
+// rowsOfOtherCode reports that the rows on disk were made by another
+// version of the code that makes them, so that every one is made again
+// whatever the prices say. A file that isn't there or can't be read says
+// nothing.
+func rowsOfOtherCode() bool {
+	in, err := os.Open(requestDiskPath())
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	header, ok := nextDiskEntry(bufio.NewReader(in))
+	return ok && !bytes.HasPrefix(header, appendDiskString(appendDiskString(nil, requestDiskMagic), requestDiskBinary()))
 }
 
 // holdAsks keeps the index's name while the catalog is asked, and returns
@@ -332,7 +415,7 @@ func (h *heldPrices) run() {
 			return
 		case <-time.After(wait):
 		}
-		if !h.current() || h.ask() == askedAll {
+		if !h.untilFree() || !h.current() || h.ask() == askedAll {
 			return
 		}
 		wait, next = next, min(2*next, asideMost)

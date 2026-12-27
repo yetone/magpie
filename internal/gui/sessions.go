@@ -1117,6 +1117,9 @@ func warmStart() {
 // warmAfter lets the window show its page before the history is read.
 var warmAfter = 3 * time.Second
 
+// holdRecounts is usage.HoldRecounts, watched by the warm-up's test.
+var holdRecounts = usage.HoldRecounts
+
 // warmHistory is the warm-up, when the indexes may be far behind
 // (warmDue). When they aren't, a page's first ask reads what it needs of
 // them, with no turn to wait for, as it does once a page has rested.
@@ -1125,6 +1128,8 @@ func warmHistory() {
 		coldTurns.over.Store(true)
 		return
 	}
+	// a new catalog's days are counted again after this, not beside it
+	defer holdRecounts()()
 	time.Sleep(warmAfter)
 	// with few readers, as nobody waits on it yet: after an update
 	// that reads every file again, it held every core (#1665)
