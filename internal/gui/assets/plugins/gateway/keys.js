@@ -60,7 +60,8 @@ async function selectConnectKey(id) {
   if (!key) return;
   try {
     const out = await api("caller-keys/copy-key", { key: id });
-    if (connectKeyID !== id || gatewayKeys?.find((k) => k.id === id) !== key) return;
+    // by its mask: a refresh meanwhile reads the same key into a new list
+    if (connectKeyID !== id || gatewayKeys?.find((k) => k.id === id)?.masked !== key.masked) return;
     connectSecret = { id, secret: out.secret };
     if (view === "gateway") renderConnect();
   } catch (e) { status(t(e.message), "err"); }
@@ -144,11 +145,16 @@ async function refreshGatewayKeys() {
   ) return;
   if (gatewayKeyDraft !== null || gatewayLimit !== null || $("#gatewayKeys .rename-in")) return;
   if (gatewayHeld(refreshGatewayKeys)) return;
+  // Connect's key given a new secret, renamed, switched off or removed
+  // elsewhere (another window, the command line) is read again (#11684)
+  const connect = (list) => { const k = list.find((k) => k.id === connectKeyID); return k && !k.off ? k.name + " " + k.masked : ""; };
+  const moved = connect(keys) !== connect(gatewayKeys);
   gatewayKeys = keys;
   gatewayAccountNames = names;
   gatewayAccountGroups = groups;
   gatewayUsageHidden = hidden;
   renderGatewayKeys();
+  if (moved && view === "gateway" && providers) selectConnectKey(connectKeyID);
 }
 // the timer: only while the Gateway page is in sight, as a look with
 // nothing to do wakes the web content process all the same (#3185), and
