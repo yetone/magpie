@@ -1931,13 +1931,15 @@ function whoButton(a, cur, open, none, p) {
 }
 
 // the panel's list for it and the Usage tab's: the kept one, a fresh read
-// only with none kept, one read at a time
-async function panelAccounts() {
-  if (!state.agents.some(switchesAccounts) && !panelSeveral()) return;
+// only with none kept, one read at a time; need, for the names of the
+// accounts another part of the panel draws (Routing's, #2462)
+async function panelAccounts(need) {
+  if (!need && !state.agents.some(switchesAccounts) && !panelSeveral()) return;
   const s = await (panelAccounts.p ||= api("providers?last=1").then((s) => s || api("providers")).catch(() => null).finally(() => panelAccounts.p = null));
   const key = (l) => JSON.stringify(l?.providers?.filter((p) => p.account).map((p) => [p.id, p.account, p.switchOnly, p.keepLoginAs]));
   if (!s || panelAccts === s || key(s) === key(panelAccts)) return;
   panelAccts = s;
+  if (!state) return;
   renderAgents();
   renderPanelQuota(true);
 }
@@ -6547,7 +6549,8 @@ function renderProviders(quiet) {
     // accounts list says of each, not a green "signed in"
     const inUse = (p.account?.logins || []).filter((l) => l.on || l.active);
     const lapsed = inUse.length > 0 && inUse.every((l) => l.lapsed);
-    const sub = el("div", "sub", (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: shownText(p, p.account.user) }) : p.host) + " · " + models), ru = p.remoteUpdate;
+    const sub = el("div", "sub", p.account ? "" : p.host + " · " + models), ru = p.remoteUpdate;
+    if (p.account) sub.append(...partEls(tParts(lapsed ? "{user} is signed out" : "signed in as {user}", "user", shownOf(p, p.account.user))), " · " + models);
     if (ru) sub.append(" · ", Object.assign(el("span", "rup", t(ru.say, ru)), { title: t(ru.tip, ru) }));
     // an account its vendor disabled, or OpenAI won't let share its plan,
     // named on the row (restLineOf)
@@ -14007,7 +14010,9 @@ function keyOf(p, id) { return id ? p?.keyList?.find((k) => k.id === id) : undef
 // pid; kept, what the record kept, for a key no longer listed
 function shownOf(pid, user, key, kept) {
   const p = typeof pid === "object" ? pid : provById(pid), k = keyOf(p, key);
-  return k ? { text: keyShown(k), own: !!k.name } : { text: user ? accountShownOf(p, user) : kept || key || "", own: !!(user && accountNameOf(p, user)) };
+  if (k) return { text: keyShown(k), own: !!k.name };
+  const own = !!(user && accountNameOf(p, user));
+  return { text: user ? accountShownOf(p, user) : kept || key || "", own, raw: !!user && !own };
 }
 const shownText = (...a) => shownOf(...a).text;
 // refShown: a ref that is an account's user or one of p's key ids
@@ -14021,15 +14026,27 @@ const agentShown = (agent, user) => user && accountShownOf(provOfAgent(agent), u
 // "" for any other id.
 const ownAgentName = (id) => /^magpie($|-)/.test(id) ? t("Magpie's own requests") : "";
 // shownEl: the element naming it, .own-name when the name is the user's,
-// and never a word of magpie's (tSaid, i18n.js)
-function shownEl(tag, cls, s) { tSaid = null; return el(tag, (cls || "") + (s.own ? " own-name" : ""), s.text); }
+// .acct-raw when it is the account itself, hidden though a provider goes
+// by the same name (#2462), and never a word of magpie's (tSaid, i18n.js)
+function shownEl(tag, cls, s) { tSaid = null; const e = el(tag, (cls || "") + (s.own ? " own-name" : s.raw ? " acct-raw" : ""), s.text); e._said = s.said; return e; }
+// setTip: a tooltip in parts, words and names as shownOf tells them, so
+// Hide accounts takes each for what it is
+function setTip(e, parts) { e._tip = parts; e.title = parts.map((x) => x.text ?? x).join(""); }
+// partEls: parts as what to append, each name an element of its own;
+// tParts, t() with such a part for a value, in parts
+const partEls = (parts) => parts.filter((x) => x !== "").map((x) => x.text == null ? x : shownEl("span", "", x));
+function tParts(s, k, part) {
+  const [a, ...b] = t(s, { [k]: "\u0001" }).split("\u0001");
+  return b.length ? [a, part, b.join(part.text)] : [a];
+}
 // quotaShown: a usage card by its name: its account's own, a plugin's or a
 // seat's (Alias, withAccountNames), else its user; a key's card by the
 // key's name now, found by its fingerprint (key), its user then
 function quotaShown(q) {
   if (q.key && !q.from) { const s = shownOf(q.provider, "", q.key, q.user); if (s.own || !q.alias) return s; }
-  if (q.alias) return { text: q.alias, own: !!q.named };
-  return shownOf(q.provider, q.user, "", q.name);
+  if (q.alias) return { text: q.alias, own: !!q.named, raw: !q.named && q.alias !== q.seat };
+  const s = shownOf(q.provider, q.user, "", q.name);
+  return s.text === q.name ? { ...s, raw: false } : s; // the provider's own name, no account
 }
 
 // boxKeys: the keys of a box typed in in place: Enter ends it kept, Escape
@@ -14064,7 +14081,7 @@ function accountNameButton(p, user) {
   const own = accountNameOf(p, user), seat = accountSeatOf(p, user), vend = accountUserOf(p, user);
   if (!p) return el("span", "n", user);
   const wrap = el("span", "acct-who");
-  const name = el("span", "n rename" + (own ? " own-name" : ""), accountShownOf(p, user));
+  const name = el("span", "n rename" + (own ? " own-name" : " acct-raw"), accountShownOf(p, user));
   name.tabIndex = 0;
   name.setAttribute("role", "button");
   name.title = own || vend ? t("{user} · click to rename", { user }) : t("Name this account");
@@ -14074,7 +14091,7 @@ function accountNameButton(p, user) {
     renameIn(wrap, own, seat || t("Name, e.g. Personal or Team"), (alias) => accountAction("provider/accountname", { id: p.id, account: user, alias })).maxLength = 64;
   };
   wrap.append(name);
-  if (own) wrap.append(el("span", "acct-user", vend || user));
+  if (own) wrap.append(el("span", "acct-user acct-raw", vend || user));
   else if (seat) {
     const s = el("span", "acct-seat", "≡ " + seat);
     s.title = t("The same seat as the key plan {name}, shown once, on this account's card", { name: seat });
@@ -23051,8 +23068,8 @@ function noteAccounts(x, depth = 0) {
       // an alias, not the user's own (named, #3656)
       // a key's card (key, its fingerprint) has the key's name or mask as
       // its user: the user's own label, or the mask noted with its key
-      if ((k == "user" && !(x.key && x.provider && !x.from)) || k == "account" || k == "masked" || (k == "alias" && !x.named && x.provider) || (k == "who" && x.kind === "account")) noteAccount(v);
-    } else if (k === "who" && x.kind === "account" && Array.isArray(v)) for (const w of v) noteAccount(w);
+      if ((k == "user" && !(x.key && x.provider && !x.from)) || k == "account" || k == "providerAccount" || k == "session_account" || k == "masked" || (k == "alias" && !x.named && x.provider) || (k == "who" && x.kind === "account")) noteAccount(v);
+    } else if (k === "who" && x.kind === "account" && Array.isArray(v)) v.forEach((w, i) => x.own?.[i] || noteAccount(w)); // a pool's, but for those the user named (#2462)
     else if (v && typeof v === "object") noteAccounts(v, depth + 1);
   }
 }
@@ -23067,11 +23084,14 @@ window.noteAccounts = noteAccounts;
   const dots = (s) => { let h = 7; return s.replace(/[^@.]/g, (c) => (h = (h * 31 + c.charCodeAt(0)) >>> 0, "aeiounrstlcmdh"[h % 14])); };
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // names: the accounts not addresses, longest first; a provider's, an
-  // agent's or a card's own name ("WorkBuddy") is not one to hide
+  // agent's or a card's own name ("WorkBuddy") is not one to hide. Those
+  // left out only as the user gave a provider the same name come second:
+  // an account still, where a page says it is one (.acct-raw, #2462)
   function names() {
-    const all = new Set(accountNames), not = new Set(NOT_ACCOUNTS);
-    for (const p of providers?.providers || []) {
-      for (const n of [p.id, p.name, p.account?.agentName, p.account?.agent]) if (n) not.add(String(n).toLowerCase());
+    const all = new Set(accountNames), not = new Set(NOT_ACCOUNTS), cust = new Set(), list = providers || panelAccts;
+    const no = (...ns) => { for (const n of ns) if (n) (providerWords.get(String(n).trim()) === true ? cust : not).add(low(n)); };
+    for (const p of list?.providers || []) {
+      no(p.id, p.name, p.account?.agentName, p.account?.agent);
       if (p.account) { all.add((p.account.user || "").trim()); for (const l of p.account.logins || []) all.add((l.user || "").trim()); }
       // its keys, each as shown: the header's and every row's (#8165)
       for (const k of [p.key, ...(p.keyList || [])]) if (k?.masked) all.add(k.masked.trim());
@@ -23080,19 +23100,22 @@ window.noteAccounts = noteAccounts;
     }
     // a plugin's provider, signed in or not, is a provider too: its name
     // on the Plugins page and the add sheet is no account (lileo0668)
-    for (const p of providers?.plugins || []) for (const n of [p.id, p.pid, p.name]) if (n) not.add(String(n).toLowerCase());
+    for (const p of list?.plugins || []) for (const n of [p.id, p.pid, p.name]) if (n) not.add(low(n));
     for (const q of quotas || []) {
-      for (const n of [q.provider, q.name, q.plan]) if (n) not.add(String(n).toLowerCase());
+      no(q.provider, q.name);
+      if (q.plan) not.add(low(q.plan));
       // a key's card's user is the key's name (the user's own) or its mask
       // (noted with the provider's keys)
       if (!(q.key && !q.from)) all.add((q.user || "").trim());
       if (q.alias && !q.named && q.alias !== q.seat) all.add(q.alias.trim());
     }
-    for (const a of state?.agents || []) for (const n of [a.id, a.name]) if (n) not.add(String(n).toLowerCase());
+    for (const a of state?.agents || []) for (const n of [a.id, a.name]) if (n) not.add(low(n));
     // a short key masked whole (••••) would hide every masked tooltip's dots
-    return [...all].filter((n) => nameLike(n) && !IS_EMAIL.test(n) && !/^[•*]+$/.test(n) && !not.has(n.toLowerCase().replace(/ \(\d+\)$/, ""))).sort((a, b) => b.length - a.length);
+    const plain = (n) => low(n).replace(/ \(\d+\)$/, "");
+    const ns = [...all].filter((n) => nameLike(n) && !IS_EMAIL.test(n) && !/^[•*]+$/.test(n) && !not.has(plain(n)));
+    return [ns.filter((n) => !cust.has(plain(n))), ns.filter((n) => cust.has(plain(n)))];
   }
-  let findKey = null, find = EMAIL, lean = EMAIL;
+  let findKey = null, find = EMAIL, lean = EMAIL, full = EMAIL;
   // whether the names the user gave providers are hidden too: some name
   // one for an account or a resource (canlee886 on X), some need it to tell
   // their providers apart on a shared screen (Jiabubu on Discord). Their
@@ -23106,13 +23129,15 @@ window.noteAccounts = noteAccounts;
   const pattern = (ws) => ws.length ? new RegExp([...ws.filter(at).map(esc), EMAIL.source, ...ws.filter((n) => !at(n)).map(esc)].join("|"), "g") : EMAIL;
   // finder is the pattern of everything to hide now: an address, a name,
   // a provider's own word; lean is a label's, an address and a provider's
-  // own word, never an account's name (#3656)
+  // own word, never an account's name (#3656); full is an account's own
+  // spot's, its name hidden even when a provider goes by it too (#2462)
   function finder() {
     const own = [...providerWords].filter(([w, name]) => low(w) !== "magpie" && (hideNames || !name)).map(([w]) => w);
-    const ns = [...new Set([...names(), ...own])].sort(byLength), key = own.length + "\n" + ns.join("\n");
+    const [some, more] = names(), ns = [...new Set([...some, ...own])].sort(byLength), key = own.length + "\n" + ns.join("\n") + "\n\n" + more.join("\n");
     if (key !== findKey) {
       findKey = key;
       find = pattern(ns);
+      full = more.length ? pattern([...new Set([...ns, ...more])].sort(byLength)) : find;
       lean = pattern(own.sort(byLength));
     }
     return find;
@@ -23187,8 +23212,20 @@ window.noteAccounts = noteAccounts;
     // masked nodes kept off-document (e.g. folded Routing rows, #10305)
     const kept = new Set(), gc = new FinalizationRegistry((r) => kept.delete(r));
     const keep = (e, r = new WeakRef(e)) => (kept.add(r), gc.register(e, r), e);
+    // rawOf is an element's words as they were before they were masked
+    const rawOf = (n) => n.dataset?.raw ?? (n.firstElementChild ? [...n.childNodes].map(rawOf).join("") : n.textContent);
+    // tipBits: a tooltip in parts, each with what is hidden in it: those
+    // its page gave (setTip); a name of the user's, then the account it
+    // stands for; else the whole of it as one (#2462)
+    const tipBits = (e, v, all) => {
+      if (e._tip && e._tip.map((x) => x.text ?? x).join("") === v) return e._tip.map((x) => [x.text ?? x, x.own || x.said?.() ? lean : x.raw ? full : all]);
+      if (e.matches?.(TIPS) || e.closest?.(NAMELESS)) return [[v, lean]];
+      const own = e.matches?.(".own-name") ? rawOf(e) : "";
+      if (own && v.startsWith(own)) return [[own, lean], [v.slice(own.length), full]];
+      return [[v, e.closest?.(".own-name, .acct-raw") ? full : all]];
+    };
     function mask(root = view) {
-      const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) ? lean : all;
+      const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) || e?._said?.() ? lean : e?.closest?.(".acct-raw") ? full : all;
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
       for (let n; (n = walk.nextNode());) {
         if (!n.data || SKIP.has(n.parentElement?.tagName) || n.parentElement?.closest(".pii, " + KEEP)) continue;
@@ -23222,14 +23259,18 @@ window.noteAccounts = noteAccounts;
         const v = e.getAttribute?.(a);
         if (!e.dataset || !v || e.closest(KEEP)) continue;
         if (d in e.dataset) { const w = tipWrote.get(e)?.[a]; if (w === undefined || w === v) continue; delete e.dataset[d]; }
-        let out = "", last = 0;
-        for (const m of hits(v, e.matches?.(TIPS) || e.closest?.(NAMELESS) ? lean : all, e)) {
-          out += v.slice(last, m.index) + m[0].replace(m[0].includes("@") ? /[^@.]/g : /./gu, "•"); // a tooltip can't blur
-          last = m.index + m[0].length;
+        let out = "";
+        for (const [s, re] of a === "title" ? tipBits(e, v, all) : [[v, e.matches?.(TIPS) || e.closest?.(NAMELESS) ? lean : all]]) {
+          let last = 0;
+          for (const m of hits(s, re, e)) {
+            out += s.slice(last, m.index) + m[0].replace(m[0].includes("@") ? /[^@.]/g : /./gu, "•"); // a tooltip can't blur
+            last = m.index + m[0].length;
+          }
+          out += s.slice(last);
         }
-        if (!last) continue;
+        if (out === v) continue;
         e.dataset[d] = v;
-        e.setAttribute(a, out + v.slice(last));
+        e.setAttribute(a, out);
         tipWrote.set(e, { ...tipWrote.get(e), [a]: e.getAttribute(a) });
         keep(e);
       }
@@ -23261,7 +23302,8 @@ window.noteAccounts = noteAccounts;
       // switches no account) reads them once, for their own words
       if (on && !providerWordsRead) {
         providerWordsRead = true;
-        api("providers?last=1").then((s) => s || api("providers")).then(() => { if (masked && providerWords.size) page(true); }).catch(() => {});
+        // the panel keeps them: a name of a provider's there is no account
+        (mode === "panel" ? panelAccounts(true) : api("providers?last=1").then((s) => s || api("providers"))).then(() => { if (masked && providerWords.size) page(true); }).catch(() => {});
       }
       // what tells magpie's own words from the names (ownwords.js), till
       // then every one found hides: the page masked again once it is in

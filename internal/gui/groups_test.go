@@ -1,10 +1,13 @@
 package gui
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -155,6 +158,41 @@ func TestGroupsShowSeveralKeyPools(t *testing.T) {
 	}
 	if len(pools) != 2 || len(pools[0].Who) != 1 || len(pools[1].Who) != 1 {
 		t.Fatalf("key pools %v, want two one-key pools", pools)
+	}
+}
+
+// A pool says which of its accounts go by a name the user gave: "Hide
+// accounts" leaves that one to read and hides an account's own (#2462).
+func TestGroupsSayWhichAccountsAreNamed(t *testing.T) {
+	skyAccounts(t)
+	// both on: requests spread over them
+	path := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.ReplaceAll(b, []byte(`"on":false`), []byte(`"on":true`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider.ForgetAccounts()
+	pool := func() poolJSON {
+		t.Helper()
+		for _, p := range groupsState().Pools {
+			if p.Provider == "codex" {
+				return p
+			}
+		}
+		t.Fatal("no pool of the two accounts")
+		return poolJSON{}
+	}
+	if p := pool(); !slices.Equal(p.Who, []string{"Work", "b@example.com"}) || !slices.Equal(p.Own, []bool{true, false}) {
+		t.Errorf("accounts %q, named by the user %v", p.Who, p.Own)
+	}
+	if err := errors.Join(provider.SetAccountName("codex", "a@example.com", ""), provider.SetAccountName("codex", "b@example.com", "Spare")); err != nil {
+		t.Fatal(err)
+	}
+	if p := pool(); !slices.Equal(p.Who, []string{"a@example.com", "Spare"}) || !slices.Equal(p.Own, []bool{false, true}) {
+		t.Errorf("renamed: accounts %q, named by the user %v", p.Who, p.Own)
 	}
 }
 

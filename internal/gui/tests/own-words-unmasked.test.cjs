@@ -98,23 +98,32 @@ const hiddenIn = (names) => {
   const no = (raw) => { const i = names.indexOf(raw); return "‹" + (i < 0 ? raw : i) + "›"; };
   const at = (e) => {
     const a = [];
-    for (; e && e !== document.body && a.length < 4; e = e.parentElement) if (!/^pii/.test(e.className)) a.unshift([e.tagName.toLowerCase(), ...String(e.getAttribute("class") || "").split(/\s+/).filter((c) => c && c !== "slim")].join(".")); // slim goes by how wide the names are
+    for (; e && e !== document.body && a.length < 4; e = e.parentElement) if (!/^pii/.test(e.className) && !(e.matches("li.why span"))) a.unshift([e.tagName.toLowerCase(), ...String(e.getAttribute("class") || "").split(/\s+/).filter((c) => c && c !== "slim")].join(".")); // slim goes by how wide the names are
     return a.join(">");
   };
   const out = [], runs = new Set([...document.querySelectorAll(".pii")].map((p) => p.parentElement.className === "pii-run" ? p.parentElement : p));
-  for (const r of runs) out.push(at(r) + " | " + (r.className === "pii" ? [r] : [...r.childNodes]).map((n) => n.className === "pii" ? no(n.dataset.raw) : n.textContent.replace(/\d+/g, "#")).join(""));
+  // in a reason's line, with the words on each side: of two alike there,
+  // magpie's word and the login, the login is the one to go
+  const beside = (r) => {
+    const li = r.closest("li.why"), a = document.createRange(), b = document.createRange();
+    if (!li) return ["", ""];
+    a.setStart(li, 0), a.setEndBefore(r), b.setStartAfter(r), b.setEnd(li, li.childNodes.length);
+    return [a.toString().slice(-6), b.toString().slice(0, 6)];
+  };
+  for (const r of runs) {
+    const [before, after] = beside(r);
+    out.push(at(r) + " | " + before + (r.className === "pii" ? [r] : [...r.childNodes]).map((n) => n.className === "pii" ? no(n.dataset.raw) : n.textContent.replace(/\d+/g, "#")).join("") + after);
+  }
   for (const [a, d] of [["title", "piiTitle"], ["placeholder", "piiPlaceholder"]]) for (const e of document.querySelectorAll(`[data-pii-${a}]`)) if (d in e.dataset) out.push(a + " " + at(e) + " | " + e.getAttribute(a).replace(/•+/g, "‹›").replace(/\d+/g, "#"));
   return out.sort();
 };
 const less = (a, b) => { b = [...b]; return a.filter((x) => { const i = b.indexOf(x); if (i < 0) return true; b.splice(i, 1); return false; }); };
 
 // Where a word of magpie's stays hidden: its text can be read two ways, and
-// in doubt it hides. ja, ko: a reason's line marks the first of two like
-// names, the word before the login, and cuts the line there. de, ko: the
-// counted accounts in a plan's tooltip read as another line with a name.
-const LINE = /^section\.rt>div\.rt-log>ol\.rt-steps>li\.why \| (は ‹5› だけです|은 ‹5› 하나뿐이에요)/;
+// in doubt it hides: de, ko: the counted accounts in a plan's tooltip read
+// as another line with a name.
 const DOUBT = { de: [/# von # ‹›/g, "# von # Konten"], ko: [/‹› #개 중 #개/g, "계정 #개 중 #개"] };
-const settled = (lang, list) => list.filter((x) => !LINE.test(x)).map((x) => DOUBT[lang] && x.startsWith("title ") ? x.replace(...DOUBT[lang]) : x);
+const settled = (lang, list) => list.map((x) => DOUBT[lang] && x.startsWith("title ") ? x.replace(...DOUBT[lang]) : x);
 
 const STEPS = [
   ["Providers", "?view=providers", 7],

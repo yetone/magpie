@@ -930,16 +930,16 @@ function quotaWho(q) {
     u.title = ks.text;
     out.push(u);
   } else if (q.alias) {
-    const a = el("span", "user quota-alias" + (q.named ? " own-name" : ""), q.alias);
+    const a = el("span", "user quota-alias" + (q.named ? " own-name" : q.alias !== q.seat ? " acct-raw" : ""), q.alias);
     a.title = q.user ? q.alias + " · " + q.user : q.alias;
     out.push(a);
     if (q.user) {
-      const u = el("span", "quota-of", q.user);
+      const u = el("span", "quota-of acct-raw", q.user);
       u.title = q.user;
       out.push(u);
     }
   } else if (q.user) {
-    const u = el("span", "user", q.user);
+    const u = el("span", "user" + (q.user !== q.name ? " acct-raw" : ""), q.user);
     u.title = q.user;
     out.push(u);
   }
@@ -1504,7 +1504,7 @@ function renderUsage() {
     // account Hide accounts hides
     // so is the name the user gave an account (Name is AccountShownOf)
     const own = id === "usageKeys" || id === "usageAccounts" && !!g.account && !!accountNameOf(provById(g.provider), g.account);
-    who.append(el("div", "name" + (g.name ? own ? " own-name" : "" : " faint"), g.name || t("account not recorded")));
+    who.append(el("div", "name" + (g.name ? own ? " own-name" : id === "usageAccounts" && g.account ? " acct-raw" : "" : " faint"), g.name || t("account not recorded")));
     const sub = [];
     if (g.sub) sub.push(g.provider === "session-unknown" && g.sub === "Local session" ? t("Local session") : g.sub);
     sub.push(t(g.calls === 1 ? "{n} call" : "{n} calls", { n: g.calls }));

@@ -1063,9 +1063,68 @@ function routingPage(part) {
   // key's), which Hide accounts leaves in sight (.own-name)
   const whoOwn = (w) => w.kind === "account" ? !!(w.who && accountNameOf(provById(w.provider), w.who))
     : w.kind === "key" && !!keyOf(provById(w.provider), keyRef(w))?.name;
+  // seatCls marks the element naming a seat alone; seatPart is that name
+  // as a part of a longer text (setTip, partsEl), for Hide accounts to take
+  // it for what it is: the user's own word, or an account (#2462)
+  const seatCls = (w) => whoOwn(w) ? " own-name" : w.kind === "account" ? " acct-raw" : "";
+  const seatPart = (w) => ({ text: whoShown(w), own: whoOwn(w), raw: w.kind === "account" && !whoOwn(w) });
   // where names one as a place a request went: the provider, and the
   // account or key when it has one and it isn't named as the provider
   const where = (w) => { const n = w.name || w.provider, s = w.kind !== "provider" && w.who && whoShown(w); return s && s !== n ? `${n} · ${s}` : n; };
+  // seatBits is a text in parts, the seats of the places named in it (where),
+  // in the order they stand there, each a part of its own
+  function seatBits(text, ...ws) {
+    const out = [];
+    for (const w of ws) {
+      const at = w ? where(w) : "", i = w && at !== (w.name || w.provider) ? text.indexOf(at) : -1;
+      if (i < 0) continue;
+      const s = seatPart(w), end = i + at.length;
+      out.push(text.slice(0, end - s.text.length), s);
+      text = text.slice(end);
+    }
+    return text ? [...out, text] : out;
+  }
+  const partsEl = (tag, cls, parts) => {
+    const e = el(tag, cls);
+    e.append(...partEls(parts));
+    return e;
+  };
+  // seatIn is a text naming w (who) as what to append: its account or key
+  // an element of its own, for the same
+  const seatIn = (text, w) => {
+    const s = w && w.kind !== "provider" ? seatPart(w) : null, i = s?.text ? text.indexOf(s.text) : -1;
+    return i < 0 ? [text] : partEls([text.slice(0, i), s, text.slice(i + s.text.length)]);
+  };
+  // seatsIn is a sentence in parts, every account and named key of ws in
+  // it, wherever it says one, a part of its own (the story's lines, #2462);
+  // not in a model's id, as the teamx of teamx/gpt-5 is a provider. One
+  // that is magpie's own word there (said: an account called 账号 in "the
+  // only account that can serve it", at `at` of the whole line) stays;
+  // seatsOf are those a request's sentences may name
+  const seatsOf = (r, ...ws) => [...new Set([...ws, ...r.order, ...(r.left || [])].filter(Boolean))];
+  function seatsIn(text, ws, line = text, at = 0) {
+    const seats = new Map(), out = [];
+    for (const w of ws) {
+      const s = w.kind === "provider" ? null : seatPart(w);
+      if (s?.text && (s.raw || s.own && !seats.has(s.text))) seats.set(s.text, s);
+    }
+    let from = 0;
+    for (let i = 0; seats.size && i < text.length; i++) {
+      if (/[A-Za-z0-9_]/.test(text[i - 1] || "")) continue;
+      let hit = null;
+      for (const [n, s] of seats) if (n.length > (hit?.text.length || 0) && text.startsWith(n, i) && !/[A-Za-z0-9_/]/.test(text[i + n.length] || "")) hit = s;
+      if (!hit) continue;
+      const n = hit.text, k = at + i;
+      out.push(text.slice(from, i), hit.raw ? { ...hit, said: () => window.magpieSays?.(line, k, n, document.body) } : hit);
+      from = i + n.length;
+      i = from - 1;
+    }
+    out.push(text.slice(from));
+    return out.filter((x) => x !== "");
+  }
+  // toldOf is a sentence about a request, about its member w, as the
+  // caption takes it (say)
+  const toldOf = (r, text, w) => text ? { parts: seatsCut(text, r, w).flatMap((x) => x.parts) } : null;
   // who names one in a sentence: a key by its provider too, as its name
   // or mask alone can't say which provider it is (#6982)
   const who = (w) => w.kind === "key" ? where(w) : whoOnly(w);
@@ -1524,7 +1583,7 @@ function routingPage(part) {
     const subOf = (id) => r.group.subs?.find((s) => s.id === id);
     const at = (w, v, i) => i < v.length ? "group/" + v[i] : `${w.provider}/${w.model}${w.fixed ? ":" + w.fixed : ""}#${pinOf(r, w)}`;
     // a member pinned to an account is said with it: ChatGPT (a@x)
-    const named = (w, v, i) => i < v.length ? subOf(v[i])?.name || v[i] : (w.name || w.provider) + (pinOf(r, w) && w.who ? ` (${w.who})` : "");
+    const named = (w, v, i) => i < v.length ? subOf(v[i])?.name || v[i] : (w.name || w.provider) + (pinOf(r, w) && w.who ? ` (${whoShown(w)})` : "");
     let g = r.group;
     for (let i = 0; i <= Math.max(fv.length, xv.length); i++) {
       const a = at(f, fv, i), b = at(x, xv, i);
@@ -1819,7 +1878,7 @@ function routingPage(part) {
   // open in the next requests' lines with the same list.
   const memsOpen = new Set();
   function memFold(li, s, f, told) {
-    const b = el("button", "rt-memb", t(f.say, { n: f.n })), box = el("div", "rt-mems", f.list);
+    const b = el("button", "rt-memb", t(f.say, { n: f.n })), box = partsEl("div", "rt-mems", f.parts);
     b.type = "button";
     b.append(svg(CHEV, 11, 1.7));
     const draw = () => {
@@ -2108,7 +2167,7 @@ function routingPage(part) {
     const card = () => {
       const box = el("div", "rt-done");
       const model = w ? (tr.auto?.length ? `${w.model} → ${tr.auto[tr.auto.length - 1].model}` : w.model) : tr.model || "";
-      box.append(el("b", "who", w ? who(w) : idShown(tr.id)), el("span", "mdl", model || ""), el("span", "effort-of", tr.effort || ""));
+      box.append(el("b", "who" + (w && w.kind !== "key" ? seatCls(w) : ""), w ? who(w) : idShown(tr.id)), el("span", "mdl", model || ""), el("span", "effort-of", tr.effort || ""));
       const v = speedOf(r, tr.ms, tr.ttft, tr.firstText, tr.flow, tr.firstReasoning || 0, tr.reasoningHidden || false);
       const { prompt, read } = promptOf(r);
       for (const [value, label] of [
@@ -2130,7 +2189,7 @@ function routingPage(part) {
       }
       return box;
     };
-    return { text, card };
+    return { ...toldOf(r, text, w), card };
   }
   function tryWhy(r, i) {
     const tr = r.tries[i], said = trySaid(r, i);
@@ -2938,8 +2997,8 @@ function routingPage(part) {
   // on hover
   function show(c) {
     capLo = !!c.lo;
-    if (c.s.card) { cap.replaceChildren(c.s.card()); cap.title = c.s.text; }
-    else { cap.textContent = c.s; cap.removeAttribute("title"); }
+    if (c.s.card) { cap.replaceChildren(c.s.card()); setTip(cap, c.s.parts); }
+    else { cap.replaceChildren(...partEls(c.s.parts)); cap.removeAttribute("title"); }
     rerun(cap, "in", "rtin"); capAt = performance.now();
     if (capHold.h) capHeld();
   }
@@ -3884,7 +3943,7 @@ function routingPage(part) {
     const li = el("li"), b = el("b");
     b.append(icon(w.icon || (w.preset ? w.preset : "generic")));
     // a key's row is headed by its provider's name (prov), set in rebuild
-    const prov = el("span", "prov", ""), name = el("span", "who" + (whoOwn(w) ? " own-name" : ""), whoOnly(w));
+    const prov = el("span", "prov", ""), name = el("span", "who" + seatCls(w), whoOnly(w));
     // the provider's name heads the card; a row names what differs
     const sub = el("span", "", rowSub(w, false, false));
     b.append(prov, name, " ", sub, el("code", "mdl", w.fixed ? `${w.model}:${w.fixed}` : w.model));
@@ -4280,6 +4339,7 @@ function routingPage(part) {
       const nm = whoOnly(row.w);
       if (nm !== row.nameWas) row.nameEl.textContent = row.nameWas = nm;
       row.nameEl.classList.toggle("own-name", whoOwn(row.w));
+      row.nameEl.classList.toggle("acct-raw", row.w.kind === "account" && !whoOwn(row.w));
       setText(row.subEl, rowSub(row.w, !led && provsOf.get(whoOnly(row.w))?.size > 1, folded));
       row.li.classList.toggle("keyled", led);
     }
@@ -5572,11 +5632,12 @@ function routingPage(part) {
   // then an order member over a skipped one. A line naming two that share
   // the name (two accounts of one nickname on two providers: "A and A
   // renew…", #5646) gives each further time it says that name the next
-  // of them, each with its own logo, so it doesn't read as one.
-  function logoed(s, r, about) {
+  // of them, each with its own logo, so it doesn't read as one. cutAtNames is
+  // the line cut at those names, each { n, w }, the words between as they are.
+  function cutAtNames(s, r, about) {
     const word = /[A-Za-z0-9_]/;
     const apart = (i, n) => !word.test(s[i - 1] || "") && !word.test(s[i + n.length] || "");
-    const members = [...new Set([about, ...r.order, ...(r.left || [])].filter(Boolean))];
+    const members = seatsOf(r, about);
     let hit = null;
     for (const w of members) {
       for (const n of new Set([who(w), w.name].filter(Boolean))) {
@@ -5596,14 +5657,27 @@ function routingPage(part) {
     const out = [];
     let from = 0;
     for (const h of hits) {
-      const name = el("span", "rt-named");
-      name.append(icon(logoOf(h.w)), h.n);
-      out.push(s.slice(from, h.i), name);
+      out.push(s.slice(from, h.i), h);
       from = h.i + h.n.length;
     }
     out.push(s.slice(from));
     return out.filter((x) => x !== "");
   }
+  // seatsCut is that line cut so, each piece in parts (seatsIn)
+  const seatsCut = (s, r, about) => {
+    let at = 0;
+    return cutAtNames(s, r, about).map((x) => {
+      const n = x.w ? x.n : x, parts = seatsIn(n, x.w ? [x.w] : seatsOf(r, about), s, at);
+      at += n.length;
+      return { w: x.w, parts };
+    });
+  };
+  const logoed = (s, r, about) => seatsCut(s, r, about).flatMap(({ w, parts }) => {
+    if (!w) return partEls(parts);
+    const name = el("span", "rt-named");
+    name.append(icon(logoOf(w)), ...partEls(parts));
+    return [name];
+  });
 
   function renderSteps(r) {
     const items = [];
@@ -5714,9 +5788,9 @@ function routingPage(part) {
       const { k, s, c, tr, w, f } = x;
       const li = el("li", c);
       li.dataset.k = k;
-      const told = (s) => /^(why|ok|bad|wait|aside)$/.test(c) ? logoed(s, r, w) : [s];
-      if (f) memFold(li, s + f.end, f, told);
-      else li.append(...told(s));
+      const said = (s) => /^(why|ok|bad|wait|aside)$/.test(c) ? logoed(s, r, w) : partEls(seatsIn(s, seatsOf(r, w)));
+      if (f) memFold(li, s + f.end, { ...f, parts: seatsIn(f.list, seatsOf(r, w)) }, said);
+      else li.append(...said(s));
       if (c === "aside kind") li.prepend(kindTag(r), " ");
       if (c === "aside stood") li.prepend(movedTag(r), " ");
       if (c === "swap") li.prepend(swapTag(tr), " ");
@@ -5866,7 +5940,7 @@ function routingPage(part) {
     stopPlays();
     cur = r;
     sync(true); renderAll();
-    say(affWhy(r, true) || ruleWhy(r, true) || firstWhy(r));
+    say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r)));
   }
 
   // o.context: opened to see its context window (the Usage page's
@@ -6156,6 +6230,9 @@ function routingPage(part) {
     const from = f && seat(f) !== seat(w) ? "\n" + t("rerouted from {from}", { from: `${where(f)} · ${first.model || f.model}` }) : "";
     return head + `${where(w)} · ${tr.model || w.model}` + from + folder;
   }
+  // reqBits is that title in parts (setTip): the seat it went to, then the
+  // one it was rerouted from
+  const reqBits = (r, title, tr) => r.tries.length > 1 && tr ? seatBits(title, tried(r, tr), tried(r, r.tries[0])) : [title];
 
   // the requests the gateway keeps, newest first: pick one to see how it was routed
   // listed: the requests the list shows, newest first — the gateway's last
@@ -6202,7 +6279,7 @@ function routingPage(part) {
     cur = pinned || newest();
     if (day) pinned = cur;
     capQ = [];
-    if (cur) { sync(true); say(affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur)); }
+    if (cur) { sync(true); say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); }
     else empty();
     renderAll();
   }
@@ -6963,11 +7040,11 @@ function routingPage(part) {
     // first, so the model that answered stays readable (#1926,
     // hibaliqya-yonma: "ZCode …" was all the row had left of it)
     const sd = el("span", "said"), cut = how === "ok" || how === "moved" ? said.lastIndexOf(" · ") : -1;
-    if (cut > 0) sd.classList.add("split"), sd.append(el("span", "who", said.slice(0, cut)), el("span", "mdl", said.slice(cut)));
-    else sd.textContent = said;
+    const by = tr && tried(r, tr);
+    if (cut > 0) sd.classList.add("split"), sd.append(el("span", "who", ""), el("span", "mdl", said.slice(cut))), sd.firstChild.append(...seatIn(said.slice(0, cut), by));
+    else sd.append(...seatIn(said, by));
     // the logo of who answered before its name, as the request's story
     // has it (Jiabubu on Discord)
-    const by = tr && tried(r, tr);
     to.append(el("i"), ...(by ? [icon(logoOf(by))] : []), sd);
     if (tr?.effort) {
       const ef = el("span", "ef" + (tr.picked ? " picked" : ""));
@@ -7008,7 +7085,7 @@ function routingPage(part) {
     info.hidden = !metrics.length && !meta.length && !live.length;
     b.append(when, asked, to, info);
 
-    b.title = title;
+    setTip(b, reqBits(r, title, tr));
     return b;
   }
 
@@ -7713,7 +7790,7 @@ function routingPage(part) {
         if (w.model && providers?.providers?.some((x) => x.id === w.provider)) opens(b, "model", w.provider, t("Show {model} in {name}'s models", { model: w.model, name: w.name || w.provider }), w.model);
         name.append(b);
       }
-      else name.append(el("b", "", whoOnly(w)), el("span", "", planName(w.plan) || (w.kind === "key" ? t("API key") : "")));
+      else name.append(el("b", seatCls(w).trim(), whoOnly(w)), el("span", "", planName(w.plan) || (w.kind === "key" ? t("API key") : "")));
       let st, cls = "", asOf = "", carded = false, readError = "";
       const resting = a.rest && at(a.rest.until) > n, grid = winsBy.get(a);
       // its models resting alone, while the account answers its others:
@@ -8185,9 +8262,9 @@ function routingPage(part) {
     cur = rp ? r : told() || r;
     if (!synced) sync();
     if (cur.id === r.id) {
-      say(affWhy(r, true) || ruleWhy(r, true) || firstWhy(r));
+      say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r)));
       const aside = asides(r).find((s) => s);
-      if (aside) say(aside, true);
+      if (aside) say(toldOf(r, aside), true);
     }
     renderAll(true);
     const who = srcOf(r);
@@ -8285,7 +8362,7 @@ function routingPage(part) {
           row.li.classList.remove("tagged");
           tagFor.set(row.li, setTimeout(() => { if (!unlift) return row.li.classList.remove("lift"); unlift.unobserve(row.li); unlift.observe(row.li); }, 300));
         }, 1800));
-        say(tryWhy(r, i));
+        say(toldOf(r, tryWhy(r, i), tried(r, r.tries[i])));
         renderAll(true);
         dot.classList.add("back", "err");
         back = bird("res");
@@ -8802,7 +8879,7 @@ function routingPage(part) {
           const asked = wanted && routes.get(wanted), r = pinned || asked || newest();
           if (wanted) { wanted = 0; params.delete("req"); history.replaceState(null, "", params.size ? "?" + params : location.pathname); }
           if (asked && asked.id !== newest().id) pinned = asked;
-          if (r) { cur = r; sync(true); say(affWhy(r, true) || ruleWhy(r, true) || firstWhy(r)); renderAll(); } else empty();
+          if (r) { cur = r; sync(true); say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r))); renderAll(); } else empty();
           // the page's first frame came before the trace did, and found
           // nothing to fly: the requests under way fly now, not never
           if (seen && shown()) for (const u of underWay()) if (!playing.has(u.id)) play(u.id);
@@ -8817,7 +8894,7 @@ function routingPage(part) {
           else if (pinned && !day) {
             pinned = null;
             cur = newest();
-            if (cur) { sync(true); say(affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur)); }
+            if (cur) { sync(true); say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); }
           }
           // only replies' numbers moved: those numbers are painted where
           // they are shown, and nothing else is drawn again. With requests
@@ -8872,7 +8949,7 @@ function routingPage(part) {
     for (const s of stats.children) s.lastChild.textContent = t(s.dataset.label);
     hubText();
     // the caption said before, said again in these words: it was set as text
-    if (loaded) { if (cur) { sync(true); renderAll(); capQ = []; say(affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur)); } else empty(); }
+    if (loaded) { if (cur) { sync(true); renderAll(); capQ = []; say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); } else empty(); }
     renderGroups();
     renderPanel();
   }
@@ -11917,9 +11994,10 @@ function routingPage(part) {
     // not the whole group (zysicyj on X: "路由组 · low" said resting while
     // only its first channel was)
     const inner = subOf(r.member) && r.provider ? " · " + (r.name || r.provider) + " · " + (modelOf(r.provider + "/" + r.model) ? modelName(modelOf(r.provider + "/" + r.model)) : r.model) : "";
-    const text = (p.pv ? p.pv + " · " : "") + p.mn + inner + (r.kind !== "provider" && r.who ? " · " + whoOnly(r) : "");
-    const name = el("span", "mn", text);
-    name.title = text;
+    const text = [(p.pv ? p.pv + " · " : "") + p.mn + inner];
+    if (r.kind !== "provider" && r.who) text.push(" · ", seatPart(r));
+    const name = partsEl("span", "mn", text);
+    setTip(name, text);
     const dot = el("span", "dot");
     li.append(dot, memberIcon(r.member), name);
     // signed out (signedOut), what it has left isn't known: no bar
@@ -17023,7 +17101,7 @@ function routingPage(part) {
       // the accounts this provider routes over are what nm says: on the
       // whole row, the Routing and Stays buttons inherited the list as
       // their own tip (#3785)
-      nm.title = p.who.join(", ");
+      setTip(nm, p.who.flatMap((text, i) => [i ? ", " : "", p.kind === "account" ? { text, own: p.own?.[i], raw: !p.own?.[i] } : text]));
       return row;
     }));
   }
@@ -17304,9 +17382,10 @@ function routingPage(part) {
   // or key there
   function pSeat(r, tr) {
     const w = tr && tried(r, tr);
-    if (!w) return { key: r.provider || "?", name: r.provider || "?", sub: "" };
-    const sub = w.kind === "provider" ? "" : whoShown(w) || "";
-    return { key: w.provider || r.provider || "?", name: w.name || w.provider, sub };
+    if (!w) return { key: r.provider || "?", name: r.provider || "?" };
+    // sub: the account's or the key's name (seatPart)
+    const sub = w.kind === "provider" ? null : seatPart(w);
+    return { key: w.provider || r.provider || "?", name: w.name || w.provider, sub: sub?.text ? sub : null };
   }
   // pPlace keeps those on the stage that are still wanted where they are,
   // the newcomers taking the free places
@@ -17368,9 +17447,10 @@ function routingPage(part) {
       // kept whole; only the account after it gives way (Will, #feedback)
       const name = el("span", "ps-name");
       name.append(el("span", "ps-of", d.name));
-      if (d.sub) name.append(el("small", "", d.sub));
+      if (d.sub) name.append(shownEl("small", "", d.sub));
       fill(n.node, [el("i"), name]);
-      setAttr(n.node, "title", d.sub ? `${d.name} · ${d.sub}` : d.name);
+      n.node._tip = d.sub ? [d.name + " · ", d.sub] : null;
+      setAttr(n.node, "title", d.sub ? `${d.name} · ${d.sub.text}` : d.name);
       return n.node;
     }));
     for (const [k, n] of pNodes) if (!keep.has(k)) { n.wire.remove(); pNodes.delete(k); }
@@ -17648,6 +17728,15 @@ function routingPage(part) {
     }
     return box;
   }
+  // panelNames: the panel reads the providers once an account is drawn on
+  // its Routing tab, for the names the user gave them (#2462); a read that
+  // failed is tried again, not before half a minute
+  let namesAsked = 0;
+  function panelNames() {
+    if (mode !== "panel" || provList() || Date.now() - namesAsked < 3e4) return;
+    namesAsked = Date.now();
+    panelAccounts(true).then(() => { if (provList()) renderPanel(); });
+  }
   function panelRow(r) {
     const [, how, tr] = outcome(r);
     const w = tr && tried(r, tr);
@@ -17663,12 +17752,13 @@ function routingPage(part) {
     const to = el("span", "pr-to");
     to.append(el("i", "", "→"));
     const place = w ? where(w) : r.provider;
-    if (!r.done) to.append(el("span", "pr-where", w ? t("{who} is answering…", { who: place }) : waitWord(r)));
+    if (w?.kind === "account") panelNames();
+    if (!r.done) to.append(partsEl("span", "pr-where", w ? seatBits(t("{who} is answering…", { who: place }), w) : [waitWord(r)]));
     else if (noAnswer(how)) {
       const last = r.tries[r.tries.length - 1];
       to.append(el("span", "pr-where", last ? endWord(r, last) : `${r.status || ""} ${r.error || ""}`.trim()));
     } else {
-      to.append(el("span", "pr-where", place));
+      to.append(partsEl("span", "pr-where", seatBits(place, w)));
       const model = tr?.model || w?.model;
       if (model) to.append(el("span", "pr-m", model));
       if (tr?.swapped && tr.done) to.append(swapTag(tr, true));
@@ -17689,7 +17779,7 @@ function routingPage(part) {
     const line = el("span", "pr-line");
     line.append(to, el("span", "meta", meta.join(" · ")));
     b.append(asked, when, line);
-    b.title = reqTitle(r, how, tr);
+    setTip(b, reqBits(r, reqTitle(r, how, tr), tr));
     b.onclick = (e) => { api("window/main?view=routing&req=" + r.id, {}); e.currentTarget.blur(); };
     return b;
   }

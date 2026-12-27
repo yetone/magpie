@@ -414,6 +414,7 @@ type poolJSON struct {
 	Icon     string   `json:"icon,omitempty"`
 	Kind     string   `json:"kind"` // "account" or "key"
 	Who      []string `json:"who"`
+	Own      []bool   `json:"own,omitempty"` // which of Who the user named: no account to hide
 	Routing  string   `json:"routing"`
 	Affinity string   `json:"affinity"`
 	Sink     bool     `json:"sink,omitempty"` // provider.Provider.Sink
@@ -459,6 +460,17 @@ func onOf(p provider.Provider) (kind string, who []string) {
 		who = append(who, provider.KeyShown(k.Name, k.Key))
 	}
 	return "key", who
+}
+
+// ownOn is which of onOf's accounts go by a name the user gave: that is
+// theirs to read, where an account's own name is one "Hide accounts" hides
+// (noteAccounts in app.js, #2462).
+func ownOn(p provider.Provider) []bool {
+	own := []bool{p.AccountName(p.Account.User) != ""}
+	for _, q := range p.AlsoOn() {
+		own = append(own, p.AccountName(q.Account.User) != "")
+	}
+	return own
 }
 
 // keyPools is a provider's keys by the protocol they're made for, as the
@@ -866,7 +878,7 @@ func groupsState() groupsJSON {
 			continue
 		}
 		if kind, who := onOf(p); kind == "account" && len(who) > 1 {
-			out.Pools = append(out.Pools, poolJSON{Provider: p.ID, Name: p.Shown(), Icon: p.Icon, Kind: kind, Who: who, Routing: p.Routing, Affinity: p.Affinity, Sink: p.Sink})
+			out.Pools = append(out.Pools, poolJSON{Provider: p.ID, Name: p.Shown(), Icon: p.Icon, Kind: kind, Who: who, Own: ownOn(p), Routing: p.Routing, Affinity: p.Affinity, Sink: p.Sink})
 			continue
 		}
 		pools := keyPools(p)
