@@ -121,8 +121,15 @@ func init() {
 }
 
 // mapFile maps the file at path read-only. The file is only ever replaced
-// by a rename (renameOver), never written in place, so what is mapped stays
-// as it was read while the mapping lives.
+// by a rename (renameOver), never written in place, and its handle stays
+// open as long as the mapping, so what is mapped stays as it was read.
+//
+// The view alone doesn't hold the file: with the handle closed, Windows 11
+// let a save's rename replace it, gave its space back, and read every page
+// that was no longer in memory as zeros. Those blocks had no calls in them,
+// the next save wrote them so, and months of usage read as none (#11709,
+// MissKisser). With the handle open the rename is refused, and the file is
+// set aside (renameAside).
 func mapFile(path string) (*diskMapping, bool) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -135,7 +142,12 @@ func mapFile(path string) (*diskMapping, bool) {
 	if err != nil {
 		return nil, false
 	}
-	defer windows.CloseHandle(f)
+	held := false
+	defer func() {
+		if !held {
+			windows.CloseHandle(f)
+		}
+	}()
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(f, &info); err != nil {
 		return nil, false
@@ -148,20 +160,25 @@ func mapFile(path string) (*diskMapping, bool) {
 	if err != nil {
 		return nil, false
 	}
-	// the view holds the section, and the section the file
-	defer windows.CloseHandle(section)
+	defer windows.CloseHandle(section) // the view holds it
 	at, err := windows.MapViewOfFile(section, windows.FILE_MAP_READ, 0, 0, uintptr(size))
 	if err != nil {
 		return nil, false
 	}
 	// at is the system's, not the Go heap's: read as a pointer where it is
 	m := &diskMapping{data: unsafe.Slice(*(**byte)(unsafe.Pointer(&at)), int(size))}
-	runtime.AddCleanup(m, func(at uintptr) {
-		windows.UnmapViewOfFile(at)
+	held = true
+	type mapped struct {
+		at uintptr
+		f  windows.Handle
+	}
+	runtime.AddCleanup(m, func(v mapped) {
+		windows.UnmapViewOfFile(v.at)
+		windows.CloseHandle(v.f) // after the view: see above
 		if f := diskUnmapped.Load(); f != nil {
 			(*f)()
 		}
-	}, at)
+	}, mapped{at, f})
 	return m, true
 }
 
@@ -176,19 +193,19 @@ func dropPages(m *diskMapping) {
 var renameFile = os.Rename
 
 // renameOver renames tmp over path, a file that may be mapped, here or in
-// another magpie. Windows 11 and Server 2022 replace a mapped file as any
-// other; where one is refused, it is set aside.
+// another magpie. A mapped file isn't replaced (mapFile holds it open): it
+// is set aside.
 func renameOver(tmp, path string) error {
 	err := renameFile(tmp, path)
-	if err == nil {
-		return nil
+	if err != nil {
+		return renameAside(tmp, path, err)
 	}
-	return renameAside(tmp, path, err)
+	dropAside(path)
+	return nil
 }
 
 // renameAside puts tmp at path where path, mapped, can't be replaced
-// (refused): it can still be renamed, so it is set aside first. What is
-// set aside goes once nothing maps it, tried now and at each later one.
+// (refused): it can still be renamed, so it is set aside first.
 func renameAside(tmp, path string, refused error) error {
 	aside := fmt.Sprintf("%s.old-%d", path, time.Now().UnixNano())
 	if renameFile(path, aside) != nil {
@@ -198,9 +215,15 @@ func renameAside(tmp, path string, refused error) error {
 		renameFile(aside, path)
 		return err
 	}
+	dropAside(path)
+	return nil
+}
+
+// dropAside removes what was set aside of path. What is still mapped goes
+// at a later save, or the next run's.
+func dropAside(path string) {
 	left, _ := filepath.Glob(path + ".old-*")
 	for _, p := range left {
 		os.Remove(p)
 	}
-	return nil
 }

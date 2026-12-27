@@ -3,6 +3,7 @@ package usage
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
@@ -10,20 +11,26 @@ import (
 	"unsafe"
 )
 
-// letGo removes path once nothing maps it: Windows refuses to remove a
-// file that is mapped, and TempDir's cleanup would fail the test on it.
-// Called after t.TempDir, so that it runs before that cleanup.
+// letGo removes path, and what a save set aside of it, once nothing maps
+// them: Windows refuses to remove a file that is mapped, and TempDir's
+// cleanup would fail the test on it. Called after t.TempDir, so that it
+// runs before that cleanup.
 func letGo(t *testing.T, path string) {
 	t.Helper()
 	t.Cleanup(func() {
-		var err error
+		var left []string
 		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 			runtime.GC() // a mapping goes with what holds it
-			if err = os.Remove(path); err == nil || os.IsNotExist(err) {
+			os.Remove(path)
+			aside, _ := filepath.Glob(path + ".old-*")
+			for _, p := range aside {
+				os.Remove(p)
+			}
+			if left, _ = filepath.Glob(path + "*"); len(left) == 0 {
 				return
 			}
 		}
-		t.Errorf("still mapped after the test: %v", err)
+		t.Errorf("still mapped after the test: %v", left)
 	})
 }
 

@@ -122,7 +122,18 @@ func readLogSnapshot() *logSnapshot {
 // read to its end, why. whole reads on from one that broke off, though the
 // log is as it was then: that is what is asked about. What shows it reads
 // on after a while (logFaultRest).
-func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
+func readLog(whole bool) (*logSnapshot, *LogFault) {
+	s, unread, sound := readLogOnce(whole)
+	if !sound {
+		s, unread, _ = readLogOnce(whole)
+	}
+	return s, unread
+}
+
+// readLogOnce is readLog, sound false when a block it goes on from no
+// longer has what was read of the file it is mapped of: that snapshot is
+// let go, for the log to be read again.
+func readLogOnce(whole bool) (_ *logSnapshot, unread *LogFault, sound bool) {
 	began := time.Now()
 	// the clients the user counts as agents, read once for the pass the
 	// snapshot is read for (#1958)
@@ -149,7 +160,7 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 		// empty: a snapshot that never reached its end.
 		fault := logFaultOf(path, err)
 		if old != nil && old.path == path {
-			return old, fault
+			return old, fault, true
 		}
 		// (Its info is usage.jsonl's, or its folder's, so a reader that
 		// asks whether it was read whole is told no.)
@@ -157,12 +168,12 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 		if unknown.info, err = statLogFile(path); err != nil {
 			unknown.info, _ = os.Stat(filepath.Dir(path))
 		}
-		return unknown, fault
+		return unknown, fault, true
 	}
 	size := stream.size()
 	unchanged := old != nil && old.path == path && old.parts == stream.key && (err != nil && old.info == nil || err == nil && sameLogInfo(old.info, info))
 	if unchanged && old.broke != nil && !whole && began.Before(old.again) {
-		return old, old.broke
+		return old, old.broke, true
 	}
 	if unchanged && info != nil {
 		if !old.settled && !settled && old.hash != "" && logChangeStamp(info) != "" {
@@ -185,14 +196,14 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 	}
 	if unchanged && old.broke == nil {
 		ownLogRead(path, info, began)
-		return old, nil
+		return old, nil, true
 	}
 	logIndex.version++
 
 	next := &logSnapshot{path: path, info: info, base: stream.base, parts: stream.key, settled: settled, version: logIndex.version, keyProviders: map[string]bool{}, hosts: map[string]string{}}
 	if err != nil {
 		logIndex.snapshot = next
-		return next, nil // there is none, which isn't one that can't be read
+		return next, nil, true // there is none, which isn't one that can't be read
 	}
 	logAppends.Lock()
 	notePath, noteBase, noteLast := logAppends.path, logAppends.base, logAppends.last
@@ -239,7 +250,7 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 	}
 	f, err := stream.open(next.off)
 	if err != nil {
-		return kept(), logFaultOf(path, err)
+		return kept(), logFaultOf(path, err), true
 	}
 	defer f.Close()
 	var tail *rowChunk
@@ -327,7 +338,7 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 		next.again = time.Now().Add(next.broke.rest(time.Since(began)))
 		if unchanged && next.off <= old.off {
 			old.again = next.again
-			return old, next.broke // no further than before: nothing to publish
+			return old, next.broke, true // no further than before: nothing to publish
 		}
 		if old != nil && old.path == path && next.off < old.off {
 			// a file that can't be opened for now: the calls read of it
@@ -337,7 +348,7 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 			stands.info, stands.base, stands.parts, stands.settled = next.info, next.base, next.parts, false
 			stands.version, stands.broke, stands.again = next.version, next.broke, next.again
 			logIndex.snapshot = &stands
-			return &stands, stands.broke
+			return &stands, stands.broke, true
 		}
 	}
 	if tail != nil {
@@ -369,11 +380,14 @@ func readLog(whole bool) (_ *logSnapshot, unread *LogFault) {
 	}
 	logIndex.snapshot = next
 	if next.broke != nil {
-		return next, next.broke
+		return next, next.broke, true
 	}
 	ownLogRead(path, info, began)
-	logDiskWrite(next)
-	return next, nil
+	if !logDiskWrite(next) {
+		logIndex.snapshot = nil
+		return next, nil, false
+	}
+	return next, nil, true
 }
 
 // readLine is rd's next line, '\n' included, in rd's own buffer, valid
