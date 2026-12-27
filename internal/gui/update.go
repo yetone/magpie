@@ -773,7 +773,7 @@ func (u *updater) run() {
 		// an urgent release between the one waiting and the newest isn't
 		// in the newest's notes: once one is known (u.behind.Urgent) the next
 		// check downloads it
-		go u.urgentBetween(rel.Version, lang)
+		go u.urgentBetween(Version, rel.Version, lang)
 	}
 	if u.staged != "" && u.latest != nil && (err != nil || !newer || hold || wait || u.keep || u.waiting && !u.restarting || held) {
 		u.state = "ready" // what was downloaded is still the latest
@@ -812,7 +812,7 @@ func (u *updater) run() {
 		if u.behind.Urgent == "" {
 			// an urgent release between this one and the latest: its
 			// notes aren't the latest's
-			go u.urgentBetween(rel.Version, lang)
+			go u.urgentBetween(Version, rel.Version, lang)
 		}
 	}
 	switch {
@@ -1084,18 +1084,18 @@ func hookIn(h update.Hook, latest string) *hookJSON {
 	return j
 }
 
-// urgentBetween notes it when a release after this one up to latest is
+// urgentBetween notes it when a release after from, this one, up to latest is
 // urgent: a security fix a few releases back isn't in the latest's notes.
-func (u *updater) urgentBetween(latest, lang string) {
+func (u *updater) urgentBetween(from, latest, lang string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	notes, err := update.NotesBetween(ctx, Version, latest, lang)
+	notes, err := update.NotesBetween(ctx, from, latest, lang)
 	if err != nil {
 		return
 	}
 	for _, n := range notes {
 		if update.UrgentIn(n.Notes) {
-			b := update.NoteUrgent(Version, n.Version)
+			b := update.NoteUrgent(from, n.Version)
 			u.mu.Lock()
 			u.behind = b
 			u.mu.Unlock()
