@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agentplug"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // agyLaunchDesc is agent-agy's launch: the gateway in env, magpie's own
@@ -123,6 +124,45 @@ func TestPluggedPowerShellFunctionArgsAndPlain(t *testing.T) {
 	} {
 		if got := run(args); got != strings.Join(strings.Fields(want), " ") {
 			t.Errorf("agy %s:\n got %s\nwant %s", args, got, want)
+		}
+	}
+}
+
+// A relay's model named so that its string would end early, in a POSIX shell
+// or in fish (where \' is a quote inside '...'), is one argument to the agent
+// in the line that starts it, and nothing of the name runs.
+func TestLaunchLineKeepsAModelsName(t *testing.T) {
+	l := newLaunch(agyLaunchDesc(), "/c/settings.json")
+	const model = `magpie/relay/x\'; touch RAN #'; touch RAN #`
+	line := l.command("http://gw", "k1", model, false)
+	if want := " --model " + proc.ShellQuote(model); !strings.HasSuffix(line, want) {
+		t.Errorf("%s\nwant it to end in%s", line, want)
+	}
+	if plain := l.command("http://gw", "k1", "magpie/relay/glm-5", false); !strings.HasSuffix(plain, " --model 'magpie/relay/glm-5'") {
+		t.Errorf("a plain name: %s", plain)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	bin := t.TempDir()
+	writeFile(t, filepath.Join(bin, "agy"), "#!/bin/sh\nprintf '%s|' \"$@\"\n")
+	os.Chmod(filepath.Join(bin, "agy"), 0o755)
+	for _, sh := range []string{"sh", "bash", "zsh", "fish"} {
+		path, err := exec.LookPath(sh)
+		if err != nil {
+			t.Logf("no %s", sh)
+			continue
+		}
+		dir := t.TempDir()
+		cmd := exec.Command(path, "-c", line)
+		cmd.Dir = dir
+		cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + bin + ":/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if want := "--settings|/c/settings.json|--model|" + model + "|"; err != nil || string(out) != want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", sh, err, out, want)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "RAN")); err == nil {
+			t.Errorf("%s ran the rest of the model's name", sh)
 		}
 	}
 }

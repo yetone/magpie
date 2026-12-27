@@ -72,7 +72,7 @@ func TestShellQuoteInShells(t *testing.T) {
 func TestShellIsQuotedInOnePlace(t *testing.T) {
 	forSh := []string{
 		"internal/agent/agy.go",                // the function in a POSIX shell's profile; fish has its own
-		"internal/agent/plugged_launch.go",     // the same
+		"internal/agent/plugged_launch.go",     // the same; its launch line is ShellQuote's
 		"internal/agent/wslrelay.go",           // a script run by sh
 		"internal/agent/claude_statusline.go",  // a command Claude Code runs with sh
 		"internal/fasttools/plugin.go",         // a hook
