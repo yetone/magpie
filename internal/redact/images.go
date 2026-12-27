@@ -21,8 +21,6 @@ import (
 type Image struct {
 	Type string // its media type as written: image/png
 	Data string // its base64, as written
-	// Path is where it is in the body: keys and indexes joined by dots
-	Path string
 
 	url        bool   // it is a data: URL, in the string at str
 	head       string // a data: URL's part up to the base64, as written
@@ -36,9 +34,9 @@ func Images(body []byte) []Image {
 	if !bytes.Contains(body, []byte("image/")) && !bytes.Contains(body, []byte(`image\/`)) {
 		return nil
 	}
-	signed, _, _ := scan(body)
-	w := imgWalker{in: body, signed: signed}
-	if end, ok := w.value(w.ws(0), 0); !ok || w.ws(end) != len(body) {
+	ri := scan(body)
+	w := imgWalker{in: body, ri: &ri}
+	if end, ok := w.value(w.ws(0), 0, ri.rootFlags&flagSigned != 0); !ok || w.ws(end) != len(body) {
 		return nil
 	}
 	return w.out
@@ -104,10 +102,9 @@ func ImageFormat(data string) string {
 }
 
 type imgWalker struct {
-	in     []byte
-	signed []string
-	path   []byte
-	out    []Image
+	in  []byte
+	ri  *rootIndex
+	out []Image
 }
 
 func (w *imgWalker) ws(i int) int {
@@ -117,24 +114,15 @@ func (w *imgWalker) ws(i int) int {
 	return i
 }
 
-func (w *imgWalker) push(k string) int {
-	prev := len(w.path)
-	w.path = appendKey(w.path, k)
-	return prev
-}
-
-// sealed says the value at the path walked to now is under a sealed part.
-func (w *imgWalker) sealed() bool {
-	return len(w.signed) > 0 && under(string(w.path), w.signed)
-}
-
 // mediaKeys are the keys an image's media type has beside its data.
 var mediaKeys = map[string]bool{"media_type": true, "mimeType": true, "mime_type": true}
 
-func (w *imgWalker) value(i, depth int) (int, bool) {
+// value walks the value at i; sealed says it is in a sealed part.
+func (w *imgWalker) value(i, depth int, sealed bool) (int, bool) {
 	if i >= len(w.in) || depth > maxScanDepth {
 		return i, false
 	}
+	sealed = sealed || w.ri.at[i]&flagSigned != 0
 	switch w.in[i] {
 	case '"':
 		end, esc, ok := scanStr(w.in, i)
@@ -148,7 +136,7 @@ func (w *imgWalker) value(i, depth int) (int, bool) {
 		}
 		return end, true
 	case '{':
-		if w.sealed() {
+		if sealed {
 			sc := byteScanner{in: w.in}
 			return sc.skipValue(i)
 		}
@@ -175,9 +163,7 @@ func (w *imgWalker) value(i, depth int) (int, bool) {
 				return i, false
 			}
 			v := w.ws(i + 1)
-			prev := w.push(k)
-			end, ok := w.value(v, depth+1)
-			w.path = w.path[:prev]
+			end, ok := w.value(v, depth+1, sealed)
 			if !ok {
 				return end, false
 			}
@@ -202,7 +188,7 @@ func (w *imgWalker) value(i, depth int) (int, bool) {
 			}
 			if i < len(w.in) && w.in[i] == '}' {
 				if data[1] > 0 && typ[1] > 0 && strings.HasPrefix(strings.ToLower(typS), "image/") {
-					w.out = append(w.out, Image{Type: typS, Data: dataS, Path: string(w.path), str: data, typ: typ, type0: typS, at0: dataS})
+					w.out = append(w.out, Image{Type: typS, Data: dataS, str: data, typ: typ, type0: typS, at0: dataS})
 				}
 				return i + 1, true
 			}
@@ -213,14 +199,8 @@ func (w *imgWalker) value(i, depth int) (int, bool) {
 		if i < len(w.in) && w.in[i] == ']' {
 			return i + 1, true
 		}
-		for n := 0; ; n++ {
-			prev := len(w.path)
-			if prev > 0 {
-				w.path = append(w.path, '.')
-			}
-			w.path = appendInt(w.path, n)
-			end, ok := w.value(i, depth+1)
-			w.path = w.path[:prev]
+		for {
+			end, ok := w.value(i, depth+1, sealed)
 			if !ok {
 				return end, false
 			}
@@ -257,12 +237,5 @@ func (w *imgWalker) dataURL(s string, start, end int) {
 	if !strings.HasPrefix(strings.ToLower(typ), "image/") {
 		return
 	}
-	w.out = append(w.out, Image{Type: typ, Data: s[comma+1:], Path: string(w.path), url: true, head: head, str: [2]int{start, end}, type0: typ, at0: s[comma+1:]})
-}
-
-func appendInt(b []byte, n int) []byte {
-	if n >= 10 {
-		b = appendInt(b, n/10)
-	}
-	return append(b, byte('0'+n%10))
+	w.out = append(w.out, Image{Type: typ, Data: s[comma+1:], url: true, head: head, str: [2]int{start, end}, type0: typ, at0: s[comma+1:]})
 }

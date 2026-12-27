@@ -4,7 +4,6 @@ import (
 	"hash/maphash"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -324,7 +323,7 @@ func (p *cleanPass) asScanned(ri *rootIndex) bool {
 		return false
 	}
 	for _, l := range p.lists {
-		if ri.exact[l.name] != l.flags {
+		if ri.at[l.start] != l.flags {
 			return false
 		}
 	}
@@ -334,34 +333,32 @@ func (p *cleanPass) asScanned(ri *rootIndex) bool {
 // touch marks the part at is in: something was found there.
 func (p *cleanPass) touch(at int) {
 	p.found = false
+	if el := p.partAt(at); el != nil {
+		el.touched = true
+	}
+}
+
+// partAt is the part the byte at is in, nil for none.
+func (p *cleanPass) partAt(at int) *cleanPart {
 	i, ok := slices.BinarySearchFunc(p.parts, at, func(el cleanPart, at int) int { return el.start - at })
 	if !ok {
 		i--
 	}
-	if i >= 0 && at < p.parts[i].end {
-		p.parts[i].touched = true
+	if i < 0 || at >= p.parts[i].end {
+		return nil
 	}
+	return &p.parts[i]
 }
 
-// keep remembers the parts nothing was found in, signed being the paths of
-// what the vendor signed.
-func (p *cleanPass) keep(signed []string) {
-	for _, path := range signed {
-		name, rest, _ := strings.Cut(path, ".")
-		for _, l := range p.lists {
-			if l.name != name {
-				continue
-			}
-			at := l.from
-			if !l.one {
-				n, _, _ := strings.Cut(rest, ".")
-				i, err := strconv.Atoi(n)
-				if err != nil || l.from+i >= l.to {
-					break
-				}
-				at += i
-			}
-			p.parts[at].signed = true
+// keep remembers the parts nothing was found in, ri having what the vendor
+// signed.
+func (p *cleanPass) keep(ri *rootIndex) {
+	for at, flags := range ri.at {
+		if flags&flagSigned == 0 {
+			continue
+		}
+		if el := p.partAt(at); el != nil {
+			el.signed = true
 		}
 	}
 	cleanMemo.Lock()

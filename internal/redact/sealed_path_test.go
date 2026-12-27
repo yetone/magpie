@@ -36,3 +36,38 @@ func TestKeySpelledLikeASealedPath(t *testing.T) {
 		t.Errorf("sealed block masked: %s", out)
 	}
 }
+
+// A block sealed under an empty key seals itself, not the request around
+// it.
+func TestSealUnderAnEmptyKey(t *testing.T) {
+	const email = "rina.k@acme-labs.io"
+	const seal = `{"type":"thinking","thinking":"reply","signature":"Eqk1"}`
+	for _, body := range []string{
+		`{"":` + seal + `,"messages":[{"role":"user","content":"write to ` + email + `"}]}`,
+		`{"messages":[{"role":"user","content":"write to ` + email + `"}],"":` + seal + `}`,
+	} {
+		out, n := MaskJSON([]byte(body), Options{Personal: true})
+		if n != 1 || strings.Contains(string(out), email) {
+			t.Errorf("a block sealed under an empty key kept the request's words: %s", out)
+		}
+	}
+}
+
+// Of two values under one key each is judged by what it is: the one that
+// isn't sealed is masked, the sealed one goes as written.
+func TestSealIsOfOneValue(t *testing.T) {
+	const email = "rina.k@acme-labs.io"
+	const sealed = `{"thoughtSignature":"Cs4B","text":"mail alice@nightjar.io"}`
+	for _, body := range []string{
+		`{"input":` + sealed + `,"input":"write to ` + email + `"}`,
+		`{"system":"write to ` + email + `","system":` + sealed + `}`,
+	} {
+		out, n := MaskJSON([]byte(body), Options{Personal: true})
+		if n != 1 || strings.Contains(string(out), email) {
+			t.Errorf("a value beside a sealed one of the same name goes unmasked: %s", out)
+		}
+		if !strings.Contains(string(out), sealed) {
+			t.Errorf("the sealed value was changed: %s", out)
+		}
+	}
+}

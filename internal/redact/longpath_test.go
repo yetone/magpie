@@ -101,3 +101,40 @@ func TestLongNamesTakeNoRoom(t *testing.T) {
 		t.Errorf("a start went on with another call's text: %d bytes, want %d as they came", len(got), len(in))
 	}
 }
+
+// A request whose every item has something of its own to say (a block the
+// vendor signed, a tool call's arguments, a picture) is masked in room of
+// its own size too, however long the path to the items is: 402 KB of
+// thinking blocks under one long key took 783 MB.
+func TestLongPathsMaskedInNoRoom(t *testing.T) {
+	const email = "alice@nightjar.io"
+	for name, item := range map[string]string{
+		"thinking":      `{"type":"thinking","thinking":"v","signature":"x"}`,
+		"tool_use":      `{"type":"tool_use","input":{"q":"` + email + `"}}`,
+		"function_call": `{"type":"function_call","arguments":"` + email + `"}`,
+		"image":         `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + pngHead + `"}}`,
+	} {
+		for shape, ends := range map[string][2]string{
+			"long key": {`{"` + strings.Repeat("k", 100_000) + `":[`, `]}`},
+			"nested":   {`{"x":` + strings.Repeat(`{"key":[`, 400), strings.Repeat("]}", 400) + `}`},
+		} {
+			const n = 2000
+			body := []byte(ends[0] + strings.Repeat(item+",", n-1) + item + ends[1])
+			most := 40 * uint64(len(body))
+			var out []byte
+			if got := allocated(func() { out, _ = MaskJSON(body, Options{Personal: true}) }); got > most {
+				t.Errorf("%s, %s: %d KB masked took %d KB", name, shape, len(body)>>10, got>>10)
+			}
+			if want := strings.Contains(item, email); want == strings.Contains(string(out), email) && want {
+				t.Errorf("%s, %s: the address goes unmasked", name, shape)
+			}
+			var imgs []Image
+			if got := allocated(func() { imgs = Images(body) }); got > most {
+				t.Errorf("%s, %s: the images of %d KB took %d KB", name, shape, len(body)>>10, got>>10)
+			}
+			if want := map[bool]int{true: n}[name == "image"]; len(imgs) != want {
+				t.Errorf("%s, %s: %d images, want %d", name, shape, len(imgs), want)
+			}
+		}
+	}
+}

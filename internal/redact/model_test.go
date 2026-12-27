@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -274,4 +275,49 @@ func TestNewModelBuildFindsAfresh(t *testing.T) {
 	if out, _ := Mask(s, o); strings.Contains(out, name) {
 		t.Fatalf("a new build's find went out: %q", out)
 	}
+}
+
+// definitions are the paths in a request v at which the agent defines
+// rather than says: the request's own defKeys, and the tools of its
+// defItems. Only where they sit in the protocol counts: a "tools" or
+// "text" key deeper in, in a message or a tool call's arguments, is what
+// the agent or the model wrote.
+func definitions(v any) []string {
+	m, _ := v.(map[string]any)
+	if m == nil {
+		return nil
+	}
+	var defs []string
+	for _, k := range defKeys {
+		if _, ok := m[k]; !ok {
+			continue
+		}
+		if k == "text" {
+			// Responses' text is the output's settings; a prompt's text
+			// (a completion's, a Gemini contents part's) is a string
+			if _, ok := m[k].(map[string]any); !ok {
+				continue
+			}
+		}
+		defs = append(defs, k)
+	}
+	items, _ := m["input"].([]any)
+	for i, it := range items {
+		if im, _ := it.(map[string]any); im != nil {
+			if t, _ := im["type"].(string); defItems[t] {
+				defs = append(defs, join(join("input", strconv.Itoa(i)), "tools"))
+			}
+		}
+	}
+	return defs
+}
+
+// under says path is in one of the objects at roots.
+func under(path string, roots []string) bool {
+	for _, r := range roots {
+		if r == "" || path == r || len(path) > len(r) && path[len(r)] == '.' && path[:len(r)] == r {
+			return true
+		}
+	}
+	return false
 }

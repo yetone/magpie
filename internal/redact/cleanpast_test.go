@@ -2,6 +2,7 @@ package redact
 
 import (
 	"bytes"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,15 +91,14 @@ func TestCleanPartsNotLookedIn(t *testing.T) {
 				}
 				return b
 			}
-			signed, args, defs, ok := scanPast(body, p.plain)
+			ri, ok := scanPast(body, p.plain)
+			signed, args, defs := marked(ri, flagSigned), marked(ri, flagArgs), marked(ri, flagDefs)
 			if !ok || len(signed) != 1 || len(args) == 0 || (len(defs) == 2) != (list == "input") {
-				t.Fatalf("the scan found %q signed, %q arguments, %q definitions, %v", signed, args, defs, ok)
+				t.Fatalf("the scan found %d signed, %d arguments, %d definitions, %v", signed, args, defs, ok)
 			}
-			signed2, args2, defs2, ok := scanPast(spoiled(p.plain), p.plain)
-			if !ok || !slices.Equal(signed2, signed) || !slices.Equal(args2, args) || !slices.Equal(defs2, defs) {
-				t.Errorf("the scan looked in what is known: %q, %q, %q, %v; want %q, %q, %q", signed2, args2, defs2, ok, signed, args, defs)
+			if ri2, ok := scanPast(spoiled(p.plain), p.plain); !ok || !reflect.DeepEqual(ri2, ri) {
+				t.Errorf("the scan looked in what is known: %v, %v; want %v", ri2, ok, ri)
 			}
-			ri := buildRootIndex(signed, args, defs)
 			for _, w := range []struct {
 				name          string
 				only, exclude uint8
@@ -143,34 +143,33 @@ func TestCleanPartsKeepTheirPlace(t *testing.T) {
 					return "word "
 				})...)
 				p := cleanOf(body, &o)
-				signed, args, defs, ok := scanPast(body, p.plain)
+				ri, ok := scanPast(body, p.plain)
 				if !ok {
 					t.Fatal("the request isn't scanned")
 				}
 				// those of the whole scan at an item walked now
-				known := map[string]bool{}
-				i := 0
-				for _, l := range p.lists {
-					for ; i < l.to; i++ {
-						if el := p.parts[i]; el.known && !el.signed {
-							known[l.name+"."+strconv.Itoa(i-l.from)] = true
-						}
+				known := 0
+				for _, el := range p.parts {
+					if el.known && !el.signed {
+						known++
 					}
 				}
-				if len(known) < len(items)-2 {
-					t.Fatalf("%d parts known", len(known))
+				if known < len(items)-2 {
+					t.Fatalf("%d parts known", known)
 				}
-				of := func(paths []string) (left []string) {
-					for _, path := range paths {
-						if parts := strings.SplitN(path, ".", 3); len(parts) < 2 || !known[parts[0]+"."+parts[1]] {
-							left = append(left, path)
+				of := func(starts []int) (left []int) {
+					for _, at := range starts {
+						if el := p.partAt(at); el == nil || !el.known || el.signed {
+							left = append(left, at)
 						}
 					}
 					return left
 				}
-				signedW, argsW, defsW, _ := scanPast(body, partsPast{})
-				if !slices.Equal(signed, of(signedW)) || !slices.Equal(args, of(argsW)) || !slices.Equal(defs, of(defsW)) {
-					t.Errorf("found %q signed, %q arguments, %q definitions; want %q, %q, %q", signed, args, defs, of(signedW), of(argsW), of(defsW))
+				whole := scan(body)
+				for _, bit := range []uint8{flagSigned, flagArgs, flagDefs} {
+					if got, want := marked(ri, bit), of(marked(whole, bit)); !slices.Equal(got, want) {
+						t.Errorf("flag %d found at %d, want %d", bit, got, want)
+					}
 				}
 				out, n := MaskJSON(body, o)
 				Forget()
@@ -210,4 +209,16 @@ func TestCleanWholeValueNotAnElement(t *testing.T) {
 			}
 		}
 	}
+}
+
+// marked are where the values with the flag start, in body order.
+func marked(ri rootIndex, flag uint8) []int {
+	var at []int
+	for i, f := range ri.at {
+		if f&flag != 0 {
+			at = append(at, i)
+		}
+	}
+	slices.Sort(at)
+	return at
 }

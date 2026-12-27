@@ -3,6 +3,7 @@ package redact
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,8 +12,7 @@ import (
 // pngHead is the start of a PNG, as base64 (its signature and IHDR).
 var pngHead = base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10"))
 
-// Each protocol's place for an image is found, in body order, with its
-// path; one under a sealed part (a Gemini part with its thought
+// Each protocol's place for an image is found, in body order; one under a sealed part (a Gemini part with its thought
 // signature) is left out, and a "data" that is no image's (a document's,
 // a tool's argument named data) is not one.
 func TestImagesInEachProtocol(t *testing.T) {
@@ -35,16 +35,23 @@ func TestImagesInEachProtocol(t *testing.T) {
 	}
 	var got []string
 	for _, im := range Images([]byte(body)) {
-		got = append(got, im.Path+" "+im.Type)
+		got = append(got, fmt.Sprintf("%d %s", im.str[0], im.Type))
 		if im.Data != pngHead {
-			t.Errorf("%s: data %q", im.Path, im.Data)
+			t.Errorf("the image at %d: data %q", im.str[0], im.Data)
 		}
 	}
+	// where each one's string starts: the last byte of the text before it
+	at := func(before string) int {
+		if strings.Count(body, before) != 1 {
+			t.Fatalf("%q isn't in the fixture once", before)
+		}
+		return strings.Index(body, before) + len(before) - 1
+	}
 	want := []string{
-		"messages.0.content.0.image_url.url image/png",
-		"messages.1.content.0.source image/jpeg",
-		"input.0.content.0.image_url image/png",
-		"contents.0.parts.0.inlineData image/webp",
+		fmt.Sprintf("%d image/png", at(`"image_url":{"url":"`)),
+		fmt.Sprintf("%d image/jpeg", at(`"image/jpeg","data":"`)),
+		fmt.Sprintf("%d image/png", at(`"image_url":"`)),
+		fmt.Sprintf("%d image/webp", at(`"image/webp","data":"`)),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("images:\n got %q\nwant %q", got, want)
