@@ -31,6 +31,12 @@ func (s *Server) rememberCodexTurn(r *http.Request, who, agent, kind, asked stri
 		return
 	}
 	s.codexTurns.Store(codexTurnKey(r, who), asked)
+	// codexBackend already saw the bare name. The codex/ added to route
+	// it through the accounts or their fallbacks isn't a model the user
+	// picked for the conversation's side turns (#11670).
+	if picked, _ := r.Context().Value(pickedKey{}).(bool); picked || handedOnOf(r) != nil {
+		return
+	}
 	// and by its conversation, for a memory call that raced it
 	// (codexMemoryStandIn)
 	s.codexLeads.saw(r, kind, asked)

@@ -753,7 +753,11 @@ ChatGPT backend (`codexMemorySession`) and with magpie as Codex's provider
 record), cybercaius on Discord
 (`TestCodexSideCallsBeforeTheFirstTurnFollowTheSwitch`,
 `TestCodexMemoryOfASwitchedConversationFollowsTheSwitch`,
-`TestCodexMemoryStandInFollowsTheSwitch`). A call tied to a seen thread
+`TestCodexMemoryStandInFollowsTheSwitch`). `codexLeads` keeps the model
+Codex asked for: the `codex/` that routing puts on a bare name to go through
+the ChatGPT accounts, or on to their fallbacks, is no pick of the user's and
+isn't noted there (`rememberCodexTurn`,
+`TestCodexAppSideTurnsStayWithAnOwnModelSession`, #11670). A call tied to a seen thread
 and not started with a turn (a prediction, a known thread's title) takes
 that thread's last model at once. With magpie as Codex's provider (`/v1/responses`)
 the model in such a request is not the user's pick either: the Codex app

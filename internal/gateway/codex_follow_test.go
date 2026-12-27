@@ -357,6 +357,13 @@ func TestCodexTitleOfAKnownThreadDoesNotWait(t *testing.T) {
 // even with one of magpie's models in Codex's config: they follow the
 // session, not the config.
 func TestCodexAppSideTurnsStayWithAnOwnModelSession(t *testing.T) {
+	// In the CLI, package agent recognises codex_cli_rs as Codex.
+	// Without it serve never records the routed model a second time (#11670).
+	agents := usage.PluginAgents
+	usage.PluginAgents = func() []usage.Known {
+		return []usage.Known{{ID: "codex", UA: []string{"codex"}}}
+	}
+	t.Cleanup(func() { usage.PluginAgents = agents })
 	up := codexSubagentSetup(t)
 	relay := relayOn(t, "third")
 	was := CodexSideModel
@@ -365,8 +372,16 @@ func TestCodexAppSideTurnsStayWithAnOwnModelSession(t *testing.T) {
 	s := New()
 	codexSide(t, s, "", leadAsk)
 	codexAppSide(t, s, "thread_title", "worker-1")
-	if got := up.asked(); len(got) != 2 || got[1] != "gpt-6-luna" {
+	if got := up.asked(); len(got) != 2 || got[0] != "gpt-5.5" || got[1] != "gpt-6-luna" {
 		t.Fatalf("ChatGPT was asked for %v", got)
+	}
+	// The same provider named by Codex itself is the user's pick.
+	if rec := codexAsks(s, "codex/gpt-6-astra", "", leadAsk); rec.Code != 200 {
+		t.Fatalf("the picked model: %d %s", rec.Code, rec.Body)
+	}
+	codexAppSide(t, s, "thread_title", "worker-1")
+	if got := up.asked(); len(got) != 4 || got[2] != "gpt-6-astra" || got[3] != "gpt-6-astra" {
+		t.Fatalf("ChatGPT was asked for %v after the explicit pick", got)
 	}
 	if reqs := relay.requests(); len(reqs) != 0 {
 		t.Fatalf("the relay got %d requests", len(reqs))
