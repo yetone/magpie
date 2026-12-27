@@ -6319,7 +6319,7 @@ async function loadProvidersNow() {
     renderSideGw(providers.gateway);
     if (typeof editing === "string" && !providers.providers.some((p) => p.id === editing)) editing = null;
     if (providersPage(view)) magpie.call(view, "render", null);
-    else renderProviders();
+    else drawProviders();
   }
   // the skeletons only while there is nothing yet: a reload keeps what is
   // drawn, and where the reader is in it, until the new one is in
@@ -6344,9 +6344,7 @@ async function loadProvidersNow() {
   if (providersPage(view)) {
     magpie.call(view, "render", was);
     backAfterLoad($("#view-" + view));
-  // under Routing: drawn when opened (#4652)
-  } else if (rtView(view)) { providersBehind = true; markNewPartners(); }
-  else renderProviders();
+  } else drawProviders();
   renderArchive();
   providersWhileFetching();
   if (view === "providers") loadUpstream();
@@ -6473,6 +6471,15 @@ $("#foldOff").onclick = () => {
 // One row per provider: logo, name, the agents pointed at it, key status.
 // Everything else lives in the editor, a dialog over the page.
 let providersBehind = false;
+// drawProviders draws the list as it was read, or, under another page,
+// leaves it for when Providers is opened (#4652, show), its code loaded so
+// that it is drawn at the click
+function drawProviders() {
+  if (view === "providers") return renderProviders();
+  providersBehind = true;
+  advMod();
+  markNewPartners();
+}
 // the readers of a pasted curl command or environment lines (pasteread.js)
 const pasteLoad = () => import("./pasteread.js").catch(() => {});
 // a vendor's setup pasted into a search box opens a custom provider

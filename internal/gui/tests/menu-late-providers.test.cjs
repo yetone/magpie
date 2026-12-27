@@ -70,8 +70,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     return page;
   };
   const menu = (page) => page.locator(".proto-menu");
-  // the list drawn with this name: textContent, the page may be hidden
-  const drawn = (page, name) => page.waitForFunction((n) => document.querySelector("#providers .row.provider .name")?.textContent === n, name);
+  // the list in with this name, and drawn where Providers is the page shown
+  // (under another page it is drawn when Providers is opened)
+  const drawn = (page, name) => page.waitForFunction((n) => providers?.providers[0]?.name === n
+    && (view !== "providers" || document.querySelector("#providers .row.provider .name")?.textContent === n), name);
   // the answer comes in now, and the list is drawn of it
   const answer = async (page, st) => {
     st.hold = false;
