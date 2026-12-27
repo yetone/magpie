@@ -10,6 +10,7 @@ import (
 // magpie writes for Codex (agent.buildModels) does, so codexcat gives a
 // group whose members are all one official model that model's instructions.
 func TestCodexCatalogGroupCarriesMembers(t *testing.T) {
+	isolate(t)
 	for _, p := range []Provider{
 		{ID: "prova", Name: "Prov A", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"gpt-6.3-astra"}},
 		{ID: "provb", Name: "Prov B", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"gpt-6.3-astra"}},

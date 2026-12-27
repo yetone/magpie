@@ -76,6 +76,9 @@ func isolate(t testing.TB) {
 	t.Helper()
 	// nor a read a test before it left running, though it isolated nothing
 	endReadsOut(t, "before the test")
+	// nor in the home every test shares, where one test's saved providers
+	// are the next one's
+	leaveSharedHome(t)
 	oldKeychain, oldBase, oldExe := claudeKeychain, claudeBase, claudeExecutable
 	oldDevin := DevinExecutable
 	// a read this test leaves running ends with it (#3174): registered
