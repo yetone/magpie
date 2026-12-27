@@ -2486,6 +2486,9 @@ func (tp copilotTokenPrices) apply(m *catalog.Model) {
 		p.Tiers = []catalog.Tier{{Above: m.Context, Input: usd(long.Input), Output: usd(long.Output),
 			CacheRead: usd(long.cacheRead()), CacheWrite: usd(long.CacheWrite), CacheWrite1h: usd(long.CacheWrite1h)}}
 	}
+	if !p.Within(catalog.PriceMost) {
+		return
+	}
 	m.Price = p
 }
 

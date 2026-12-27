@@ -370,8 +370,11 @@ func ServedDays(since time.Time) map[string][]string {
 // outsideRecord is the log's row of a call plugin (whose provider id is
 // id) said its account user made outside magpie: by the plugin's own
 // agent (Cursor's is the "cursor" agent), with the vendor's cost when it
-// gave one.
+// gave one a call could have (remoteCostMost, as another magpie's calls).
 func outsideRecord(pluginID, id, user string, c plugin.OutsideCall) Record {
+	if c.Cost != nil && !(*c.Cost >= 0 && *c.Cost <= remoteCostMost) {
+		c.Cost = nil
+	}
 	return Record{
 		Time:            time.UnixMilli(c.T).UTC(),
 		Agent:           pluginID,

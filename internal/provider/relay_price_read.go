@@ -85,6 +85,13 @@ type relayModelPrice struct {
 	Write float64 `json:"write"`
 }
 
+// price is r as a price, and whether it is one a vendor could charge
+// (catalog.PriceMost).
+func (r relayModelPrice) price() (catalog.Price, bool) {
+	pr := catalog.Price{Input: r.In, Output: r.Out, CacheRead: r.Cache, CacheWrite: r.Write}
+	return pr, pr.Within(catalog.PriceMost)
+}
+
 // relayPriceRead is a provider's relay's prices as last read.
 type relayPriceRead struct {
 	Origin string    `json:"origin"`
@@ -149,7 +156,7 @@ func relayPriceOf(providerID, model string) (catalog.Price, bool) {
 	if !ok {
 		return catalog.Price{}, false
 	}
-	return catalog.Price{Input: pr.In, Output: pr.Out, CacheRead: pr.Cache, CacheWrite: pr.Write}, true
+	return pr.price()
 }
 
 // readRelayGroup is the new-api group ratio last read for the key keyID
@@ -161,7 +168,7 @@ func readRelayGroup(providerID, keyID string) (float64, bool) {
 	keyRates.Lock()
 	defer keyRates.Unlock()
 	r, ok := keyRatesLocked()[keyRateKey(providerID, keyID)]
-	return r.Rate, ok && r.Known && r.Kind == keyKindNewAPI
+	return r.Rate, ok && r.Known && r.Kind == keyKindNewAPI && ratioOK(&r.Rate)
 }
 
 // readRelayRate is what the key keyID's calls cost times its relay's own
@@ -257,15 +264,22 @@ func trimTo(s string, n int) string {
 	return s
 }
 
+// ratioMost is the largest ratio or rate a relay's reply is believed to
+// mean: past it a price times it is no price (catalog.PriceMost).
+const ratioMost = 1e6
+
+// ratioOK reports whether r is a ratio a relay could bill at: said, a
+// number, and from 0 to ratioMost.
 func ratioOK(r *float64) bool {
-	return r != nil && !math.IsNaN(*r) && !math.IsInf(*r, 0) && *r >= 0
+	return r != nil && *r >= 0 && *r <= ratioMost // NaN is neither
 }
 
 // parseNewAPIPricing is the models a reply of new-api's /api/pricing
 // prices by the token, by id, each a million tokens in the relay's
 // dollars before a group's ratio; an error for anything else. A model
-// priced by the call, by an expression, or with a ratio that isn't one
-// is left out: what it costs a million tokens isn't known.
+// priced by the call, by an expression, with a ratio that isn't one, or
+// with ratios that come to no price (relayModelPrice.price) is left out:
+// what it costs a million tokens isn't known.
 func parseNewAPIPricing(b []byte) (map[string]relayModelPrice, error) {
 	var r newAPIReply[[]newAPIModelPricing]
 	if err := json.Unmarshal(b, &r); err != nil {
@@ -294,7 +308,11 @@ func parseNewAPIPricing(b []byte) (map[string]relayModelPrice, error) {
 			write = *m.CreateCacheRatio
 		}
 		in := *m.ModelRatio * newAPIRatioDollars
-		out[id] = relayModelPrice{In: in, Out: in * *m.CompletionRatio, Cache: in * cache, Write: in * write}
+		pr := relayModelPrice{In: in, Out: in * *m.CompletionRatio, Cache: in * cache, Write: in * write}
+		if _, ok := pr.price(); !ok {
+			continue
+		}
+		out[id] = pr
 	}
 	return out, nil
 }

@@ -647,12 +647,17 @@ func PluginServing(p Provider, model string) (kind string, found bool) {
 
 // pluginPrice is m's price as its plugin gives it (m.Cost), if it gives
 // one: OpenCode's price of a model it has none for is 0, so only an input
-// or output price above it is one. A cache price of 0 is none given.
+// or output price above it is one, and one no vendor could charge
+// (catalog.PriceMost) is none. A cache price of 0 is none given.
 func pluginPrice(m plugin.Model) (catalog.Price, bool) {
 	if m.Cost == nil || (m.Cost.Input <= 0 && m.Cost.Output <= 0) {
 		return catalog.Price{}, false
 	}
-	return catalog.Price{Input: m.Cost.Input, Output: m.Cost.Output, CacheRead: m.Cost.Cache.Read, CacheWrite: m.Cost.Cache.Write}, true
+	pr := catalog.Price{Input: m.Cost.Input, Output: m.Cost.Output, CacheRead: m.Cost.Cache.Read, CacheWrite: m.Cost.Cache.Write}
+	if !pr.Within(catalog.PriceMost) {
+		return catalog.Price{}, false
+	}
+	return pr, true
 }
 
 // pluginAccountCatalog is what the account at key serves: its own list

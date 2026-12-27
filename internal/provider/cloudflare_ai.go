@@ -321,6 +321,9 @@ func cloudflarePrice(raw json.RawMessage) *catalog.Price {
 	if pr.CacheRead == 0 {
 		pr.CacheRead = pr.Input // no price for a cached token is no discount
 	}
+	if !pr.Within(catalog.PriceMost) {
+		return nil
+	}
 	return &pr
 }
 

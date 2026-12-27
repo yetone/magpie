@@ -4448,8 +4448,17 @@ func priceOf(s *settings.Settings, p Provider, known bool, model string, at time
 			pr = pr.Times(w)
 		}
 	}
+	if ok && !pr.Within(countMost) {
+		return catalog.Price{}, false
+	}
 	return pr, ok
 }
+
+// countMost is the most a call is counted at a million tokens, in USD,
+// the rates included and wherever the price came from: past it the sums
+// of a page stop being numbers, and a page with one that isn't can't be
+// written at all. Far above any price a user would type, in any currency.
+const countMost = 1e18
 
 // PriceAt is what a call to model at p costs when made at at, as Usage
 // counts one made then: EffectivePriceAt for p as the caller holds it (a

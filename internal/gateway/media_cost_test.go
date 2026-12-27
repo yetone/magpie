@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
@@ -105,6 +106,27 @@ func TestMediaCallsCostWhatTheyMade(t *testing.T) {
 	sum := usage.QueryPage(usage.All, usage.Filter{}, 0, 50)
 	if sum.Sum.Unpriced != 1 || math.Abs(sum.Sum.Cost-0.064) > 1e-9 {
 		t.Errorf("Usage counts $%v and %d unpriced, want $0.064 and 1", sum.Sum.Cost, sum.Sum.Unpriced)
+	}
+}
+
+// How long an audio ran is the reply's word. Seconds no audio has cost
+// nothing that can be told: the call is unpriced, and Usage still answers.
+func TestTranscriptionOfNoLength(t *testing.T) {
+	studio(t)
+	p, err := provider.Find("studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		seconds string
+		priced  bool
+	}{{"90", true}, {"1e308", false}} {
+		a := &audioForm{}
+		use := a.mediaUse([]byte(`{"text":"hi","usage":{"type":"duration","seconds":`+c.seconds+`}}`), 0, 0)
+		cost := mediaCost(*p, "whisper-1", time.Time{}, use)
+		if (cost != nil) != c.priced {
+			t.Errorf("%s seconds: cost %v, want priced: %v", c.seconds, cost, c.priced)
+		}
 	}
 }
 

@@ -33,8 +33,18 @@ func (p *Provider) MediaCost(s *settings.Settings, model string, at time.Time, u
 	if !ok {
 		return 0, false
 	}
-	return cost * p.mediaRate(s, model, at), true
+	cost *= p.mediaRate(s, model, at)
+	if !(cost >= 0 && cost <= mediaCostMost) {
+		return 0, false
+	}
+	return cost, true
 }
+
+// mediaCostMost is the most one request for an image, a video or speech is
+// believed to have cost, in USD. What it used is partly the reply's word
+// (a transcription's seconds), and a cost that is no number, or that a sum
+// of two isn't, can't be written on the Usage page at all.
+const mediaCostMost = 1e6
 
 // mediaRate is what a media model's catalog price is billed at on p at at:
 // the rate p's key bills at (PriceRate, KeyPriceRates), times the rate

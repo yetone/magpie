@@ -126,7 +126,7 @@ func (k *keyRatePeak) resolve() bool {
 	if !ok1 || !ok2 || start >= end || end >= 1440 {
 		return false
 	}
-	if math.IsNaN(k.Rate) || math.IsInf(k.Rate, 0) || k.Rate <= 0 {
+	if !ratioOK(&k.Rate) || k.Rate == 0 {
 		return false
 	}
 	name := strings.TrimSpace(k.Zone)
@@ -200,7 +200,7 @@ func readKeyRate(providerID, keyID string) (float64, bool) {
 	keyRates.Lock()
 	defer keyRates.Unlock()
 	r, ok := keyRatesLocked()[keyRateKey(providerID, keyID)]
-	return r.Rate, ok && r.Known && r.Kind == ""
+	return r.Rate, ok && r.Known && r.Kind == "" && ratioOK(&r.Rate)
 }
 
 // readKeyPeak is the peak hours last read for the key keyID of the
@@ -310,7 +310,7 @@ func parseKeyBilling(b []byte) (float64, error) {
 	if rate == nil {
 		rate = r.GroupRateMultiplier
 	}
-	if rate == nil || math.IsNaN(*rate) || math.IsInf(*rate, 0) || *rate < 0 {
+	if !ratioOK(rate) {
 		return 0, errors.New("the reply has no rate")
 	}
 	return *rate, nil

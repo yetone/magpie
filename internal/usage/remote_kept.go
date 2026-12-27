@@ -166,6 +166,11 @@ const (
 	remoteOlder = 24 * time.Hour
 )
 
+// remoteCostMost is the most one call told by another magpie, or by a
+// plugin of a call made outside magpie, is believed to have cost, in USD:
+// a cost past it, or one that isn't a number, is none said.
+const remoteCostMost = 1e6
+
 // RemoteNext are the days to ask the Remote magpie id for next, the newest
 // ones that are out of date, at most remoteStep of them; false when all
 // the days kept are good. The computer there can be a day ahead or behind.
@@ -345,7 +350,7 @@ func (raw RemoteDay) kept(a RemoteAnswer, at time.Time) keptDay {
 		for _, n := range []*int64{&c.Millis, &c.TTFT, &c.FirstText, &c.Flow} {
 			*n = min(max(*n, 0), 1<<40)
 		}
-		if c.Cost != nil && (*c.Cost < 0 || *c.Cost > 1e6) {
+		if c.Cost != nil && (*c.Cost < 0 || *c.Cost > remoteCostMost) {
 			c.Cost = nil
 		}
 		if c.Source != "log" && c.Source != SourceReported {

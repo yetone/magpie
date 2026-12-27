@@ -29,6 +29,7 @@ func TestPlanCreditsReachTheLedger(t *testing.T) {
 	const chatStream = `{"model":"m1","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	const messages = `{"model":"m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	none := `"usage":{"prompt_tokens":9,"completion_tokens":12}`
+	huge := `"usage":{"prompt_tokens":9,"completion_tokens":12,"credit":1e308}`
 	for _, c := range []struct {
 		name, ctype, reply, path, request string
 		want                              *float64
@@ -40,6 +41,10 @@ func TestPlanCreditsReachTheLedger(t *testing.T) {
 		{"translated, free", "", stream(wbFreeUsage), "/v1/messages", messages, ptr(0.0)},
 		{"no credit said", "", stream(none), "/v1/chat/completions", chatStream, nil},
 		{"translated, no credit said", "", stream(none), "/v1/messages", messages, nil},
+		// a figure no request costs: a sum of two is no number, and the
+		// Usage page's answer can't be written
+		{"a credit no request costs", "", stream(huge), "/v1/chat/completions", chatStream, nil},
+		{"translated, a credit no request costs", "", stream(huge), "/v1/messages", messages, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setup(t, provider.Chat, &fake{ctype: c.ctype, reply: c.reply})
