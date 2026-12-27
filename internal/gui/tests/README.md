@@ -1781,7 +1781,8 @@ node --test internal/gui/tests/segs-press-redraw.test.cjs
 
 `segs-glide.test.cjs` records every thumb on Settings → General frame by
 frame while Lightweight mode is clicked. General is opened from another tab
-first (drawn while hidden): every thumb is under its option. A save whose
+first (drawn while hidden): every thumb is under its option, and those under
+Advanced once it is opened. A save whose
 answer comes back mid-glide, one answered at once, and one with the page
 drawn twice more on the way each move the clicked thumb one way only, never
 back, and end under the option, while every other thumb on the page doesn't
