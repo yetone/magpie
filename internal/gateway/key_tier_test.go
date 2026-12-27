@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/settings"
@@ -94,6 +95,47 @@ func TestKeyTieredChat(t *testing.T) {
 		r = r.WithContext(access.WithIdentity(r.Context(), access.Identity{KeyID: "k", ServiceTier: c.set}))
 		if got := string(keyTiered(r, []byte(c.body), "gpt-5")); got != c.want {
 			t.Errorf("key %q on %s: %s, want %s", c.set, c.body, got, c.want)
+		}
+	}
+}
+
+// A key held to standard may issue keys, and what it issues is held to
+// standard too: the key it hands out can't go Fast on the accounts it may
+// not. Unset, what it issues goes as asked.
+func TestIssuedKeyGoesAtIssuersTier(t *testing.T) {
+	tried := tierAccounts(t, nil, nil)
+	s := New()
+	cfg := settings.Load()
+	cfg.LAN = true
+	if err := settings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := access.Update("add-key", access.Change{Name: "Boss"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := access.List()
+	boss := keys[len(keys)-1].ID
+	if _, err := access.Update("issuer-key", access.Change{Key: boss, Issues: true}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := access.IssueKey(access.Issue{Name: "Job", Issuer: boss, TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ set, want string }{{"follow", "acct-plus:priority"}, {"standard", "acct-plus:"}} {
+		if _, err := access.Update("tier-key", access.Change{Key: boss, ServiceTier: c.set}); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(
+			`{"model":"codex/gpt-6-luna","stream":true,"input":"ping","service_tier":"priority"}`))
+		req.Header.Set("Authorization", "Bearer "+issued.Key)
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if got := tried(); len(got) == 0 || got[len(got)-1] != c.want {
+			t.Errorf("issuer %s: tried %v, want %s", c.set, got, c.want)
 		}
 	}
 }

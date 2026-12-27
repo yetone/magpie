@@ -2747,12 +2747,15 @@ follow|standard|fast|ultrafast`; stored as "", "default", "priority" or
 client asked, and over Codex's own setting (`keyTiered` in `codex_tier.go`,
 after `codexTiered` in `handle` and in `codexBackend`): standard takes the
 tier off, and Ultrafast on a bare model no account lists it on goes as
-priority, as `codexTiered` does. Unset follows the request. It only sets the
+priority, as `codexTiered` does. Unset follows the request. A key issued
+under another goes at its issuer's tier, or at its own where that is the
+slower one (`tierWithin`). It only sets the
 request's `service_tier`: what is then sent upstream is the providers' own
 rule (`fits`, `takesTier`, the ultrafast to priority fallback), so a vendor
 that honours no service tier is sent none, and Anthropic-protocol requests
 (Claude's `speed`) are left alone. Tests: `TestGatewayKeyServiceTier`,
-`TestKeyTieredChat`, `TestKeyServiceTier` in `internal/access`,
+`TestKeyTieredChat`, `TestIssuedKeyGoesAtIssuersTier`, `TestKeyServiceTier`
+and `TestIssuedKeyServiceTier` in `internal/access`,
 `TestGatewayKeyTierCLI`, `gateway-key-tier.test.cjs`.
 
 A key's `EffortMin` and `EffortMax` (Yi_timeL on X; `access.Key`, set

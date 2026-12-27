@@ -406,6 +406,7 @@ func identityOf(k Key, keys []Key, now time.Time) (Identity, error) {
 	if who.Routing == "" {
 		who.Routing = p.Routing
 	}
+	who.ServiceTier = tierWithin(who.ServiceTier, p.ServiceTier)
 	held, err := effortsOf(p)
 	if err != nil {
 		return Identity{}, &Refused{Why: fmt.Sprintf("the gateway key %q was issued under a key that is held to thinking levels magpie can't read: %v", k.Name, err)}
@@ -416,6 +417,17 @@ func identityOf(k Key, keys []Key, now time.Time) (Identity, error) {
 	}
 	who.Issuer = &Identity{KeyID: p.ID, KeyName: p.Name, Limit: p.Limit, More: p.More, MCP: p.MCP, MaxConcurrency: p.MaxConcurrency, NoQueue: p.NoQueue, MaxSessions: p.MaxSessions, SkydiveMinutes: p.SkydiveMinutes}
 	return who, nil
+}
+
+// tierWithin is the service tier of a key set to own, issued under one set
+// to its issuer's: the issuer's, or own where that is a slower one, so a key
+// held to standard can't issue itself one that goes Fast.
+func tierWithin(own, issuers string) string {
+	speed := []string{settings.CodexTierStandard, "priority", "ultrafast"}
+	if issuers == "" || own != "" && slices.Index(speed, own) < slices.Index(speed, issuers) {
+		return own
+	}
+	return issuers
 }
 
 // effortsOf are the thinking levels k is held to, as they are kept: an
