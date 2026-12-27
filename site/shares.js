@@ -35,6 +35,7 @@
 // after, so a viewer never meets half a version.
 
 import * as Live from "./live.js";
+import { parseRules } from "./livedb.js";
 import { madeOnce, callerOf } from "./groups.js";
 import { COMMENTS_CSS, COMMENTS_MARKUP, talk } from "./linkcomments.js";
 import { serverCode, nameLeft } from "./servercode.js";
@@ -241,6 +242,12 @@ async function version(req) {
   if (meta.capabilities != null) {
     const c = meta.capabilities;
     if (typeof c !== "object" || Array.isArray(c) || JSON.stringify(c).length > MAX_CAPS) return { error: `capabilities is an object of at most ${MAX_CAPS >> 10} KiB`, status: 400 };
+    // rules this site can't read would be kept for the owner alone (live.js)
+    try {
+      parseRules(c.db);
+    } catch (e) {
+      return { error: "capability db: " + e.message, status: 400 };
+    }
     caps = c;
   }
   if (meta.owner != null && !(typeof meta.owner === "string" && OWNER.test(meta.owner))) return { error: "owner is magpie's viewer id, u_ and 24 hex digits", status: 400 };

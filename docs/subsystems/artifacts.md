@@ -1804,7 +1804,9 @@ usemagpie.ai, so its visitors use it together
   have been writing, through versions that drop `db` too. The share
   remembers that it held data (`Share.Data`).
 - While shared, the data lives on the site: visitors read and write it
-  there, under the page's rules. Visitors sign in on the link's page
+  there, under the page's rules. Rules the site can't read are refused
+  at publish (400), and a share kept with some is its owner's alone
+  (`CLOSED` in livedb.js), never open. Visitors sign in on the link's page
   (level `interact`); one not signed in views (`view`). A visitor who
   gives only a name is a guest (`guest: true`), known by the key their
   browser keeps. One who signs in by an emailed code is not

@@ -480,6 +480,46 @@ test("live: the bar's room isn't among the rooms a page may be in", async () => 
   assert.equal(A.take()[0].code, "limit_reached");
 });
 
+// A share kept with rules this site can't read (from a magpie whose rules
+// are newer than it) held something back, so its data is the owner's alone:
+// not everyone's, as with no rules at all.
+test("live: rules that can't be read close the page's data", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const v = await visitor(s, "Ann");
+  const unread = { db: { rules: [{ path: "votes", read: "team", write: "owner" }] } };
+  s.env.SHARES_DB.raw.prepare("UPDATE shares SET caps = ? WHERE id = ?").run(JSON.stringify(unread), sh.id);
+  const vs = await session(s, sh.id, { visitor: v.key });
+  const reads = async (o) => (await db(s, sh.id, vs.token, o)).json();
+  assert.equal((await reads({ op: "get", path: "config/c" })).doc ?? null, null, "a visitor read a document");
+  assert.deepEqual((await reads({ op: "query", collection: "votes" })).docs ?? [], [], "a visitor listed documents");
+  const w = await db(s, sh.id, vs.token, { op: "set", path: "votes/" + v.id, data: { pick: "b" } });
+  assert.equal(w.status, 400, "a visitor wrote");
+  const A = await open(s, sh.id, vs);
+  // the share's token still reaches all of it
+  const r = await call(s, `/api/shares/${sh.id}/rt/db`, { token: sh.token, json: { op: "set", path: "votes/x", data: { pick: "c" } } });
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.deepEqual(A.take(), [], "a visitor's page was told of a write");
+});
+
+test("live: a page whose rules this site can't read isn't taken", async () => {
+  const s = setup();
+  const sh = await share(s);
+  for (const [db, why] of [
+    [{ rules: [{ path: "votes", read: "team" }] }, /capability db: rule 0: "team" isn't a level/],
+    [{ rules: [{ path: "votes" }, { path: "/votes/" }] }, /capability db: rule 1/],
+    [{ rules: "votes" }, /capability db: /],
+  ]) {
+    for (const [method, path, token] of [["POST", "/api/shares"], ["PUT", `/api/shares/${sh.id}`, sh.token]]) {
+      const r = await shareAPI(req(method, path, { token, body: form({ capabilities: { db }, owner: OWNER_ID }) }), s.env, s.ctx);
+      assert.equal(r.status, 400, `${method} ${JSON.stringify(db)}`);
+      assert.match(JSON.stringify(await r.json()).replaceAll('\\"', '"'), why);
+    }
+  }
+  // no rules, as magpie sends them
+  for (const db of [{}, { rules: [] }]) await share(s, { db }, []);
+});
+
 test("live: a write tells each open page the documents it can read", async () => {
   const s = setup();
   const caps = { db: { rules: [{ path: "votes", read: "view", write: "owner" }, { path: "votes/{self}", write: "interact" }] } };

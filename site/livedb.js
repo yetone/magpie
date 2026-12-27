@@ -304,6 +304,10 @@ function compileRules(rules) {
 
 const DEFAULT_RULES = compileRules([]);
 
+// CLOSED are the rules of a declaration that can't be read: the owner's
+// alone, since what it held back is unknown.
+export const CLOSED = compileRules([{ path: "", read: "owner", write: "owner" }]);
+
 // levels is the least level reading and writing segs take for viewer id.
 function levels(rs, segs, id) {
   let read = LEVEL.view, write = LEVEL.interact;

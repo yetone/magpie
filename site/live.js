@@ -75,7 +75,7 @@
 //   {t: "comments", gone}           a thread's id, or a reply's
 //   {t: "comments", purged}         everything by that viewer's id
 
-import { LEVEL, parseRules, canRead, Store } from "./livedb.js";
+import { LEVEL, CLOSED, parseRules, canRead, Store } from "./livedb.js";
 import { madeOnce, callerOf } from "./groups.js";
 import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE, PAGES, CONTENT } from "./shares.js";
 
@@ -1118,7 +1118,7 @@ export class ShareLive {
       try {
         r = parseRules(this.caps().db || {});
       } catch {
-        r = parseRules({});
+        r = CLOSED;
       }
       this.rulesFor = r;
     }
