@@ -108,6 +108,25 @@ func TestChatPDFToPluginOnlyWhenModelTakesPDF(t *testing.T) {
 	if !takesPDF(remote.ID, "agy-tui/gemini-4-neon") || !takesPDF(remote.ID, "plain-chat/gemini-4-neon") || takesPDF(remote.ID, "agy-tui/claude-opus-5-5") {
 		t.Fatalf("remote takesPDF mismatch")
 	}
+	// what this magpie tells the next one (magpie_chat_pdf): its own PDF
+	// plugin model and a model the remote magpie says it of, so a third hop
+	// keeps the PDF too; never a third-party Chat provider's (#934)
+	for _, c := range []struct {
+		p     provider.Provider
+		model string
+		want  bool
+	}{
+		{plug, "gemini-4-neon", true},
+		{plug, "claude-opus-5-5", false},
+		{remote, "agy-tui/gemini-4-neon", true},
+		{remote, "plain-chat/gemini-4-neon", false},
+		{remote, "agy-tui/claude-opus-5-5", false},
+		{plain, "gemini-4-neon", false},
+	} {
+		if got := providerChatPDF(c.p, c.model, takesPDF(c.p.ID, c.model)); got != c.want {
+			t.Errorf("%s/%s: told %v, want %v", c.p.ID, c.model, got, c.want)
+		}
+	}
 
 	const sampleB64 = "JVBERi0xLjQK" // "%PDF-1.4\n"
 	cases := []struct {
