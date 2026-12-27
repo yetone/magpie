@@ -223,10 +223,7 @@ func (p piRoamPi) put() (made bool, err error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		os.Remove(p.copied())
-		if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
-			return false, err
-		}
-		if err := os.WriteFile(p.path, []byte("{}\n"), 0o600); err != nil {
+		if err := edit.WriteNewPrivate(p.path, []byte("{}\n")); err != nil {
 			return false, err
 		}
 		made = true
@@ -234,7 +231,8 @@ func (p piRoamPi) put() (made bool, err error) {
 		return false, err
 	default:
 		os.Remove(p.copied())
-		if err := os.WriteFile(p.copied(), raw, 0o600); err != nil {
+		// it may hold other providers' keys
+		if err := edit.WritePrivate(p.copied(), raw); err != nil {
 			return false, err
 		}
 	}
