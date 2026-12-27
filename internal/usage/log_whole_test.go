@@ -31,9 +31,24 @@ var logBreaks = []struct {
 			t.Skip("root reads a file whatever its mode")
 		}
 		p := Path()
-		chmod := func(mode os.FileMode) {
-			if err := os.Chmod(p, mode); err != nil {
+		// A Linux before 6.13 stamps a change with its tick, up to 10 ms: a
+		// file shut and opened again within one looks untouched, and what
+		// couldn't be read of it stands for a while (logFaultNow).
+		stamp := func() string {
+			info, err := os.Stat(p)
+			if err != nil {
 				t.Fatal(err)
+			}
+			return logChangeStamp(info)
+		}
+		chmod := func(mode os.FileMode) {
+			for was := stamp(); ; {
+				if err := os.Chmod(p, mode); err != nil {
+					t.Fatal(err)
+				}
+				if now := stamp(); now == "" || now != was {
+					return
+				}
 			}
 		}
 		chmod(0)
