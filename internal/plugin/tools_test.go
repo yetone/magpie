@@ -186,8 +186,9 @@ func TestSettleWaitsForToolsNoted(t *testing.T) {
 // each one's name, description, source and manual, with no path to its
 // file, and ctx.readSkill(name), that skill's SKILL.md, refused for a
 // name not listed. A library that can't be read is said, never no
-// skills. A plugin that didn't ask (testdata/skills-unasked) is told
-// nothing, and its calls never read the library.
+// skills. One called for a caller given no skill (WithoutSkills) is told
+// that instead. A plugin that didn't ask (testdata/skills-unasked) is
+// told nothing, and its calls never read the library.
 func TestToolsReadSkills(t *testing.T) {
 	sandbox(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -245,6 +246,20 @@ func TestToolsReadSkills(t *testing.T) {
 		t.Errorf("read with the library unread: %v", err)
 	}
 	fail = nil
+
+	// a caller the gateway gives no skill itself (WithoutSkills): told so,
+	// and the library isn't read for it
+	asked = nil
+	held := WithoutSkills(ctx, "this key is given no skill")
+	if got, err := RunTool(held, reader, "list", nil, "claude"); err != nil || got.Text != `{"agent":"claude","skills":null,"error":"this key is given no skill"}` {
+		t.Errorf("list for a caller given no skill = %s, %v", got.Text, err)
+	}
+	if got, err := RunTool(held, reader, "read", json.RawMessage(`{"name":"pdf"}`), "claude"); err == nil || !strings.Contains(err.Error(), "given no skill") {
+		t.Errorf("read for a caller given no skill = %q, %v", got.Text, err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("the library was read for a caller given no skill: %q", asked)
+	}
 
 	asked = nil
 	if got, err := RunTool(ctx, unasked, "peek", nil, "claude"); err != nil || got.Text != `{"skills":true,"read":"undefined"}` {

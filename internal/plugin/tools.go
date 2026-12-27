@@ -113,6 +113,23 @@ type ToolSkill struct {
 // can't be imported here. An error is the skills unknown, never none.
 var ToolSkills func(agent string) ([]ToolSkill, error)
 
+type noSkillsKey struct{}
+
+// WithoutSkills is ctx with the tool calls made on it (RunTool) told none
+// of the Library's skills, whatever their plugin asked for: why, as the
+// tool's ctx.skillsError says it. The gateway's, for a caller it gives no
+// skill itself.
+func WithoutSkills(ctx context.Context, why string) context.Context {
+	return context.WithValue(ctx, noSkillsKey{}, why)
+}
+
+// SkillsWithheld is why a tool call on ctx is told no skill
+// (WithoutSkills), "" when it may be.
+func SkillsWithheld(ctx context.Context) string {
+	why, _ := ctx.Value(noSkillsKey{}).(string)
+	return why
+}
+
 // readsSkills says the loaded plugin spec asked for SkillsRead: only its
 // tools' calls read the Library, so no other tool's call pays for it.
 func readsSkills(ctx context.Context, spec string) bool {
@@ -132,7 +149,8 @@ func readsSkills(ctx context.Context, spec string) bool {
 // the host: what it answered. agent is the agent that called it, as the
 // tool's context names it. ctx ending ends the tool. A plugin that asks
 // for SkillsRead is given the skills agent is given (ToolSkills) with it,
-// or why they couldn't be read.
+// or why they couldn't be read or aren't given to this caller
+// (WithoutSkills).
 func RunTool(ctx context.Context, spec, name string, args json.RawMessage, agent string) (ToolAnswer, error) {
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
@@ -142,8 +160,9 @@ func RunTool(ctx context.Context, spec, name string, args json.RawMessage, agent
 		"ms": ToolTimeout.Milliseconds(),
 	}
 	if f := ToolSkills; f != nil && readsSkills(ctx, spec) {
-		skills, err := f(agent)
-		if err != nil {
+		if why := SkillsWithheld(ctx); why != "" {
+			payload["skillsError"] = why
+		} else if skills, err := f(agent); err != nil {
 			payload["skillsError"] = err.Error()
 		} else {
 			if skills == nil {

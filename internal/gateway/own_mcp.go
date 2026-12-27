@@ -79,7 +79,11 @@ func ownMCP() []OwnMCP {
 func (s *Server) ownMCPList(w http.ResponseWriter, r *http.Request) {
 	// a gateway key held to some MCP servers is told of those alone
 	who := access.Caller(r.Context())
-	ss := slices.DeleteFunc(ownMCP(), func(o OwnMCP) bool { ok, _ := who.MCPServer(o.Name); return !ok })
+	ss := slices.DeleteFunc(ownMCP(), func(o OwnMCP) bool {
+		ok, _ := who.MCPServer(o.Name)
+		// nor is one told of the plugins' tools it is refused
+		return !ok || o.Path == ToolsMCPPath && !toolsGiven(r)
+	})
 	out := map[string]any{"servers": ss}
 	// told only to whom mcpProxy lends the sign-ins
 	if local(r) || sharedWith(r) {

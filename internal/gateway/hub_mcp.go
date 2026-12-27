@@ -692,7 +692,7 @@ func (s *Server) hubMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(WithRouter(r.Context(), via...))
 	}
-	r = r.WithContext(WithHubVisitor(r.Context(), hubVisitor(r)))
+	r = withToolSkills(r.WithContext(WithHubVisitor(r.Context(), hubVisitor(r))))
 	r = r.WithContext(s.withHubOwn(r.Context(), r))
 	serveMCP(w, r, "magpie's MCP hub", "magpie", hubBody, func(r *http.Request, m mcpMessage) (any, map[string]any) {
 		return s.hubMCPCall(r, agent, m)

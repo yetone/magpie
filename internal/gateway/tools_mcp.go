@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -47,7 +48,46 @@ var (
 // errToolsOff is what a call is answered while plugins/tools is off.
 const errToolsOff = "magpie's Plugin tools built-in is off, so no plugin's tool runs; turn it on in magpie's Plugins › Built-in"
 
+// toolsGiven is whether r is given the plugins' tools at their own
+// address, as the MCP router gives them (HubVisitor.Gives): a plugin's
+// tool runs as a program of the user's on this computer, so a caller from
+// elsewhere whose key is held to some models, accounts or a spend limit
+// is given none.
+func toolsGiven(r *http.Request) bool {
+	return hubVisitor(r).Gives(HubServer{Program: true})
+}
+
+// toolsServes is whether the plugin tools' own routes may answer r, which
+// is refused, and told why, when not (toolsGiven). The plugin host isn't
+// asked for one refused.
+func toolsServes(w http.ResponseWriter, r *http.Request) bool {
+	if toolsGiven(r) {
+		return true
+	}
+	log.Printf("refused %s %s: gateway key %q, from another computer, is held to models, accounts or a limit", r.Method, r.URL.Path, access.Caller(r.Context()).KeyName)
+	http.Error(w, "the tools of magpie's plugins aren't given to this caller. "+hubHeldSay("program", 2), http.StatusForbidden)
+	return false
+}
+
+// withToolSkills is r with the plugin tools it runs told the Library's
+// skills only when r's caller is given them itself (hubGivesSkills): a
+// plugin that asks for them (plugin.SkillsRead) runs for a caller from
+// elsewhere too, and what it answers goes back there.
+func withToolSkills(r *http.Request) *http.Request {
+	if hubGivesSkills(r) {
+		return r
+	}
+	why := skillsHeldWhy(access.Caller(r.Context()))
+	if hubFromPage(r) || why == "" {
+		why = "This caller is given none of the skills in magpie's Library."
+	}
+	return r.WithContext(plugin.WithoutSkills(r.Context(), why))
+}
+
 func (s *Server) toolsMCP(w http.ResponseWriter, r *http.Request) {
+	if !toolsServes(w, r) {
+		return
+	}
 	serveMCP(w, r, "magpie's plugin tools", "magpie-tools", toolsMCPBody, s.toolsMCPCall)
 }
 
@@ -161,6 +201,9 @@ const ToolsMCPOne = ToolsMCPPath + "/"
 func ToolPrefix(spec string) string { return toolPrefix(spec) }
 
 func (s *Server) toolsMCPOne(w http.ResponseWriter, r *http.Request) {
+	if !toolsServes(w, r) {
+		return
+	}
 	name := r.PathValue("plugin")
 	serveMCP(w, r, "magpie's plugin tools", "magpie-tools", toolsMCPBody, func(r *http.Request, m mcpMessage) (any, map[string]any) {
 		return s.toolsMCPServe(r, m, name, func(ctx context.Context) ([]mcpTool, error) {
@@ -296,5 +339,5 @@ func (s *Server) toolsMCPRun(r *http.Request, t mcpTool, args json.RawMessage) (
 	}
 	defer release()
 	args, _ = pluginDefaults(t).Fill(r.Context(), t.Name, args)
-	return runPluginTool(r.Context(), t.spec, t.Name, args, callerOf(r).agent)
+	return runPluginTool(withToolSkills(r).Context(), t.spec, t.Name, args, callerOf(r).agent)
 }
