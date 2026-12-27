@@ -37,6 +37,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/sqlitedb"
 )
 
 // SaidHit is one session a search found, and the words round where.
@@ -100,6 +103,8 @@ type saidIndex struct {
 	list  func() []saidSession
 	whole func([]*saidSession) []Session // those of list, whole
 
+	idle time.Duration // how long it stays open unread, 0 for ever (a test's)
+
 	mu       sync.Mutex
 	db       *sql.DB
 	conn     *sql.Conn // a refresh's, which version is of
@@ -112,9 +117,14 @@ type saidIndex struct {
 	total    int
 	listed   bool        // the sessions to index were found once
 	quit     atomic.Bool // the refresh running stops at its next session
+	using    int         // searches that read db now
+	used     time.Time   // when the last of them ended
+	watched  bool        // idleCheck is to run
+	// relist is closed once the sessions idleCheck let go of are listed again
+	relist chan struct{}
 }
 
-var saidIdx = &saidIndex{where: SaidPath, list: saidSessions, whole: saidWhole}
+var saidIdx = &saidIndex{where: SaidPath, list: saidSessions, whole: saidWhole, idle: saidIdle}
 
 // SaidPath is the index's file.
 //
@@ -167,10 +177,11 @@ func SaidReady(ctx context.Context, wait time.Duration, progress func(indexed, t
 }
 
 func (x *saidIndex) ready(ctx context.Context, wait time.Duration, progress func(indexed, total int)) error {
-	db, err := x.open()
+	db, done, err := x.use()
 	if err != nil {
 		return err
 	}
+	defer done()
 	if progress != nil {
 		done, gone := make(chan struct{}), make(chan struct{})
 		// progress is not told anything once this returns
@@ -214,17 +225,22 @@ func ForgetSaid() {
 	saidIdx.close()
 	saidIdx.file, saidIdx.indexed, saidIdx.total = "", 0, 0
 	saidIdx.listed = false
+	saidIdx.listedAgain()
 }
 
 // close closes the index's database. x.mu is held.
 func (x *saidIndex) close() {
-	if x.conn != nil {
-		x.conn.Close()
-	}
-	if x.db != nil {
-		x.db.Close()
-	}
+	closeSaid(x.db, x.conn)
 	x.db, x.conn, x.sessions, x.at = nil, nil, nil, time.Time{}
+}
+
+func closeSaid(db *sql.DB, conn *sql.Conn) {
+	if conn != nil {
+		conn.Close()
+	}
+	if db != nil {
+		db.Close()
+	}
 }
 
 // saidTuned has FTS5 write and merge less while the index is filled: it
@@ -237,9 +253,101 @@ var saidTuned = []string{
 	`INSERT INTO said(said, rank) SELECT 'automerge', 8 WHERE NOT EXISTS (SELECT 1 FROM said_config WHERE k = 'automerge' AND v = 8)`,
 }
 
+// saidIdle is how long the index stays open once nothing searches it: its
+// connections' page caches (~16 MB after a few searches), and the list of the
+// sessions, which holds on to the parses the cache lets go of (cacheIdle,
+// ~14 MB). The next search opens it again.
+const saidIdle = 3 * time.Minute
+
+// use is open for a search, which calls done once it no longer reads db.
+func (x *saidIndex) use() (db *sql.DB, done func(), err error) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if db, err = x.opened(); err != nil {
+		return nil, nil, err
+	}
+	x.using++
+	return db, x.unuse, nil
+}
+
+func (x *saidIndex) unuse() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.using--
+	x.used = time.Now()
+	if x.idle > 0 && !x.watched {
+		x.watched = true
+		time.AfterFunc(x.idle, x.idleCheck)
+	}
+}
+
+// idleCheck closes the index once nothing has read it for idle, or looks
+// again when that will be.
+func (x *saidIndex) idleCheck() {
+	x.mu.Lock()
+	left := x.idle - time.Since(x.used)
+	if x.using > 0 || x.running != nil {
+		left = x.idle
+	}
+	if left > 0 {
+		time.AfterFunc(left, x.idleCheck)
+		x.mu.Unlock()
+		return
+	}
+	x.watched = false
+	db, conn := x.db, x.conn
+	x.db, x.conn = nil, nil
+	x.close()
+	if x.listed && x.relist == nil {
+		x.relist = make(chan struct{})
+	}
+	x.mu.Unlock()
+	// the last one to close writes what is left in the WAL to the index: a
+	// search meanwhile opens it anew, and doesn't wait for this
+	closeSaid(db, conn)
+	saidGiveBack()
+}
+
+// saidGiveBack returns what the index held to the system once it is closed: a
+// test's says when.
+var saidGiveBack = func() {
+	sqlitedb.GiveBack()
+	debug.FreeOSMemory()
+}
+
+// relisted waits for the sessions to be listed again after idleCheck, however
+// long that takes: without them a search finds nothing.
+func (x *saidIndex) relisted(ctx context.Context) error {
+	x.mu.Lock()
+	again := x.relist
+	x.mu.Unlock()
+	if again == nil {
+		return nil
+	}
+	select {
+	case <-again:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (x *saidIndex) open() (*sql.DB, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	return x.opened()
+}
+
+// listedAgain lets the searches that wait for the list go on. x.mu is held.
+func (x *saidIndex) listedAgain() {
+	if x.relist != nil {
+		close(x.relist)
+		x.relist = nil
+	}
+}
+
+// opened is open. x.mu is held.
+func (x *saidIndex) opened() (*sql.DB, error) {
 	file := x.where()
 	if x.db != nil && x.file == file {
 		return x.db, nil
@@ -352,6 +460,7 @@ func (x *saidIndex) refresh(db *sql.DB) {
 	todo, gone := saidUnheld(conn, list, was)
 	x.mu.Lock()
 	x.sessions, x.indexed, x.total, x.listed = list, len(list)-len(todo), len(list), true
+	x.listedAgain()
 	x.mu.Unlock()
 	// gone, or of an agent magpie may no longer read
 	for _, k := range gone {
@@ -698,11 +807,15 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 	if limit <= 0 {
 		limit = 20
 	}
-	db, err := x.open()
+	db, done, err := x.use()
 	if err != nil {
 		return out, err
 	}
+	defer done()
 	x.fresh(ctx, db, saidWait)
+	if err := x.relisted(ctx); err != nil {
+		return out, err
+	}
 	in, err := saidFind(ctx, db, terms)
 	if err != nil {
 		return out, err
@@ -727,16 +840,16 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		}
 	}
 	slices.SortStableFunc(found, func(a, b *saidSession) int { return b.last.Compare(a.last) })
-	first, done := context.WithCancel(ctx) // no more than a first hit
-	done()
+	first, stopped := context.WithCancel(ctx) // no more than a first hit
+	stopped()
 	for i, s := range x.whole(self) {
 		if _, ok, err := searchFound(ctx, db, self[i], s, in[self[i].key], needle, pick.typed, first); err == nil && ok {
 			out.LeftOut = append(out.LeftOut, SessionRef(s))
 		}
 	}
 	var whole []Session // those of found read next
-	up, done := saidReading(ctx)
-	defer done()
+	up, cancel := saidReading(ctx)
+	defer cancel()
 	stop := len(found) // the one not read to its end
 	for i := range found {
 		if len(out.Hits) == limit {

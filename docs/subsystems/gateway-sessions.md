@@ -609,7 +609,9 @@ keeps once the store is closed, up to the most it ever held: only its
 `Trim` hands the empty regions back, and nothing in the library calls it.
 [`giveback.go`](../../internal/sqlitedb/giveback.go) does, 30 seconds after
 a store was opened and then after 30, 60, 120 and 240 more, for a read that
-was still going, and not again until the next store is opened.
+was still going, and not again until the next store is opened. A store open
+for longer than that asks for it (`GiveBack`) once it is closed: the search
+index does.
 
 The read is behind the same session consent as the CLIs: each lookup
 asks `Reads` for Claude Code, Codex and agy now, the store is read for
@@ -1689,7 +1691,12 @@ session gone or rewritten is dropped. A search waits for that at most 2 s
 `indexed` of `total`; while the first listing of the sessions is still
 running (about 50 s over a 29 GB Claude Code and 60 GB Codex history with
 a cold `sessions.json`) it says `listing` instead, so neither the page nor
-the MCP server reads an empty first answer as "no session says it". Words are letter-or-digit runs matched by their start
+the MCP server reads an empty first answer as "no session says it". Three
+minutes after the last search (`saidIdle`) the index is closed, its list of
+the sessions goes with it, and what SQLite had mapped is given back
+(`sqlitedb.GiveBack`). The next search opens it, and waits for the sessions
+to be listed again however long that takes (`relisted`), since without them it
+would find nothing. Words are letter-or-digit runs matched by their start
 (`auth` finds `authentication`); Chinese, Japanese and Korean go as each
 two characters side by side (`saidWords`, `saidTerms`). The index only says
 which sessions are worth reading: those are read newest first
@@ -1765,6 +1772,8 @@ Verification: `TestSearchSaid*` (`TestSearchSaidReadsAGrownFileFromWhereItEnded`
 `TestSearchSaidLeavesOutAgentsNotRead`, `TestSearchSaidLeavesOutNotBeforeTheLimit`),
 `TestSaidRouteLeavesOutNotBeforeTheLimit`, `TestSaidWords`, `TestSaidTerms`,
 `TestSearchFindsWordsInsideURLEscapes`, `TestSaidIndexTakesTheOldOneAway`,
+`TestSaidIndexClosesIdle`, `TestSaidIndexStaysOpenWhileRead`,
+`TestSearchSaidWaitsForTheListAfterIdle`,
 `TestTranscriptAtStartsBeforeTheHit`, `TestSessionsMCP*`
 (`TestSessionsMCPFindsWhatCodexSaidAndRan`, a Codex rollout with Windows'
 line ends), `TestReadFind*`, `TestAgentOf`, `TestSaidTextAtTheMost`,

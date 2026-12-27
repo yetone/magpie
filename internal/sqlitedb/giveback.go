@@ -13,9 +13,11 @@ import (
 // its own, and on macOS its MADV_DONTNEED is only a hint, so four reads of
 // a session store at once left tens of MB behind for as long as magpie ran.
 //
-// giveBack returns the empty regions to the system. One with anything still
-// in it stays, so an open database is untouched.
-func giveBack() error {
+// GiveBack returns the empty regions to the system. One with anything still
+// in it stays, so an open database is untouched. The looks below call it for
+// a database read and closed; one that was open for longer calls it once it
+// is closed.
+func GiveBack() error {
 	mu := allocLock()
 	mu.Lock()
 	defer mu.Unlock()
@@ -60,7 +62,7 @@ func look(gap time.Duration) {
 	} else {
 		gap *= 2
 	}
-	giveBack()
+	GiveBack()
 	if gap <= giveBackMost {
 		setLook(gap)
 	}
