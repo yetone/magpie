@@ -3541,7 +3541,7 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 		return run
 	}
 	if runtime.GOOS == "windows" {
-		return "Set-Location -LiteralPath '" + strings.ReplaceAll(cwd, "'", "''") + "'; " + run
+		return "Set-Location -LiteralPath " + proc.PowerShellQuote(cwd) + "; " + run
 	}
 	return "cd " + shellQuote(cwd) + " && " + run
 }
@@ -3571,7 +3571,7 @@ func piStart(distro string) string {
 	case p == "":
 		return "pi"
 	case runtime.GOOS == "windows":
-		return "& '" + strings.ReplaceAll(p, "'", "''") + "'"
+		return "& " + proc.PowerShellQuote(p)
 	case plainPath.MatchString(p):
 		return p
 	default:

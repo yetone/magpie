@@ -278,7 +278,7 @@ func TestPluginHookScriptReadsRootFromEnv(t *testing.T) {
 // The variables go in in the shell Claude Code runs the hook in: $SHELL's
 // on a Mac and Linux and Git Bash's on Windows (export, with a ' in the
 // folder closed and escaped), PowerShell's on Windows with no Git Bash
-// (pinned, ' doubled).
+// (pinned, each quote doubled).
 func TestPluginHookEnvPerShell(t *testing.T) {
 	// found before the sandbox's PATH holds only its fake agents
 	node, _ := exec.LookPath("node")
@@ -288,10 +288,13 @@ func TestPluginHookEnvPerShell(t *testing.T) {
 	}
 	sandbox(t)
 	defer func(o string, g func() string) { cmdOS, gitBash = o, g }(cmdOS, gitBash)
-	const name = "it's"
+	// a folder's name may hold the curly quotes PowerShell ends a string at
+	const name = "it's a ’;echo RAN;‘"
 	root, data := pluginDir(name), pluginData(name)
 	sq := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	pq := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	pq := func(s string) string {
+		return "'" + strings.NewReplacer("'", "''", "’", "’’", "‘", "‘‘").Replace(s) + "'"
+	}
 
 	for _, c := range []struct {
 		os, bash, want, shell string

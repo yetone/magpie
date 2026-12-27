@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // claudeFolderOf is the Claude Code config folder a session file at path
@@ -105,13 +106,13 @@ func ClaudeFolderLine(dir, bin, home, goos string) string {
 // ClaudeFolderLine does.
 func folderLine(name, dir, bin, home, goos string) string {
 	if goos == "windows" {
-		at := "'" + strings.ReplaceAll(dir, "'", "''") + "'"
+		at := proc.PowerShellQuote(dir)
 		if rel, ok := underHome(dir, home, `\`); ok {
 			at = `"$HOME\` + rel + `"`
 		}
 		run := bin
 		if !plainBin.MatchString(bin) {
-			run = "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
+			run = "& " + proc.PowerShellQuote(bin)
 		}
 		return "$env:" + name + "=" + at + "; " + run
 	}

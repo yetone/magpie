@@ -6,11 +6,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/proc"
 	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
@@ -528,12 +530,26 @@ func listProjects(dir string, asJSON bool) error {
 	return nil
 }
 
-// quoteArg is an argument as a shell takes it back.
-func quoteArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\r\n'\"$`\\!*?[]{}()&;|<>#~") {
+// quoteArg is an argument as a shell takes it back, PowerShell on Windows.
+func quoteArg(s string) string { return quoteArgFor(s, runtime.GOOS) }
+
+func quoteArgFor(s, goos string) string {
+	special := " \t\r\n'\"$`\\!*?[]{}()&;|<>#~"
+	if goos == "windows" {
+		special += ",@%^‘’‚‛“”„"
+	}
+	if s != "" && !strings.ContainsAny(s, special) {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	if goos != "windows" {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	// cmd.exe knows double quotes alone: those, where PowerShell reads all
+	// of it as it is
+	if s != "" && !strings.ContainsAny(s, "\r\n\"$`%!“”„") && !strings.HasSuffix(s, `\`) {
+		return `"` + s + `"`
+	}
+	return proc.PowerShellQuote(s)
 }
 
 // projectInstrCmd is magpie library project instructions …: the project's

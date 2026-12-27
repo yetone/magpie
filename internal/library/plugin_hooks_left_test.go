@@ -101,7 +101,8 @@ func TestLostPluginHooksGoWithTheirPlugin(t *testing.T) {
 // in the folder's name too, and no other command.
 func TestPluginHookOf(t *testing.T) {
 	h := sandbox(t)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, "it's"))
+	// PowerShell's strings end at a curly quote too
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, "it's a ’kit‘"))
 	was, git := cmdOS, gitBash
 	t.Cleanup(func() { cmdOS, gitBash = was, git })
 	gitBash = func() string { return "" }
@@ -114,6 +115,13 @@ func TestPluginHookOf(t *testing.T) {
 		if got := pluginHookOf("echo; " + cmd); got != "" {
 			t.Errorf("%s: a command of the user's is %q's", sys, got)
 		}
+	}
+	// a hook written before the curly quotes were doubled is still known
+	cmdOS = "windows"
+	cmd, _ := pluginHookEnv("echo done", "acme-kit")
+	old := strings.NewReplacer("’’", "’", "‘‘", "‘").Replace(cmd)
+	if got := pluginHookOf(old); old == cmd || got != "acme-kit" {
+		t.Errorf("as written before: %q of %s", got, old)
 	}
 	for _, cmd := range []string{"", "echo done", "export CLAUDE_PLUGIN_ROOT='/x/acme-kit' CLAUDE_PLUGIN_DATA='/y'; echo"} {
 		if got := pluginHookOf(cmd); got != "" {

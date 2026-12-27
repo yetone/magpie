@@ -3,6 +3,7 @@ package sessions
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // Sessions in WSL. On Windows an agent installed in a WSL distro keeps its
@@ -645,11 +647,35 @@ func wslReset() {
 // to wsl.exe mangled.
 //
 //	wsl.exe -d 'Ubuntu' --cd '/home/me/app' -e sh -lc 'exec ${SHELL:-sh} -lic ''claude --resume <id>'''
+//
+// A Linux folder's name may hold a double quote: it would end the word it
+// is in there, and the rest of the name be wsl.exe's own arguments, a
+// command to run among them. The distro's sh goes into such a folder, which
+// it is told in printf's escapes.
 func wslResume(distro, cwd, run string) string {
-	ps := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	line := "wsl.exe -d " + ps(distro)
-	if strings.HasPrefix(cwd, "/") {
+	ps := proc.PowerShellQuote
+	line, start := "wsl.exe -d "+ps(distro), "exec ${SHELL:-sh} -lic '"+run+"'"
+	switch {
+	case !strings.HasPrefix(cwd, "/"):
+	case strings.Contains(cwd, `"`) || strings.HasSuffix(cwd, `\`):
+		start = "IFS=; set -f; cd $(printf %b '" + printfEscaped(cwd) + "') && " + start
+	default:
 		line += " --cd " + ps(cwd)
 	}
-	return line + " -e sh -lc " + ps("exec ${SHELL:-sh} -lic '"+run+"'")
+	return line + " -e sh -lc " + ps(start)
+}
+
+// printfEscaped is s as sh's printf %b reads it back: letters, digits, /,
+// ., _ and - as they are, any other byte by its number.
+func printfEscaped(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		switch c := s[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', strings.IndexByte("/._-", c) >= 0:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, `\0%03o`, c)
+		}
+	}
+	return b.String()
 }

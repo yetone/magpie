@@ -973,7 +973,7 @@ func heldUpdate(h library.HeldUpdate, replace bool) {
 		printWarnings(h.Report)
 		return
 	}
-	again := "magpie library skill update " + h.Name
+	again := "magpie library skill update " + quoteArg(h.Name)
 	if replace {
 		again += " --replace-edits"
 	}
@@ -982,7 +982,7 @@ func heldUpdate(h library.HeldUpdate, replace bool) {
 
 // heldPluginUpdate is heldUpdate for a plugin's.
 func heldPluginUpdate(h library.HeldUpdate) {
-	printHeld(h, "plugin check", "magpie library plugin update "+h.Name)
+	printHeld(h, "plugin check", "magpie library plugin update "+quoteArg(h.Name))
 }
 
 func printHeld(h library.HeldUpdate, check, again string) {

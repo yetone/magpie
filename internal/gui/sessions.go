@@ -1456,7 +1456,12 @@ func agentLine(a *agent.Agent, launch, goos string) string {
 		if launch == "" {
 			launch = a.Bin
 		}
-		ps := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+		// a double quote in it, as in a model's name, would end the word
+		// it is in as PowerShell hands it to wsl.exe
+		if strings.Contains(launch, `"`) {
+			return ""
+		}
+		ps := proc.PowerShellQuote
 		return "wsl.exe -d " + ps(a.WSL) + " -e sh -lc " + ps(`exec "${SHELL:-sh}" -lic `+shellQuote(launch))
 	}
 	if launch != "" {
@@ -1468,7 +1473,7 @@ func agentLine(a *agent.Agent, launch, goos string) string {
 	}
 	if bin := a.BinPath(); bin != "" {
 		if goos == "windows" {
-			return "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
+			return "& " + proc.PowerShellQuote(bin)
 		}
 		return shellQuote(bin)
 	}

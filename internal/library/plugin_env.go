@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // Claude Code runs a plugin's hooks and MCP servers with CLAUDE_PLUGIN_ROOT
@@ -118,7 +119,7 @@ func pluginEnvRefs(cmd, name string) string {
 func pluginHookEnv(cmd, name string) (string, string) {
 	root, data := pluginDir(name), pluginData(name)
 	if cmdOS == "windows" && gitBash() == "" {
-		q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+		q := proc.PowerShellQuote
 		return "$env:CLAUDE_PLUGIN_ROOT=" + q(root) + "; $env:CLAUDE_PLUGIN_DATA=" + q(data) + "; " + cmd, "powershell"
 	}
 	// Git Bash takes C:\x inside single quotes as it is
@@ -130,11 +131,20 @@ func pluginHookEnv(cmd, name string) (string, string) {
 // pluginHookEnv wrote it (for either shell), or "".
 func pluginHookOf(cmd string) string {
 	in := pluginsDir() + string(filepath.Separator)
-	for _, f := range []struct{ root, data, quote string }{
-		{"export CLAUDE_PLUGIN_ROOT='", "' CLAUDE_PLUGIN_DATA='", `'\''`},
-		{"$env:CLAUDE_PLUGIN_ROOT='", "'; $env:CLAUDE_PLUGIN_DATA='", "''"},
+	inQuotes := func(s string) string {
+		s = proc.PowerShellQuote(s)
+		return s[1 : len(s)-1]
+	}
+	for _, f := range []struct {
+		root, data string
+		quote      func(string) string
+	}{
+		{"export CLAUDE_PLUGIN_ROOT='", "' CLAUDE_PLUGIN_DATA='", strings.NewReplacer("'", `'\''`).Replace},
+		{"$env:CLAUDE_PLUGIN_ROOT='", "'; $env:CLAUDE_PLUGIN_DATA='", inQuotes},
+		// as magpie wrote it before it doubled the curly quotes too
+		{"$env:CLAUDE_PLUGIN_ROOT='", "'; $env:CLAUDE_PLUGIN_DATA='", strings.NewReplacer("'", "''").Replace},
 	} {
-		q := func(s string) string { return strings.ReplaceAll(s, "'", f.quote) }
+		q := f.quote
 		rest, ok := strings.CutPrefix(cmd, f.root+q(in))
 		if !ok {
 			continue
@@ -189,6 +199,10 @@ func pluginFolderSpellings() []string {
 			if x := strings.ReplaceAll(s, "'", quote); !slices.Contains(out, x) {
 				out = append(out, x)
 			}
+		}
+		// PowerShell's strings double the curly quotes too
+		if x := proc.PowerShellQuote(s); !slices.Contains(out, x[1:len(x)-1]) {
+			out = append(out, x[1:len(x)-1])
 		}
 	}
 	return out

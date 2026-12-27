@@ -620,7 +620,8 @@ func (h *scienceHost) keepOnce() {
 // gateway at gw, in the shell of this system.
 func ScienceLaunch(bin, gw string) string {
 	if runtime.GOOS == "windows" {
-		return `& '` + strings.ReplaceAll(bin, "'", "''") + `' stop; $env:` + scienceVar + `="` + gw + `"; & '` + strings.ReplaceAll(bin, "'", "''") + `' serve --detached`
+		q := proc.PowerShellQuote(bin)
+		return `& ` + q + ` stop; $env:` + scienceVar + `="` + gw + `"; & ` + q + ` serve --detached`
 	}
 	q := "'" + strings.ReplaceAll(bin, "'", `'\''`) + "'"
 	return q + " stop; " + scienceVar + "=" + gw + " " + q + " serve --detached"

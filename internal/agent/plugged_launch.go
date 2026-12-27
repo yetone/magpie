@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/agentplug"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -97,7 +98,6 @@ func posixQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''
 func fishQuote(v string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, "'", `\'`).Replace(v) + "'"
 }
-func psQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
 // command is what starts the agent on the gateway at gw with key and
 // model, in PowerShell or a POSIX shell.
@@ -114,7 +114,7 @@ func (l *launchSpec) command(gw, key, model string, powershell bool) string {
 	b.WriteString(l.bin)
 	quote := posixQuote
 	if powershell {
-		quote = psQuote
+		quote = proc.PowerShellQuote
 	}
 	for i := 0; i+1 < len(l.args); i += 2 {
 		b.WriteString(" " + l.args[i] + " " + quote(l.args[i+1]))
@@ -141,10 +141,10 @@ func (l *launchSpec) function(kind, prog string) string {
 		q := fishQuote(prog)
 		return "function " + l.bin + "\n    if test -x " + q + "\n        " + q + " " + l.id + " run $argv\n    else\n        command " + l.bin + " $argv\n    end\nend"
 	case "powershell":
-		q := psQuote(prog)
+		q := proc.PowerShellQuote(prog)
 		names := make([]string, 0, len(l.env))
 		for _, n := range l.names() {
-			names = append(names, psQuote(n))
+			names = append(names, proc.PowerShellQuote(n))
 		}
 		set := "    $names = @(" + strings.Join(names, ", ") + ")\n" +
 			"    $was = @{}\n" +

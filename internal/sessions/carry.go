@@ -18,7 +18,6 @@ package sessions
 import (
 	"os"
 	"runtime"
-	"strings"
 
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -82,7 +81,7 @@ func inFolder(cwd, run string) string {
 // argQuote is s as one argument of this system's shell.
 func argQuote(s string) string {
 	if runtime.GOOS == "windows" {
-		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+		return proc.PowerShellQuote(s)
 	}
 	return shellQuote(s)
 }

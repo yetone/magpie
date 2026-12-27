@@ -28,6 +28,7 @@ func TestClaudeFolderLine(t *testing.T) {
 		{"/home/ab/.claude-x", "claude", "/home/a", "linux", "CLAUDE_CONFIG_DIR='/home/ab/.claude-x' claude"},
 		{`C:\Users\a\.claude-work`, "claude", `C:\Users\a`, "windows", `$env:CLAUDE_CONFIG_DIR="$HOME\.claude-work"; claude`},
 		{`D:\it's\.claude-x`, `C:\Program Files\claude.exe`, `C:\Users\a`, "windows", `$env:CLAUDE_CONFIG_DIR='D:\it''s\.claude-x'; & 'C:\Program Files\claude.exe'`},
+		{`D:\a’;calc;‘\.claude-x`, `C:\b‛;calc;‚\claude.exe`, `C:\Users\a`, "windows", `$env:CLAUDE_CONFIG_DIR='D:\a’’;calc;‘‘\.claude-x'; & 'C:\b‛‛;calc;‚‚\claude.exe'`},
 	} {
 		if got := claudeFolderLine(c.dir, c.bin, c.home, c.goos); got != c.want {
 			t.Errorf("%s %s on %s: %s, want %s", c.dir, c.bin, c.goos, got, c.want)
