@@ -3084,7 +3084,7 @@ body:not(.side-nav) #view-agents > #agents * { scroll-margin-top: calc(var(--hea
 /* a partner listed since the add sheet last showed them (markNewPartners) */
 #addProvider.has-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 0 5px; border-radius: 50%; background: var(--accent); vertical-align: 6px; box-shadow: 0 0 0 0 var(--accent); animation: new-dot-in .3s cubic-bezier(.3, 1.6, .5, 1), new-dot-ring 2.4s ease-out .3s 2; }
 /* on the filled button the dot is in its words' colour, the accent its ground */
-#addProvider.primary.has-new::after { margin: 4px 0 0 1px; align-self: flex-start; background: currentColor; --ring: currentColor; }
+#addProvider.primary.has-new::after { margin: 4px 0 0 1px; align-self: flex-start; background: currentColor; --ring: var(--accent-fg); }
 @keyframes new-dot-in { from { opacity: 0; transform: scale(.5); } }
 @keyframes new-dot-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ring, var(--accent)) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
 /* and on the tile of each partner new when the sheet showed it, until it is opened (partnerTile) */

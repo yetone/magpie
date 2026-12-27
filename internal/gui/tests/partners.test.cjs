@@ -89,6 +89,45 @@ async function openSheet(page) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // #11686 (tlerbao): macOS 13.3 WebKit crashed mixing currentColor into
+  // new-dot-ring's box-shadow. Its input must be the resolved foreground.
+  test(engine + ": new partner ring on the Add button", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "no-preference" });
+    await page.route("**/*", server("en", [partner("acme", "Acme AI", { new: true })]));
+    await page.goto("http://magpie.test/?view=providers&theme=dark");
+    const add = page.locator("#addProvider.primary.has-new");
+    for (const contrast of [false, true]) {
+      if (contrast) await page.addStyleTag({ path: path.resolve(__dirname, "../contrast.css") });
+      const dot = await add.evaluate((b) => {
+        const s = getComputedStyle(b, "::after");
+        return {
+          ring: s.getPropertyValue("--ring").trim(), fg: s.getPropertyValue("--accent-fg").trim(),
+          colour: s.backgroundColor, words: getComputedStyle(b).color,
+          names: s.animationName, repeats: s.animationIterationCount,
+        };
+      });
+      assert.equal(dot.colour, dot.words);
+      assert.equal(dot.names, "new-dot-in, new-dot-ring");
+      assert.equal(dot.repeats, "1, 2");
+      assert.equal(dot.ring, dot.fg, "the animated colour mix must not receive currentColor");
+    }
+    const animation = () => add.evaluate((b) => getComputedStyle(b, "::after").animationName);
+    await page.evaluate(() => window.holdStill(true));
+    assert.equal(await animation(), "none");
+    await page.evaluate(() => window.holdStill(false));
+    assert.equal(await animation(), "new-dot-in, new-dot-ring");
+    await add.click();
+    const tile = page.locator("#addSheet .tile .new-dot");
+    assert.deepEqual(await tile.evaluate((d) => {
+      // The list already drew the dot. Replay its entrance on the tile.
+      d.classList.add("in");
+      const s = getComputedStyle(d);
+      return [s.animationName, s.animationIterationCount, s.getPropertyValue("--ring")];
+    }), ["new-dot-in, new-dot-ring", "1, 1", ""]);
+  });
+
   test(engine + ": partners come first in the add sheet", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
