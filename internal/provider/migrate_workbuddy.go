@@ -16,7 +16,7 @@ func init() {
 	for _, w := range []*wbSite{wbCN, wbAI} {
 		movers[w.id] = &mover{
 			pkg:    "@magpie-community/opencode-workbuddy-auth",
-			min:    "0.2.90", // 0.2.90: an account refused once right after its sign-in was renewed is kept, and a read or a request that goes through takes its mark off (plugins#2156); 0.2.89: a refresh refused in words that don't end the sign-in is tried again instead of signing the account out (plugins#2156); 0.2.88: a usage read magpie makes by itself asks for the credits alone, the model lists at most every 30 minutes (plugins#2156); 0.2.87: kimi-k3.2-flash's 5-hour free window is on the usage card (plugins#2953); earlier mins in git history
+			min:    "0.2.92", // 0.2.92: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.2.90: an account refused once right after its sign-in was renewed is kept, and a read or a request that goes through takes its mark off (plugins#2156); 0.2.89: a refresh refused in words that don't end the sign-in is tried again instead of signing the account out (plugins#2156); 0.2.88: a usage read magpie makes by itself asks for the credits alone, the model lists at most every 30 minutes (plugins#2156); 0.2.87: kimi-k3.2-flash's 5-hour free window is on the usage card (plugins#2953); earlier mins in git history
 			agents: []string{w.id},
 			out: func() ([]Moving, error) {
 				var out []Moving

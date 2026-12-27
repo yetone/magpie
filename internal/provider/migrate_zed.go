@@ -13,7 +13,7 @@ import (
 func init() {
 	movers["zed"] = &mover{
 		pkg:    "@magpie-community/opencode-zed-auth",
-		min:    "0.1.23", // 0.1.23: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); the reasons for earlier mins are in this line's git history
+		min:    "0.1.24", // 0.1.24: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.1.23: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); the reasons for earlier mins are in this line's git history
 		agents: []string{"zed"},
 		out: func() ([]Moving, error) {
 			var out []Moving
