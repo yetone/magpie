@@ -113,7 +113,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => document.querySelector("#status").textContent.includes(s), w.done);
         assert.deepEqual(await names(), ["Relay B", "Relay D", "Relay E"], "the ones not picked stay");
         assert.equal(await page.locator("#view-providers .row.pv-pick").count(), 0, "picking ends");
-        assert.equal(await page.locator("#view-providers .pv-handle").count(), 2, "the rows drag again");
+        assert.equal(await page.locator("#view-providers .pv-handle").count(), 3, "the rows drag again");
 
         // Escape ends picking, with nothing removed
         await sel.click();
