@@ -1250,7 +1250,7 @@ func allFilesWith(kept *filesKept, zcode func() []file) []file {
 	lists := callFileLists(codexFiles())
 	lists = append(lists, openCodeFiles(), piFiles(), raftFiles(), cindyFiles(), stepcodeFiles(), agyFold(wslFiles("pi", "raft", "omp", "stepcode", "kimi", "antigravity", "agy", "opencode")), zcode())
 	lists = append(lists, dshFiles(), clineFiles(), ccFiles("qoder", QoderDir("qoder")), ccFiles("qoder-cn", QoderDir("qoder-cn")),
-		grokFiles(), workbuddyFiles(), workbuddyAIFiles(), codebuddyFiles(), droidFiles(), ompFiles(), cursorFiles(), hermesFiles(), almaFiles(), openmausbotFiles(), catpawFiles(), dimFiles(), liveagentFiles(), kiroCrewFiles(), kimiFiles(), minimaxFiles(), agyFiles(),
+		grokFiles(), workbuddyFiles(), workbuddyAIFiles(), codebuddyFiles(), droidFiles(), ompFiles(), cursorFiles(), hermesFiles(), teleAgentFiles(), almaFiles(), openmausbotFiles(), catpawFiles(), dimFiles(), liveagentFiles(), kiroCrewFiles(), kimiFiles(), minimaxFiles(), agyFiles(),
 		antigravityFiles(), // #2190
 		devinFiles())       // cryingLiu on X
 	// each lister asked Reads already; a file listed under another
@@ -1429,6 +1429,7 @@ func Dirs() []string {
 		}
 	}
 	out = append(out, HermesDirs()...)
+	out = append(out, teleAgentDirs()...)
 	out = append(out, wslDirs()...)
 	return out
 }
@@ -2064,6 +2065,8 @@ func unread(f *file, s *state) bool {
 	switch f.agent {
 	case "hermes":
 		return f.m().hermes == nil || f.m().rev == "" || s.more().DBRevision != f.m().rev
+	case "teleagent":
+		return f.m().oc == nil || f.m().rev == "" || s.more().DBRevision != f.m().rev
 	case "kirocrew", "alma", "openmausbot", "catpaw", "dim", "cursor", "agy", "antigravity":
 		return s.more().DBRevision != f.m().rev
 	}
@@ -2432,6 +2435,7 @@ func Reset() {
 	kiroCrewDialogue.reset()
 	wslReset()
 	forgetHermes()
+	forgetTeleAgentPrints()
 	dimForget()
 	forgetAgySummaries()
 	forgetThere()
@@ -2775,7 +2779,7 @@ func parserFor(agent string) sessionParser {
 		return sessionParser{whole: parseKiroCrew}
 	case "devin":
 		return sessionParser{whole: parseDevin}
-	case "opencode", "zcode":
+	case "opencode", "zcode", "teleagent":
 		return sessionParser{whole: parseOpenCode}
 	case "dsh":
 		return sessionParser{grow: parseDsh}

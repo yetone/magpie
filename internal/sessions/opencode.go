@@ -313,8 +313,11 @@ func openCodeDBFiles(agent, path string) []file {
 // session's size what the SQL size makes of its messages m.
 func openCodeDBFilesIn(agent, path string, db *sql.DB, size string) []file {
 	var store ocStore = ocDB{db}
-	if agent == "zcode" {
+	switch agent {
+	case "zcode":
 		store = zcDB{ocDB{db}}
+	case "teleagent":
+		store = teleAgentStore{ocDB{db}}
 	}
 	q := `SELECT s.id, COALESCE(s.parent_id, ''), s.time_updated, ` + size + `, COALESCE(MAX(m.time_updated), 0)
 		FROM %s s LEFT JOIN %s m ON m.session_id = s.id %s GROUP BY s.id`
@@ -615,6 +618,9 @@ func parseOpenCode(f file) *state {
 				s.useAt(at, m.ModelID, u)
 			}
 		}
+	}
+	if f.agent == "teleagent" {
+		s.own().DBRevision = f.m().rev
 	}
 	return s
 }

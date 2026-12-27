@@ -39,14 +39,14 @@ type saidSession struct {
 // sig is what a session whose file isn't only added to is told changed by.
 func (ss *saidSession) sig() string {
 	s := strconv.FormatInt(ss.total, 10) + "/" + strconv.FormatInt(int64(ss.mod), 10)
-	if ss.agent == "kirocrew" {
+	if ss.agent == "kirocrew" || ss.agent == "teleagent" {
 		s += "/" + ss.rev()
 	}
 	return s
 }
 
 func (ss *saidSession) rev() string {
-	if ss.agent != "kirocrew" || len(ss.files) == 0 {
+	if (ss.agent != "kirocrew" && ss.agent != "teleagent") || len(ss.files) == 0 {
 		return ""
 	}
 	return ss.files[0].m().rev

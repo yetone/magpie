@@ -311,6 +311,7 @@ func Found() []string {
 	add("droid", filepath.Join(FactoryDir(), "sessions"))
 	add("cursor", filepath.Join(CursorDir(), "chats"), filepath.Join(cursorDataDir(), "projects"), cursorEditorDB())
 	add("hermes", HermesDirs()...)
+	add("teleagent", teleAgentDBPaths()...)
 	add("alma", almaDB())
 	add("openmausbot", ombDB())
 	add("catpaw", catpawDB())

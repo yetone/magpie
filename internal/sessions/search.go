@@ -445,7 +445,7 @@ func (m *matcher) reading(ctx context.Context, typed bool) func(bool, Part) bool
 // it, and a Devin session's may be its database's rows (db#id).
 func linesFile(s Session) bool {
 	switch s.Agent {
-	case "opencode", "zcode", "antigravity", "devin":
+	case "opencode", "zcode", "teleagent", "antigravity", "devin":
 		return false
 	case "cursor":
 		return strings.HasSuffix(s.Path, ".jsonl")

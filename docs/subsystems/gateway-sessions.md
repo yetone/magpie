@@ -973,6 +973,28 @@ Implementation: [`internal/usage/gateway_sessions.go`](../../internal/usage/gate
 
 ## Which agents' sessions magpie reads
 
+TeleAgent's native reader discovers `users/*/teleagent.db` under its data
+folder without opening a database for discovery. Each account is a separate
+WAL store. A canonical database-path hash namespaces every public session ID,
+so equal raw IDs in two accounts cannot merge their roots, usage or transcripts;
+the raw ID remains the store query key. Message rows inject their database ID
+into the OpenCode-shaped JSON before parsing, because TeleAgent's message and
+part documents do not carry it themselves. The reader reuses OpenCode's v1
+aggregation and transcript decoding, including text, reasoning and tool parts.
+Rows are read-only: there is no Resume, Delete or direct use of TeleAgent's FTS.
+
+A store revision covers the database and its WAL. Per-session SHA256
+fingerprints cover the raw session, message and part rows, including same-length
+in-place rewrites; an unchanged session is not parsed again when another one
+changes. The same fingerprint participates in the search index signature, so
+new WAL text is indexed and replaced text does not remain searchable. All reads
+use the ordinary `teleagent` consent gate. Verification:
+`TestTeleAgentAccountsTranscriptAndSearch`,
+`TestTeleAgentWALRewriteParsesOnlyItsSession`,
+`TestTeleAgentPermissionClosedOpensNoDatabase` and
+`TestTeleAgentSearchIndexSeesWALRewrite` in
+[`teleagent_test.go`](../../internal/sessions/teleagent_test.go).
+
 An agent's own session files are read only when the user allows that
 agent (RustCats on X: a new install showed every agent's history before
 anyone agreed). `sessions.Reads(agent)` in

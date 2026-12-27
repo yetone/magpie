@@ -41,6 +41,7 @@ var skillsCounted = map[string]struct {
 	"kirocrew":       {none: "the Crew reader takes only the words exchanged, not tool activity from its backend"},
 
 	"opencode":     {test: "TestOpenCodeToolsAndSkills"},
+	"teleagent":    {parser: "opencode"},
 	"cline":        {test: "TestClineToolsAndSkills"},
 	"dsh":          {test: "TestDshToolsAndSkills"},
 	"zcode":        {none: "its sessions are OpenCode 1's tables, whose tool parts are not read; no real ZCode session with a skill to build a fixture from"},
