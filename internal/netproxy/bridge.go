@@ -8,6 +8,8 @@ package netproxy
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -31,7 +33,11 @@ func IsSOCKS(u *url.URL) bool { return u != nil && (u.Scheme == "socks5" || u.Sc
 
 // Bridge is the http:// address of a proxy on loopback carrying what it is
 // given through the SOCKS5 proxy socks, one for each, kept while magpie
-// runs.
+// runs. The address holds a login made for this bridge, and the bridge
+// serves nobody without it: any account of this computer can reach
+// loopback, and the SOCKS proxy behind has a login of its own (one the
+// user pays for, or the SSH tunnel's, ssh.go) that the bridge gives for
+// whoever it serves.
 func Bridge(socks *url.URL) (string, error) {
 	key := socks.String()
 	bridgesMu.Lock()
@@ -59,6 +65,8 @@ func Bridge(socks *url.URL) (string, error) {
 			return "", err
 		}
 	}
+	login := url.UserPassword("magpie", randomHex(16))
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(login.String()))
 	s := *socks
 	go func() {
 		for {
@@ -66,10 +74,10 @@ func Bridge(socks *url.URL) (string, error) {
 			if err != nil {
 				return
 			}
-			go bridgeConn(c, &s)
+			go bridgeConn(c, &s, want)
 		}
 	}()
-	a := "http://" + ln.Addr().String()
+	a := (&url.URL{Scheme: "http", User: login, Host: ln.Addr().String()}).String()
 	bridges[key] = a
 	return a, nil
 }
@@ -92,9 +100,11 @@ func carriesToItself(a net.Addr, socks *url.URL) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
-// bridgeConn serves one client of a bridge: a CONNECT is tunnelled, a
-// plain http:// request sent on and answered.
-func bridgeConn(c net.Conn, socks *url.URL) {
+// bridgeConn serves one client of a bridge that gave its login (want, the
+// Proxy-Authorization it is sent as): a CONNECT is tunnelled, a plain
+// http:// request sent on and answered. A client that didn't is answered
+// 407 before anything is dialled for it.
+func bridgeConn(c net.Conn, socks *url.URL, want string) {
 	defer c.Close()
 	br := bufio.NewReader(c)
 	_ = c.SetReadDeadline(time.Now().Add(time.Minute))
@@ -103,6 +113,11 @@ func bridgeConn(c net.Conn, socks *url.URL) {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
+	if subtle.ConstantTimeCompare([]byte(req.Header.Get("Proxy-Authorization")), []byte(want)) != 1 {
+		say := "magpie's proxy on this computer wants its login"
+		fmt.Fprintf(c, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"magpie\"\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(say), say)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if req.Method == http.MethodConnect {

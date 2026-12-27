@@ -699,7 +699,7 @@ func TestUpdateWithBunBridgesSOCKS(t *testing.T) {
 		t.Fatal("bun is given no proxy")
 	}
 	for _, v := range bun {
-		if !strings.HasPrefix(v, "http://127.0.0.1:") {
+		if !strings.HasPrefix(v, "http://magpie:") {
 			t.Fatalf("bun is given %s", v)
 		}
 	}

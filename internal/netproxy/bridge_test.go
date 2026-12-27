@@ -1,7 +1,10 @@
 package netproxy
 
 import (
+	"bufio"
+	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -94,6 +97,16 @@ func fakeSOCKS(t *testing.T, u, pw string) (*url.URL, *atomic.Int32) {
 	return s, &n
 }
 
+// bridgeAt is a bridge's host:port, and the header line its login is sent as.
+func bridgeAt(t *testing.T, b string) (at, login string) {
+	t.Helper()
+	u, err := url.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Host, "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(u.User.String())) + "\r\n"
+}
+
 // A plugin's request goes through a SOCKS5 proxy as a built-in's does:
 // the bridge carries a plain http:// request and an https:// one's
 // CONNECT tunnel through it, signing in to it when it asks.
@@ -115,7 +128,7 @@ func TestBridgeCarriesThroughSOCKS(t *testing.T) {
 		if again, _ := Bridge(socks); again != b {
 			t.Fatalf("a second bridge %s for the same proxy, not %s", again, b)
 		}
-		if ForBun(socks.String()) != b || !strings.HasPrefix(b, "http://127.0.0.1:") {
+		if ForBun(socks.String()) != b || !strings.HasPrefix(b, "http://magpie:") {
 			t.Fatalf("ForBun(%s) = %s, want %s", socks, ForBun(socks.String()), b)
 		}
 		pu, _ := url.Parse(b)
@@ -154,12 +167,13 @@ func TestBridgeSaysTheProxyIsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := net.Dial("tcp", strings.TrimPrefix(b, "http://"))
+	at, login := bridgeAt(t, b)
+	c, err := net.Dial("tcp", at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	io.WriteString(c, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
+	io.WriteString(c, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n"+login+"\r\n")
 	got, _ := io.ReadAll(c)
 	if !strings.HasPrefix(string(got), "HTTP/1.1 502") || !strings.Contains(string(got), "socks connect tcp "+addr) {
 		t.Fatalf("answered %q", got)
@@ -188,21 +202,103 @@ func TestBridgeNeverCarriesToItself(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.TrimPrefix(b, "http://") == addr {
+		at, login := bridgeAt(t, b)
+		if at == addr {
 			t.Fatalf("the bridge for %s listens at %s, the proxy's own port", host, b)
 		}
-		c, err := net.Dial("tcp", strings.TrimPrefix(b, "http://"))
+		c, err := net.Dial("tcp", at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		c.SetDeadline(time.Now().Add(10 * time.Second))
-		io.WriteString(c, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
+		io.WriteString(c, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n"+login+"\r\n")
 		got, _ := io.ReadAll(c)
 		c.Close()
 		if !strings.HasPrefix(string(got), "HTTP/1.1 502") {
 			t.Fatalf("through %s: answered %q", host, got)
 		}
 		first = true
+	}
+}
+
+// The bridge is on loopback, which any account of this computer reaches,
+// and signs in to the SOCKS proxy for whoever it serves: it serves only who
+// has the login in its own address. Anyone else is told 407, a CONNECT and
+// a plain request alike, with nothing asked of the SOCKS proxy.
+func TestBridgeWantsItsLogin(t *testing.T) {
+	var sent atomic.Int32
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent.Add(1)
+		if h := r.Header.Get("Proxy-Authorization"); h != "" {
+			t.Errorf("the server behind was sent the bridge's login: %s", h)
+		}
+	}))
+	defer plain.Close()
+	socks, n := fakeSOCKS(t, "me", "secret")
+	b, err := Bridge(socks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pu, err := url.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	word, _ := pu.User.Password()
+	if len(word) < 32 {
+		t.Errorf("the bridge's login is %q", word)
+	}
+	other, _ := fakeSOCKS(t, "", "")
+	if o, _ := Bridge(other); word != "" && strings.Contains(o, word) {
+		t.Error("two bridges have one login")
+	}
+	basic := func(user, pass string) string {
+		return "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass)) + "\r\n"
+	}
+	host := strings.TrimPrefix(plain.URL, "http://")
+	ask := func(line, header string) int {
+		t.Helper()
+		c, err := net.Dial("tcp", pu.Host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+		fmt.Fprintf(c, "%s HTTP/1.1\r\nHost: %s\r\n%s\r\n", line, host, header)
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode == http.StatusProxyAuthRequired && res.Header.Get("Proxy-Authenticate") == "" {
+			t.Fatal("a 407 that doesn't say how to sign in")
+		}
+		return res.StatusCode
+	}
+	lines := []string{"CONNECT " + host, "GET " + plain.URL + "/"}
+	for _, line := range lines {
+		for what, header := range map[string]string{
+			"no login":              "",
+			"an empty one":          basic("", ""),
+			"another word":          basic("magpie", strings.Repeat("0", len(word))),
+			"another name":          basic("me", word),
+			"the SOCKS proxy's own": basic("me", "secret"),
+			"in Authorization":      strings.TrimPrefix(basic("magpie", word), "Proxy-"),
+		} {
+			if got := ask(line, header); got != http.StatusProxyAuthRequired {
+				t.Errorf("%s with %s: %d, want 407", strings.Fields(line)[0], what, got)
+			}
+		}
+	}
+	if n.Load() != 0 || sent.Load() != 0 {
+		t.Fatalf("without its login the bridge carried %d connections and %d requests", n.Load(), sent.Load())
+	}
+	for _, line := range lines {
+		if got := ask(line, basic("magpie", word)); got != http.StatusOK {
+			t.Errorf("%s with the bridge's login: %d", strings.Fields(line)[0], got)
+		}
+	}
+	if n.Load() != 2 || sent.Load() != 1 {
+		t.Fatalf("with its login the bridge carried %d connections and %d requests, want 2 and 1", n.Load(), sent.Load())
 	}
 }
 
@@ -252,7 +348,7 @@ func TestEnvForBunBridgesSystemSOCKS(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(k) {
 		case "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY":
-			if !strings.HasPrefix(v, "http://127.0.0.1:") || (bridge != "" && v != bridge) {
+			if !strings.HasPrefix(v, "http://magpie:") || (bridge != "" && v != bridge) {
 				t.Fatalf("bun is given %s", kv)
 			}
 			bridge = v
@@ -298,7 +394,7 @@ func TestEnvForBunWithBridgesTheProvidersSOCKS(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(k) {
 		case "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY":
-			if !strings.HasPrefix(v, "http://127.0.0.1:") {
+			if !strings.HasPrefix(v, "http://magpie:") {
 				t.Fatalf("the CLI is given %s", kv)
 			}
 			bridge = v

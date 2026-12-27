@@ -56,7 +56,7 @@ esac
 			t.Fatalf("%s: Claude Code was given the SOCKS proxy: %s", what, got)
 		}
 		for _, k := range []string{"https", "http", "all", "lower"} {
-			if !strings.Contains(got, k+"=http://127.0.0.1:") {
+			if !strings.Contains(got, k+"=http://magpie:") {
 				t.Fatalf("%s: no bridge in %s: %s", what, k, got)
 			}
 		}
