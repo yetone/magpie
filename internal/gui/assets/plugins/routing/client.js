@@ -14804,6 +14804,28 @@ function routingPage(part) {
       ], (v) => setOnlyByRule(id, !!v), "rule");
       return b;
     };
+    // offInRule: whether u is sent nothing by a rule that names it, being
+    // switched off here, or a group switched off itself (provider.Group's
+    // routes; SUSTYuxiao in #1915, whose rules sent to models that were
+    // off, #2101). Not one whose provider is off, which its chip says
+    // (memberNote), nor a model a group in the group still has: the rule
+    // finds it there (provider.Member.In, #625). By hand, the rules wait.
+    const offInRule = (u) => {
+      const s = subOf(u);
+      if (d.routing === "manual" || notHere(u) || !(d.off.includes(u) || s?.disabled) || !s && !modelOf(u) && offOf(u)) return false;
+      const seen = new Set();
+      const has = (ids) => ids.some((id) => {
+        const in_ = subOf(id);
+        if (!in_ || in_.disabled || seen.has(id)) return false;
+        seen.add(id);
+        const to = routedMembers(in_);
+        return to.includes(u) || has(to);
+      });
+      return !!s || !has(d.members.filter((id) => !d.off.includes(id)));
+    };
+    // what each rule drawn says of the models it names, said again when one
+    // is switched: the rules aren't drawn again under the reader for it
+    let ruleHints = [];
     // the members kept so that no rule names, as the rows last drew them:
     // a rule changed or removed draws them again
     let unruled = "";
@@ -15029,7 +15051,11 @@ function routingPage(part) {
         sw.setAttribute("aria-label", memberName(id));
         sw.title = off ? t("Off: kept in its place, sent nothing. Click to switch it on") : t("On: requests may go to it. Click to switch it off and keep its place");
         sw.append(el("i"));
-        sw.onclick = () => { d.off = off ? d.off.filter((x) => x !== id) : [...d.off, id]; draw(); };
+        sw.onclick = () => {
+          d.off = off ? d.off.filter((x) => x !== id) : [...d.off, id];
+          draw();
+          for (const say of ruleHints) say(); // a rule that names it says so
+        };
         if (off) row.classList.add("muted");
         const lg = el("span", "lg");
         lg.append(memberIcon(id));
@@ -16029,6 +16055,7 @@ function routingPage(part) {
     const drawRules = () => {
       drawCtx(); // the members' windows changed with them
       rlist.replaceChildren();
+      ruleHints = [];
       // the rules drawn before are let go, not watched on while unseen
       condsSeen.disconnect();
       condsSeen.observe(rlist);
@@ -16584,8 +16611,14 @@ function routingPage(part) {
           setText(need, need.hidden ? "" : t(r.pause ? "A pause needs hours, days, agents, folders or a token limit. Add one with its +, or remove the rule from its ⋯ menu" : "This rule has no condition. Add one with its +, or remove the rule from its ⋯ menu"));
           const bits = [], uses = rUses(r);
           if (r.pause) bits.push(t(r.after ? "left out of the group once they are used: not tried, not a fallback" : "left out of the group then: not tried, not a fallback"));
+          // those switched off, which the rule sends nothing: it still
+          // matches, and the request goes on from it (gateway applyRule)
+          const off = r.pause ? [] : uses.filter(offInRule);
+          if (off.length) bits.push(off.length < uses.length ? t("{models}: off, skipped by this rule", { models: off.map(memberName).join(t(", ")) })
+            : uses.length > 1 ? t("all are off, so this rule sends to none: the next matching rule decides, else the routing")
+              : t("it is off, so this rule sends it nothing: the next matching rule decides, else the routing"));
           // each model the rule names, by name when it names more than one
-          for (const u of r.pause ? [] : uses) {
+          for (const u of r.pause ? [] : uses.filter((x) => !off.includes(x))) {
             const m = infoOf(u), of = (s) => bits.push(uses.length > 1 ? `${memberName(u)}: ${s}` : s);
             if (r.images && m && m.ready && !m.images) of(t("it doesn't take images"));
             if (r.tokens && m?.context && m.context < r.tokens) of(t("it takes {n} tokens", { n: m.context.toLocaleString(intlLang()) }));
@@ -16597,6 +16630,7 @@ function routingPage(part) {
           setText(hint, bits.join(" · "));
         };
         warn();
+        ruleHints.push(warn);
         // what it does: send the turn there first, or keep the model out
         // of the group while the rule holds (John on Discord: a model
         // paused in its vendor's peak hours). Sending is the plain case and
