@@ -50,8 +50,7 @@ import (
 func corsGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		app := appOrigin(origin)
-		if origin == "" || !app && !corsAllowed(origin) {
+		if !corsReads(origin) {
 			if foreignPage(r, origin) {
 				log.Printf("refused %s %s from the web page %s: not one listed in Settings", r.Method, r.URL.Path, origin)
 				writeError(w, provider.Chat, http.StatusForbidden, "magpie doesn't answer the web page "+origin+": list it in Settings → Network and sharing → Web pages to let it call magpie with a gateway key")
@@ -78,33 +77,64 @@ func corsGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		h := w.Header()
-		h.Set("Access-Control-Allow-Origin", origin)
-		h.Add("Access-Control-Expose-Headers", SessionHeader)
-		h.Add("Vary", "Origin")
-		if corsPreflight(r) {
-			h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			if asked := corsHeaders(r.Header.Get("Access-Control-Request-Headers")); asked != "" {
-				h.Set("Access-Control-Allow-Headers", asked)
-			}
-			// Chrome asks before a public page reaches this computer
-			if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
-				h.Set("Access-Control-Allow-Private-Network", "true")
-			}
-			h.Set("Access-Control-Max-Age", "600")
-			w.WriteHeader(http.StatusNoContent)
+		if corsAnswered(w, r) {
 			return
 		}
 		// lanGuard, in front of Handler on the real server, has already
 		// taken the key and put magpie's own token in its place. An app's
 		// window is no page: it is held to the network's rules alone, as
 		// the app's own requests without an Origin are.
-		if !app && !keyedCaller(r) {
+		if !appOrigin(origin) && !keyedCaller(r) {
 			writeError(w, provider.Chat, http.StatusUnauthorized, "a web page or browser extension calls magpie with a gateway key: create one in magpie's Gateway page and send it as Authorization: Bearer <key> (or x-api-key)")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// corsReads: a page at origin reads magpie's replies: one the user listed,
+// or an app's window (appOrigin).
+func corsReads(origin string) bool {
+	return origin != "" && (appOrigin(origin) || corsAllowed(origin))
+}
+
+// corsAnswered lets the page r came from read the reply, when it is one
+// that may (corsReads), and answers its preflight, with nothing behind it
+// reached; true when it did. lanGuard asks it first and corsGuard, which
+// also runs without lanGuard, asks again, so each header is set, never
+// added.
+//
+// It comes before lanGuard refuses anything (#2692): a browser hands a page
+// no reply without these headers and sends no call whose preflight was
+// refused, so an expired key, a magpie that isn't shared or an address off
+// the allow list all read "blocked by CORS policy" on the page. A preflight
+// carries no key, and no client certificate either, so it is answered as
+// it comes; the call it asks after is judged as every other one.
+func corsAnswered(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if !corsReads(origin) {
+		return false
+	}
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", origin)
+	h.Set("Access-Control-Expose-Headers", SessionHeader)
+	if !slices.Contains(h.Values("Vary"), "Origin") {
+		h.Add("Vary", "Origin")
+	}
+	if !corsPreflight(r) {
+		return false
+	}
+	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	if asked := corsHeaders(r.Header.Get("Access-Control-Request-Headers")); asked != "" {
+		h.Set("Access-Control-Allow-Headers", asked)
+	}
+	// Chrome asks before a public page reaches this computer
+	if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
+		h.Set("Access-Control-Allow-Private-Network", "true")
+	}
+	h.Set("Access-Control-Max-Age", "600")
+	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 // keyedCaller: the request carries an enabled gateway key — the caller
@@ -238,10 +268,9 @@ func corsAllowed(origin string) bool {
 }
 
 // corsPreflight: r is a browser's CORS preflight, an OPTIONS that
-// declares the actual call to come. A browser puts no key on one —
-// neither an Origin-headered one on the headers it asks for — which is
-// why lanGuard passes one to this file's guard before asking for a key
-// (#4931).
+// declares the actual call to come. A browser puts no key on one, which is
+// why a listed origin's is answered before a key is asked (corsAnswered,
+// #4931).
 func corsPreflight(r *http.Request) bool {
 	return r.Method == http.MethodOptions && r.Header.Get("Origin") != "" && r.Header.Get("Access-Control-Request-Method") != ""
 }

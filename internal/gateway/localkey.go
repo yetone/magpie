@@ -221,17 +221,6 @@ func localKeyed(r *http.Request) (*http.Request, bool) {
 // key from wherever a key is asked: another computer, or this one while
 // a key is asked here too (KeyHere).
 func keyless(r *http.Request) bool {
-	// a browser's preflight carries no key, and CORS forbids putting
-	// one on it: a listed origin's could never pass the key check, so
-	// corsGuard answers it (204 and the headers) with nothing behind it
-	// reached, while the call it asks after still needs the key (#4931).
-	// Any other origin's meets the key check as before: corsGuard passes
-	// some on (a page on this computer, the request's own origin, an
-	// app's scheme), and a route that takes OPTIONS (Codex's relay, the
-	// MCP paths) would serve it with no key.
-	if corsPreflight(r) && corsAllowed(r.Header.Get("Origin")) {
-		return true
-	}
 	// the key page itself is the same bytes for everyone, so it is opened
 	// before the key it asks for is typed; its data isn't. magpie's CA,
 	// too: public, and fetched before the computer asking trusts magpie's

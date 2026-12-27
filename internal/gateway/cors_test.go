@@ -636,10 +636,10 @@ func TestCORSExtensionOrigin(t *testing.T) {
 // headers, on the LAN address and behind an HTTPS reverse proxy, whose
 // forwarding header makes it remote from loopback too — a browser
 // reports it as PreflightMissingAllowOriginHeader and the page's fetch
-// fails). lanGuard now hands a preflight to corsGuard, which answers a
-// listed origin's and refuses any other page's, while the call it asks
-// after still needs the key, and the network's rules (the allow list,
-// sharing on the LAN) are judged first, as for every request.
+// fails). A listed origin's preflight is now answered before anything is
+// asked (corsAnswered) and any other page's is refused, while the call it
+// asks after still needs the key and meets the network's rules (the allow
+// list, sharing on the LAN) as every request does.
 func TestCORSPreflightFromLAN(t *testing.T) {
 	fresh(t)
 	s := settings.Load()
@@ -701,19 +701,23 @@ func TestCORSPreflightFromLAN(t *testing.T) {
 	if w := do(lan, lanHost, "OPTIONS", trancy, "", nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("plain OPTIONS from the LAN: %d", w.Code)
 	}
-	// and while magpie isn't shared, the network's rules refuse a
-	// preflight as they refuse everything else from another machine
+	// and while magpie isn't shared, the call after it is refused, which
+	// the page reads (#2692, TestRefusalsReadableByListedPages); no other
+	// page's preflight is answered
 	s.LAN = false
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if w := do(lan, lanHost, "OPTIONS", trancy, "", pf); w.Code == http.StatusNoContent || w.Header().Get("Access-Control-Allow-Origin") != "" {
-		t.Errorf("preflight while not shared: %d %v", w.Code, w.Header())
+	if w := do(lan, lanHost, "GET", trancy, "", nil); w.Code != http.StatusForbidden || w.Header().Get("Access-Control-Allow-Origin") != trancy {
+		t.Errorf("a call while not shared: %d %v", w.Code, w.Header())
+	}
+	if w := do(lan, lanHost, "OPTIONS", "https://evil.example", "", pf); w.Code != http.StatusForbidden || w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("unlisted preflight while not shared: %d %v", w.Code, w.Header())
 	}
 }
 
-// A preflight from another machine is let past the key check for a listed
-// origin alone, and then corsGuard answers it with nothing behind it
+// A preflight from another machine is answered without a key for a listed
+// origin and an app's window (appOrigin) alone, with nothing behind it
 // reached (#4931). corsGuard passes some unlisted origins on unkeyed (a
 // page on this computer, the request's own origin, an app's scheme), and
 // a route that takes OPTIONS (Codex's relay, the MCP paths) would serve
@@ -757,7 +761,7 @@ func TestCORSPreflightFromLANReachesNothing(t *testing.T) {
 			"http://foo.localhost",      // a localhost subdomain
 			"http://" + lanHost,         // the request's own origin
 			"chrome-extension://abcdef", // an extension
-			"app://obsidian.md",         // an app's scheme
+			"app://other.example",       // an app's scheme
 			"null",                      // a sandboxed frame
 			"https://evil.example",      // a site elsewhere
 		} {
@@ -767,10 +771,12 @@ func TestCORSPreflightFromLANReachesNothing(t *testing.T) {
 				t.Errorf("keyless preflight for %s from %s: %d %v, reached %v", path, origin, w.Code, w.Header(), reached)
 			}
 		}
-		// a listed origin's preflight is answered, by corsGuard alone
-		reached = nil
-		if w := do(http.MethodOptions, path, "https://learn.trancy.org", pf); w.Code != http.StatusNoContent || len(reached) > 0 {
-			t.Errorf("listed preflight for %s: %d, reached %v", path, w.Code, reached)
+		// a listed origin's preflight is answered, and Obsidian's window's
+		for _, origin := range []string{"https://learn.trancy.org", "app://obsidian.md"} {
+			reached = nil
+			if w := do(http.MethodOptions, path, origin, pf); w.Code != http.StatusNoContent || len(reached) > 0 {
+				t.Errorf("%s's preflight for %s: %d, reached %v", origin, path, w.Code, reached)
+			}
 		}
 		// a preflight's headers on any other method skip nothing
 		for _, m := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
