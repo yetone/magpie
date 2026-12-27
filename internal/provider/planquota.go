@@ -256,7 +256,7 @@ func zhipuBooster(ctx context.Context, root, key string) (QuotaWindow, bool) {
 		left = math.Round(total*pct) / 100
 	}
 	left = max(0, left)
-	return QuotaWindow{Name: "Booster pack", Balance: &left, Unit: "credits", Aside: true}, true
+	return QuotaWindow{Name: "Booster pack", Balance: &left, Unit: "credits", Aside: true, noShare: true}, true
 }
 
 // withZhipuBooster is ws, a GLM Coding Plan key's windows at
@@ -902,7 +902,7 @@ func readKimiCode(b []byte) (string, []QuotaWindow, error) {
 				out[i].Credits = true
 			}
 		}
-		out = append(out, QuotaWindow{Name: "Extra usage", Balance: &left, Unit: unit, Aside: true})
+		out = append(out, QuotaWindow{Name: "Extra usage", Balance: &left, Unit: unit, Aside: true, noShare: true})
 	}
 	return "", out, nil
 }

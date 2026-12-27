@@ -783,6 +783,10 @@ func TestReadKimiCodeBooster(t *testing.T) {
 		ws[2].Name != "Extra usage" || ws[2].Balance == nil || *ws[2].Balance != 0 || ws[2].Unit != "CNY" || !ws[2].Aside {
 		t.Fatalf("%+v", ws)
 	}
+	// money has no share of a window to draw in Left over time
+	if p, drawn := pointOf(ws[2], time.Now(), time.Now()); drawn {
+		t.Fatalf("the wallet is drawn at %v%% left", p.Left)
+	}
 
 	left := strings.Replace(string(body), `"amount": "17500000000",`, `"amount": "17500000000", "amountLeft": "5000000000",`, 1)
 	camel := strings.Replace(left, `"booster_wallet"`, `"boosterWallet"`, 1)

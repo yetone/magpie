@@ -76,6 +76,10 @@ func TestZhipuBoosterPack(t *testing.T) {
 	if b := ws[3]; b.Name != "Booster pack" || b.Balance == nil || *b.Balance != 25650 || b.Unit != "credits" || !b.Aside || b.Credits {
 		t.Fatalf("the pack's row: %+v", b)
 	}
+	// credits left have no share of a window to draw in Left over time
+	if p, drawn := pointOf(ws[3], time.Now(), time.Now()); drawn {
+		t.Fatalf("the pack is drawn at %v%% left", p.Left)
+	}
 	if !onCredits(ws) {
 		t.Fatal("a key with a pack left is held when its plan is used up")
 	}

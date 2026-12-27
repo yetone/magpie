@@ -271,7 +271,8 @@ type QuotaWindow struct {
 	// noShare is set on a window set aside whose used the plugin left
 	// out: its Used is 0 for want of a share said, not a reading at 0, so
 	// quota history keeps no line for it (#4825). The card still tells
-	// the row's text and routing still sets it aside.
+	// the row's text and routing still sets it aside. A wallet's row
+	// (Balance) has no share either.
 	noShare bool
 }
 
