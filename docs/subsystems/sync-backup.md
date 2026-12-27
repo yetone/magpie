@@ -538,6 +538,16 @@ the sync up again keeps it.
   `olderWrites` (100) put or removed, 30 seconds each way, the newest days
   first. The next sync goes on (`TestOlderUsageGoesOnAtTheNextShare`). On
   GitHub every file put is a commit, which is what the 100 is for.
+- **A share goes on from the last one's day** (`usageState.goesOn`; `madeOn`,
+  kept among `Sent` so an older magpie sharing from the same computer leaves
+  it): the day it was on, put while it still went on, every day since, and
+  yesterday at the least. After days without a sync only yesterday and today
+  went up before, and the ones between never did
+  (`TestDaysWithoutASyncAreSharedToo`). A state with no `madeOn` has its
+  window looked through once for days that never went up
+  (`TestDaysAnOlderMagpieLeftOutAreShared`). Away for longer than the window,
+  `putOlder` puts the days that left it meanwhile
+  (`TestLongerWithoutASyncThanTheWindow`).
 - **An older day never holds up the others.** One that can't be read is asked
   for again at the next share and is the status's usage error meanwhile; one
   that doesn't open is left out until its file changes

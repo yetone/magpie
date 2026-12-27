@@ -165,7 +165,7 @@ func TestUsageSharedShortWrite(t *testing.T) {
 			if shared.Computer != id || shared.Day != day || len(shared.Calls) != 1 || !reflect.DeepEqual(shared.Calls[0].Record, record) {
 				t.Errorf("shared day: %+v, want the original call", shared)
 			}
-			if len(st.Sent) != 2 || st.Sent[day] == "" || st.Sent[namedOn] == "" || !st.Whole {
+			if len(st.Sent) != 3 || st.Sent[day] == "" || st.Sent[namedOn] == "" || st.Sent[madeOn] == "" || !st.Whole {
 				t.Errorf("whole day not marked sent: %+v", st)
 			}
 			if err := shareWith(ctx, cfg, st, d); err != nil {
@@ -208,7 +208,7 @@ func TestUsageSyncShortWrite(t *testing.T) {
 	if s := Status(); s.UsageError != "" {
 		t.Errorf("usage error after repair: %q", s.UsageError)
 	}
-	if s := loadState().Usage; s == nil || s.At.IsZero() || len(s.Sent) != 2 || s.Sent[namedOn] == "" {
+	if s := loadState().Usage; s == nil || s.At.IsZero() || len(s.Sent) != 3 || s.Sent[namedOn] == "" || s.Sent[madeOn] == "" {
 		t.Errorf("usage state after repair: %+v", s)
 	}
 	f.mu.Lock()

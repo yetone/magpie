@@ -146,6 +146,10 @@ func takeOlder(ctx context.Context, c Config, u *usageState, fs files, listed ma
 	return fault
 }
 
+// inPart is what Sent has for a day before the window that was put while it
+// still went on, and never since: the one there lacks calls.
+const inPart = "in part"
+
 // putOlder puts this computer's days from keep to the window on the server,
 // the newest first: those it doesn't have there yet, own being the ones
 // listed. A day already there is left as it is, unless it is sealed with a
@@ -176,7 +180,7 @@ func putOlder(ctx context.Context, c Config, u *usageState, fs files, d usage.Sh
 	}
 	var todo []string
 	for day := range days {
-		if day >= keep && day < from && u.Sent[day] == "" {
+		if day >= keep && day < from && (u.Sent[day] == "" || u.Sent[day] == inPart) {
 			todo = append(todo, day)
 		}
 	}
@@ -186,7 +190,7 @@ func putOlder(ctx context.Context, c Config, u *usageState, fs files, d usage.Sh
 		if i == olderWrites || time.Now().After(until) || ctx.Err() != nil {
 			return nil // the next share goes on
 		}
-		if f, ok := own[day]; ok {
+		if f, ok := own[day]; ok && u.Sent[day] != inPart {
 			sealed, err := fs.read(ctx, f)
 			if err != nil {
 				return err

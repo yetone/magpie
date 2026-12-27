@@ -54,12 +54,12 @@ var usageEvery = 15 * time.Minute
 type usageState struct {
 	At time.Time `json:"at,omitzero"`
 	// Sent are this computer's days put on the server, each hashed as sent,
-	// and namedOn
+	// and namedOn and madeOn
 	Sent map[string]string `json:"sent,omitempty"`
 	// Got are the other computers' files brought in, each at the version listed
 	Got map[string]string `json:"got,omitempty"`
-	// Whole is the window of days having been put once; after it, only
-	// yesterday and today are made again
+	// Whole is the window of days having been put once; after it, only the
+	// days since the last share (madeOn) and yesterday are made again
 	Whole bool   `json:"whole,omitempty"`
 	Error string `json:"error,omitempty"`
 	// QuotasSent is this computer's quota history as last put, hashed;
@@ -92,6 +92,11 @@ type usageState struct {
 // begun, among the days it holds: an older magpie sharing from this computer
 // too writes off what it doesn't know, Repos with it, and leaves this.
 const namedOn = "repos"
+
+// madeOn is where Sent has the day this computer's days were last made up
+// to: the next share goes on from it, that day put while it still went on.
+// It is among the days for the same reason as namedOn.
+const madeOn = "made"
 
 // repoState is what is left of naming the repositories in days shared
 // already. An older magpie's sync writes it off: it is begun again then, at
@@ -194,6 +199,27 @@ func shareUsage(ctx context.Context, c Config, st *state, force bool) {
 	u.At, u.Days = time.Now(), c.UsageDays
 }
 
+// goesOn is the day from which a share makes this computer's days again: the
+// whole window the first time, then the day of the last share, which can be
+// days ago (the computer was off, the server out of reach), and yesterday at
+// the latest. noted is whether that day was kept: an older magpie kept none
+// and went back to yesterday only, so what it left out is looked for once.
+func (u *usageState) goesOn(today, first time.Time) (since time.Time, noted bool) {
+	if !u.Whole {
+		return first, true
+	}
+	since = today.AddDate(0, 0, -1)
+	last, err := time.ParseInLocation(time.DateOnly, u.Sent[madeOn], time.Local)
+	if noted = err == nil; !noted {
+		at := u.At.Local()
+		last = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.Local)
+	}
+	if last.Before(since) {
+		since = last
+	}
+	return since, noted
+}
+
 func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	id, name := usage.Computer()
 	host := usage.HostName()
@@ -206,9 +232,14 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	first := today.AddDate(0, 0, 1-usage.SharedDays)
 	from := first.Format(time.DateOnly)
 	keep := c.keepUsageFrom(today)
-	since := first
-	if u.Whole {
-		since = today.AddDate(0, 0, -1)
+	since, noted := u.goesOn(today, first)
+	if since.Before(first) {
+		// longer ago than the window: the days that left it unput are
+		// putOlder's, and the one put in part is put again
+		if day := since.Format(time.DateOnly); u.Sent[day] != "" {
+			u.Sent[day] = inPart
+		}
+		u.Back, since = "", first
 	}
 	if u.Sent == nil {
 		u.Sent = map[string]string{}
@@ -234,7 +265,16 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	// every share: the two would write over each other's files for good
 	day0 := today.Format(time.DateOnly)
 	waits := whole && u.Repos == nil && u.Sent[namedOn] == day0
-	days, unsure := usage.OwnDays(since)
+	made := since
+	if !noted {
+		made = first
+	}
+	days, unsure := usage.OwnDays(made)
+	for day := range days { // put already, and nothing to make again
+		if day < since.Format(time.DateOnly) && u.Sent[day] != "" {
+			delete(days, day)
+		}
+	}
 	for day := range served {
 		if _, ok := days[day]; !ok && day >= since.Format(time.DateOnly) {
 			days[day] = []usage.SharedCall{}
@@ -276,7 +316,7 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			u.Served[day] = sum([]byte(strings.Join(rids, "\n")))
 		}
 	}
-	u.Whole = true
+	u.Whole, u.Sent[madeOn] = true, day0
 	if !waits {
 		if u.Repos == nil {
 			u.Sent[namedOn] = day0

@@ -99,7 +99,7 @@ func roundOf(t *testing.T, ctx context.Context, c Config, u *usageState, k *kept
 	if err := shareWith(ctx, c, u, k); err != nil {
 		t.Fatal(err)
 	}
-	u.Days = c.UsageDays
+	u.At, u.Days = usage.Clock(), c.UsageDays
 }
 
 func dayAt(now time.Time, back int) string { return now.AddDate(0, 0, -back).Format(time.DateOnly) }
@@ -315,6 +315,109 @@ func TestAnOldDayThatWontOpen(t *testing.T) {
 	}
 	if string(k.items[file(300)]) != string(kept) {
 		t.Fatal("a day the server had was put again")
+	}
+}
+
+// A computer that didn't sync for days (off, away from the server) puts
+// every day since its last share, not yesterday and today alone, and the
+// rest of the day that share was on.
+func TestDaysWithoutASyncAreSharedToo(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
+	ctx, c, k := olderSetup(t, &now)
+	a, b := newComputer(t), newComputer(t)
+	a.use(t)
+	id, _ := usage.Computer()
+	usage.Append(call(now.AddDate(0, 0, -5), "deepseek-chat", 1))
+	usage.Append(call(now, "deepseek-chat", 20))
+	u := &usageState{}
+	roundOf(t, ctx, c, u, k)
+	usage.Append(call(now.Add(3*time.Hour), "deepseek-chat", 300))
+	now = now.AddDate(0, 0, 10)
+	for back, in := range map[int]int{6: 4000, 3: 50000, 0: 600000} {
+		usage.Append(call(now.AddDate(0, 0, -back), "deepseek-chat", in))
+	}
+	k.asked()
+	roundOf(t, ctx, c, u, k)
+	if want := []string{dayAt(now, 15), dayAt(now, 10), dayAt(now, 6), dayAt(now, 3), dayAt(now, 0)}; !slices.Equal(k.days(id), want) {
+		t.Fatalf("ten days without a sync: the server has %v, want %v", k.days(id), want)
+	}
+	if got := k.asked(); got != "0 read, 4 written" {
+		t.Fatalf("ten days without a sync: %s, want the days since alone", got)
+	}
+	roundOf(t, ctx, c, u, k)
+	if got := k.asked(); got != "0 read, 0 written" {
+		t.Fatalf("a share with nothing new: %s", got)
+	}
+	b.use(t)
+	roundOf(t, ctx, c, &usageState{}, k)
+	if got := seenElsewhere(); got != 654321 {
+		t.Fatalf("the other computer sees %d tokens, want all 654321", got)
+	}
+}
+
+// The days an older magpie left out are put at the first share of this one,
+// and none that is there again: its state doesn't say which day it had made
+// its days up to.
+func TestDaysAnOlderMagpieLeftOutAreShared(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.Local)
+	ctx, c, k := olderSetup(t, &now)
+	newComputer(t).use(t)
+	id, _ := usage.Computer()
+	for _, back := range []int{30, 20, 0} {
+		usage.Append(call(now.AddDate(0, 0, -back), "deepseek-chat", 1))
+	}
+	u := &usageState{}
+	roundOf(t, ctx, c, u, k)
+	// as if it had never put the day 20 days ago, and had put the one 30
+	// days ago as this one wouldn't make it now
+	delete(u.Sent, madeOn)
+	delete(u.Sent, dayAt(now, 20))
+	delete(k.items, id+"-"+dayAt(now, 20)+usageExt)
+	u.Sent[dayAt(now, 30)] = "otherwise"
+	k.asked()
+	roundOf(t, ctx, c, u, k)
+	if want := []string{dayAt(now, 30), dayAt(now, 20), dayAt(now, 0)}; !slices.Equal(k.days(id), want) {
+		t.Fatalf("the server has %v, want %v", k.days(id), want)
+	}
+	if got := k.asked(); got != "0 read, 1 written" {
+		t.Fatalf("%s, want the day left out alone", got)
+	}
+	if u.Sent[madeOn] != dayAt(now, 0) {
+		t.Fatalf("made up to %q", u.Sent[madeOn])
+	}
+}
+
+// Away for longer than the window, a computer that keeps more on the server
+// puts the days that left the window meanwhile too, and the rest of the last
+// one it had put in part.
+func TestLongerWithoutASyncThanTheWindow(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.Local)
+	ctx, c, k := olderSetup(t, &now)
+	c.UsageDays = AllUsageDays
+	a, b := newComputer(t), newComputer(t)
+	a.use(t)
+	id, _ := usage.Computer()
+	usage.Append(call(now.AddDate(0, 0, -200), "deepseek-chat", 1))
+	usage.Append(call(now, "deepseek-chat", 20))
+	u := &usageState{}
+	roundOf(t, ctx, c, u, k)
+	usage.Append(call(now.Add(3*time.Hour), "deepseek-chat", 300))
+	now = now.AddDate(0, 0, 150)
+	for back, in := range map[int]int{100: 4000, 50: 50000, 0: 600000} {
+		usage.Append(call(now.AddDate(0, 0, -back), "deepseek-chat", in))
+	}
+	k.asked()
+	roundOf(t, ctx, c, u, k)
+	if want := []string{dayAt(now, 350), dayAt(now, 150), dayAt(now, 100), dayAt(now, 50), dayAt(now, 0)}; !slices.Equal(k.days(id), want) {
+		t.Fatalf("150 days without a sync: the server has %v, want %v", k.days(id), want)
+	}
+	if got := k.asked(); got != "0 read, 4 written" {
+		t.Fatalf("150 days without a sync: %s, want the days since alone", got)
+	}
+	b.use(t)
+	roundOf(t, ctx, c, &usageState{}, k)
+	if got := seenElsewhere(); got != 654321 {
+		t.Fatalf("the other computer sees %d tokens, want all 654321", got)
 	}
 }
 
