@@ -1796,6 +1796,15 @@ Chromium's CPU):
 node --test internal/gui/tests/segs-glide.test.cjs
 ```
 
+`thumb-pressed.test.cjs` presses every tab of the header and every Theme in
+Settings for 0, 40 and 250ms: the thumb comes to rest at the same place. An
+option is drawn smaller while it is pressed, and the thumb was up to a pixel
+off after an ordinary press. Chromium and WebKit, English and Chinese:
+
+```sh
+node --test internal/gui/tests/thumb-pressed.test.cjs
+```
+
 `thumb-reduced-motion.test.cjs` clicks the header's tabs, a switch in
 Settings, the tray panel's tabs and the icon rail of the model picker, with
 motion allowed, reduced by the system and reduced in Settings. Reduced, no
