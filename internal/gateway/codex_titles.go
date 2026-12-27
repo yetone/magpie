@@ -163,6 +163,11 @@ func commitJSON(said string, shape titleShape) string {
 		}
 		t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "```"))
 	}
+	// a call written out as text is no message (#11715); one further down
+	// is left, as a commit's body may quote such a tag
+	if first, _, _ := strings.Cut(t, "\n"); callOpens(first) {
+		return ""
+	}
 	fields := map[string]any{}
 	if strings.HasPrefix(t, "{") {
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) != nil {
@@ -175,6 +180,9 @@ func commitJSON(said string, shape titleShape) string {
 	}
 	given := func(name string) string {
 		v, _ := fields[name].(string)
+		if first, _, _ := strings.Cut(strings.TrimSpace(v), "\n"); callOpens(first) {
+			return ""
+		}
 		return strings.TrimSpace(v)
 	}
 	if len(fields) == 0 {
@@ -970,11 +978,12 @@ func summaryJSON(said string, shape titleShape) string {
 		}
 		t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "```"))
 	}
+	t = beforeCall(t)
 	fields := map[string]any{}
 	if strings.HasPrefix(t, "{") {
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
 			if v, ok := labelled(fields, summaryLabels); ok {
-				t = v
+				t = beforeCall(v)
 			}
 		}
 	}
@@ -1001,7 +1010,7 @@ func summaryJSON(said string, shape titleShape) string {
 			continue
 		}
 		v, _ := fields[name].(string)
-		if v = strings.Join(strings.Fields(v), " "); v == "" {
+		if v = strings.Join(strings.Fields(beforeCall(v)), " "); v == "" {
 			v = t
 		}
 		out[name] = clip(name, v)
@@ -1033,11 +1042,12 @@ func descriptionJSON(said string) string {
 		}
 		t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "```"))
 	}
+	t = beforeCall(t)
 	if strings.HasPrefix(t, "{") {
 		fields := map[string]any{}
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
 			if v, ok := labelled(fields, descriptionLabels); ok {
-				t = v
+				t = beforeCall(v)
 			}
 		}
 	}
@@ -1283,11 +1293,12 @@ func titleJSON(said string, shape titleShape) string {
 		}
 		t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "```"))
 	}
+	t = beforeCall(t)
 	fields := map[string]any{}
 	if strings.HasPrefix(t, "{") {
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
 			if v, ok := labelled(fields, titleLabels); ok {
-				t = v
+				t = beforeCall(v)
 			}
 		}
 	}
@@ -1323,7 +1334,7 @@ func titleJSON(said string, shape titleShape) string {
 			continue
 		}
 		v, _ := fields[name].(string)
-		if v = strings.TrimSpace(v); v == "" {
+		if v = strings.TrimSpace(beforeCall(v)); v == "" {
 			v = t
 		}
 		out[name] = clip(name, v)

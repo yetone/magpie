@@ -675,7 +675,16 @@ deepseek-v4.1-flash), and Codex kept the first prompt as the name. A title
 turn keeps `set_thread_title` alone, the tool a Codex title hook offers
 (#4942), plain or in Lite's `functions` namespace; a call of it goes back
 to Codex as a normal turn's `function_call` item (`titleCallItems`), and a
-call of any other tool is no title. A try to a ChatGPT account, OpenAI's
+call of any other tool is no title. Offered no tools, some models write the
+call into their text (Qwen3.8 Flash's `<tool_call>…`, DeepSeek's
+`<｜DSML｜ calls>`, #11715): the text ends where such a line begins
+(`callOpens`, `beforeCall` in `textcalls.go`), in a title, a description and
+a summary, bare or inside the JSON, so a reply that is only a call gives
+Codex a finished reply with no message and the reason goes on the call
+(`replyCheck`; it isn't tried on another model). A commit message that
+opens with one is none; further down it is kept, as a body may quote a tag.
+Prose that begins with a tag ("<tool_call> tags leak") is kept too
+(`TestSideAnswersLeaveOutAWrittenCall`). A try to a ChatGPT account, OpenAI's
 API, a `codex=as-sent` relay or another magpie's codex model goes with the
 tools as Codex sent them (`sideToolsKept`, the places `liteKept` keeps
 Codex's shape), and a turn of the conversation itself is never changed

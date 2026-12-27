@@ -231,6 +231,22 @@ func TestCodexTitleOnMagpieProvider(t *testing.T) {
 		t.Fatalf("a plain turn: %d %q", code, body)
 	}
 
+	// a call written as text is no title (#11715): Codex gets none, not
+	// "<tool_call>", and the call says what the model wrote
+	answer = "<tool_call>\n{\"name\":\"search_sessions\",\"arguments\":{}}\n</tool_call>"
+	f.reply = reply()
+	rec = codexProviderTitle(t, s, false)
+	if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 0 || text != "" {
+		t.Fatalf("a call as the title: %d %q", rec.Code, rec.Body.String())
+	}
+	var called usage.Record
+	for _, u := range usage.Load(time.Time{}) {
+		called = u
+	}
+	if called.Kind != "thread_title" || !strings.HasPrefix(called.Error, "title: ") || !strings.Contains(called.Error, "<tool_call>") {
+		t.Errorf("the ledger's call with a tool call for a title %+v", called)
+	}
+
 	// no title in the answer: none for Codex, and the call says why
 	answer = ""
 	f.reply = reply()
@@ -309,6 +325,85 @@ func TestLabelledTakesLabelsInOrderBeforeCase(t *testing.T) {
 	}
 	if got, ok := labelled(fields, titleLabels); !ok || got != "simplified Chinese" {
 		t.Fatalf("labelled(%v) = %q, %v, want simplified Chinese", fields, got, ok)
+	}
+}
+
+// #11715, JJasonSun: a third-party model asked for a title without tools
+// wrote a tool call as text, <tool_call> or DeepSeek's <｜DSML｜ calls>, and
+// its first line became the thread's title. Such an answer holds no title,
+// no description, no summary and no commit message; words before the call
+// are kept, and so is prose about such a tag.
+func TestSideAnswersLeaveOutAWrittenCall(t *testing.T) {
+	args := `{"name":"search_sessions","arguments":{"query":"旧会话"}}`
+	calls := map[string]string{
+		"Hermes":              "<tool_call>\n" + args + "\n</tool_call>",
+		"Hermes on one line":  "<tool_call> " + args + "</tool_call>",
+		"the tag alone":       "<tool_call>",
+		"GLM":                 "<tool_call>search_sessions\n<arg_key>query</arg_key>",
+		"a close left behind": "</tool_call>",
+		"the plural":          "<tool_calls>\n" + args,
+		"DSML":                "<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"search\">",
+		"DSML, two pipes":     "<｜｜DSML｜｜tool_calls>\n<｜｜DSML｜｜invoke name=\"search\">",
+		"Claude's":            "<function_calls>\n<invoke name=\"search\">",
+		"an invoke":           `<invoke name="search"><parameter name="query">x</parameter></invoke>`,
+		"a namespace":         `<atem:function_calls><atem:invoke name="search">`,
+		"Qwen's function":     "<function=search>\n<parameter=query>",
+		"special tokens":      "<|tool_call|>" + args,
+		"Kimi":                "<|tool_calls_section_begin|><|tool_call_begin|>functions.search:0",
+		"DeepSeek's tokens":   "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function",
+		"Mistral":             `[TOOL_CALLS][{"name":"search"}]`,
+	}
+	quoted := func(k, v string) string { return `{"` + k + `":` + strconvQuote(v) + `}` }
+	shapers := []struct {
+		field string
+		shape func(string) string
+	}{
+		{"title", func(s string) string { return titleJSON(s, titleShape{}) }},
+		{"description", descriptionJSON},
+		{"summary", func(s string) string { return summaryJSON(s, titleShape{}) }},
+		{"message", func(s string) string { return commitJSON(s, titleShape{}) }},
+	}
+	for _, sh := range shapers {
+		for name, call := range calls {
+			for how, said := range map[string]string{
+				"as text":      call,
+				"thought over": "<think>\nlook it up\n</think>\n\n" + call,
+				"fenced":       "```\n" + call + "\n```",
+				"in JSON":      quoted(sh.field, call),
+			} {
+				if got := sh.shape(said); got != "" {
+					t.Errorf("%s, %s %s: %q gave %s, want nothing", sh.field, name, how, said, got)
+				}
+			}
+			if sh.field == "message" {
+				continue
+			}
+			if got, want := sh.shape("Look up old sessions\n"+call), quoted(sh.field, "Look up old sessions"); got != want {
+				t.Errorf("%s, words before %s: %s, want %s", sh.field, name, got, want)
+			}
+		}
+		for _, said := range []string{
+			"<tool_call> tags leak into titles",
+			"</tool_call> 残留在标题里",
+			"Fix <tool_call> leaking into titles",
+			"Fix a<b comparison",
+			"<title> tag is empty on the home page",
+			"[TOOLS] tidy the menu",
+		} {
+			if got, want := sh.shape(said), quoted(sh.field, said); got != want {
+				t.Errorf("%s: %q gave %s, want %s", sh.field, said, got, want)
+			}
+		}
+	}
+
+	// a call in one field leaves the other as the model gave it
+	two := titleShapeOf([]byte(`{"text":{"format":{"type":"json_schema","schema":{"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string"}},"required":["title","description"]}}}}`))
+	if got, want := titleJSON(`{"title":"Fix login","description":"<tool_call>\n{}"}`, two), `{"description":"Fix login","title":"Fix login"}`; got != want {
+		t.Errorf("a call as the description: %s, want %s", got, want)
+	}
+	// a commit's body may quote a tag at the start of a line
+	if got, want := commitJSON("Keep tool tags out of titles\n\n<tool_call>\nwas taken as one.", titleShape{}), quoted("message", "Keep tool tags out of titles\n\n<tool_call>\nwas taken as one."); got != want {
+		t.Errorf("a tag in a commit's body: %s, want %s", got, want)
 	}
 }
 
