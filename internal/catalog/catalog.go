@@ -3065,6 +3065,13 @@ func WrongEndpoint(status int, body []byte) bool {
 		// /v1/responses（OpenAI Responses API）。")
 		"不支持 /v1/chat/completions 接口",
 		"改用 /v1/responses",
+		// the same said the other way round, by a relay asked on Messages
+		// (or Responses) for a model it serves on Chat alone (ccodes.dev's
+		// 403, 12-27: "当前模型在这个分组不支持 /v1/messages；请改用
+		// /v1/chat/completions"). A group that lacks the model on every
+		// API is told model_not_in_group there, which names no endpoint.
+		"改用 /v1/chat/completions",
+		"endpoint_not_supported",
 		// a relay's refusal of a model on the API it was asked on, in
 		// WandAPI's word for that API, "入口协议" (the entry protocol):
 		// "模型 gpt-6.1-sol 不支持当前入口协议" and, for gpt-6.1-terra,

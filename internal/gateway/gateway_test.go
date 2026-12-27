@@ -470,6 +470,11 @@ func TestWrongEndpoint(t *testing.T) {
 		// sub2api's 403 for a group not let dispatch Messages (Sidrune AI,
 		// 11-20)
 		{403, sub2apiNoDispatch, true},
+		// ccodes.dev's 403 for a model it serves on Chat alone, and the one
+		// for a model the key's group lacks altogether (12-27)
+		{403, ccodesNoMessages, true},
+		{403, `{"error":{"message":"当前模型在这个分组不支持 /v1/messages；请改用 /v1/chat/completions"}}`, true}, // its words alone
+		{403, ccodesNotInGroup, false},
 		// new-api's words for a model no channel serves (written from
 		// memory, not from the report): the model, not the API
 		{400, `{"error":{"message":"当前分组 default 下对于模型 gone 无可用渠道"}}`, false},
