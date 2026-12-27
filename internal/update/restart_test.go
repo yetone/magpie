@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +19,8 @@ func TestRestartFails(t *testing.T) {
 	t.Cleanup(func() { restartStarts, restartExit = was, wasExit })
 	ended := false
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := Restart(missing, nil, os.Environ(), func() { ended = true }); !errors.Is(err, os.ErrNotExist) {
+	// exec.ErrNotFound on Windows, where a program is looked up by PATHEXT
+	if err := Restart(missing, nil, os.Environ(), func() { ended = true }); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("err %v", err)
 	}
 	if !ended {
