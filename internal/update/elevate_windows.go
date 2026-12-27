@@ -47,6 +47,30 @@ const (
 	seeMaskFlagNoUI       = 0x00000400
 )
 
+// heldScript writes body to a new file at path and opens it so that no
+// other program can write it, replace it or take its folder away until
+// the handle is closed; cmd.exe can read it. What another put there
+// between the two is refused.
+func heldScript(path, body string) (windows.Handle, error) {
+	if err := appdir.WriteNew(path, []byte(body)); err != nil {
+		return 0, err
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return 0, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	// with the handle held, what is read here is what cmd.exe will read
+	if b, err := os.ReadFile(path); err != nil || string(b) != body {
+		windows.CloseHandle(h)
+		return 0, fmt.Errorf("%s was changed by another program", path)
+	}
+	return h, nil
+}
+
 // RunElevated runs argv as administrator, after Windows asks the user
 // (UAC), in dir with env, and returns what it printed. ErrCanceled is the
 // prompt declined. A process started elevated gets the user's environment
@@ -69,9 +93,12 @@ func RunElevated(ctx context.Context, dir string, env []string, argv ...string) 
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(script, []byte(body), 0o600); err != nil {
+	// held until it has run: Windows' prompt may stand open for minutes
+	held, err := heldScript(script, body)
+	if err != nil {
 		return nil, err
 	}
+	defer windows.CloseHandle(held)
 	verb, _ := windows.UTF16PtrFromString("runas")
 	// Windows' own cmd.exe by its whole path, asked of Windows and not of
 	// %SystemRoot%: by name alone, one beside magpie.exe or in its current

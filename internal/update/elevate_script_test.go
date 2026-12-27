@@ -39,4 +39,12 @@ func TestElevatedScript(t *testing.T) {
 	if _, err := elevatedScript("", nil, nil, "log", []string{"npm", "a%PATH%b"}); err == nil {
 		t.Error("a % passed to call")
 	}
+	for _, p := range []string{`C:\a" & calc & "`, "C:\\a\r\ncalc"} {
+		if _, err := elevatedScript(p, nil, nil, "log", []string{"npm"}); err == nil {
+			t.Errorf("the folder %q ends its line", p)
+		}
+		if _, err := elevatedScript("", nil, nil, p, []string{"npm"}); err == nil {
+			t.Errorf("the log %q ends its line", p)
+		}
+	}
 }

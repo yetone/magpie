@@ -15,6 +15,11 @@ func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code
 // variables of env that differ from own's, and PATH, set; dir made
 // current; argv run with its output into log, and its exit code passed on.
 func elevatedScript(dir string, env, own []string, log string, argv []string) (string, error) {
+	for _, p := range []string{dir, log} {
+		if strings.ContainsAny(p, "\"\r\n") {
+			return "", fmt.Errorf("can't pass %q to cmd.exe", p)
+		}
+	}
 	var b strings.Builder
 	b.WriteString("@echo off\r\nchcp 65001 >nul\r\n")
 	have := map[string]string{}
