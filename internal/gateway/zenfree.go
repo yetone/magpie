@@ -380,6 +380,7 @@ func zenRound(z *zenTools, ask round) round {
 		out := make(chan Event, 16)
 		go func() {
 			defer close(out)
+			defer brokeOn(ctx.Done(), "a reply of OpenCode Zen's", out)
 			f := &zenReply{z: z}
 			send := func(ev Event) {
 				select {

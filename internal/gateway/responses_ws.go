@@ -265,6 +265,11 @@ func (rs *responsesSocket) serve() {
 	rs.live, rs.gone = ctx, cancel
 	in := make(chan socketMsg)
 	go func() {
+		defer func() {
+			if panicked("the reading of a Responses socket", recover()) {
+				cancel()
+			}
+		}()
 		for {
 			typ, data, err := rs.c.Read(ctx)
 			if err == nil && typ != websocket.MessageText {

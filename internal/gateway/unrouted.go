@@ -766,6 +766,7 @@ func (s *Server) watchUnrouted(w http.ResponseWriter, r *http.Request, f *inflig
 	f.mu.Unlock()
 	via := func(m func(*unroutedHold)) func() {
 		return func() {
+			defer contained("a look at a request not routed yet")
 			if u := held.Load(); u != nil {
 				m(u)
 			}

@@ -252,6 +252,7 @@ func startMailboxProgress(r *http.Request, rawMeta json.RawMessage, channel stri
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
+		defer contained("a mailbox wait's progress")
 		tick := time.NewTicker(every)
 		defer tick.Stop()
 		prev := 0

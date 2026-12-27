@@ -100,7 +100,12 @@ func (r *subscriptionRun) sizeUp(share int64, letGo func(why string)) {
 
 // sizeUpStart runs a sizeUp reading beside the request; a var so a test
 // can wait for its readings, and what they let go, before it ends.
-var sizeUpStart = func(read func()) { go read() }
+var sizeUpStart = func(read func()) {
+	go func() {
+		defer contained("a look at Claude Code's memory")
+		read()
+	}()
+}
 
 // pid is the run's Claude Code process id, 0 before it starts. It is
 // read once tree is set under mu: cmd.Process is written by cmd.Start,

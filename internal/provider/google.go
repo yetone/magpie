@@ -1731,7 +1731,8 @@ func antigravitySession(r map[string]any) string {
 			}
 			parts, _ := cm["parts"].([]any)
 			for _, p := range parts {
-				if t, ok := p.(map[string]any)["text"].(string); ok && t != "" {
+				pm, _ := p.(map[string]any)
+				if t, ok := pm["text"].(string); ok && t != "" {
 					first = t
 					break
 				}

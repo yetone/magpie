@@ -2950,6 +2950,7 @@ func (s *Server) askCodexList(rctx context.Context, h http.Header, query string,
 		codexLists.Unlock()
 		close(done)
 	}()
+	defer contained("Codex's model list")
 	u := provider.CodexBase + "/models"
 	if query != "" {
 		u += "?" + query

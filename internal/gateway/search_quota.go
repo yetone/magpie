@@ -149,7 +149,10 @@ func SearchQuotas(ctx context.Context, a provider.SearchAPI, fresh bool) []Searc
 	out := make([]SearchKeyQuota, len(keys))
 	var wg sync.WaitGroup
 	for i, k := range keys {
-		wg.Go(func() { out[i] = searchQuota(ctx, a, k, fresh) })
+		wg.Go(func() {
+			defer contained("the reading of a search key's quota")
+			out[i] = searchQuota(ctx, a, k, fresh)
+		})
 	}
 	wg.Wait()
 	now := time.Now()

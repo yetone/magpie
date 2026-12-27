@@ -116,7 +116,10 @@ func readCareful(ctx context.Context, ps []provider.Provider, models []string) {
 	defer cancel()
 	var wg sync.WaitGroup
 	for agent, us := range users {
-		wg.Go(func() { readUsageNow(ctx, agent, us...) })
+		wg.Go(func() {
+			defer contained("the reading of an account's usage")
+			readUsageNow(ctx, agent, us...)
+		})
 	}
 	wg.Wait()
 }

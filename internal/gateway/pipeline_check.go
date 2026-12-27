@@ -273,7 +273,7 @@ func (s *Server) checkSearch(ctx context.Context, c *PipelineCheck) {
 	for i, o := range ones {
 		wg.Go(func() {
 			start := time.Now()
-			err := o.ask(ctx)
+			err := unbroken("a check of "+o.name, func() error { return o.ask(ctx) })
 			r := SearchCheck{Name: o.name, OK: err == nil, Millis: time.Since(start).Milliseconds()}
 			if err != nil {
 				r.Error = err.Error()

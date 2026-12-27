@@ -130,8 +130,19 @@ func (k *codexKept) start(ctx context.Context) {
 	k.probe = make(chan struct{}, 1)
 	k.done = ctx.Done()
 	k.hear()
-	go k.pump(ctx)
-	go k.watch(ctx)
+	go k.contained(ctx, k.pump)
+	go k.contained(ctx, k.watch)
+}
+
+// contained is do, which ends k's socket if it panics: nothing reads or
+// watches it from there.
+func (k *codexKept) contained(ctx context.Context, do func(context.Context)) {
+	defer func() {
+		if panicked("a socket to Codex's backend", recover()) {
+			k.die(errBroke.Error())
+		}
+	}()
+	do(ctx)
 }
 
 // hear notes that the backend was heard from.

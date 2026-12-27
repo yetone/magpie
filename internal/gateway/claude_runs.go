@@ -131,6 +131,7 @@ func (b *subscriptionBridge) claudeRunList(ctx context.Context, screens bool) Cl
 		var looks sync.WaitGroup
 		for i, r := range listed {
 			looks.Go(func() {
+				defer contained("a look at Claude Code's screen")
 				out.Runs[i].Screen, out.Runs[i].ScreenWhy = r.screen(ctx)
 			})
 		}

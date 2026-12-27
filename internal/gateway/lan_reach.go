@@ -217,7 +217,10 @@ func probeReach(p provider.Provider, at string, nets []*net.IPNet, s *reachSeen)
 		close(done)
 	}
 	if err != nil && onNets(at, nets) {
-		go provider.SeekMoved(context.Background(), p, err)
+		go func() {
+			defer contained("the look for a provider that moved")
+			provider.SeekMoved(context.Background(), p, err)
+		}()
 	}
 }
 

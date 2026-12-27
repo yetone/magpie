@@ -477,6 +477,11 @@ func (s *Server) CheckServed(ctx context.Context, providerID, model, effort stri
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			pr := &out.Accounts[i]
+			defer func() {
+				if panicked("a check of what is served", recover()) {
+					pr.OK, pr.Error = false, errBroke.Error()
+				}
+			}()
 			hear := &topPHearing{}
 			part, rec := s.relayCallRec(ctx, ref, count, effort, false, providerID+"/"+pr.ID, hear)
 			pr.Millis, pr.OK, pr.Error = part.Millis, part.OK, part.Error

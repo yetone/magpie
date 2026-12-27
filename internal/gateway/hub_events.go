@@ -78,6 +78,13 @@ func HubChanged() {
 // hubWatchLoop reads the Version while a stream is open, and tells each
 // when it changed. It ends with the last stream.
 func hubWatchLoop() {
+	defer func() {
+		if panicked("the watch for the router's tools", recover()) {
+			hubWatchers.Lock()
+			hubWatchers.running = false // the next stream opened begins it again
+			hubWatchers.Unlock()
+		}
+	}()
 	tick := time.NewTicker(hubWatchEvery)
 	defer tick.Stop()
 	for {

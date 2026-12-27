@@ -351,6 +351,11 @@ func (s *Server) relayRealtime(ctx context.Context, w http.ResponseWriter, r *ht
 	// its limit is spent (keyLimited let it in while it had some left)
 	if keyWho := access.Caller(r.Context()); keyWho.KeyID != "" {
 		go func() {
+			defer func() {
+				if panicked("a realtime session's look at its key", recover()) {
+					sess.stop(client, up, errBroke.Error())
+				}
+			}()
 			t := time.NewTicker(keyCheck)
 			defer t.Stop()
 			for {
@@ -685,7 +690,7 @@ func (rs *realtimeSession) pipe(ctx context.Context, client, up *websocket.Conn)
 	}
 	ends := make(chan end, 2)
 	run := func(from, to *websocket.Conn, fromClient bool) {
-		err := rs.copy(ctx, from, to, fromClient)
+		err := unbroken("a realtime session's frames", func() error { return rs.copy(ctx, from, to, fromClient) })
 		var un realtimeUnsent
 		if errors.As(err, &un) {
 			ends <- end{!fromClient, true, un.err}
@@ -731,6 +736,9 @@ func (rs *realtimeSession) pipe(ctx context.Context, client, up *websocket.Conn)
 		if rs.heldBack != nil {
 			rs.heldBack.Store(true)
 		}
+	case errors.Is(e.err, errBroke):
+		status, why = http.StatusInternalServerError, e.err.Error()
+		code, reason = websocket.StatusInternalError, trimReason(why)
 	case code == -1 || code == websocket.StatusNoStatusRcvd || code == websocket.StatusAbnormalClosure || code == websocket.StatusTLSHandshake:
 		if e.fromClient {
 			code, reason = websocket.StatusGoingAway, ""

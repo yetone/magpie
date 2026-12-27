@@ -162,7 +162,10 @@ func newHubRelay(r *http.Request, agent string, token json.RawMessage, progress 
 	go func() {
 		defer close(h.done)
 		for m := range h.q {
-			h.x.send(m)
+			func() {
+				defer contained("what an MCP server says of a call")
+				h.x.send(m)
+			}()
 		}
 	}()
 	return h

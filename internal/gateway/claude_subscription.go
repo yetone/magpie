@@ -1252,6 +1252,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	}()
 	b.sweep.Do(func() {
 		go func() {
+			defer contained("the sweep of Claude Code's old sessions")
 			sweepBridgeProjects(claudeConfigDir(), os.TempDir())
 			sweepBridgeTemps(os.TempDir())
 			b.sweepRunSessions(claudeConfigDir())
@@ -1671,11 +1672,17 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	}
 	go func() {
 		defer run.reading.Done()
+		defer contained("what Claude Code says on its stderr")
 		_, _ = io.Copy(&lockedWriter{run: run}, io.LimitReader(stderr, 1<<20))
 		_, _ = io.Copy(io.Discard, stderr)
 	}()
 	go func() {
 		defer run.reading.Done()
+		defer func() {
+			if panicked("the reading of Claude Code's output", recover()) {
+				run.broke()
+			}
+		}()
 		run.readOutput(stdout)
 	}()
 
@@ -3028,7 +3035,11 @@ func (r *subscriptionRun) ended(req *Request, said, stop string, ok bool) {
 		// once the line is there; that turn waits for it (written)
 		s := r.bridge.shelveOneOff(r, key, conv)
 		go func() {
-			whole := r.replyWritten()
+			var whole bool
+			func() {
+				defer contained("the wait for a reply in Claude Code's session")
+				whole = r.replyWritten()
+			}()
 			<-r.abort()
 			if s != nil {
 				s.whole = whole
@@ -4448,6 +4459,7 @@ func (b *subscriptionBridge) sweepSessions(dirs []string, runsOnly bool) {
 			continue
 		}
 		go func() {
+			defer contained("the sweep of a folder's old sessions")
 			kept, known := b.keptSessions()
 			if known {
 				sweepSessionDir(dir, kept, runsOnly)
@@ -5398,6 +5410,14 @@ func (r *subscriptionRun) endSegment() {
 	}
 }
 
+// broke ends a run whose output's reader panicked, telling its client so:
+// nothing reads what Claude Code writes from there.
+func (r *subscriptionRun) broke() {
+	r.emit(Event{Kind: KError, Text: errBroke.Error(), Status: http.StatusInternalServerError})
+	r.endSegment()
+	r.abortFor("magpie broke on its output")
+}
+
 func (r *subscriptionRun) readOutput(rd io.Reader) {
 	s := bufio.NewScanner(rd)
 	s.Buffer(make([]byte, 64<<10), 64<<20)
@@ -5755,6 +5775,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			atOnce := time.Since(r.answeredAt) < sameMessageGap
 			r.mu.Unlock()
 			time.AfterFunc(callFirst, func() {
+				defer contained("a call Claude Code made before its message")
 				pmu.Lock()
 				defer pmu.Unlock()
 				if over || told[id] {
@@ -6272,6 +6293,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 				quiet.Stop()
 			}
 			quiet = time.AfterFunc(unstreamedQuiet, func() {
+				defer contained("the end of a reply not streamed")
 				pmu.Lock()
 				defer pmu.Unlock()
 				settle()
@@ -9773,6 +9795,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	active := checkpoint
 	checkpoint = nil
 	stopCancel := context.AfterFunc(r.Context(), func() {
+		defer contained("the end of a run whose client went away")
 		// said in the log, as the routing trace says it with a 499 (#751)
 		log.Printf("%s run on %s stopped: the client went away %s into the reply", name, model, time.Since(began).Round(time.Millisecond))
 		if active != nil {
@@ -10184,6 +10207,7 @@ func keepHeard(events <-chan Event, quit <-chan struct{}, after time.Duration, s
 	out := make(chan Event)
 	go func() {
 		defer close(out)
+		defer brokeOn(quit, "a reply of Claude Code's", out)
 		tick := time.NewTicker(keepaliveEvery)
 		defer tick.Stop()
 		began := time.Now()

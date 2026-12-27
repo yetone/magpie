@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -338,9 +339,11 @@ func addTool(tools []any, have map[string]map[string]any, tm map[string]any) []a
 	return tools
 }
 
+// containsNamed reports whether tools has one named name, which a client
+// may have sent as anything.
 func containsNamed(tools []any, name any) bool {
 	for _, o := range tools {
-		if om, _ := o.(map[string]any); om["name"] == name {
+		if om, _ := o.(map[string]any); reflect.DeepEqual(om["name"], name) {
 			return true
 		}
 	}

@@ -314,8 +314,11 @@ func uploadQueued() {
 		archiveBytes -= j.bytes()
 		archiveNow = j.w.name
 		archiveQ.Unlock()
-		upload(j)
-		archivePending.Done()
+		func() {
+			defer archivePending.Done()
+			defer contained("the saving of a request in the archive")
+			upload(j)
+		}()
 	}
 }
 

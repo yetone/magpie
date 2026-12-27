@@ -64,7 +64,10 @@ func (t *skydiveSession) voice() func(seq uint16, at uint32, opus []byte) {
 	made := sync.OnceValue(func() *ear.Ear {
 		e, err := ear.New(ear.Options{Context: t.ctx, Words: t.words, Heard: t.heard, Failed: t.unheard})
 		if err != nil {
-			go t.unheard(err)
+			go func() {
+				defer contained("what is said to Skydive")
+				t.unheard(err)
+			}()
 			return nil
 		}
 		return e // it ends with t.ctx

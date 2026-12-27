@@ -118,11 +118,15 @@ func (c *nameCache) of(a netip.Addr) string {
 		e.looking = true
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			n := c.look(ctx, a)
-			cancel()
-			c.mu.Lock()
-			e.name, e.at, e.looking = cleanHostName(n), time.Now(), false
-			c.mu.Unlock()
+			defer cancel()
+			var n string
+			defer func() {
+				c.mu.Lock()
+				e.name, e.at, e.looking = n, time.Now(), false
+				c.mu.Unlock()
+			}()
+			defer contained("the look for a computer's name")
+			n = cleanHostName(c.look(ctx, a))
 		}()
 	}
 	return e.name

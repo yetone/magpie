@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -25,4 +26,34 @@ func panicked(what string, e any) bool {
 		log.Printf("gateway: %s panicked: %v\n%s", what, e, debug.Stack())
 	}
 	return true
+}
+
+// errBroke is what someone waiting on a goroutine that panicked is told.
+var errBroke = errors.New("magpie broke on this (its log says where)")
+
+// brokeAs, deferred, gives a panic to whoever reads err once the goroutine
+// is done.
+func brokeAs(what string, err *error) {
+	if panicked(what, recover()) {
+		*err = errBroke
+	}
+}
+
+// brokeOn, deferred, ends a reply whose goroutine panicked with an error,
+// unless done says nobody reads out any more. Defer it after out's close,
+// so it runs before it.
+func brokeOn(done <-chan struct{}, what string, out chan<- Event) {
+	if !panicked(what, recover()) {
+		return
+	}
+	select {
+	case out <- Event{Kind: KError, Text: errBroke.Error(), Status: http.StatusInternalServerError}:
+	case <-done:
+	}
+}
+
+// unbroken is what do says, or errBroke when it panicked.
+func unbroken(what string, do func() error) (err error) {
+	defer brokeAs(what, &err)
+	return do()
 }

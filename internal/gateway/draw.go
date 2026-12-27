@@ -2764,6 +2764,11 @@ func (s *Server) eachDrawing(ctx context.Context, n int, ask func(context.Contex
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if panicked("an image's drawing", recover()) {
+					results[i] = result{code: http.StatusInternalServerError, err: errBroke}
+				}
+			}()
 			branch := ctx
 			var heard heardHeaders
 			if hasSink {

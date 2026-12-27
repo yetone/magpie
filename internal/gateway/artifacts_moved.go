@@ -79,6 +79,7 @@ func artifactMoved(old, id string) {
 	// refused there from now on (artifact.PageToken). What ends here waits
 	// for processes and windows, and the store is held while a page moves.
 	go func() {
+		defer contained("the end of what a moved page had open")
 		globalReplPool.closeArtifact(old, "")
 		for _, k := range asks {
 			endDesktopAsk(k)

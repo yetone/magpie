@@ -258,8 +258,9 @@ func (s *Server) probeDue(ctx context.Context, asks *sync.WaitGroup, now time.Ti
 		asks.Add(1)
 		go func() {
 			defer asks.Done()
+			defer contained("the end of a look whether a provider still rests")
 			c, done := context.WithTimeout(ctx, restProbeWait)
-			err := listForProbe(c, pr.p)
+			err := unbroken("a look whether a provider still rests", func() error { return listForProbe(c, pr.p) })
 			done()
 			if ctx.Err() != nil {
 				return

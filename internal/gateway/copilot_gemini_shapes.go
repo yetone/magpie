@@ -458,7 +458,7 @@ func derefLocal(top map[string]any, ref string) map[string]any {
 func joinEnums(a, b any) any {
 	am, _ := a.(map[string]any)
 	bm, _ := b.(map[string]any)
-	if am == nil || bm == nil || am["type"] != bm["type"] {
+	if am == nil || bm == nil || !reflect.DeepEqual(am["type"], bm["type"]) {
 		return a
 	}
 	ae, bem := asList(am["enum"]), asList(bm["enum"])

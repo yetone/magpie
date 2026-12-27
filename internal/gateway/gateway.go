@@ -15005,6 +15005,7 @@ func keepThroughSilence(every time.Duration, lock sync.Locker, keep func()) (hea
 	done, over := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(over)
+		defer contained("a quiet reply's keeping alive")
 		tick := time.NewTicker(every)
 		defer tick.Stop()
 		for {
@@ -15018,9 +15019,11 @@ func keepThroughSilence(every time.Duration, lock sync.Locker, keep func()) (hea
 				if quiet >= translatedQuietLongest {
 					continue
 				}
-				lock.Lock()
-				keep()
-				lock.Unlock()
+				func() {
+					lock.Lock()
+					defer lock.Unlock()
+					keep()
+				}()
 			}
 		}
 	}()

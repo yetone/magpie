@@ -480,6 +480,7 @@ func endWhenGone(ctx context.Context, end func(), gone func() bool) <-chan struc
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
+		defer contained("the look whether a run's page is gone")
 		t := time.NewTicker(goneLook)
 		defer t.Stop()
 		for {

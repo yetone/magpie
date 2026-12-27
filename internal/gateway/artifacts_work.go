@@ -33,6 +33,7 @@ func (w *pageWork) Go(what string, do func()) {
 				close(w.none)
 			}
 		}()
+		defer contained(what)
 		do()
 	}()
 }

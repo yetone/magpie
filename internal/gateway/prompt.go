@@ -2507,7 +2507,10 @@ func livePrompt(p *Prompt, window int) *Prompt {
 func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked []byte, plain bool) (wait func() *Prompt) {
 	ch := make(chan *Prompt, 1)
 	go func() {
-		p := promptOf(from, body)
+		var p *Prompt
+		defer func() { ch <- p }() // the route's end waits for it
+		defer contained("the reading of a request's prompt")
+		p = promptOf(from, body)
 		if p != nil {
 			s.trace.keepBody(tr.ID, from, masked, plain)
 			s.trace.update(tr, func(t *Route) {
@@ -2518,7 +2521,6 @@ func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked [
 				}
 			})
 		}
-		ch <- p
 	}()
 	var p *Prompt
 	got := false

@@ -685,6 +685,11 @@ func (s *Server) imageMCPStart(key string, use *mcpUse, draw func() map[string]a
 	go func() {
 		defer st.running.Done()
 		defer close(j.done)
+		defer func() {
+			if panicked("an image's drawing", recover()) {
+				j.result = toolResult(errBroke.Error(), true)
+			}
+		}()
 		j.result = draw()
 		// a drawing holds the reply, its copies and the images for a moment:
 		// give the heap back to the system at once, as it is not asked again

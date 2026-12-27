@@ -277,12 +277,16 @@ func fitBatch(jobs []fitJob, batch []int, made map[[32]byte]*fitEntry) {
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				j := jobs[i]
-				refit := j.refit
-				if refit == nil {
-					refit = codexImageRefit
-				}
-				*made[j.key] = refit(j.url[strings.IndexByte(j.url, ',')+1:], j.l)
+				func() {
+					// the image goes as it came, and the worker on to the next
+					defer contained("an image made to fit Codex")
+					j := jobs[i]
+					refit := j.refit
+					if refit == nil {
+						refit = codexImageRefit
+					}
+					*made[j.key] = refit(j.url[strings.IndexByte(j.url, ',')+1:], j.l)
+				}()
 			}
 		}()
 	}

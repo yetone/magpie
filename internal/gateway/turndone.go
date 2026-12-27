@@ -144,6 +144,7 @@ func (ts *turns) end(r *Route, final bool, now time.Time) {
 	k, agent, session, after, done := sessionTurnKey(r), r.Agent, r.Session, turnAfter(), TurnDone
 	var t *time.Timer
 	t = time.AfterFunc(turnQuiet, func() {
+		defer contained("the end of a session's turn")
 		ts.mu.Lock()
 		cur := ts.m[k]
 		if cur == nil || cur.timer != t {

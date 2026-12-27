@@ -451,6 +451,7 @@ func (s *Server) artifactLive(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer c.drop()
+		defer contained("what a page's room is told")
 		for {
 			kind, b, err := ws.Read(ctx)
 			if err != nil {

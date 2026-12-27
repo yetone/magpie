@@ -294,6 +294,7 @@ func newCDPPage(conn cdpConn, pageURL string) *cdpPage {
 	p := &cdpPage{conn: conn, url: pageURL, stop: stop, ended: make(chan struct{}), waiting: map[int]chan cdpFrame{}}
 	go func() {
 		defer close(p.ended)
+		defer contained("what a page's browser says")
 		for {
 			raw, err := conn.Recv(ctx)
 			if err != nil {

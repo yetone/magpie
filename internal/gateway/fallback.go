@@ -5507,6 +5507,7 @@ func onceIn(wait time.Duration, f func(done <-chan struct{})) (end func()) {
 	done, over := make(chan struct{}), make(chan struct{})
 	t := time.AfterFunc(wait, func() {
 		defer close(over)
+		defer contained("a look at a reply on its way")
 		f(done)
 	})
 	return func() {

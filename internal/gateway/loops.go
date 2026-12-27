@@ -48,6 +48,7 @@ func (l *loops) Go(name string, f func()) {
 			}
 			l.mu.Unlock()
 		}()
+		defer contained("the loop " + name)
 		f()
 	})
 }

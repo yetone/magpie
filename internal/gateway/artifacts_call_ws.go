@@ -579,9 +579,9 @@ func (s *Server) artifactCallWS(w http.ResponseWriter, r *http.Request) {
 	})
 
 	ended := make(chan error, 3)
-	go func() { ended <- b.fromShell() }()
-	go func() { ended <- b.fromModel() }()
-	go func() { ended <- b.watch(r) }()
+	go func() { ended <- unbroken("a call's page", b.fromShell) }()
+	go func() { ended <- unbroken("a call's voice model", b.fromModel) }()
+	go func() { ended <- unbroken("a call's watch", func() error { return b.watch(r) }) }()
 	left := 2
 	err = <-ended
 	if errors.Is(err, errCallUnsent) { // the model's side says how it ended

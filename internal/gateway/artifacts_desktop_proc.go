@@ -301,6 +301,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 			readDone := make(chan struct{})
 			go func() {
 				defer close(readDone)
+				defer contained("what a page's program says")
 				buf := make([]byte, 8192)
 				for {
 					n, rerr := ph.Read(buf)
@@ -313,6 +314,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 				}
 			}()
 			go func() {
+				defer contained("the end of a page's program")
 				code, werr := ph.Wait()
 				select {
 				case <-readDone:
@@ -379,6 +381,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 		readDone = make(chan struct{})
 		go func(m *os.File) {
 			defer close(readDone)
+			defer contained("what a page's program says")
 			buf := make([]byte, 8192)
 			for {
 				n, rerr := m.Read(buf)
@@ -392,6 +395,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 		}(ptyMaster)
 	}
 	go func() {
+		defer contained("the end of a page's program")
 		err := tree.Wait()
 		// Give PTY reader a brief moment to drain buffered output before closing master.
 		if ptyMaster != nil {

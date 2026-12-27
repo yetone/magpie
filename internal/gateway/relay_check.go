@@ -165,6 +165,11 @@ func (s *Server) CheckRelay(ctx context.Context, providerID, model string) Relay
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
+			defer func() {
+				if panicked("a check of a relay", recover()) {
+					out.Parts[i] = RelayPart{Kind: c.kind, Ask: c.ask, Want: c.want, Error: errBroke.Error()}
+				}
+			}()
 			p := s.relayCall(ctx, ref, c.prompt, c.tools)
 			p.Kind, p.Ask, p.Want = c.kind, c.ask, c.want
 			switch {

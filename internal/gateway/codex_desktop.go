@@ -331,10 +331,19 @@ func codexTakeoverTwins(all []any) []any {
 
 // codexDeskRefresh asks the backend for who's list.
 func codexDeskRefresh(done chan struct{}, who string) {
+	defer close(done)
+	defer contained("the Codex app's model list")
 	ctx, cancel := context.WithTimeout(context.Background(), codexDeskWait)
 	defer cancel()
 	ver := codexDeskVersion()
-	b, err := codexDeskFetch(ctx)
+	var b []byte
+	var slugs map[string]bool
+	err := unbroken("the Codex app's model list", func() (err error) {
+		if b, err = codexDeskFetch(ctx); err == nil {
+			slugs = codexDeskSlugs(b)
+		}
+		return err
+	})
 	codexDesk.Lock()
 	changed := false
 	wasRevoked := codexDesk.revoked && codexDesk.who == who
@@ -345,7 +354,7 @@ func codexDeskRefresh(done chan struct{}, who string) {
 	if err == nil {
 		changed = !bytes.Equal(b, codexDesk.body) || codexDesk.revoked
 		codexDesk.body, codexDesk.got, codexDesk.revoked, codexDesk.failed = b, time.Now(), false, false
-		codexDesk.ver, codexDesk.slugs = ver, codexDeskSlugs(b)
+		codexDesk.ver, codexDesk.slugs = ver, slugs
 	} else if revoked := provider.CodexListRevoked(err); revoked != codexDesk.revoked {
 		// told only where it changes what is handed out: with no list
 		// from before (CodexDesktopCatalog)
@@ -373,7 +382,6 @@ func codexDeskRefresh(done chan struct{}, who string) {
 	if changed && CodexDesktopChanged != nil {
 		CodexDesktopChanged()
 	}
-	close(done)
 }
 
 // codexDeskLists reports whether the backend's list magpie last got for

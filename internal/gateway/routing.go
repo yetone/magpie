@@ -1911,6 +1911,7 @@ var narrowing sync.WaitGroup
 // the package vars raced the next test's swap (#8873).
 func narrowWhenRead(c *candidate, r Rest, await func(context.Context, string, string) bool, read func(string) map[string]provider.Allowance) {
 	defer narrowing.Done()
+	defer contained("the reading of an account's allowance")
 	ctx, done := context.WithTimeout(context.Background(), allowanceWait)
 	defer done()
 	if !await(ctx, r.agent, r.user) || !c.pooledIn(read, time.Now()) {

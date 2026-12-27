@@ -280,6 +280,7 @@ func (b *stallBody) Read(p []byte) (int, error) {
 }
 
 func (b *stallBody) fire(chunk uint64) {
+	defer contained("a request's body that isn't taken")
 	b.mu.Lock()
 	if b.done || chunk != b.chunk {
 		b.mu.Unlock()

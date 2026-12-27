@@ -502,6 +502,11 @@ var browserKeyCheck = 5 * time.Second
 // a browser has connected is ordered after that read, never beside it
 // (#5569).
 func (c *browserConn) watchKey(ctx context.Context, each time.Duration) {
+	defer func() {
+		if panicked("the look at a browser's key", recover()) {
+			c.drop() // nothing looks from here
+		}
+	}()
 	t := time.NewTicker(each)
 	defer t.Stop()
 	for {

@@ -131,6 +131,13 @@ func wbImageModelsOf(ctx context.Context, client *http.Client, p provider.Provid
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
+				defer func() {
+					if panicked("WorkBuddy's list of image models", recover()) {
+						wbImages.Lock()
+						e.asking = false
+						wbImages.Unlock()
+					}
+				}()
 				wbAskImages(ctx, client, p, key)
 			}()
 		}

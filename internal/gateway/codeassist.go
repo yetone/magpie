@@ -2201,6 +2201,7 @@ func antigravityRound(w http.ResponseWriter, p provider.Provider, ask round) rou
 		out := make(chan Event, cap(in))
 		go func() {
 			defer close(out)
+			defer brokeOn(ctx.Done(), "a reply of Antigravity's", out)
 			for ev := range in {
 				if ev.Kind == KError && markAntigravityRefused(w, p, req.System, ev.Text) {
 					ev.Text += " — " + antigravityHint(req.System)

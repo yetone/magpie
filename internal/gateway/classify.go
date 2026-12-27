@@ -880,6 +880,7 @@ func (s *Server) askClassifierIn(wait time.Duration, who access.Identity, model 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer brokeAs("a classifier's reading of what is asked", &ierr)
 			var a string
 			if a, ierr = s.askLeast(wait, prev.Then > 0, who, model, func(effort string) []byte { return classifyBody(model, effort, intents, prev, text) }); ierr == nil {
 				v.Intent, v.Said, ierr = readIntent(a, intents)
@@ -890,6 +891,7 @@ func (s *Server) askClassifierIn(wait time.Duration, who access.Identity, model 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer brokeAs("a classifier's reading of the effort", &eerr)
 			var a string
 			if a, eerr = s.askLeast(wait, prev.Then > 0, who, model, func(effort string) []byte { return effortBody(model, effort, prev, text) }); eerr == nil {
 				v.Effort, v.Score, eerr = readEffort(a)

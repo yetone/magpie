@@ -756,6 +756,7 @@ func reach(ctx context.Context, plans []reachOf) []Finding {
 			}
 			wg.Go(func() {
 				defer func() { <-slots }()
+				defer contained("a doctor's try")
 				do(ctx)
 			})
 		}

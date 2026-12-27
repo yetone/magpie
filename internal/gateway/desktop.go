@@ -672,7 +672,10 @@ func desktopListCheck() {
 	}
 	desktopListChecked.at = time.Now()
 	desktopListChecked.Unlock()
-	go f()
+	go func() {
+		defer contained("the look at the desktop apps' model lists")
+		f()
+	}()
 }
 
 // desktopListEvery is how often desktopListCheck asks at most.

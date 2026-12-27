@@ -482,6 +482,11 @@ func sauExchange(ctx context.Context, client *http.Client, at string, sign func(
 	// the server answers every packet; read as they are sent, until its
 	// last answer or its error
 	go func() {
+		defer func() {
+			if panicked("a transcript's stream", recover()) {
+				done <- got{nil, errBroke}
+			}
+		}()
 		var last []byte
 		for {
 			_, f, err := c.Read(ctx)

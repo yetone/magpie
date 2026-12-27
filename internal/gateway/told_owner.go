@@ -129,6 +129,7 @@ func relayEased(agent, user string, room func(model string) bool) {
 		defer toldDone()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		defer contained("what this computer's owner is told")
 		models, ok := ownerEasedModels(ctx, agent, user)
 		if !ok {
 			return
@@ -163,6 +164,7 @@ func relayWord(word map[string]any) {
 		defer toldDone()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		defer contained("what this computer's owner is told")
 		postTold(ctx, word)
 	}()
 }

@@ -436,7 +436,11 @@ func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider
 		for _, im := range starts {
 			go func() {
 				slots <- struct{}{}
-				ref, err := s.dsUpload(up, p, to, im)
+				var ref dsFileRef
+				err := unbroken("an image's upload to DeepSeek", func() (err error) {
+					ref, err = s.dsUpload(up, p, to, im)
+					return err
+				})
 				<-slots
 				st.mu.Lock()
 				f := st.flights[im.key]

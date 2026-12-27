@@ -305,6 +305,11 @@ func (l *tlsListener) accept() {
 }
 
 func (l *tlsListener) sniff(c net.Conn, cfg *tls.Config) {
+	defer func() {
+		if panicked("a connection's first byte", recover()) {
+			c.Close()
+		}
+	}()
 	c.SetReadDeadline(time.Now().Add(sniffWait))
 	first := make([]byte, 1)
 	if _, err := io.ReadFull(c, first); err != nil {

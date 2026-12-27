@@ -439,6 +439,7 @@ func (s *Server) artifactShellEvents(w http.ResponseWriter, r *http.Request) {
 	left := make(chan struct{})
 	go func() {
 		defer close(left)
+		defer contained("the watch for visitors' comments")
 		artifact.FollowVisitors(ctx, id)
 	}()
 	defer func() { leave(); <-left }()
