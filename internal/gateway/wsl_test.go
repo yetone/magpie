@@ -149,6 +149,14 @@ func TestWSLKeyInPath(t *testing.T) {
 	}
 }
 
+// connectingAnew is a client whose every request makes a connection of its
+// own, to ask whether something listens. One kept from an earlier request is
+// answered after its listener has gone: Go 1.27's client keeps it even when
+// a reply's body was closed unread.
+func connectingAnew() *http.Client {
+	return &http.Client{Timeout: time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+}
+
 // The gateway on loopback also listens at each address Windows has on a
 // WSL network, comes or goes with it, and stops when sharing puts it on
 // every address anyway. [::1] stands for the WSL network's address here.
@@ -185,8 +193,7 @@ func TestServeWSLListensBesideLoopback(t *testing.T) {
 
 	at := "http://" + net.JoinHostPort("::1", Port()) + "/"
 	answers := func() bool {
-		c := &http.Client{Timeout: time.Second}
-		res, err := c.Get(at)
+		res, err := connectingAnew().Get(at)
 		if err != nil {
 			return false
 		}
@@ -338,7 +345,7 @@ func TestServeWSLListensAtVia(t *testing.T) {
 
 	at := "http://" + net.JoinHostPort("::1", Port()) + "/"
 	answers := func() bool {
-		res, err := (&http.Client{Timeout: time.Second}).Get(at)
+		res, err := connectingAnew().Get(at)
 		if err != nil {
 			return false
 		}
