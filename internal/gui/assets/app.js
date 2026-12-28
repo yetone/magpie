@@ -8245,7 +8245,10 @@ function proxyLines(items, hint, foldKeys, { lineOf = proxyLine, own = (it) => !
   draw();
   return box;
 }
-// proxyLine: one account's or key's line of proxyLines
+// proxyLine: one account's or key's line of proxyLines. The lines share one
+// import of their Test: an import() each settles in a turn of its own in
+// Chromium, and the held dialog was measured again after every one (#11275)
+let proxyTests = null;
 function proxyLine(it) {
   const k = it.k, cur = draft.accountProxies[k] || { mode: "", url: "" };
   const line = el("div", "acct-proxy");
@@ -8259,7 +8262,7 @@ function proxyLine(it) {
     draft.accountProxies[k] = { ...now, ...("url" in p && !now.mode ? { mode: "custom" } : {}), ...p };
   });
   line.append(who, row, login);
-  import("./proxies.js").then(() => proxyPickTest(line, saved, null, k), () => {});
+  (proxyTests ||= import("./proxies.js")).then(() => proxyPickTest(line, saved, null, k), () => { proxyTests = null; });
   return line;
 }
 // accountProxiesOfDraft is each account's own proxy as it is saved — the
