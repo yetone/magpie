@@ -165,3 +165,44 @@ func TestNativeOffLeavesTheRest(t *testing.T) {
 		t.Errorf("nothing disabled: %d %.200s", rec.Code, rec.Body)
 	}
 }
+
+// A path of many segments isn't looked through for a disabled model: each
+// run of them may be its id, and a path of 5 KB kept a core busy for 27 s.
+func TestNativeOffLongPathIsRefused(t *testing.T) {
+	fresh(t)
+	up := newVendorAPI(t)
+	saveVendor(t, provider.Provider{ID: "vendor", Name: "Vendor", Chat: up.URL + "/v1", Key: "vk", Models: []string{"m-off", "m-on"}})
+	h := nativeServe(t)
+	ask := func(path string) (int, string, int) {
+		before := len(up.asked())
+		rec := nativeDo(h, "POST", "http://127.0.0.1:3425"+NativePath+"vendor/"+path, "127.0.0.1:50000", `{"model":"m-on"}`, "Content-Type", "application/json")
+		return rec.Code, rec.Body.String(), len(up.asked()) - before
+	}
+	many, long := strings.Repeat("models/", 400)+"x", "v1/"+strings.Repeat("a", 5<<10)
+	for _, p := range []string{many, long} {
+		if code, said, asked := ask(p); code != 201 || asked != 1 {
+			t.Errorf("no model is disabled, %.20s…: %d, asked %d times: %.200s", p, code, asked, said)
+		}
+	}
+	if err := provider.SetDisabledModels([]string{"vendor/m-off"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = provider.SetDisabledModels(nil) })
+	for _, p := range []string{many, long, "v1/" + strings.Repeat("a%2F", 100) + "b"} {
+		if code, said, asked := ask(p); code != 400 || asked != 0 || !strings.Contains(said, "path is too long") {
+			t.Errorf("%.20s…: %d, asked %d times: %.200s", p, code, asked, said)
+		}
+	}
+	for _, c := range []struct {
+		path string
+		code int
+	}{
+		{strings.Repeat("a/", 60) + "models/m-on:x", 201},
+		{strings.Repeat("a/", 60) + "models/m-off:x", 403},
+		{"v1/" + strings.Repeat("a", 4000), 201},
+	} {
+		if code, said, _ := ask(c.path); code != c.code {
+			t.Errorf("%.20s…: %d, want %d: %.200s", c.path, code, c.code, said)
+		}
+	}
+}

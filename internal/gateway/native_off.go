@@ -27,6 +27,17 @@ import (
 // errNativeForm is a form magpie can't read while a model is disabled.
 var errNativeForm = errors.New("some models are disabled in magpie, and this form can't be read, so magpie can't tell whether it names one of them: nothing was sent")
 
+// nativePathMost and nativeSegsMost are the longest path a disabled model is
+// looked for in: every run of its segments may be the model's id, so the
+// work grows with the cube of them.
+const (
+	nativePathMost = 4 << 10
+	nativeSegsMost = 64
+)
+
+// errNativePath is a longer path, while a model is disabled.
+var errNativePath = errors.New("some models are disabled in magpie, and this path is too long for magpie to tell whether it names one of them: nothing was sent")
+
 // nativeOff collects the refusal for a request to p's own API that names a
 // model the user turned off: "" while it names none.
 type nativeOff struct {
@@ -95,12 +106,15 @@ func asksOfPath(r *http.Request) bool {
 // nativeModelAfter each reading is asked for, the longest first, down to
 // one the provider lists. Anywhere else (fal's fal-ai/flux) only an id the
 // provider lists is a model's.
-func (o *nativeOff) path(raw string) {
+func (o *nativeOff) path(raw string) error {
 	path, err := url.PathUnescape(raw)
 	if err != nil {
-		return // nativeTarget refuses it
+		return nil // nativeTarget refuses it
 	}
 	segs := strings.FieldsFunc(path, func(c rune) bool { return c == '/' })
+	if len(path) > nativePathMost || len(segs) > nativeSegsMost {
+		return errNativePath
+	}
 	for i := range segs {
 		after := i > 0 && nativeModelAfter[strings.ToLower(segs[i-1])]
 		for j := len(segs); j > i; j-- {
@@ -120,6 +134,7 @@ func (o *nativeOff) path(raw string) {
 			}
 		}
 	}
+	return nil
 }
 
 // query asks for a ?model=, or another that names one.

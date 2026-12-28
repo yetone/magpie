@@ -421,7 +421,10 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if off != nil {
 		off.query(at.RawQuery)
 		if asksOfPath(r) {
-			off.path(raw)
+			if err := off.path(raw); err != nil {
+				refuse(http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 		if off.msg != "" {
 			refuse(http.StatusForbidden, off.msg)
