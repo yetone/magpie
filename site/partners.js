@@ -192,7 +192,7 @@ export const PARTNERS = [
       "zh-TW": "包月暢用 Claude Code、Codex、Gemini",
     },
     from: "2026-12-28T00:00:00+08:00",
-    until: "2027-01-29T00:00:00+08:00",
+    until: "2026-12-28T15:00:00+08:00",
   },
   {
     id: "gray",
