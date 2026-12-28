@@ -423,8 +423,8 @@ func TestRecalledThinkingBounds(t *testing.T) {
 		t.Error("an entry over recallOne with its signature was kept")
 	}
 	rr.keep("a", recallEntry{think: "t", sig: "sig", calls: []recallCall{{"c", "f"}}})
-	if rr.size != len("t")+len("sig") {
-		t.Errorf("size %d, want text and signature", rr.size)
+	if rr.size != len("t")+len("sig")+len("c")+len("f")+recallCallCost {
+		t.Errorf("size %d, want text, signature and call", rr.size)
 	}
 	if e, _ := rr.recall("a", "c", "f"); e != nil {
 		rr.mu.Lock()

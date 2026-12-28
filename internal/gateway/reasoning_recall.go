@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,8 +46,12 @@ const (
 	recallEntries = 4096
 	recallBytes   = 32 << 20
 	// recallOne is the most reasoning one reply is remembered with: a
-	// reply that thought more goes back with a space, as before
+	// reply that thought more goes back with a space, as before. Its
+	// calls are held to as much again.
 	recallOne = 1 << 20
+	// recallCallCost is what a remembered call takes beside its words:
+	// its places in the maps
+	recallCallCost = 128
 	// recallWhole is the most of a reply asked whole that is read for it
 	recallWhole = 8 << 20
 )
@@ -63,6 +68,46 @@ type recallEntry struct {
 	calls     []recallCall
 	at        time.Time
 	el        *list.Element
+	// of more than a few calls (scanCalls): each, and where each id is
+	// first
+	named map[recallCall]bool
+	first map[string]int
+}
+
+// scanCalls is how many calls of a reply are looked through one by one.
+const scanCalls = 16
+
+// index has e's calls found without looking through them all.
+func (e *recallEntry) index() {
+	if len(e.calls) <= scanCalls {
+		return
+	}
+	e.named, e.first = make(map[recallCall]bool, len(e.calls)), make(map[string]int, len(e.calls))
+	for i, c := range e.calls {
+		e.named[c] = true
+		if _, ok := e.first[c.id]; !ok {
+			e.first[c.id] = i
+		}
+	}
+}
+
+// has is whether c is one of e's calls.
+func (e *recallEntry) has(c recallCall) bool {
+	if e.named != nil {
+		return e.named[c]
+	}
+	return slices.Contains(e.calls, c)
+}
+
+// firstOf is where e's first call of the id is, -1 for none.
+func (e *recallEntry) firstOf(id string) int {
+	if e.first == nil {
+		return slices.IndexFunc(e.calls, func(c recallCall) bool { return c.id == id })
+	}
+	if i, ok := e.first[id]; ok {
+		return i
+	}
+	return -1
 }
 
 // reasoningRecall is the remembered reasoning of the gateway's replies
@@ -98,9 +143,11 @@ func (rr *reasoningRecall) remember(scope, think string, calls []recallCall) {
 
 // keep remembers e in scope: its thinking, for its calls.
 func (rr *reasoningRecall) keep(scope string, e recallEntry) {
-	if scope == "" || strings.TrimSpace(e.think) == "" || len(e.calls) == 0 || e.bytes() > recallOne {
+	if scope == "" || strings.TrimSpace(e.think) == "" || len(e.calls) == 0 ||
+		len(e.think)+len(e.sig) > recallOne || e.callBytes() > recallOne {
 		return
 	}
+	e.index()
 	rr.mu.Lock()
 	defer rr.mu.Unlock()
 	if rr.byCall == nil {
@@ -140,10 +187,8 @@ func (rr *reasoningRecall) recall(scope, id, name string) (*recallEntry, bool) {
 	if e == nil {
 		return nil, false
 	}
-	for _, c := range e.calls {
-		if c.id == id && c.name == name {
-			return e, true
-		}
+	if e.has(recallCall{id, name}) {
+		return e, true
 	}
 	return nil, false
 }
@@ -177,7 +222,21 @@ func (rr *reasoningRecall) dropLocked(e *recallEntry) {
 }
 
 // bytes is what e holds, as recallBytes counts it.
-func (e *recallEntry) bytes() int { return len(e.think) + len(e.sig) }
+func (e *recallEntry) bytes() int { return len(e.think) + len(e.sig) + e.callBytes() }
+
+// callBytes is what e's calls take of it.
+func (e *recallEntry) callBytes() int {
+	n := 0
+	for _, c := range e.calls {
+		n += c.bytes()
+	}
+	for _, in := range e.ins {
+		n += len(in)
+	}
+	return n
+}
+
+func (c recallCall) bytes() int { return len(c.id) + len(c.name) + recallCallCost }
 
 type recallScopeKey struct{}
 
@@ -379,6 +438,7 @@ type recallTap struct {
 	over   bool // more than is remembered: nothing is
 	think  strings.Builder
 	calls  []recallCall
+	callsN int // their bytes
 	byIdx  map[int]int
 	closed bool
 	// a Messages reply's: its thinking's signature, how many thinking
@@ -514,6 +574,9 @@ func (t *recallTap) add(m recallMessage) {
 		return
 	}
 	for i, c := range m.ToolCalls {
+		if t.over {
+			return
+		}
 		at := i
 		if c.Index != nil {
 			at = *c.Index
@@ -528,13 +591,24 @@ func (t *recallTap) add(m recallMessage) {
 			}
 			t.byIdx[at], k = len(t.calls), len(t.calls)
 			t.calls = append(t.calls, recallCall{})
+			t.held(recallCallCost)
 		}
 		if c.ID != "" && t.calls[k].id == "" {
 			t.calls[k].id = c.ID
+			t.held(len(c.ID))
 		}
 		if c.Function.Name != "" && t.calls[k].name == "" {
 			t.calls[k].name = c.Function.Name
+			t.held(len(c.Function.Name))
 		}
+	}
+}
+
+// held counts n bytes more of the reply's calls: past recallOne no more
+// of the reply is read, and nothing of it is remembered.
+func (t *recallTap) held(n int) {
+	if t.callsN += n; t.callsN > recallOne {
+		t.over = true
 	}
 }
 
