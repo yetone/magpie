@@ -232,7 +232,9 @@ func (p *replSessionPool) acquire(ctx context.Context, art *artifact.Artifact, v
 			id, closes = fmt.Sprintf("repl_%d", p.seq), p.closes
 			defer func() {
 				p.mu.Lock()
-				delete(p.starting, key)
+				if p.starting[key] == started {
+					delete(p.starting, key)
+				}
 				p.mu.Unlock()
 				close(started)
 			}()
@@ -260,6 +262,9 @@ func (p *replSessionPool) acquire(ctx context.Context, art *artifact.Artifact, v
 	p.mu.Lock()
 	gone := p.closes != closes
 	if !gone {
+		// in the same hold, as roomLocked counts both: one just started,
+		// counted twice, had another call told that there is no room
+		delete(p.starting, key)
 		p.entries[key] = e
 	}
 	p.mu.Unlock()

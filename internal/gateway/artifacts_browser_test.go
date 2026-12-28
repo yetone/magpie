@@ -533,7 +533,11 @@ func TestReplNoRoomInSessionsAtWork(t *testing.T) {
 		go func() { _, err := call(fmt.Sprint(i)); done <- err }()
 	}
 	for range artifactReplMaxSessions {
-		<-in
+		select {
+		case <-in:
+		case err := <-done:
+			t.Fatalf("a call there is room for ended: %v", err)
+		}
 	}
 	late := make(chan error, 1)
 	go func() { _, err := call("late"); late <- err }()
@@ -550,6 +554,45 @@ func TestReplNoRoomInSessionsAtWork(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Errorf("a call at work: %v", err)
 		}
+	}
+}
+
+// A session is counted once as it goes from being started to being there:
+// for a moment it was counted as both, and a call beside it was told that
+// every session is at work with one of them free.
+func TestReplStartedIsCountedOnce(t *testing.T) {
+	artifacts(t)
+	was := artifactReplNewSession
+	artifactReplNewSession = func(context.Context, string, int, string) (replSession, error) { return &heldRepl{}, nil }
+	t.Cleanup(func() { artifactReplNewSession = was })
+	art, err := artifact.PublishPage(artifact.Publish{Page: []byte("<!doctype html><title>Pool</title><p>x</p>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 300 {
+		p := &replSessionPool{entries: map[replSessionKey]*replSessionEntry{}, starting: map[replSessionKey]chan struct{}{}}
+		stop := make(chan struct{})
+		over := make(chan int)
+		go func() {
+			most := 0
+			for {
+				p.mu.Lock()
+				most = max(most, len(p.entries)+len(p.starting))
+				p.mu.Unlock()
+				select {
+				case <-stop:
+					over <- most
+					return
+				default:
+				}
+			}
+		}()
+		_, _, err := p.acquire(t.Context(), art, art.Version(1), 800, "light", "a", false)
+		close(stop)
+		if most := <-over; err != nil || most > 1 {
+			t.Fatalf("one session was counted as %d (%v)", most, err)
+		}
+		p.closeAll()
 	}
 }
 
