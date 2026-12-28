@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -165,5 +167,152 @@ func TestGeminiRelayBareError(t *testing.T) {
 		`{"contents":[{"role":"user","parts":[{"text":"Is 391 prime?"}]}]}`)
 	if !strings.Contains(body, "data: "+agBareError) || strings.Contains(body, "ended before") {
 		t.Fatalf("the relayed stream: %s", body)
+	}
+}
+
+func makePrettyBareJSON(nLines int, isError bool) string {
+	var b strings.Builder
+	b.WriteString("{\n")
+	if isError {
+		b.WriteString("  \"error\": {\"code\": 400, \"message\": \"bad\", \"status\": \"INVALID_ARGUMENT\"},\n")
+	}
+	for i := range nLines {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		fmt.Fprintf(&b, "  \"k%d\": \"val-%d\"", i, i)
+	}
+	b.WriteString("\n}\n")
+	return b.String()
+}
+
+// TestBareErrorsPrettyAndAdversarial verifies incremental nesting tracking
+// matches full per-line json.Valid semantics on pretty-printed, escaped-string,
+// deeply nested, malformed, and over-bareLimit inputs.
+func TestBareErrorsPrettyAndAdversarial(t *testing.T) {
+	// Valid pretty-printed error with braces, brackets, escaped quotes, and
+	// backslashes inside a string value.
+	escaped := "{\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"bad } \\\" ] { \\\\\",\n    \"status\": \"INVALID_ARGUMENT\"\n  }\n}\n"
+	got := readEvents(t, strings.NewReader("data: {\"a\":1}\n\n"+escaped))
+	if len(got) != 2 || !strings.Contains(got[1], `"bad } \" ] { \\"`) {
+		t.Fatalf("escaped pretty-printed error: %q", got)
+	}
+
+	// Malformed bare object whose braces close, followed immediately by a real
+	// bare error: both lines are held as one candidate and released unchanged.
+	malformed := "{\"a\": }\n" + agBareError + "\n"
+	raw, err := io.ReadAll(bareErrors(strings.NewReader(malformed)))
+	if err != nil || string(raw) != malformed {
+		t.Fatalf("malformed + bare error changed:\ngot:  %q\nwant: %q\nerr:  %v", raw, malformed, err)
+	}
+
+	// Deeply nested JSON object wrapped around an error payload (not a top-level
+	// error; every closing line ends with '}').
+	const depth = 4000
+	var nested strings.Builder
+	for range depth {
+		nested.WriteString("{\"a\":\n")
+	}
+	nested.WriteString(agBareError + "\n")
+	for range depth {
+		nested.WriteString("}\n")
+	}
+	nestedIn := nested.String()
+	raw, err = io.ReadAll(bareErrors(strings.NewReader(nestedIn)))
+	if err != nil || string(raw) != nestedIn {
+		t.Fatalf("deeply nested non-error changed: len got=%d want=%d err=%v", len(raw), len(nestedIn), err)
+	}
+
+	// bareDead resets cleanly across a blank line / SSE field before a later
+	// valid bare error.
+	deadThenOK := "{]\n\n" + agBareError + "\n"
+	got = readEvents(t, strings.NewReader(deadThenOK))
+	if len(got) != 1 || got[0] != agBareError {
+		t.Fatalf("bare error after dead candidate reset: %q", got)
+	}
+
+	// Raw control byte inside a string and trailing garbage after a closed
+	// object are both passed through unchanged.
+	for _, bad := range []string{
+		"{\"error\":{\"message\":\"a\tb\"}}\n",
+		"{\"error\":{\"message\":\"a\x00b\"}}\n",
+		agBareError + " trailing\n",
+	} {
+		raw, err = io.ReadAll(bareErrors(strings.NewReader(bad)))
+		if err != nil || string(raw) != bad {
+			t.Fatalf("invalid bare candidate changed: got %q want %q err=%v", raw, bad, err)
+		}
+	}
+
+	// Exact bareLimit boundary: an incomplete object of length == bareLimit is
+	// held until EOF and released unchanged; one at bareLimit+1 is released on
+	// the line that crosses bareLimit (both come out byte-for-byte unchanged).
+	prefix := "{\n\"x\":\""
+	for _, target := range []int{bareLimit, bareLimit + 1} {
+		in := prefix + strings.Repeat("a", target-len(prefix))
+		raw, err = io.ReadAll(bareErrors(strings.NewReader(in)))
+		if err != nil || string(raw) != in {
+			t.Fatalf("incomplete bare candidate len=%d changed: got %d err=%v", target, len(raw), err)
+		}
+	}
+
+	// Pretty-printed non-error exceeding bareLimit is released unchanged.
+	big := makePrettyBareJSON(50000, false)
+	if len(big) <= bareLimit {
+		t.Fatalf("test fixture too small: %d <= %d", len(big), bareLimit)
+	}
+	raw, err = io.ReadAll(bareErrors(strings.NewReader(big)))
+	if err != nil || string(raw) != big {
+		t.Fatalf("over-bareLimit pretty JSON changed: len got=%d want=%d err=%v", len(raw), len(big), err)
+	}
+
+	// Valid pretty-printed error under bareLimit is rewritten to one data event.
+	prettyErr := makePrettyBareJSON(2000, true)
+	got = readEvents(t, strings.NewReader(prettyErr))
+	if len(got) != 1 || !strings.Contains(got[0], `"status":"INVALID_ARGUMENT"`) {
+		t.Fatalf("pretty error not rewritten: %d events", len(got))
+	}
+}
+
+// A pretty-printed JSON body in an event stream is read about once, not
+// again from its first line at every line it has (#10499).
+func TestBareErrorReadOnce(t *testing.T) {
+	body := makePrettyBareJSON(38_000, false)
+	if len(body) > bareLimit {
+		t.Fatalf("%d bytes is more than is held", len(body))
+	}
+	start := time.Now()
+	got, err := io.ReadAll(bareErrors(strings.NewReader(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < len(body)/2 {
+		t.Fatalf("%d bytes of %d came out", len(got), len(body))
+	}
+	// every line read with all those before it: 10 s and more
+	if took := time.Since(start); took > 4*time.Second {
+		t.Fatalf("%d bytes took %v", len(body), took)
+	}
+}
+
+func BenchmarkBareErrorsPrettyJSON(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		lines int
+	}{
+		{"39KB", 2000},
+		{"156KB", 7500},
+		{"624KB", 28000},
+	} {
+		data := []byte(makePrettyBareJSON(tc.lines, false))
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(int64(len(data)))
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := io.Copy(io.Discard, bareErrors(bytes.NewReader(data))); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

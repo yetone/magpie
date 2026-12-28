@@ -54,8 +54,14 @@ type bareErrorReader struct {
 	// mid: what went on last stopped inside a line, whose rest goes on
 	// as it comes
 	mid bool
-	// bare is a JSON value's lines so far, held until they parse
-	bare []byte
+	// bare is a JSON value's lines so far, held until they parse; the scan
+	// fields track JSON string and nesting state incrementally so settle
+	// calls json.Valid only when the outer { or [ closes.
+	bare      []byte
+	bareDepth int
+	bareStr   bool
+	bareEsc   bool
+	bareDead  bool
 	// blank: the last line handed on was blank, or none was; an event
 	// written in is set apart from a data line before it otherwise
 	blank bool
@@ -192,6 +198,9 @@ func (b *bareErrorReader) judge(eof bool) {
 				b.release()
 			} else {
 				b.bare = append(b.bare, line...)
+				if !b.bareDead {
+					b.scanBare(line)
+				}
 				b.settle()
 				continue
 			}
@@ -201,6 +210,8 @@ func (b *bareErrorReader) judge(eof bool) {
 		}
 		if len(t) > 0 && (t[0] == '{' || t[0] == '[') {
 			b.bare = append([]byte{}, line...)
+			b.bareDepth, b.bareStr, b.bareEsc, b.bareDead = 0, false, false, false
+			b.scanBare(line)
 			b.settle()
 			continue
 		}
@@ -209,12 +220,51 @@ func (b *bareErrorReader) judge(eof bool) {
 	}
 }
 
+// scanBare advances bare's JSON string and brace/bracket depth state over a
+// newly appended line.
+func (b *bareErrorReader) scanBare(line []byte) {
+	for _, c := range line {
+		if b.bareStr {
+			if b.bareEsc {
+				b.bareEsc = false
+				continue
+			}
+			switch c {
+			case '\\':
+				b.bareEsc = true
+			case '"':
+				b.bareStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			b.bareStr = true
+		case '{', '[':
+			b.bareDepth++
+		case '}', ']':
+			b.bareDepth--
+			if b.bareDepth < 0 {
+				b.bareDead = true
+				return
+			}
+		}
+	}
+}
+
 // settle hands on the bare value held once it parses: as a data event
 // when it is an error, as it came when it isn't. One grown past
 // bareLimit goes as it came.
 func (b *bareErrorReader) settle() {
+	if b.bareDead || b.bareStr || b.bareDepth != 0 {
+		if len(b.bare) > bareLimit {
+			b.release()
+		}
+		return
+	}
 	t := bytes.TrimSpace(b.bare)
 	if !json.Valid(t) {
+		b.bareDead = true
 		if len(b.bare) > bareLimit {
 			b.release()
 		}
@@ -232,12 +282,14 @@ func (b *bareErrorReader) settle() {
 	b.write(data)
 	b.write([]byte("\n\n"))
 	b.bare, b.blank = nil, true
+	b.bareDepth, b.bareStr, b.bareEsc, b.bareDead = 0, false, false, false
 }
 
 func (b *bareErrorReader) release() {
 	b.write(b.bare)
 	b.blank = len(bytes.TrimSpace(b.bare)) == 0
 	b.bare = nil
+	b.bareDepth, b.bareStr, b.bareEsc, b.bareDead = 0, false, false, false
 }
 
 // mayBeBare says whether a line begun with start may be a bare JSON
