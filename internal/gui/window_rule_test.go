@@ -190,3 +190,155 @@ func TestKeepsPlace(t *testing.T) {
 		}
 	}
 }
+
+// A screen's area on the Mac, as the window's Position has it: in points
+// down from the top of the first screen, whatever the screen's scale.
+func TestFlipped(t *testing.T) {
+	const high = 1080 // the first screen's height
+	for _, c := range []struct {
+		name       string
+		x, y, w, h float64
+		want       area
+	}{
+		{"the first screen, under the menu bar, over the Dock", 0, 70, 1920, 980, area{0, 30, 1920, 980}},
+		{"one of twice the scale to its right, their bottoms level", 1920, 0, 1512, 944, area{1920, 136, 1512, 944}},
+		{"one to its left, their tops level", -2560, -360, 2560, 1410, area{-2560, 30, 2560, 1410}},
+		{"one above it", 100, 1080, 1440, 870, area{100, -870, 1440, 870}},
+		{"one under it", 0, -900, 1440, 875, area{0, 1105, 1440, 875}},
+		{"between two points", 0.4, 69.6, 1919.6, 980.2, area{0, 30, 1920, 980}},
+	} {
+		if a := flipped(high, c.x, c.y, c.w, c.h); a != c.want {
+			t.Errorf("%s: flipped = %v, want %v", c.name, a, c.want)
+		}
+	}
+}
+
+// pluo in #2785: the window, left on the second display, comes back in the
+// middle of the first. The place it was left at isn't written over by one
+// the system gave the window, as it opens or as its display goes away, so it
+// opens there again once the display is back. What the user moves is kept.
+func TestSystemPlace(t *testing.T) {
+	main := area{0, 30, 1920, 980}
+	right := area{1920, 136, 1512, 944} // of twice the scale
+	left := area{-2560, 30, 2560, 1410}
+	const w, h = 900, 640
+	centre := area{510, 200, w, h}
+	type step struct {
+		now       area
+		maximised bool
+		areas     []area
+		want      []int // the place kept after it
+	}
+	for _, c := range []struct {
+		name  string
+		saved []int
+		put   bool
+		known bool
+		areas []area
+		steps []step
+	}{
+		{"its screen gone as it opens, in the middle of the other", []int{2100, 300}, false, true, []area{main}, []step{
+			{centre, false, []area{main}, []int{2100, 300}},
+			{area{510, 201, w, h - 1}, false, []area{main}, []int{2100, 300}}, // a point short, as macOS shows it
+			{area{510, 200, 1000, 700}, false, []area{main}, []int{2100, 300}},
+			{area{300, 120, w, h}, false, []area{main}, []int{300, 120}}, // the user moves it
+			{centre, false, []area{main}, []int{510, 200}},               // and back to the middle
+		}},
+		{"the same, the place seen only once it is shown", []int{2100, 300}, false, false, []area{main}, []step{
+			{centre, false, []area{main}, []int{2100, 300}},
+			{area{300, 120, w, h}, false, []area{main}, []int{300, 120}},
+		}},
+		{"opened where it was left, then moved", []int{-1500, 400}, true, true, []area{main, left}, []step{
+			{area{-1500, 400, w, h}, false, []area{main, left}, []int{-1500, 400}},
+			{area{-1200, 90, w, h}, false, []area{main, left}, []int{-1200, 90}},
+			{area{40, 90, w, h}, false, []area{main, left}, []int{40, 90}},
+		}},
+		{"its display unplugged and plugged in again", []int{2100, 300}, true, true, []area{main, right}, []step{
+			{area{1020, 300, w, h}, false, []area{main}, []int{2100, 300}},
+			{area{1020, 300, w, h - 40}, false, []area{main}, []int{2100, 300}},
+			{area{2100, 300, w, h}, false, []area{main, right}, []int{2100, 300}},
+			{area{2200, 320, w, h}, false, []area{main, right}, []int{2200, 320}},
+		}},
+		{"unplugged, then moved", []int{-1500, 400}, true, true, []area{main, left}, []step{
+			{area{0, 400, w, h}, false, []area{main}, []int{-1500, 400}},
+			{area{60, 90, w, h}, false, []area{main}, []int{60, 90}},
+		}},
+		{"another display plugged in, then moved onto it", []int{2100, 300}, false, true, []area{main}, []step{
+			{area{-1500, 400, w, h}, false, []area{main, left}, []int{-1500, 400}},
+		}},
+		{"both of its displays unplugged, one after the other", []int{2100, 300}, true, true, []area{main, left, right}, []step{
+			{area{-1500, 300, w, h}, false, []area{main, left}, []int{2100, 300}},
+			{area{0, 300, w, h}, false, []area{main}, []int{2100, 300}},
+			{area{40, 300, w, h}, false, []area{main}, []int{40, 300}},
+		}},
+		{"the Dock come up, its screen still there", []int{300, 120}, true, true, []area{main}, []step{
+			{area{310, 120, w, h}, false, []area{{0, 30, 1920, 900}}, []int{310, 120}},
+		}},
+		{"no screen known", []int{300, 120}, true, true, nil, []step{
+			{area{310, 120, w, h}, false, nil, []int{310, 120}},
+		}},
+	} {
+		var p systemPlace
+		p.opened(c.put, c.known, centre.x, centre.y, c.areas)
+		saved := c.saved
+		for i, s := range c.steps {
+			if x, y, ok := p.keep(saved, w, h, s.now, s.maximised, s.areas); ok {
+				saved = []int{x, y}
+			}
+			if !slices.Equal(saved, s.want) {
+				t.Errorf("%s: step %d: kept %v, want %v", c.name, i+1, saved, s.want)
+				break
+			}
+		}
+	}
+}
+
+// #2785: a window left maximised on another screen than the one it was last
+// put on by itself opens maximised there, not on that one.
+func TestMaximisedKeepsItsScreen(t *testing.T) {
+	main := area{0, 30, 1920, 980}
+	right := area{1920, 136, 1512, 944}
+	left := area{-2560, 30, 2560, 1410}
+	both := []area{left, main, right}
+	const w, h = 900, 640
+	for _, c := range []struct {
+		name  string
+		saved []int
+		now   area
+		areas []area
+		x, y  int
+		ok    bool
+	}{
+		{"on its own screen", []int{300, 120}, main, both, 0, 0, false},
+		{"over the edges, as on Windows", []int{300, 120}, area{-8, 22, 1936, 996}, both, 0, 0, false},
+		{"on the right one", []int{300, 120}, right, both, 2220, 226, true},
+		{"on the left one", []int{300, 120}, left, both, -2260, 120, true},
+		{"on a smaller one, near its corner", []int{1000, 360}, right, both, 2532, 440, true},
+		{"none kept", nil, right, both, 2226, 288, true},
+		{"on no screen known", []int{300, 120}, right, nil, 0, 0, false},
+	} {
+		var p systemPlace
+		p.opened(true, true, 0, 0, c.areas)
+		x, y, ok := p.keep(c.saved, w, h, c.now, true, c.areas)
+		if x != c.x || y != c.y || ok != c.ok {
+			t.Errorf("%s: keep = %d, %d, %v; want %d, %d, %v", c.name, x, y, ok, c.x, c.y, c.ok)
+		}
+		if ok {
+			if on, _ := areaOf(area{x, y, w, h}, c.areas); on != c.now {
+				t.Errorf("%s: %d, %d opens on %v, not on the one it filled", c.name, x, y, on)
+			}
+		}
+	}
+
+	// maximised by itself in the middle of the first as its screen is away:
+	// still the system's place, until it is maximised on another
+	var p systemPlace
+	p.opened(false, true, 510, 200, []area{main})
+	saved := []int{2100, 300}
+	if x, y, ok := p.keep(saved, w, h, main, true, []area{main}); ok {
+		t.Errorf("its screen away: keep = %d, %d, want what was kept", x, y)
+	}
+	if x, y, ok := p.keep(saved, w, h, left, true, []area{main, left}); !ok || x >= 0 {
+		t.Errorf("moved to the left one: keep = %d, %d, %v", x, y, ok)
+	}
+}

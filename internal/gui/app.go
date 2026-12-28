@@ -152,6 +152,9 @@ type host struct {
 	panelUsedOnce sync.Once
 	// the main window placed as it was last left (placeMain), and so shown
 	placed atomic.Pointer[application.WebviewWindow]
+	// where the system put the main window, not the user (keepAt)
+	systemMu sync.Mutex
+	system   systemPlace
 
 	// the quick panel's shortcut bound now, "" for none (panelkey_app.go)
 	keyMu    sync.Mutex

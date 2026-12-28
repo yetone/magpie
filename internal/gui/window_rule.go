@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/yetone/magpie/internal/settings"
@@ -97,16 +98,23 @@ func openAt(saved []int, w, h int, areas []area) (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	x, y = saved[0], saved[1]
-	best, most := area{}, 0
-	for _, a := range areas {
-		if n := overlap(x, w, a.x, a.w) * overlap(y, h, a.y, a.h); n > most {
-			best, most = a, n
-		}
-	}
-	if most == 0 {
+	on, ok := areaOf(area{x, y, w, h}, areas)
+	if !ok {
 		return 0, 0, false
 	}
-	return within(x, w, best.x, best.w), within(y, h, best.y, best.h), true
+	return within(x, w, on.x, on.w), within(y, h, on.y, on.h), true
+}
+
+// areaOf is the one of areas that holds most of win, not ok when none holds
+// any of it.
+func areaOf(win area, areas []area) (on area, ok bool) {
+	most := 0
+	for _, a := range areas {
+		if n := overlap(win.x, win.w, a.x, a.w) * overlap(win.y, win.h, a.y, a.h); n > most {
+			on, most = a, n
+		}
+	}
+	return on, most > 0
 }
 
 // overlap is how much of the span from p, n long, lies in the one from
@@ -119,6 +127,91 @@ func overlap(p, n, ap, an int) int {
 // lie in the one from ap, an long; ap when it is the longer.
 func within(p, n, ap, an int) int {
 	return max(ap, min(p, ap+an-n))
+}
+
+// flipped is the area of a rectangle in the Mac's coordinates, in which y is
+// up from the bottom of the first screen, high points tall, to the bottom of
+// the rectangle: in the main window's Position, y is down from the top of
+// that screen to the top of the rectangle. Every screen is in points, whatever
+// its scale.
+func flipped(high, x, y, w, h float64) area {
+	return area{int(math.Round(x)), int(math.Round(high - y - h)), int(math.Round(w)), int(math.Round(h))}
+}
+
+// systemPlace is where the system, and not the user, has put the main
+// window: the middle of a screen as it opened with the place it was left at
+// on no screen there, or another screen as its own went away. That is no
+// place the user gave it, so the one kept isn't written over (keep), and the
+// window opens there again once its screen is back (#2785).
+type systemPlace struct {
+	at    []int  // x, y; nil while the window is where the user has it
+	next  bool   // not known until the window is seen next
+	areas []area // the screens as last looked at
+}
+
+// opened notes how the window opens: put where it was left or, with that
+// place on no screen there (areas), at x, y, where the system has it. Not
+// known when only showing it gives it a place.
+func (p *systemPlace) opened(put, known bool, x, y int, areas []area) {
+	*p = systemPlace{areas: areas}
+	switch {
+	case put:
+	case known:
+		p.at = []int{x, y}
+	default:
+		p.next = true
+	}
+}
+
+// keep is the place to keep for the window, come to rest at now, with the
+// screens there now (areas); not ok to leave the one kept (saved) as it is.
+// w×h is its size when it isn't maximised. A maximised window has its
+// screen's place and not one of its own: its kept place goes with it to
+// another screen, as far into it as it was into its own, so it opens
+// maximised on the screen it was left on.
+func (p *systemPlace) keep(saved []int, w, h int, now area, maximised bool, areas []area) (x, y int, ok bool) {
+	was, held := area{}, false
+	if len(saved) == 2 {
+		was, held = areaOf(area{saved[0], saved[1], w, h}, areas)
+	}
+	// whether the screen it was on has gone since the last look
+	gone, at := false, saved
+	if len(p.at) == 2 {
+		at = p.at
+	}
+	if len(areas) > 0 {
+		if len(at) == 2 {
+			_, before := areaOf(area{at[0], at[1], w, h}, p.areas)
+			_, still := areaOf(area{at[0], at[1], w, h}, areas)
+			gone = before && !still
+		}
+		p.areas = areas
+	}
+	if p.next || gone {
+		p.at, p.next = []int{now.x, now.y}, false
+		return 0, 0, false
+	}
+	on, known := areaOf(now, areas)
+	if len(p.at) == 2 {
+		there := abs(p.at[0]-now.x) <= 2 && abs(p.at[1]-now.y) <= 2
+		if maximised && !there {
+			a, ok := areaOf(area{p.at[0], p.at[1], w, h}, areas)
+			there = ok && a == on
+		}
+		if there {
+			return 0, 0, false
+		}
+		p.at = nil
+	}
+	switch {
+	case !maximised:
+		return now.x, now.y, true
+	case !known || held && was == on:
+		return 0, 0, false
+	case !held:
+		return on.x + max(0, on.w-w)/2, on.y + max(0, on.h-h)/2, true
+	}
+	return within(on.x+saved[0]-was.x, w, on.x, on.w), within(on.y+saved[1]-was.y, h, on.y, on.h), true
 }
 
 // settleAt keeps in s the place the main window was left at, x, y, and
