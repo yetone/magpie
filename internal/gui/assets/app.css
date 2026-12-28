@@ -1925,6 +1925,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .row.us-bars > :is(.us-more, .us-unhide) { grid-column: 6; margin: 0; }
 /* where a pointer hovers, the actions show over the bar's end, as before */
 @media (hover: hover) { .row.us-bars > .us-more { grid-column: 3; justify-self: end; } }
+/* where a hidden row's Unhide has no column it is under the name (lineUpBars) */
+.us-under .row.us-bars > .us-unhide { grid-area: 2 / 2; justify-self: start; margin: -8px 0 0 -7px; }
 /* the rows under Other are indented: their name's column gives it back */
 .us-folded > .row.us-bars { --us-who: 168px; }
 /* a list with no room for a bar beside the name, and magpie web on a

@@ -6925,13 +6925,15 @@ function lineUpBars(groups) {
   // every list's columns unset, then all read, then all set: a layout or
   // two for all of them, not one for each row
   for (const b of groups.flat()) {
-    b.classList.remove("us-stack");
+    b.classList.remove("us-stack", "us-under");
     for (const v of ["--us-num", "--us-cost", "--us-act"]) b.style.removeProperty(v);
   }
   const phone = document.body.classList.contains("web") && matchMedia(USAGE_PHONE).matches;
   const set = groups.map((boxes) => {
     const w = { num: 0, cost: 0, act: 0 }, rows = [];
+    let act = Infinity; // the first list's own, with another under it
     for (const b of boxes) {
+      if (b === boxes[1]) act = w.act;
       b.usW = b.offsetWidth;
       if (!b.usW) continue;
       const own = [...b.querySelectorAll(".row.us-bars")];
@@ -6943,12 +6945,23 @@ function lineUpBars(groups) {
         }
       }
     }
-    return { boxes, w, rows };
+    return { boxes, w, rows, act };
   }).filter((g) => g.rows.length);
   for (const { boxes, w } of set) for (const b of boxes) for (const k in w) b.style.setProperty("--us-" + k, Math.ceil(w[k]) + "px");
   // a row wider than its list has no room for its bar's 5em
-  for (const { boxes, rows } of set) {
-    if (phone || rows.some((r) => r.scrollWidth > r.clientWidth + 0.5)) for (const b of boxes) b.classList.add("us-stack");
+  const over = ({ rows }) => rows.some((r) => r.scrollWidth > r.clientWidth + 0.5);
+  for (const g of set) {
+    // the hidden rows opened under the Agents list bring a wide Unhide: where
+    // only that has no room it goes under their names, so opening them
+    // doesn't make each row above it taller (#2276)
+    if (!phone && g.act < g.w.act && over(g)) for (const b of g.boxes) {
+      b.style.setProperty("--us-act", Math.ceil(g.act) + "px");
+      b.classList.add("us-under");
+    }
+    if (phone || over(g)) for (const b of g.boxes) {
+      b.classList.remove("us-under");
+      b.classList.add("us-stack");
+    }
   }
 }
 
