@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"unicode"
@@ -294,17 +296,24 @@ func historyCall(s string, names map[string]bool) (c writtenCall, n int, good bo
 	if strings.HasPrefix(s, "<tool_call>") {
 		s = s[len("<tool_call>"):]
 		if c, n, good = paramCall(s, names); !good {
-			if c, n, good = hermesCall(s, names); !good && !strings.HasPrefix(strings.TrimLeft(s, " \t\r\n"), "{") {
+			closes := finder{s: s, next: tagAt("</tool_call>")}
+			if c, n, good = hermesCall(s, names, &closes, 0); !good && !strings.HasPrefix(strings.TrimLeft(s, " \t\r\n"), "{") {
 				c, n, good = glmCall(s, names)
 			}
 		}
 		return c, n + len("<tool_call>"), good
 	}
 	if d := dsmlInvoke.FindStringSubmatchIndex(s); d != nil {
-		if c, n, good = dsmlCall(s, s[d[2]:d[3]], d[1]-d[0], names); !good {
+		if strings.TrimSpace(textCallJunk.ReplaceAllString(s[:d[0]], "")) != "" {
+			// words before the invoke, not only its wrapper
 			return writtenCall{}, 0, false
 		}
-		return c, n, good
+		closes, invokes := invokeFinders(s)
+		end, closed := invokeEnd(s, d[1], &closes, &invokes)
+		if c, _, good = dsmlCall(s[d[0]:end], invokeName(s, d), d[1]-d[0], closed, names); !good {
+			return writtenCall{}, 0, false
+		}
+		return c, end, good
 	}
 	return writtenCall{}, 0, false
 }
@@ -373,6 +382,11 @@ func chatToolNames(body []byte) map[string]bool {
 	return m
 }
 
+// markMost is how long a mark still being written may be, its spaces and
+// pipes counted: held back without a limit, a < and spaces without an end
+// were read through again with every piece of the reply.
+const markMost = 1 << 10
+
 // textCallAt is where in s a call written into the text begins, -1 for
 // nowhere; and, when it doesn't, how much of s's end could be one's
 // beginning still being written. A namespaced tag (nsMark: <atem:
@@ -400,7 +414,7 @@ func textCallAt(s string) (at, tail int) {
 			at = i
 			break
 		}
-		if more && tail == 0 {
+		if more && tail == 0 && len(s)-i <= markMost {
 			tail = len(s) - i
 		}
 		j := strings.IndexByte(s[i+1:], '<')
@@ -476,6 +490,74 @@ func beforeCall(t string) string {
 	return t
 }
 
+// finder is where the next of something is in a text read from its start
+// on. What it found stands until it is read past, and that there is no
+// more of it stands too: looked for again at every call written in the
+// text, the whole rest of it was read through for each, and a reply of a
+// few thousand calls, under a megabyte, took seconds.
+type finder struct {
+	s string
+	// next is where the first of it is in a text, nil for nowhere: a
+	// regexp's match, or a tag's start and end. It looks at nothing before
+	// the text it is given
+	next   func(string) []int
+	looked bool
+	start  int   // where it looked from
+	found  []int // what it found there, in s
+}
+
+// from is where the next of it is at i or after, nil for nowhere.
+func (f *finder) from(i int) []int {
+	if f.looked && i >= f.start && (f.found == nil || i <= f.found[0]) {
+		return f.found
+	}
+	f.looked, f.start, f.found = true, i, f.next(f.s[i:])
+	for k, at := range f.found {
+		if at >= 0 {
+			f.found[k] = at + i
+		}
+	}
+	return f.found
+}
+
+// tagAt finds tag for a finder.
+func tagAt(tag string) func(string) []int {
+	return func(s string) []int {
+		if i := strings.Index(s, tag); i >= 0 {
+			return []int{i, i + len(tag)}
+		}
+		return nil
+	}
+}
+
+// invokeFinders find the closes of invokes in s, and the invokes.
+func invokeFinders(s string) (closes, invokes finder) {
+	return finder{s: s, next: dsmlClose.FindStringIndex}, finder{s: s, next: dsmlInvoke.FindStringSubmatchIndex}
+}
+
+// invokeName is the name an invoke in s gives, d being dsmlInvoke's match
+// of it: in double quotes or single ones.
+func invokeName(s string, d []int) string {
+	if d[2] >= 0 {
+		return s[d[2]:d[3]]
+	}
+	return s[d[4]:d[5]]
+}
+
+// invokeEnd is where an invoke in s ends whose open tag ends at open:
+// after its close, which closed says there is, else at the next invoke or
+// the end of s.
+func invokeEnd(s string, open int, closes, invokes *finder) (end int, closed bool) {
+	end = len(s)
+	if m := closes.from(open); m != nil {
+		end, closed = m[1], true
+	}
+	if m := invokes.from(open); m != nil && m[0] < end {
+		end, closed = m[0], false
+	}
+	return end, closed
+}
+
 // parseTextCalls reads the calls written in s, which begins with one.
 // ok is false unless every block in it is a call of one of names whose
 // arguments can be read; rest is the text in it that is no call or tag.
@@ -500,60 +582,58 @@ func parseTextCalls(s string, names map[string]bool) (calls []writtenCall, rest 
 		left.WriteString(t)
 		return true
 	}
-	for s != "" {
-		h := strings.Index(s, "<tool_call>")
-		d := dsmlInvoke.FindStringSubmatchIndex(s)
+	opens, ends := finder{s: s, next: tagAt("<tool_call>")}, finder{s: s, next: tagAt("</tool_call>")}
+	closes, invokes := invokeFinders(s)
+	for at := 0; at < len(s); {
+		h, d := opens.from(at), invokes.from(at)
 		switch {
-		case h >= 0 && (d == nil || h < d[0]):
-			if !text(s[:h]) {
-				s = ""
+		case h != nil && (d == nil || h[0] < d[0]):
+			if !text(s[at:h[0]]) {
+				at = len(s)
 				continue
 			}
-			if t := strings.TrimLeft(s[h+len("<tool_call>"):], " \t\r\n"); t == "" || strings.HasPrefix(t, "<") {
+			body := s[h[1]:]
+			t := strings.TrimLeft(body, " \t\r\n")
+			if t == "" || t[0] == '<' {
 				// no JSON after it: DeepSeek's own tags, an invoke or the
 				// closes of one (#823), or nothing; the opener is dropped
 				// and what follows read as it is
-				s = t
+				at = len(s) - len(t)
 				continue
 			}
-			c, n, good := paramCall(s[h+len("<tool_call>"):], names)
+			c, n, good := paramCall(body, names)
 			if !good {
-				c, n, good = hermesCall(s[h+len("<tool_call>"):], names)
+				c, n, good = hermesCall(body, names, &ends, h[1])
 			}
-			if !good && !strings.HasPrefix(strings.TrimLeft(s[h+len("<tool_call>"):], " \t\r\n"), "{") {
+			if !good && t[0] != '{' {
 				// GLM's own: the name, then its arguments in pairs (#906)
-				c, n, good = glmCall(s[h+len("<tool_call>"):], names)
+				c, n, good = glmCall(body, names)
 			}
 			if !good {
 				return nil, "", false
 			}
 			calls = append(calls, c)
-			s = s[h+len("<tool_call>")+n:]
+			at = h[1] + n
 		case d != nil:
-			if !text(s[:d[0]]) {
-				s = ""
+			if !text(s[at:d[0]]) {
+				at = len(s)
 				continue
 			}
-			iname := ""
-			if d[2] >= 0 {
-				iname = s[d[2]:d[3]]
-			} else if d[4] >= 0 {
-				iname = s[d[4]:d[5]]
-			}
-			c, n, good := dsmlCall(s[d[0]:], iname, d[1]-d[0], names)
-			if n > 0 && !good && c.Name == "" {
+			end, closed := invokeEnd(s, d[1], &closes, &invokes)
+			c, cut, good := dsmlCall(s[d[0]:end], invokeName(s, d), d[1]-d[0], closed, names)
+			if cut {
 				// a namespaced invoke cut short: no call, and its tags go
-				s = s[d[0]+n:]
+				at = end
 				continue
 			}
 			if !good {
 				return nil, "", false
 			}
 			calls = append(calls, c)
-			s = s[d[0]+n:]
+			at = end
 		default:
-			text(s)
-			s = ""
+			text(s[at:])
+			at = len(s)
 		}
 	}
 	rest = strings.TrimSpace(textCallJunk.ReplaceAllString(left.String(), ""))
@@ -583,6 +663,8 @@ func nsParamTail(s string) bool {
 	closeTag := "</" + ns + ":parameter>"
 	closeInv := "</" + ns + ":invoke>"
 	closeFC := "</" + ns + ":function_calls>"
+	closes := finder{s: s, next: tagAt(closeTag)}
+	invokeCloses, wrapCloses := finder{s: s, next: tagAt(closeInv)}, finder{s: s, next: tagAt(closeFC)}
 	var rem strings.Builder
 	stripped := 0
 	for pos := 0; pos < len(s); {
@@ -605,20 +687,18 @@ func nsParamTail(s string) bool {
 		}
 		rem.WriteString(s[pos:abs])
 		bodyStart := after + gt + 1
-		if c := strings.Index(s[bodyStart:], closeTag); c >= 0 {
+		if c := closes.from(bodyStart); c != nil {
 			stripped++
-			pos = bodyStart + c + len(closeTag)
+			pos = c[1]
 			continue
 		}
-		end := -1
-		for _, cl := range []string{closeInv, closeFC} {
-			if c := strings.Index(s[bodyStart:], cl); c >= 0 && (end < 0 || c < end) {
-				end = c
-			}
+		end := invokeCloses.from(bodyStart)
+		if w := wrapCloses.from(bodyStart); w != nil && (end == nil || w[0] < end[0]) {
+			end = w
 		}
-		if end >= 0 {
+		if end != nil {
 			stripped++
-			pos = bodyStart + end
+			pos = end[0]
 			continue
 		}
 		rem.WriteString(s[abs:])
@@ -700,8 +780,9 @@ func cutMark(s string) string {
 }
 
 // hermesCall reads the JSON object a <tool_call> opens, and says how much
-// of s it took.
-func hermesCall(s string, names map[string]bool) (writtenCall, int, bool) {
+// of s it took. closes finds the </tool_call>s of the text s is in from at
+// on.
+func hermesCall(s string, names map[string]bool, closes *finder, at int) (writtenCall, int, bool) {
 	lead := len(s) - len(strings.TrimLeft(s, " \t\r\n"))
 	body := s[lead:]
 	if !strings.HasPrefix(body, "{") {
@@ -710,8 +791,8 @@ func hermesCall(s string, names map[string]bool) (writtenCall, int, bool) {
 	// a file's content written raw puts real newlines and tabs inside
 	// the JSON's strings, which JSON doesn't allow: they are read as the
 	// escapes they stand for
-	fixed, back := escapeRawControls(body)
-	dec := json.NewDecoder(strings.NewReader(fixed))
+	raw := &rawControls{s: body}
+	dec := json.NewDecoder(raw)
 	dec.UseNumber()
 	var v struct {
 		Name       string          `json:"name"`
@@ -733,7 +814,7 @@ func hermesCall(s string, names map[string]bool) (writtenCall, int, bool) {
 	if !ok {
 		return writtenCall{}, 0, false
 	}
-	n := lead + back(int(dec.InputOffset()))
+	n := lead + raw.back(int(dec.InputOffset()))
 	// what follows the object up to its close: GLM leaves braces,
 	// brackets, quotes or a > of its own there (}}</tool_call>,
 	// "></tool_call>, #1945), taken with the close. Other text right
@@ -746,7 +827,7 @@ func hermesCall(s string, names map[string]bool) (writtenCall, int, bool) {
 		return writtenCall{Name: v.Name, Args: args}, n + junk + len("</tool_call>"), true
 	}
 	if strings.TrimLeft(s[n:n+junk], " \t\r\n") != "" || (junk == 0 && next != "" && next[0] != '<') {
-		if strings.Contains(next, "</tool_call>") {
+		if closes.from(at+n+junk) != nil {
 			return writtenCall{}, 0, false
 		}
 	}
@@ -786,12 +867,17 @@ func paramCall(s string, names map[string]bool) (writtenCall, int, bool) {
 		}
 		n += p[1]
 		end, next := len(s), len(s)
-		for _, stop := range []string{"</parameter>", "<parameter", "</tool_call>", "<tool_call>"} {
-			if i := strings.Index(s[n:], stop); i >= 0 && n+i < end {
-				end, next = n+i, n+i
-				if stop == "</parameter>" {
-					next += len(stop)
-				}
+		for i := n; end == len(s); i++ {
+			j := strings.IndexByte(s[i:], '<')
+			if j < 0 {
+				break
+			}
+			i += j
+			switch t := s[i:]; {
+			case strings.HasPrefix(t, "</parameter>"):
+				end, next = i, i+len("</parameter>")
+			case strings.HasPrefix(t, "<parameter"), strings.HasPrefix(t, "</tool_call>"), strings.HasPrefix(t, "<tool_call>"):
+				end, next = i, i
 			}
 		}
 		val := strings.Trim(s[n:end], "\r\n")
@@ -865,30 +951,23 @@ func glmCall(s string, names map[string]bool) (writtenCall, int, bool) {
 }
 
 // dsmlCall reads DeepSeek's <｜DSML｜invoke name="…"> and its parameters,
-// up to its close, the next invoke or the end of s. An invoke in a
+// s being the invoke up to its close, the next invoke or the end of the
+// text (invokeEnd), its open tag up to open. An invoke in a
 // namespace of the model's own (Muse's <atem:invoke>) is read only up to
 // its close: one cut short before it (the reply ran out, or the model
 // went on to the next invoke) is no call, as vLLM's Muse parser has it,
-// and comes back with no name, not good, and n the length of what it
-// took, so its tags go (#9967: an empty invoke ended the turn as text).
-// DeepSeek's and the plain invoke may go without their close, which their
-// APIs drop.
-func dsmlCall(s, name string, open int, names map[string]bool) (writtenCall, int, bool) {
-	end, closed := len(s), false
-	if m := dsmlClose.FindStringIndex(s[open:]); m != nil {
-		end, closed = open+m[1], true
-	}
-	if m := dsmlInvoke.FindStringIndex(s[open:]); m != nil && open+m[0] < end {
-		end, closed = open+m[0], false
-	}
+// and comes back as cut, so its tags go (#9967: an empty invoke ended the
+// turn as text). DeepSeek's and the plain invoke may go without their
+// close, which their APIs drop.
+func dsmlCall(s, name string, open int, closed bool, names map[string]bool) (c writtenCall, cut, good bool) {
 	if !closed && nsInvoke(s[:open]) {
-		return writtenCall{}, end, false
+		return writtenCall{}, true, false
 	}
 	if name = calledAs(name, names); !names[name] {
-		return writtenCall{}, 0, false
+		return writtenCall{}, false, false
 	}
 	args := map[string]any{}
-	for _, p := range dsmlParam.FindAllStringSubmatch(s[open:end], -1) {
+	for _, p := range dsmlParam.FindAllStringSubmatch(s[open:], -1) {
 		key := p[2]
 		if key == "" {
 			key = p[3]
@@ -907,9 +986,9 @@ func dsmlCall(s, name string, open int, names map[string]bool) (writtenCall, int
 	}
 	b, err := json.Marshal(args)
 	if err != nil {
-		return writtenCall{}, 0, false
+		return writtenCall{}, false, false
 	}
-	return writtenCall{Name: name, Args: b}, end, true
+	return writtenCall{Name: name, Args: b}, false, true
 }
 
 // nsInvoke tells whether tag, an invoke's open tag, is in a namespace of
@@ -919,6 +998,9 @@ func nsInvoke(tag string) bool {
 	return strings.IndexByte(head, ':') >= 0
 }
 
+// calledMost is the longest name calledAs reads the parts of.
+const calledMost = 4 << 10
+
 // calledAs is the offered tool an invoke's name stands for: the name
 // itself when it is one, else the head of name.rest when that is offered
 // and rest says it again or no offered name lives under head. (vLLM's
@@ -926,9 +1008,9 @@ func nsInvoke(tag string) bool {
 // recipients as "name.*", and the model fills the * with the name again,
 // a parameter or a verb: Write.Write, Write.path.) A leaf alone is never
 // matched, which could call the wrong tool. Any other name stays as it
-// is, to be turned away.
+// is, to be turned away, and so does one longer than any tool's.
 func calledAs(name string, names map[string]bool) string {
-	if names[name] {
+	if len(name) > calledMost || names[name] {
 		return name
 	}
 	for _, pre := range []string{"functions.", "functions:", "default_api:", "tools.", "tool:"} {
@@ -993,8 +1075,12 @@ func callArgs(raw json.RawMessage) (json.RawMessage, bool) {
 		if decodeJSON(raw, &s) != nil {
 			return nil, false
 		}
-		fixed, _ := escapeRawControls(strings.TrimSpace(s))
-		raw = json.RawMessage(fixed)
+		if s = strings.TrimSpace(s); strings.ContainsAny(s, "\n\r\t") {
+			fixed, _ := io.ReadAll(&rawControls{s: s})
+			raw = fixed
+		} else {
+			raw = json.RawMessage(s)
+		}
 	}
 	var m map[string]any
 	if decodeJSON(raw, &m) != nil {
@@ -1004,37 +1090,56 @@ func callArgs(raw json.RawMessage) (json.RawMessage, bool) {
 	return b, err == nil
 }
 
-// escapeRawControls escapes the newlines, carriage returns and tabs inside
-// the strings of JSON text; back maps an offset in what it gives to one in
-// s.
-func escapeRawControls(s string) (string, func(int) int) {
-	var b strings.Builder
-	var grew []int // offsets in the output after which it is one byte longer
-	in, esc := false, false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case esc:
-			esc = false
-		case in && c == '\\':
-			esc = true
-		case c == '"':
-			in = !in
-		case in && (c == '\n' || c == '\r' || c == '\t'):
-			b.WriteString(map[byte]string{'\n': `\n`, '\r': `\r`, '\t': `\t`}[c])
-			grew = append(grew, b.Len())
+// rawControls reads the JSON text s with the newlines, carriage returns
+// and tabs inside its strings escaped. It goes only as far as it is read:
+// a reply of many calls had all that was left of it copied for each.
+type rawControls struct {
+	s       string
+	at      int
+	in, esc bool // inside a string, after a backslash
+	half    byte // the rest of an escape the last read had no room for
+	gave    int
+	grew    []int // offsets in what it gave after which that is one byte longer
+}
+
+func (r *rawControls) Read(p []byte) (n int, err error) {
+	for ; n < len(p); n++ {
+		if r.half != 0 {
+			p[n], r.half = r.half, 0
 			continue
 		}
-		b.WriteByte(c)
-	}
-	return b.String(), func(n int) int {
-		for _, g := range grew {
-			if g <= n {
-				n--
-			}
+		if r.at == len(r.s) {
+			break
 		}
-		return n
+		c := r.s[r.at]
+		r.at++
+		switch {
+		case r.esc:
+			r.esc = false
+		case r.in && c == '\\':
+			r.esc = true
+		case c == '"':
+			r.in = !r.in
+		case r.in && (c == '\n' || c == '\r' || c == '\t'):
+			r.half = map[byte]byte{'\n': 'n', '\r': 'r', '\t': 't'}[c]
+			r.grew = append(r.grew, r.gave+n+2)
+			c = '\\'
+		}
+		p[n] = c
 	}
+	r.gave += n
+	if n == 0 && len(p) > 0 {
+		return 0, io.EOF
+	}
+	return n, nil
+}
+
+// back is the offset in s of n in what it gave: n less one for each escape
+// that ends by n. n itself is what they are compared with, not what is
+// left of it so far: that stopped the count short after many newlines, and
+// the offset was past the object's end, or past the end of s.
+func (r *rawControls) back(n int) int {
+	return n - sort.SearchInts(r.grew, n+1)
 }
 
 var textCallSeq atomic.Int64
@@ -1166,7 +1271,11 @@ func (t *textCallSee) keepSpace(s string) string {
 // settle drops what is held when it is tags and nothing else, or after a
 // call the reply made only spaces, and hands it on as text when it isn't.
 func (t *textCallSee) settle() {
-	t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, t.allowed(), t.calledSet())
+	var names, called map[string]bool
+	if t.holding {
+		names, called = t.allowed(), t.calledSet()
+	}
+	t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, names, called)
 	t.release()
 }
 
