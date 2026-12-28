@@ -78,8 +78,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const keep = bar.locator(".pm-idle-keep");
         assert.equal((await keep.textContent()).trim(), w("Keep"));
         // set apart from Disable and Remove: a wider gap before them than between them
-        const box = async (s) => (await bar.locator(s).boundingBox());
-        const [k, off, rm] = [await box(".pm-idle-keep"), await box(".pm-idle-off"), await box(".pm-idle-rm")];
+        // read in one go: the banner is drawn anew as the page's other answers arrive
+        const [k, off, rm] = await view.evaluate((v) => [".pm-idle-keep", ".pm-idle-off", ".pm-idle-rm"].map((s) => v.querySelector(`.pm-idle ${s}`).getBoundingClientRect().toJSON()));
         if (Math.abs(k.y - off.y) < 4) assert(off.x - (k.x + k.width) > rm.x - (off.x + off.width) + 6, `Keep isn't set apart: ${JSON.stringify({ k, off, rm })}`);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "banner overflows");
         await keep.click();
