@@ -68,6 +68,20 @@ func TestEveryPickerOfMagpiesModelsCanBeNarrowed(t *testing.T) {
 	}
 }
 
+// Ante writes the provider a session starts on. Gemini's provider is its
+// sign-in. The other provider fields repeat the connection switch (#11659).
+func TestAgentWireFields(t *testing.T) {
+	home, cfg := listsSandbox(t)
+	for _, a := range builtins(home, cfg) {
+		for _, f := range a.Fields {
+			want := f.Key == "provider" && a.ID != "ante" && a.ID != "gemini"
+			if f.Wire != want {
+				t.Errorf("%s.%s: Wire = %v, want %v", a.ID, f.Key, f.Wire, want)
+			}
+		}
+	}
+}
+
 // The models taken out of ZCode's list on the Agents page are out of both
 // files it reads, config.json and provider_config.json, and come back when
 // they are put back; what the user set by hand stays: their own providers,

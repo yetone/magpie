@@ -23,11 +23,11 @@ const AGENTS = [
   // the reporter's row: their two models, as menuSaid words them now
   { id: "workbuddy", name: "WorkBuddy", icon: "workbuddy-color", path: "/fixture/models.json", wired: true, menu: true,
     models: { shown: 2, listed: 3, names: ["gpt-6.1-sol · Microsoft Foundry", LONG] },
-    fields: [{ key: "provider", label: "provider", value: "magpie", options: magpie }] },
+    fields: [{ key: "provider", label: "provider", wire: true, value: "magpie", options: magpie }] },
   // another agent whose own menu lists the models, a longer name
   { id: "claude-desktop", name: "Claude Desktop", path: "/fixture/claude-desktop.json", wired: true, menu: true,
     models: { shown: 2, listed: 9, names: [LONG, "gpt-6.1-sol · Microsoft Foundry"] },
-    fields: [{ key: "provider", label: "provider", value: "magpie", options: magpie }] },
+    fields: [{ key: "provider", label: "provider", wire: true, value: "magpie", options: magpie }] },
   // one model, said by a long label, with its logo and effort
   { id: "codex", name: "Codex", path: "~/.codex/config.toml",
     fields: [{ key: "model", label: "model", value: "m", options: [{ value: "m", label: LONG, icon: "magpie" }] },
@@ -119,6 +119,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert(await noSideScroll(page), `${at}: the panel scrolls sideways`);
           }
           await page.screenshot({ path: path.join(process.env.SHOTS || "/tmp", `panel-name-width-${engine}-${lang}-${width}.png`) }).catch(() => {});
+          const buddy = page.locator(row("workbuddy"));
+          await buddy.locator(".ag-sum").click();
+          await buddy.locator(".ag-open .ag-menu").waitFor();
+          assert.equal(await buddy.locator(".ag-conn").getAttribute("aria-checked"), "true");
+          assert.equal(await buddy.locator('.field[data-key="provider"]').count(), 0);
           await page.context().close();
         });
       }

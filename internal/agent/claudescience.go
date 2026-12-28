@@ -644,7 +644,7 @@ func scienceAgent(h *scienceHost) *Agent {
 			return ""
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if h.wired() {
 					return magpieID

@@ -517,7 +517,7 @@ func cursorLocal() *Agent {
 			return CursorLocalLaunch(app, gateway.URL())
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if cursorLocalWired() {
 					return magpieID

@@ -179,7 +179,7 @@ func piDesktop(home string) *Agent {
 		},
 		ListsModels: true,
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if wired() {
 					return magpieID

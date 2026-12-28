@@ -14,9 +14,12 @@ const { agentRow, pickItem } = require("./reader.cjs");
 
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const models = { shown: 2, listed: 2, by: [{ name: "Relay", icon: "generic", n: 2 }], names: ["m1", "m2"] };
-const on = { key: "provider", label: "provider", value: "magpie", options: [{ value: "magpie", label: "magpie", icon: "magpie" }] };
-const menu = (id, name, wire, more) => ({ ...agentRow(id, name), fields: [{ ...on, wire }], menu: true, models, ...more });
-const agents = [menu("pi-roam", "Pi Roam", true, { icon: "pi-roam-color", menuLive: true }), menu("zcode", "ZCode")];
+const on = { key: "provider", label: "provider", wire: true, value: "magpie", options: [{ value: "magpie", label: "magpie", icon: "magpie" }] };
+const sub = { key: "subagent", label: "subagent model", value: "", options: [{ value: "relay/m1", label: "m1", ref: "relay/m1" }] };
+const agents = [
+  { ...agentRow("pi-roam", "Pi Roam"), icon: "pi-roam-color", menuLive: true, menu: true, models, fields: [on] },
+  { ...agentRow("zcode", "ZCode"), menu: true, models, fields: [on, sub] },
+];
 // what each language says of a restart
 const AGAIN = { en: /quit and reopen/i, zh: /重开/, "zh-TW": /重開/, ja: /再起動|開き直/, de: /neu (öffnen|starten)/i, ko: /다시/ };
 
@@ -81,6 +84,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const zcode = await says("zcode");
       assert.match(zcode, AGAIN[lang]);
       assert.equal(await has("zcode"), 1, zcode);
+      const picks = page.locator('.row.agent[data-id="zcode"] .ag-exp .fields .field');
+      assert.deepEqual(await picks.evaluateAll((bs) => bs.map((b) => b.dataset.key)), ["subagent"]);
       await set("zcode");
       await page.getByText(await later("ZCode")).first().waitFor();
       assert.deepEqual(posts, [["pi-roam", { "*": 128000 }], ["zcode", { "*": 128000 }]]);

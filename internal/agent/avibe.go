@@ -96,7 +96,7 @@ func avibe(home string) *Agent {
 			return wiringOff("Avibe", path, func(string) (string, bool) { return strings.TrimSuffix(src.BaseURL, "/"), true }, "base_url", gatewayV1())
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if wired() {
 					return magpieID

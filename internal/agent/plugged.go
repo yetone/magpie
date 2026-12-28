@@ -843,7 +843,7 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 		// magpie as its provider, on or off: the models are the agent's
 		// to pick, in the list connect writes
 		a.Fields = []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if _, ok := onMagpie(); ok {
 					return magpieID

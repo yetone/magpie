@@ -22,7 +22,7 @@ const NOTE = "its harness, an agent connected to magpie, runs on magpie's models
 const crew = (on) => ({
   id: "kirocrew", name: "Kiro Crew", icon: "generic", path: "/test/kiro/crew/config.json", wired: on,
   fields: [
-    { key: "provider", label: "provider", value: on ? "magpie" : "", options: [{ value: "magpie", label: "magpie", icon: "magpie", note: NOTE }] },
+    { key: "provider", label: "provider", wire: true, value: on ? "magpie" : "", options: [{ value: "magpie", label: "magpie", icon: "magpie", note: NOTE }] },
     { key: "harness", label: "harness", value: on ? "codex" : "", quiet: true, options: [{ value: "codex", label: "Codex", icon: "codex-color" }] },
   ],
 });
@@ -72,6 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.goto("http://magpie.test/?view=agents");
           const sw = page.locator('.row.agent[data-id="kirocrew"] .ag-conn');
           await sw.waitFor();
+          assert.equal(await page.locator('.row.agent[data-id="kirocrew"] .ag-start').count(), 0);
           // each word is said in this language, not English
           const words = await page.evaluate((ws) => ws.map((w) => [w, t(w)]), [NO_HARNESS, PINNED, NEW_SESSIONS, JOINED, NOTE, "harness"]);
           for (const [en, said] of words) if (lang !== "en" && en !== "harness" || lang === "de" && en === "harness") assert.notEqual(said, en, `${lang}: ${en}`);
@@ -93,6 +94,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(said.endsWith(want), said);
           if (lang !== "en") assert.ok(!said.includes("sessions already open") && !said.includes("magpie connected"), said);
           assert.ok(said.includes("Claude Code") && !said.includes("{harness}"), said);
+          const row = page.locator('.row.agent[data-id="kirocrew"]');
+          assert.equal(await row.locator('.field[data-key="provider"]').count(), 0);
+          await row.locator('.ag-exp .field[data-key="harness"]').waitFor();
           const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
           assert.ok(fits, "the page runs past the window");
         });

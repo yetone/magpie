@@ -48,7 +48,7 @@ export function connect({ gateway, model, models }) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Fields) != 1 || a.Fields[0].Key != "provider" || !a.ListsModels {
+	if len(a.Fields) != 1 || a.Fields[0].Key != "provider" || !a.Fields[0].Wire || !a.ListsModels {
 		t.Fatalf("fields %+v, lists models %v", a.Fields, a.ListsModels)
 	}
 	f := a.Field("provider")

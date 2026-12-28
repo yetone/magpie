@@ -262,7 +262,7 @@ func claudeDesktop(home string) *Agent {
 		Left:    func() error { return desktopTwinLeave(home) },
 		Gateway: desktopGateway,
 		Fields: append([]Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if desktopWiredAny(ps) {
 					return magpieID

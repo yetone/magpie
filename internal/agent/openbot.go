@@ -134,7 +134,7 @@ func openBot(home, cfg string) *Agent {
 		// its picker lists the models picked for it (#1508)
 		ListsModels: true,
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if openBotWired(path) {
 					return magpieID

@@ -236,7 +236,7 @@ func orca(home, cfg string) *Agent {
 			return strings.Join(notes, " ")
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if on() {
 					return magpieID

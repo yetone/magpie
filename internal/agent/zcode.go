@@ -134,7 +134,7 @@ func zcode(home string) *Agent {
 			return edit.SetJSON(path, edit.KV{Path: key, Value: zcodeProviderJSON(path, true)})
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if wired() {
 					return magpieID

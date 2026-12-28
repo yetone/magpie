@@ -73,7 +73,7 @@ func TestPiRoamModelList(t *testing.T) {
 			t.Errorf("%s reads its list as it starts", s.Agents[i].ID)
 		}
 		for _, f := range s.Agents[i].Fields {
-			if f.Wire {
+			if f.Wire && (f.Key != "provider" || s.Agents[i].ID == "ante" || s.Agents[i].ID == "gemini") {
 				t.Errorf("%s's %s is what it starts on", s.Agents[i].ID, f.Key)
 			}
 		}

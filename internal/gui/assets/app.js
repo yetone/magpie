@@ -616,7 +616,7 @@ function renderAgents() {
     const wide = (f) => f.label === "model" || f.label === "large" || f.label === "executor" || f.label === "planner";
     // a field with nothing to pick and nothing set isn't drawn (#1499)
     const none = (f) => (f.key === "effort" || toggled(f) || f.label === "subagents" || f.label === "gateway" || f.label === SUB_EFFORT || f.label === SUB_MODEL || f.label === AUTO_MODE || f.label === ADVISOR || f.label === MEMORIES || f.label === COMPACT_MODEL || f.label === "sign-in" || f.key === "small" || asideAccount(a, f)) && !f.options.length && !f.value;
-    const shownFields = a.fields.filter((f) => !(subLine(a) && f.key.startsWith("subagent")) && !grouped(a, f) && !none(f) && !codexOwnSub(a, f) && !codexRowed(a, f) && !hermesBot(f) && !ompAdvisorKey(f) && !protocolField(f));
+    const shownFields = a.fields.filter((f) => !f.wire && !(subLine(a) && f.key.startsWith("subagent")) && !grouped(a, f) && !none(f) && !codexOwnSub(a, f) && !codexRowed(a, f) && !hermesBot(f) && !ompAdvisorKey(f) && !protocolField(f));
     const tiers = tierMenu(a);
     if (tiers) shownFields.push(tiers);
     const sorted = shownFields.sort((x, y) => wide(y) - wide(x) || extra(x) - extra(y));
@@ -689,7 +689,7 @@ function renderAgents() {
       };
     } else if (mode === "panel") {
       sum = el("span", "ag-sum");
-      const main = sorted.find((f) => !extra(f) && !f.menu && !effortOf(f));
+      const main = sorted.find((f) => !extra(f) && !f.menu && !effortOf(f)) || a.fields.find((f) => f.wire && f.value);
       const opt = main && optionFor(main, main.value);
       // the model in words, its logo coming in beside them on hover
       const v = el("span", "v" + (main?.value ? "" : " empty"));
@@ -1774,7 +1774,8 @@ function sheet(box, open, done) {
 
 // startField: the field an agent's model is picked in (#1582)
 function startField(a) {
-  return a.fields.find((f) => f.key === "model" && f.options.length) || connectField(a);
+  const f = a.fields.find((f) => f.key === "model" && f.options.length) || connectField(a);
+  return f?.wire ? null : f;
 }
 
 // startButton picks the model an agent starts on, from the row (#834)
@@ -2524,7 +2525,7 @@ function connectPanel(a, { fields, fieldBtn }) {
   // what a new session starts on: optional, the agent's own last pick
   // unset; Codex's is the very value its /model picks, so one choice
   // the model it starts on is on the row; what goes with it here
-  if (fields && !a.fields.every((f) => f.wire)) {
+  if (fields) {
     // each setting named, as the tray panel's opened rows name them
     for (const b of fields.querySelectorAll(":scope > .field")) {
       const f = a.fields.find((x) => x.key === b.dataset.key);

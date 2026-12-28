@@ -225,7 +225,7 @@ func t3code(home string) *Agent {
 			return claudeCloud(at, settings)
 		},
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if wired() {
 					return magpieID

@@ -114,7 +114,7 @@ func workbuddyBuild(id, name, dir string, aliases []string, app desktopApp) *Age
 		// its picker lists the models picked for it (#1508)
 		ListsModels: true,
 		Fields: []Field{{
-			Key: "provider", Label: "provider",
+			Key: "provider", Label: "provider", Wire: true,
 			Get: func() string {
 				if workbuddyWired(path) {
 					return magpieID
