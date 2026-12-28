@@ -4,14 +4,15 @@
 // alone or with the rest, from any folder, with nothing to add to the file
 // or the command. It is the Playwright installed, whole, but for a page's
 // errors: a WebKit page doesn't report the reads it asks for as it goes
-// (page-going.cjs), and one no one listens for fails its test
-// (page-unheard.cjs).
+// (page-going.cjs), nor a ResizeObserver loop's notice (page-loops.cjs), and
+// one no one listens for fails its test (page-unheard.cjs).
 //
 // The installed one is asked for as a package under node_modules here would
 // ask: that is outside this package, and finds it where it always was found.
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const { goingReadsAside } = require("./page-going.cjs");
+const { loopNoticeAside } = require("./page-loops.cjs");
 const { unheardFails } = require("./page-unheard.cjs");
 
 const installed = createRequire(path.join(__dirname, "node_modules", "any", "index.js"));
@@ -28,7 +29,9 @@ for (const engine of ["chromium", "webkit"]) {
     };
     const errors = (page) => {
       unheardFails(page, () => opening > 0 && page.url() === "about:blank");
-      if (engine === "webkit") goingReadsAside(page);
+      if (engine !== "webkit") return;
+      goingReadsAside(page);
+      loopNoticeAside(page);
     };
     context.pages().forEach(errors);
     context.on("page", errors);

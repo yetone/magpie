@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { loopNoticeCounts } = require("./page-loops.cjs");
 
 const assets = process.env.MAGPIE_ASSETS ? path.resolve(process.env.MAGPIE_ASSETS) : path.resolve(__dirname, "../assets");
 const LANGS = (process.env.LANGS || "en,zh,zh-TW,ja,de,ko").split(",");
@@ -66,6 +67,7 @@ async function open(browser, lang, ctl, width = 390) {
   page.errors = [];
   // a phone's header fits itself without WebKit's observer loop; above 760px
   // it is app.js' fitTop
+  loopNoticeCounts(page);
   page.on("pageerror", (e) => { if (page.viewportSize().width < 761 || !/^ResizeObserver loop/.test(e.message)) page.errors.push(e.message); });
   await page.route("**/*", serve(lang, ctl));
   await page.goto("http://magpie.test/");

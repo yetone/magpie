@@ -14,6 +14,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { openPage } = require("./reader.cjs");
+const { loopNoticeCounts } = require("./page-loops.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const tab = ([agent, name, icon, count]) => ({ agent, name, icon, count, deletable: true });
@@ -70,6 +71,7 @@ async function sessions(browser, engine, lang, { web, touch }, agents) {
   page.setDefaultNavigationTimeout(60000);
   // WebKit's "ResizeObserver loop" is one of them: the head's size is
   // watched, and its fit makes it taller, a frame later
+  loopNoticeCounts(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", serve(lang, web, agents));

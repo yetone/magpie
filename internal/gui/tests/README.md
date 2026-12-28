@@ -4234,6 +4234,25 @@ Playwright's, ask `require("./playwright.cjs").installed("playwright/…")`.
 node --test internal/gui/tests/page-going.test.cjs internal/gui/tests/page-going-browser.test.cjs
 ```
 
+## A ResizeObserver loop's notice isn't a page error
+
+A page whose size watch changes a size it watches makes WebKit log
+"ResizeObserver loop completed with undelivered notifications."; the rest is
+told at the next frame, and nothing is lost. Playwright gives it as a page
+error, so any test that asks for none went red on it now and then, in WebKit
+only (#9155). `playwright.cjs` leaves it out for every WebKit page
+(`page-loops.cjs`), so a test needs no filter of its own. A test about a page
+whose sizes must settle at once asks to be told, before it listens:
+
+```js
+const { loopNoticeCounts } = require("./page-loops.cjs");
+loopNoticeCounts(page);
+```
+
+```sh
+node --test internal/gui/tests/page-loops.test.cjs
+```
+
 ## A page error no one listens for
 
 A test that forgot its `page.on("pageerror", …)` stayed green while its page
