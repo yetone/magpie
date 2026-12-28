@@ -82,6 +82,7 @@ type silentAt struct {
 	host string
 }
 
+func (e *silentAt) Error() string { return e.error.Error() }
 func (e *silentAt) Unwrap() error { return e.error }
 
 // NoAnswerError is plugins not installed or updated because the host they
