@@ -390,8 +390,20 @@ async function inEditor(page, locator) {
     if (at.none) { await locator.scrollIntoViewIfNeeded(); inside = true; break; }
     if (at.top >= at.vt + 8 && at.bottom <= at.vb - 8 && !at.over) { inside = true; break; }
     await page.mouse.move(at.px, at.py);
-    await page.mouse.wheel(0, at.top < at.vt + 8 || at.over && !at.low ? -40 : 40);
+    const up = at.top < at.vt + 8 || at.over && !at.low;
+    // far off, half the way left at a time, and that scroll at rest before
+    // the next: 40px a wheel took a minute a case over 400 accounts' lines
+    // (account-find), and most of it was the wheel
+    const left = up ? at.vt + 8 - at.top : at.bottom - (at.vb - 8), far = left > 400;
+    const by = far ? Math.min(left / 2, 1200) : 40;
+    await page.mouse.wheel(0, up ? -by : by);
     await page.waitForTimeout(30);
+    if (far) await locator.evaluateAll((es) => new Promise((done) => {
+      const body = es[0]?.closest(".ebody"), end = performance.now() + 1000;
+      let last = body?.scrollTop, same = 0;
+      const f = () => { const now = body?.scrollTop; same = now === last ? same + 1 : 0; last = now; if (same >= 3 || performance.now() > end) done(); else requestAnimationFrame(f); };
+      requestAnimationFrame(f);
+    }));
   }
   await page.evaluate(() => new Promise((done) => {
     let last = "", same = 0;
