@@ -33,7 +33,7 @@ const bareLimit = 1 << 20
 // relay, for as long as it went on.
 var eventMost = 64 << 20
 
-var errEventTooLong = errors.New("an event of the provider's stream is longer than magpie holds")
+var errEventTooLong = errors.New("an event of the provider's stream is longer " + tooLongToHold)
 
 // bareErrors is r with every line that is a JSON error object of its own
 // (bareError) written as a data event. Lines that start anything else go

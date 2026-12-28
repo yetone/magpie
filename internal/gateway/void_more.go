@@ -464,3 +464,16 @@ func (h *holdWriter) failAs(proto provider.Protocol, status int, msg string) {
 	h.mu.Unlock()
 	writeError(h, proto, status, msg)
 }
+
+// failWhole is failAs for a reply given up on before its end
+// (errWholeTooLong). It says no when what came has gone to the client.
+func (h *holdWriter) failWhole(proto provider.Protocol, msg string) bool {
+	h.mu.Lock()
+	passing := h.passing
+	h.mu.Unlock()
+	if passing {
+		return false
+	}
+	h.failAs(proto, http.StatusBadGateway, msg)
+	return true
+}

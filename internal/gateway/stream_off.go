@@ -62,9 +62,49 @@ func askedWhole(to provider.Protocol, path string, body []byte) (string, []byte,
 	return path, b, true
 }
 
-// wholeMost is the longest whole reply made a stream: all of it is held for
-// that, so a vendor that never stops sending is given up on there.
+// wholeMost is the longest reply magpie holds whole: one made a stream, one
+// that came as a JSON body, a stream gathered into one. A vendor that never
+// stops sending is given up on there.
 var wholeMost int64 = 256 << 20
+
+// errWholeTooLong is what reading such a reply past wholeMost fails with.
+var errWholeTooLong = fmt.Errorf("the provider's reply is over %d MB, more "+tooLongToHold, wholeMost>>20)
+
+// tooLongToHold ends what magpie says of a reply, or an event of one, that
+// it gave up on for its length. The same one isn't asked again for it
+// (passing).
+const tooLongToHold = "than magpie holds"
+
+// heldWhole reads a reply that is held until its end, wholeMost of it at
+// most. Every stage it passes keeps a copy of its own (the try's hold, the
+// filters, the sniffer), so the bound stands where it is read.
+func heldWhole(r io.Reader) *wholeReader { return &wholeReader{r: r} }
+
+type wholeReader struct {
+	r io.Reader
+	n int64
+}
+
+func (w *wholeReader) Read(b []byte) (int, error) {
+	if w.n > wholeMost {
+		return 0, errWholeTooLong
+	}
+	n, err := w.r.Read(b)
+	if w.n += int64(n); w.n > wholeMost {
+		return 0, errWholeTooLong
+	}
+	return n, err
+}
+
+// told is why reading the reply failed with err. A stream cut at the bound
+// ends within an event, and a decoder tells of the half event, not of the
+// bound.
+func (w *wholeReader) told(err error) error {
+	if err != nil && w.n > wholeMost {
+		return errWholeTooLong
+	}
+	return err
+}
 
 // streamedWhole is res, a whole reply in to's shape to a request asked
 // streamed, as to's stream. A refusal, a reply that streams anyway and a
@@ -80,7 +120,7 @@ func streamedWhole(to provider.Protocol, res *http.Response) *http.Response {
 	b, err := io.ReadAll(io.LimitReader(res.Body, wholeMost+1))
 	res.Body.Close()
 	if int64(len(b)) > wholeMost {
-		res.Body = io.NopCloser(errReader{fmt.Errorf("the provider's reply is over %d MB, more than magpie holds to stream it", wholeMost>>20)})
+		res.Body = io.NopCloser(errReader{errWholeTooLong})
 		return res
 	}
 	if err != nil {
