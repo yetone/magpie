@@ -1354,13 +1354,14 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .qt-id .ic { width: 15px; height: 15px; flex: none; }
 .qt-id b { font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; }
 .qt .plan { display: block; margin: 2px 0 0 21px; font-size: 10.5px; color: var(--muted); text-transform: capitalize; white-space: nowrap; }
-.qt .qt-acct { min-width: 120px; max-width: 220px; color: var(--fg-2); }
+.qt .qt-acct { min-width: 120px; max-width: 240px; color: var(--fg-2); }
 .qt .subscription-account { margin: 0; font-size: 12px; }
 .qt .qt-acct .quota-of, .qt .qt-acct .quota-seat { color: var(--muted); }
 /* the name over its account, seat and shared keys, a line each with the
    cell's whole width (normalcoder_ on X: side by side, a long one was cut);
-   the eye stays on the first line */
-.qt .qt-acct .subscription-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; row-gap: 1px; }
+   the eye stays on the first line. The column is as wide as they need, up
+   to the cell's most: a narrow window's table scrolls instead (#11467) */
+.qt .qt-acct .subscription-account { width: max-content; min-width: 100%; max-width: 220px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; row-gap: 1px; }
 .qt .qt-acct .subscription-account > * { grid-column: 1; }
 .qt .qt-acct .subscription-account > .acct-eye { grid-column: 2; grid-row: 1; }
 .qt-win { display: grid; gap: 4px; }
