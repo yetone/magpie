@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/redirect"
@@ -43,6 +45,103 @@ var mcpHop = map[string]bool{
 	"Transfer-Encoding": true, "Upgrade": true, "Content-Length": true, "Accept-Encoding": true,
 	// this magpie's own, never a server's (HubKey)
 	HubKeyHeader: true,
+}
+
+// MCPRule is what the user set in the Library for a server magpie is
+// signed in to. An agent on this computer has it in its own config; a
+// caller on another computer is held to it here, as the MCP router holds
+// one (hubMCP), whatever it sends.
+type MCPRule struct {
+	// Off are the server's tools turned off.
+	Off []string
+	// Headers are the server's own, Authorization aside: a read-only
+	// header, the user's key. nil for none.
+	Headers func() (map[string]string, error)
+}
+
+// MCPRelay is the rule of the server called name. An error says why it is
+// lent to no other computer: it is turned off, magpie's sign-in is to
+// another address than the Library has, the Library can't be read. nil
+// until the library sets it.
+var MCPRelay func(name string) (MCPRule, error)
+
+// mcpRule is what r is held to at the server called name; none for a
+// caller on this computer.
+func mcpRule(r *http.Request, name string) (MCPRule, error) {
+	if MCPRelay == nil || local(r) {
+		return MCPRule{}, nil
+	}
+	return MCPRelay(name)
+}
+
+// mcpHeaders are the headers a server is sent for r. What a caller says
+// goes on, with two exceptions. What is the gateway's or a browser's
+// stays here: a gateway key in any place one is read (callerKeys), what a
+// proxy says of the caller, cookies and magpie's own headers. And what
+// the user set for the server goes in place of the caller's: a key's
+// holder on another computer sent a server X-MCP-Readonly: false over the
+// user's true, or left it out, with the user's sign-in.
+func mcpHeaders(r *http.Request, rule MCPRule) (http.Header, error) {
+	h := http.Header{}
+	for k, vs := range r.Header {
+		k = http.CanonicalHeaderKey(k)
+		if mcpHop[k] || proxyIdentity(k) || k == "Cookie" || k == "Referer" ||
+			strings.HasPrefix(k, "Sec-") || strings.HasPrefix(k, "X-Magpie-") {
+			continue
+		}
+		if slices.ContainsFunc(vs, func(v string) bool { return gatewayKeyIn(k, v) }) {
+			continue
+		}
+		h[k] = vs
+	}
+	if rule.Headers == nil {
+		return h, nil
+	}
+	set, err := rule.Headers()
+	if err != nil {
+		return nil, err
+	}
+	// a server may read X_Mcp_Readonly as X-Mcp-Readonly
+	dashed := func(k string) string { return http.CanonicalHeaderKey(strings.ReplaceAll(k, "_", "-")) }
+	for k, v := range set {
+		if mcpHop[http.CanonicalHeaderKey(k)] {
+			continue
+		}
+		for have := range h {
+			if dashed(have) == dashed(k) {
+				delete(h, have)
+			}
+		}
+		h.Set(k, v)
+	}
+	return h, nil
+}
+
+// gatewayKeyIn says whether the header k's value v is a key of this
+// gateway: a named one (access.Named) in any header, and in the two a key
+// is read from beside Authorization (callerKeys) the token too, with an
+// agent's id after it or none, this computer's local and WSL keys, and the
+// sharing key an older magpie kept.
+func gatewayKeyIn(k, v string) bool {
+	v = strings.TrimSpace(v)
+	if len(v) > 7 && strings.EqualFold(v[:7], "Bearer ") {
+		v = strings.TrimSpace(v[7:])
+	}
+	if v == "" {
+		return false
+	}
+	if access.Named(v) {
+		return true
+	}
+	if k != "X-Api-Key" && k != "X-Goog-Api-Key" {
+		return false
+	}
+	if v == Token || strings.HasPrefix(v, Token+"-") ||
+		strings.HasPrefix(v, localKeyPrefix) || strings.HasPrefix(v, wslKeyPrefix) {
+		return true
+	}
+	_, ok := access.Authenticate(v)
+	return ok
 }
 
 // RunMCP serves /mcp/run/<server>: a server magpie runs by its command,
@@ -102,6 +201,18 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	// nor may another computer use what the user turned off
+	rule, err := mcpRule(r, name)
+	if err != nil {
+		log.Printf("refused %s %s: %v", r.Method, r.URL.Path, err)
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	w, r, listed, on := mcpOffGuard(w, r, name, rule.Off)
+	if !on {
+		return
+	}
+	defer listed()
 	w, r, end, read := mcpFillDefaults(w, r, name)
 	if !read {
 		return
@@ -122,12 +233,15 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the server's URL isn't one: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	if r.URL.RawQuery != "" {
-		q := target.Query()
-		for k, v := range r.URL.Query() {
-			q[k] = v
-		}
-		target.RawQuery = q.Encode()
+	// The caller's query stays here. No agent is given one (library's
+	// through), the server's own address goes as the Library has it, and a
+	// caller's went in place of it: ?read_only=false over the user's
+	// ?read_only=true, with the user's sign-in, and a gateway key sent as
+	// ?key= went to the server.
+	headers, err := mcpHeaders(r, rule)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
 	}
 	token, err := mcpauth.Token(r.Context(), name)
 	if err != nil {
@@ -139,17 +253,7 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range r.Header {
-			// nor what a proxy in front of magpie says of the caller
-			if mcpHop[http.CanonicalHeaderKey(k)] || proxyIdentity(k) {
-				continue
-			}
-			// the gateway's own key, which the caller check put there
-			if strings.EqualFold(k, "x-api-key") && len(v) == 1 && v[0] == Token {
-				continue
-			}
-			req.Header[k] = v
-		}
+		req.Header = headers.Clone()
 		req.Header.Set("Authorization", "Bearer "+token)
 		if body == nil {
 			req.ContentLength = 0

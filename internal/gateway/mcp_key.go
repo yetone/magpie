@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
@@ -205,6 +206,27 @@ func mcpKeyGuard(w http.ResponseWriter, r *http.Request, server string) (_ http.
 	if every {
 		return w, r, func() {}, true
 	}
+	return mcpToolsGuard(w, r, server,
+		func(tool string) bool { return who.MCPAllows(server, tool) },
+		func(tool string) string { return keyMCPToolRefused(who, server, tool) })
+}
+
+// mcpOffGuard is mcpToolsGuard for off, the server's tools the user turned
+// off in the Library.
+func mcpOffGuard(w http.ResponseWriter, r *http.Request, server string, off []string) (_ http.ResponseWriter, _ *http.Request, done func(), ok bool) {
+	if len(off) == 0 {
+		return w, r, func() {}, true
+	}
+	return mcpToolsGuard(w, r, server,
+		func(tool string) bool { return !slices.Contains(off, tool) },
+		func(tool string) string {
+			return "the tool " + tool + " of the MCP server " + server + " is turned off in magpie's Library"
+		})
+}
+
+// mcpToolsGuard holds r to the server's tools allows says yes to, as
+// mcpKeyGuard says; refused is why another isn't run.
+func mcpToolsGuard(w http.ResponseWriter, r *http.Request, server string, allows func(tool string) bool, refused func(tool string) string) (_ http.ResponseWriter, _ *http.Request, done func(), ok bool) {
 	if r.Method == http.MethodPost {
 		body, ok := readMCPBody(w, r, 32<<20)
 		if !ok {
@@ -223,20 +245,20 @@ func mcpKeyGuard(w http.ResponseWriter, r *http.Request, server string) (_ http.
 			if !strings.EqualFold(m.Method, "tools/call") {
 				continue
 			}
-			if tool := mcpCallName(m.Params); !who.MCPAllows(server, tool) {
-				log.Printf("refused %s %s: gateway key %q may not use the tool %s of the MCP server %s", r.Method, r.URL.Path, who.KeyName, tool, server)
+			if tool := mcpCallName(m.Params); !allows(tool) {
+				why := refused(tool)
+				log.Printf("refused %s %s: %s", r.Method, r.URL.Path, why)
 				if len(msgs) > 1 {
-					http.Error(w, keyMCPToolRefused(who, server, tool), http.StatusForbidden)
+					http.Error(w, why, http.StatusForbidden)
 					return nil, nil, nil, false
 				}
-				writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": keyMCPToolRefused(who, server, tool)}})
+				writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": why}})
 				return nil, nil, nil, false
 			}
 		}
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	}
-	keep := func(tool string) bool { return who.MCPAllows(server, tool) }
-	f := &mcpToolsFilter{w: w, held: true, edit: func(b []byte) ([]byte, bool) { return keepTools(b, keep) }}
+	f := &mcpToolsFilter{w: w, held: true, edit: func(b []byte) ([]byte, bool) { return keepTools(b, allows) }}
 	return f, r, f.finish, true
 }
 

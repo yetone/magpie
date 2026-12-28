@@ -87,7 +87,7 @@ func (s *Server) ownMCPList(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"servers": ss}
 	// told only to whom mcpProxy lends the sign-ins
 	if local(r) || sharedWith(r) {
-		out["signedIn"] = signedInMCP(who)
+		out["signedIn"] = signedInMCP(r, who)
 	}
 	writeJSON(w, 200, out)
 }
@@ -109,14 +109,18 @@ type SignedInMCP struct {
 }
 
 // signedInMCP are the servers magpie is signed in to that the caller's key
-// may use.
-func signedInMCP(who access.Identity) []SignedInMCP {
+// may use, less those lent to no other computer (mcpRule) when r is from
+// one.
+func signedInMCP(r *http.Request, who access.Identity) []SignedInMCP {
 	out := []SignedInMCP{}
 	for _, m := range mcpauth.Servers() {
 		if ok, _ := who.MCPServer(m.Name); !ok {
 			continue
 		}
 		if u, err := url.Parse(m.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" {
+			continue
+		}
+		if _, err := mcpRule(r, m.Name); err != nil {
 			continue
 		}
 		out = append(out, SignedInMCP{Name: m.Name, URL: m.URL, Path: "/mcp/" + url.PathEscape(m.Name)})
