@@ -19,7 +19,10 @@ const assets = path.resolve(__dirname, "../assets");
 const AA = "opencode-aa-auth", NEW = "opencode-new-auth", THIRD = "opencode-third-auth", FOURTH = "opencode-fourth-auth";
 
 function server(lang, ctl) {
-  const entry = (spec, prov) => ({ spec, providers: [prov], version: "1.0.0", latest: "1.0.0", moved: [] });
+  // named: the plugin host has listed its subscriptions. One without it is
+  // asked for again each second (awaitNamed), reads that aren't the
+  // window's coming back (#8077)
+  const entry = (spec, prov) => ({ spec, providers: [prov], version: "1.0.0", latest: "1.0.0", moved: [], named: true });
   ctl.installed = [entry(AA, "AA One")];
   for (let i = 0; i < 20; i++) ctl.installed.push(entry("opencode-filler-" + String(i).padStart(2, "0"), "F" + i));
   // AA serves three subscriptions, none signed in
@@ -94,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(top > 0, "the view must have scrolled");
 
         // installed from a terminal, and signed in elsewhere, meanwhile
-        ctl.installed.push({ spec: NEW, providers: ["New"], version: "1.0.0", latest: "1.0.0", moved: [] });
+        ctl.installed.push({ spec: NEW, providers: ["New"], version: "1.0.0", latest: "1.0.0", moved: [], named: true });
         ctl.subs[0].signedIn = true;
         const was = ctl.seen.plugins, npmWas = ctl.seen.npm.length;
         await later();
@@ -113,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(ctl.seen.plugins, was + 1, "at most every 15 s");
 
         // a field being typed in is left alone
-        ctl.installed.push({ spec: THIRD, providers: ["Third"], version: "1.0.0", latest: "1.0.0", moved: [] });
+        ctl.installed.push({ spec: THIRD, providers: ["Third"], version: "1.0.0", latest: "1.0.0", moved: [], named: true });
         await later();
         const find = view.locator(".pm-find input");
         await find.focus();
@@ -128,10 +131,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(ctl.seen.plugins, was + 2);
 
         // an open menu stays open, nothing read under it
-        ctl.installed.push({ spec: FOURTH, providers: ["Fourth"], version: "1.0.0", latest: "1.0.0", moved: [] });
+        ctl.installed.push({ spec: FOURTH, providers: ["Fourth"], version: "1.0.0", latest: "1.0.0", moved: [], named: true });
         await later();
         await row(AA).locator('button[aria-haspopup="menu"]').click();
-        const menu = page.locator(".pop.proto-menu:not([hidden])");
+        const menu = page.locator(".pop.pc-search:not([hidden])");
         await menu.waitFor();
         const mark = await menu.evaluate((m) => { m.dataset.mark = "1"; return m.dataset.mark; });
         await back();
@@ -140,7 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await menu.evaluate((m) => m.dataset.mark), mark, "the menu is the same one, still open");
         assert.equal(await row(FOURTH).count(), 0);
         await page.keyboard.press("Escape");
-        await page.waitForFunction(() => !document.querySelector(".pop.proto-menu:not([hidden])"));
+        await page.waitForFunction(() => !document.querySelector(".pop.pc-search:not([hidden])"));
 
         // Agents: another page shown doesn't read the plugins
         await page.locator('#nav button[data-view="agents"]').click();
