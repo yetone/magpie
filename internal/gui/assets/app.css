@@ -6070,6 +6070,7 @@ input.words.remote-key { width: 160px; }
 .warm-at.times > :not(.warm-times) { flex: none; }
 .warm-at .warm-times { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; min-width: 0; }
 .warm-at .warm-time { display: inline-flex; align-items: center; gap: 2px; }
+.warm-at .warm-time.span { gap: 6px; color: var(--muted); }
 .bark-box { min-height: 27px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
 .bark-box input.words { width: 180px; }
 /* Settings in a narrow window: what doesn't fit beside a row's name goes on a

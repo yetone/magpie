@@ -60,6 +60,18 @@ func TestClocksSetIn(t *testing.T) {
 	if want := map[string]string{ClockCheckin: "Asia/Shanghai"}; !maps.Equal(cli.ClockZones, want) {
 		t.Fatalf("zones %v, want %v", cli.ClockZones, want)
 	}
+	// the hours without a warm-up, the same: their own zone, kept while
+	// they are, gone with them
+	quiet := in
+	quiet.CodexWarmQuiet, quiet.ClaudeWarmQuiet = "01:00-06:00", "1:00-6:00"
+	quiet.ClocksSetIn(in, "Asia/Shanghai")
+	quiet = quiet.normal()
+	again = quiet
+	again.CodexWarmQuiet, again.ClaudeWarmQuiet = "1:00-6:00", ""
+	again.ClocksSetIn(quiet, "Europe/Paris")
+	if z := again.normal().ClockZones; z[ClockCodexQuiet] != "Asia/Shanghai" || z[ClockClaudeQuiet] != "" {
+		t.Fatalf("the hours' zones: %v, after %v", z, quiet.ClockZones)
+	}
 	// taken away: no zone left for it, in the save and in the file
 	off := in
 	off.CheckinAt = ""

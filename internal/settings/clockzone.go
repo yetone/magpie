@@ -18,10 +18,12 @@ import (
 
 // The ClockZones keys: each names the setting whose times of day it holds.
 const (
-	ClockCheckin    = "checkinAt"
-	ClockBarkDaily  = "barkDaily"
-	ClockCodexWarm  = "codexWarmAts" // CodexWarmAt, the list's first, with it
-	ClockClaudeWarm = "claudeWarmAts"
+	ClockCheckin     = "checkinAt"
+	ClockBarkDaily   = "barkDaily"
+	ClockCodexWarm   = "codexWarmAts" // CodexWarmAt, the list's first, with it
+	ClockClaudeWarm  = "claudeWarmAts"
+	ClockCodexQuiet  = "codexWarmQuiet"
+	ClockClaudeQuiet = "claudeWarmQuiet"
 )
 
 // ClockCodexWarmOf is the ClockZones key of a ChatGPT account's own time
@@ -90,6 +92,8 @@ func (s *Settings) ClocksSetIn(cur Settings, zone string) {
 		{ClockCheckin, []string{oneClock(cur.CheckinAt)}, []string{oneClock(s.CheckinAt)}},
 		{ClockCodexWarm, warmList(cur.CodexWarmAt, cur.CodexWarmAts), warmList(s.CodexWarmAt, s.CodexWarmAts)},
 		{ClockClaudeWarm, warmList(cur.ClaudeWarmAt, cur.ClaudeWarmAts), warmList(s.ClaudeWarmAt, s.ClaudeWarmAts)},
+		{ClockCodexQuiet, []string{oneSpan(cur.CodexWarmQuiet)}, []string{oneSpan(s.CodexWarmQuiet)}},
+		{ClockClaudeQuiet, []string{oneSpan(cur.ClaudeWarmQuiet)}, []string{oneSpan(s.ClaudeWarmQuiet)}},
 	} {
 		switch {
 		case slices.Equal(c.now, []string{""}) || len(c.now) == 0:
@@ -107,6 +111,41 @@ func oneClock(at string) string {
 		return fmt.Sprintf("%02d:%02d", h, m)
 	}
 	return at
+}
+
+// ClockSpan is the hours span ("01:00-06:00") names, each end in minutes
+// from midnight; they go past midnight when to is before from. ok is
+// false for one that can't be read, or that ends when it begins.
+func ClockSpan(span string) (from, to int, ok bool) {
+	a, b, cut := strings.Cut(span, "-")
+	h, m, ok1 := Clock(strings.TrimSpace(a))
+	h2, m2, ok2 := Clock(strings.TrimSpace(b))
+	from, to = h*60+m, h2*60+m2
+	return from, to, cut && ok1 && ok2 && from != to
+}
+
+// InClockSpan says whether at, on its own clock, is in span's hours: from
+// their first minute until their last ends. None is in one that can't be
+// read.
+func InClockSpan(span string, at time.Time) bool {
+	from, to, ok := ClockSpan(span)
+	if !ok {
+		return false
+	}
+	now := at.Hour()*60 + at.Minute()
+	if from < to {
+		return from <= now && now < to
+	}
+	return from <= now || now < to
+}
+
+// oneSpan is span as normal keeps it: 01:00-06:00 whichever way it came.
+func oneSpan(span string) string {
+	span = strings.TrimSpace(span)
+	if from, to, ok := ClockSpan(span); ok {
+		return fmt.Sprintf("%02d:%02d-%02d:%02d", from/60, from%60, to/60, to%60)
+	}
+	return span
 }
 
 // warmList is the times of day a warm-up's at and ats come to, as normal
@@ -132,6 +171,10 @@ func normalClockZones(s Settings) map[string]string {
 			return len(s.CodexWarmAts) > 0
 		case ClockClaudeWarm:
 			return len(s.ClaudeWarmAts) > 0
+		case ClockCodexQuiet:
+			return s.CodexWarmQuiet != ""
+		case ClockClaudeQuiet:
+			return s.ClaudeWarmQuiet != ""
 		}
 		for key, at := range s.CheckinAtOf {
 			if k == ClockCheckinOf(key) {

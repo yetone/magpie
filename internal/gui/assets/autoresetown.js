@@ -68,6 +68,39 @@ window.renderWarmAt = function (box, sub, ats, onReset, via, save) {
   box.append(segs([["off", t("Off")], ["on", t("On")]], ats.length ? "on" : "off", (v) => save(v === "on" ? (ats.length ? ats : ["06:00"]) : [])));
 };
 
+// renderWarmQuiet draws, under a warm-up on reset that is on, the hours it
+// starts nothing in (fysly on X: a five-hour window started at three in the
+// morning is over by eight): Off, or from when to when, On at 01:00 to 06:00
+window.renderWarmQuiet = function (s) {
+  for (const [id, key, on] of [["warmQuiet", "codexWarmQuiet", s.codexWarmup], ["claudeWarmQuiet", "claudeWarmQuiet", s.claudeWarmup]]) {
+    const row = $(`#${id}Row`), box = row.lastElementChild;
+    const span = s[key] || "", ends = span ? span.split("-") : [];
+    const save = (v) => savePrefs({ [key]: v });
+    row.hidden = !on;
+    box.replaceChildren();
+    box.classList.toggle("times", !!span);
+    if (span) {
+      const list = el("span", "warm-times"), pair = el("span", "warm-time span");
+      ends.forEach((at, n) => {
+        const i = input(at, at, "time");
+        i.className = "at";
+        i.setAttribute("aria-label", t(n ? "to" : "from"));
+        blurOnEnter(i);
+        i.onchange = () => {
+          // the hours can't end when they begin: the field goes back
+          if (!i.value || i.value === ends[1 - n]) i.value = at;
+          else if (i.value !== at) save((n ? [ends[0], i.value] : [i.value, ends[1]]).join("-"));
+        };
+        if (n) pair.append(el("span", "to", "–"));
+        pair.append(i);
+      });
+      list.append(pair);
+      box.append(list);
+    }
+    box.append(segs([["off", t("Off")], ["on", t("On")]], span ? "on" : "off", (v) => save(v === "on" ? span || "01:00-06:00" : "")));
+  }
+};
+
 window.autoResetOwnPaint = function (s) {
   warmAtOwnPaint(s);
   const head = $("#codexAutoResetRow");

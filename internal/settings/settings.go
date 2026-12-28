@@ -645,6 +645,14 @@ type Settings struct {
 	// ClaudeWarmAts is the Claude accounts'.
 	CodexWarmAts  []string `json:"codexWarmAts,omitempty"`
 	ClaudeWarmAts []string `json:"claudeWarmAts,omitempty"`
+	// CodexWarmQuiet are the hours CodexWarmup starts nothing in,
+	// "01:00-06:00" in the zone they were set in (ClockIn of
+	// ClockCodexQuiet), past midnight when they end before they begin, ""
+	// none (fysly on X). A window that resets in them starts when they
+	// end. The times of day (CodexWarmAts) are kept to in them too.
+	// ClaudeWarmQuiet is ClaudeWarmup's.
+	CodexWarmQuiet  string `json:"codexWarmQuiet,omitempty"`
+	ClaudeWarmQuiet string `json:"claudeWarmQuiet,omitempty"`
 	// CodexWarmAtOf is a ChatGPT account's own time of day for that, by
 	// its name in lower case, "off" for none: two accounts started hours
 	// apart take over from one another, where at one time they run out
@@ -4039,6 +4047,11 @@ func saveOwn(s Settings, recording, reads bool) error {
 			return fmt.Errorf("a warm-up's time of day must look like 06:00, not %q", at)
 		}
 	}
+	for _, span := range []string{s.CodexWarmQuiet, s.ClaudeWarmQuiet} {
+		if _, _, ok := ClockSpan(span); span != "" && !ok {
+			return fmt.Errorf("the hours without a warm-up must look like 01:00-06:00, not %q", span)
+		}
+	}
 	for _, of := range []map[string]string{s.CodexWarmAtOf, s.ClaudeWarmAtOf} {
 		for user, at := range of {
 			if _, _, ok := Clock(at); at != "off" && !ok {
@@ -4525,6 +4538,7 @@ func (s Settings) normal() Settings {
 			*w.at = (*w.ats)[0]
 		}
 	}
+	s.CodexWarmQuiet, s.ClaudeWarmQuiet = oneSpan(s.CodexWarmQuiet), oneSpan(s.ClaudeWarmQuiet)
 	// the check-in's time of day, as 09:00 whichever way it came
 	s.CheckinAt = strings.TrimSpace(s.CheckinAt)
 	if h, m, ok := Clock(s.CheckinAt); ok {

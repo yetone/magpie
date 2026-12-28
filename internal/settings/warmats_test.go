@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 )
 
 // #1260 (Sinnhu): a daily warm-up has several times. A settings file from
@@ -56,5 +57,39 @@ func TestWarmAtsMigrate(t *testing.T) {
 	}
 	if s = Load(); len(s.CodexWarmAts) != 0 || s.CodexWarmAt != "" {
 		t.Fatalf("off: %q %q", s.CodexWarmAts, s.CodexWarmAt)
+	}
+}
+
+// fysly on X: the hours in which a reset starts no window are kept as
+// 01:00-06:00 however given, may go past midnight, and are refused when
+// they aren't two times of day or end as they begin.
+func TestWarmQuiet(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	s := Load()
+	s.CodexWarmQuiet, s.ClaudeWarmQuiet = " 1:00 - 6:00:00", "23:30-7:05"
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if s = Load(); s.CodexWarmQuiet != "01:00-06:00" || s.ClaudeWarmQuiet != "23:30-07:05" {
+		t.Fatalf("kept as %q and %q", s.CodexWarmQuiet, s.ClaudeWarmQuiet)
+	}
+	for _, bad := range []string{"01:00", "01:00-", "-06:00", "01:00-25:00", "06:00-06:00", "off", "01:00-06:00-07:00"} {
+		if Save(Settings{CodexWarmQuiet: bad}) == nil || Save(Settings{ClaudeWarmQuiet: bad}) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 28, h, m, 59, 0, time.UTC) }
+	for _, c := range []struct {
+		span string
+		h, m int
+		want bool
+	}{
+		{"01:00-06:00", 0, 59, false}, {"01:00-06:00", 1, 0, true}, {"01:00-06:00", 5, 59, true}, {"01:00-06:00", 6, 0, false},
+		{"23:30-07:05", 23, 29, false}, {"23:30-07:05", 23, 30, true}, {"23:30-07:05", 0, 0, true}, {"23:30-07:05", 7, 4, true}, {"23:30-07:05", 7, 5, false},
+		{"", 3, 0, false}, {"nonsense", 3, 0, false},
+	} {
+		if got := InClockSpan(c.span, at(c.h, c.m)); got != c.want {
+			t.Errorf("%02d:%02d in %q: %v", c.h, c.m, c.span, got)
+		}
 	}
 }

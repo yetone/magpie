@@ -256,6 +256,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		PluginSpendsWallet:      []string{"opendesign:me@example.com"},
 		CodexWarmAtOf:           map[string]string{"me@example.com": "09:00"},
 		ClaudeWarmAtOf:          map[string]string{"me@example.com": "11:00"},
+		CodexWarmQuiet:          "01:00-06:00",
+		ClaudeWarmQuiet:         "23:00-07:00",
 		TextSize:                125,
 		UpdateSkip:              "0.1.500",
 		UpdateMirror:            "https://mirror.example/",
