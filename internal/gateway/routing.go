@@ -896,31 +896,36 @@ func hasFoldASCII(b []byte, needle string) bool {
 	if len(b) < n {
 		return false
 	}
-	lo, hi := needle[0], needle[0]
-	if lo >= 'a' && lo <= 'z' {
-		hi = lo - 'a' + 'A'
+	// lo and up are the next place of each case of its first letter, looked
+	// for again only once passed: from every place anew, a body of the one
+	// case and none of the other was read to its end at every byte
+	starts := b[:len(b)-n+1]
+	next := func(c byte, from int) int {
+		if k := bytes.IndexByte(starts[from:], c); k >= 0 {
+			return from + k
+		}
+		return len(starts)
 	}
-	for i := 0; i <= len(b)-n; {
-		j := bytes.IndexByte(b[i:len(b)-n+1], lo)
-		k := -1
-		if hi != lo {
-			k = bytes.IndexByte(b[i:len(b)-n+1], hi)
-		}
-		switch {
-		case j < 0 && k < 0:
+	first, upper := needle[0], needle[0]
+	lo, up := next(first, 0), len(starts)
+	if first >= 'a' && first <= 'z' {
+		upper = first - 'a' + 'A'
+		up = next(upper, 0)
+	}
+	for {
+		i := min(lo, up)
+		if i == len(starts) {
 			return false
-		case j < 0:
-			j = k
-		case k >= 0 && k < j:
-			j = k
 		}
-		i += j
 		if foldIs(b[i:i+n], needle) {
 			return true
 		}
-		i++
+		if i == lo {
+			lo = next(first, i+1)
+		} else {
+			up = next(upper, i+1)
+		}
 	}
-	return false
 }
 
 // foldIs says b is w (lower case ASCII) in any case.

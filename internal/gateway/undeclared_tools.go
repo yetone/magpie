@@ -1,11 +1,10 @@
 package gateway
 
 import (
-	"bytes"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -61,76 +60,34 @@ var (
 
 const historyToolResMax = 256
 
-// containsFoldASCII reports whether b holds sub with ASCII case folding
-// (zero allocation). For non-ASCII sub it returns true so callers fall back
-// to regexp matching with full Unicode folding.
-func containsFoldASCII(b []byte, sub string) bool {
-	if len(sub) == 0 {
-		return true
-	}
-	if len(sub) > len(b) {
-		return false
-	}
-	for i := range len(sub) {
-		if sub[i] >= utf8.RuneSelf {
-			return true
-		}
-	}
-	first := sub[0]
-	if 'A' <= first && first <= 'Z' {
-		first += 'a' - 'A'
-	}
-	upper := first
-	if 'a' <= first && first <= 'z' {
-		upper = first - 'a' + 'A'
-	}
-	for len(b) >= len(sub) {
-		lim := b[:len(b)-len(sub)+1]
-		i := bytes.IndexByte(lim, first)
-		if upper != first {
-			ulim := lim
-			if i >= 0 {
-				ulim = lim[:i]
-			}
-			if k := bytes.IndexByte(ulim, upper); k >= 0 {
-				i = k
-			}
-		}
-		if i < 0 {
-			return false
-		}
-		match := true
-		for j := 1; j < len(sub); j++ {
-			cb, cs := b[i+j], sub[j]
-			if 'A' <= cb && cb <= 'Z' {
-				cb += 'a' - 'A'
-			}
-			if 'A' <= cs && cs <= 'Z' {
-				cs += 'a' - 'A'
-			}
-			if cb != cs {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-		b = b[i+1:]
-	}
-	return false
-}
+// historyToolNameMost is the longest name looked for in a refusal: no
+// vendor takes a tool's name past 128 characters, and a kept regexp is as
+// large as its name.
+const historyToolNameMost = 256
 
 // refusesHistoryTools reports whether b, a 4xx body, refuses a history
 // call to one of names, the tools the history called that the request
 // doesn't declare, or calls in a request with no tools (toolless).
+//
+// The names are the caller's and b is the provider's, each as many and as
+// long as it likes: b is read as every refusal's words are (errScanBytes),
+// and of the names it holds the first historyToolResMax are asked about.
+// One name looked for in a refusal of 1 MB of capitals took 9 s.
 func refusesHistoryTools(b []byte, names []string, toolless bool) bool {
+	b = errScanBytes(b)
 	if toolless && toolsMissing.Match(b) {
 		return true
 	}
+	if len(names) == 0 {
+		return false
+	}
+	low, asked := strings.ToLower(string(b)), 0
 	for _, n := range names {
-		if !containsFoldASCII(b, n) {
+		if len(n) > historyToolNameMost || !strings.Contains(low, strings.ToLower(n)) {
 			continue
+		}
+		if asked++; asked > historyToolResMax {
+			break
 		}
 		var re *regexp.Regexp
 		if v, ok := historyToolRes.Load(n); ok {

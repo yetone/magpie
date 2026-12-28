@@ -244,29 +244,35 @@ func buildLineMatcher(q query) (lineMatcher, error) {
 	return lineMatcher{re: re, needsLF: true}, nil
 }
 
+// containsFoldASCII says b holds lower, lower-case ASCII, in any case.
+//
+// Each case of its first letter is looked for again only once its last
+// place is passed. Looked for from every place anew, a file of 2 MB with
+// the one case in every byte and the other nowhere took 24 s.
 func containsFoldASCII(b, lower []byte) bool {
 	n := len(lower)
 	if n == 0 {
 		return true
 	}
-	first := lower[0]
-	upper := first
+	if len(b) < n {
+		return false
+	}
+	starts := b[:len(b)-n+1]
+	next := func(c byte, from int) int {
+		if k := bytes.IndexByte(starts[from:], c); k >= 0 {
+			return from + k
+		}
+		return len(starts)
+	}
+	first, upper := lower[0], lower[0]
+	lo, up := next(first, 0), len(starts)
 	if 'a' <= first && first <= 'z' {
 		upper = first - 'a' + 'A'
+		up = next(upper, 0)
 	}
-	for len(b) >= n {
-		lim := b[:len(b)-n+1]
-		i := bytes.IndexByte(lim, first)
-		if upper != first {
-			ulim := lim
-			if i >= 0 {
-				ulim = lim[:i]
-			}
-			if k := bytes.IndexByte(ulim, upper); k >= 0 {
-				i = k
-			}
-		}
-		if i < 0 {
+	for {
+		i := min(lo, up)
+		if i == len(starts) {
 			return false
 		}
 		match := true
@@ -283,9 +289,12 @@ func containsFoldASCII(b, lower []byte) bool {
 		if match {
 			return true
 		}
-		b = b[i+1:]
+		if i == lo {
+			lo = next(first, i+1)
+		} else {
+			up = next(upper, i+1)
+		}
 	}
-	return false
 }
 
 func (m lineMatcher) matchBytes(b []byte) bool {
