@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The report's lines (Zhenzhen on Discord, Claude Desktop 3.1623.0 on
@@ -182,6 +183,28 @@ func TestClaudeTextCallsHoldsOnlyTheLine(t *testing.T) {
 	shown := c.push("ok\n  ") + c.push(reportedPlanCall[:3]) + c.push(reportedPlanCall[3:]+"\nmore")
 	if held, seen := c.end(); shown != "ok\n" || !seen || held != "  "+reportedPlanCall+"\nmore" {
 		t.Fatalf("shown %q, held %q (%v)", shown, held, seen)
+	}
+}
+
+// A line of blanks is held only as far as a call may be indented: each byte
+// of one read it all again, and four million took minutes.
+func TestClaudeTextCallsHoldNoLongLine(t *testing.T) {
+	blanks := strings.Repeat(" ", 4<<10)
+	began := time.Now()
+	var c textCalls
+	shown := 0
+	for range 1 << 10 {
+		shown += len(c.push(blanks))
+		if time.Since(began) > 20*time.Second {
+			t.Fatalf("%d bytes of blanks were read in 20s", shown+len(c.line))
+		}
+	}
+	if held, seen := c.end(); seen || shown+len(held) != 4<<20 || len(held) > 1<<10 {
+		t.Errorf("shown %d bytes, held %d (%v)", shown, len(held), seen)
+	}
+	// and a call after a line that long is held back
+	if out := c.push("\n  " + reportedPlanCall); out != "\n" {
+		t.Errorf("the call is shown: %.80q", out)
 	}
 }
 

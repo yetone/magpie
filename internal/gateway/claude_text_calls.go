@@ -28,6 +28,10 @@ const textCallsAsk = `Your last message wrote tool calls out as text instead of 
 const pastCallsNote = "(The \"[tool call …]\" and \"[tool result …]\" lines above record calls made earlier. " +
 	"Writing such a line calls nothing: call a tool only with the tool itself.)"
 
+// textCallIndent is the longest start of a line held: each byte of it reads
+// the line again, and a reply may be a million blanks.
+const textCallIndent = 256
+
 // textCalls holds back a reply's words from the first line that opens as a
 // call told in text (textCallOpens), so the client isn't shown it. Words up
 // to that line go on as they come; a line is held only while it could
@@ -67,7 +71,7 @@ func (c *textCalls) push(s string) string {
 			c.held.WriteString(line)
 			c.held.WriteString(s[i+1:])
 			return out.String()
-		case may:
+		case may && len(line) <= textCallIndent:
 			c.line = line
 		default:
 			out.WriteString(line)
