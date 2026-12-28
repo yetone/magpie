@@ -2062,8 +2062,12 @@ a period `Period.Known` doesn't take, or a `day`, `route`, `via`, `offset`,
 parameter in `param` (`refuseParam`), never the 30-day default. Before,
 `PeriodOf` read `period=1d` and an unknown `last=24h` as 30 days, so a
 dashboard summed 271,080 calls as a day's (#10921, jinpwng on X;
-`TestUsageParamsRefused`). The window's `/api/usage` reads stay lenient
-(`PeriodOf`, `FilterOf`): the GUI writes them. `magpie usage` names a
+`TestUsageParamsRefused`). A query longer than `queryMost`, or with more
+than `picksMost` agents, models or providers, is a 400 too: each pick is
+compared with those before it and with every call of the period
+(`TestUsageQueryHasALimit`). The
+window's `/api/usage` reads stay lenient (`PeriodOf`, `FilterOf`): the GUI
+writes them. `magpie usage` names a
 period or flag it doesn't take too, and points a `1d` at `--last 1d`.
 The summary takes the ledger's `agent`, `callerKey`, `model`, `provider`,
 `account`, `purpose` and `computer`, all kept together

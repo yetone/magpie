@@ -40,6 +40,30 @@ var (
 	summaryParams = []string{"period", "agent", "callerKey", "model", "provider", "account", "purpose", "computer"}
 )
 
+// A usage read's query is at most queryMost long, and names at most
+// picksMost agents, models or providers: every pick is compared with those
+// before it and with every call of the period. A query of 100,000 of them,
+// 789 KB, which a request's headers have room for, took 39 seconds of a
+// processor to read alone.
+const (
+	queryMost = 32 << 10
+	picksMost = 200
+)
+
+// checkPicks refuses more picks of one kind than picksMost.
+func checkPicks(q url.Values) *ParamError {
+	for _, name := range []string{"agent", "model", "provider"} {
+		n := 0
+		for _, v := range q[name] {
+			n += 1 + strings.Count(v, usage.PickSep)
+		}
+		if n > picksMost {
+			return &ParamError{Param: name, Message: fmt.Sprintf("%s names %d values: at most %d are read at once", name, n, picksMost)}
+		}
+	}
+	return nil
+}
+
 // picksParam is a filter's picks: a name given more than once
 // (agent=a&agent=b) keeps any of them, as one value PickSep apart does.
 func picksParam(q url.Values, name string) string {
@@ -97,8 +121,11 @@ var windowHints = map[string]string{
 }
 
 // checkNames refuses a parameter not in allowed, naming the first one in
-// the query's own order.
+// the query's own order, and a query too long to go through (queryMost).
 func checkNames(raw string, q url.Values, allowed []string) *ParamError {
+	if len(raw) > queryMost {
+		return &ParamError{Message: fmt.Sprintf("the query is %d bytes long: at most %d are read", len(raw), queryMost)}
+	}
 	for _, name := range queryOrder(raw, q) {
 		if slices.Contains(allowed, name) {
 			continue
@@ -117,7 +144,7 @@ func checkNames(raw string, q url.Values, allowed []string) *ParamError {
 		}
 		return &ParamError{Param: name, Message: msg}
 	}
-	return nil
+	return checkPicks(q)
 }
 
 // queryOrder is q's names in the order raw wrote them, so the first
