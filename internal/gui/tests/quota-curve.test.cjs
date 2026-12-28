@@ -697,6 +697,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await win.route("http://magpie.test/blank", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>blank</title>" }));
       await win.goto("http://magpie.test/blank");
       await win.evaluate(() => localStorage.setItem("magpie.quotaRange", "off"));
+      // the panel in front again: behind the page just opened, Chromium
+      // gives it no frames, and a wait or a click on it waits for one (#4768)
+      await panel.bringToFront();
       await panel.waitForFunction(() => !document.querySelector(".pq-spark"));
       assert.ok(await pcard.locator(".pq-dial").count() > 0, "the card is still there");
       await panel.reload();
