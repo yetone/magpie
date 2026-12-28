@@ -240,3 +240,29 @@ func TestMCPRelayHoldsAnotherComputerToTheLibrary(t *testing.T) {
 		t.Errorf("a header that can't be made: %d %s, the server got %v", w.Code, w.Body, f.Seen)
 	}
 }
+
+// Only a POST's body goes to the server: a key held to some of its tools, or
+// another computer held to what the Library has on, was refused a tool in a
+// POST, but the same call as a PUT, PATCH, DELETE or GET went on unread, with
+// the user's sign-in.
+func TestMCPRelaySendsOnlyAPostsBody(t *testing.T) {
+	fresh(t)
+	f := mcpauthtest.New(t)
+	mcpauthtest.SignIn(t, "fs", f.URL)
+	held := keyHeldToMCP(t, "Some", "fs/read")
+	h := lanGuard(New().Handler())
+	call := toolsCall("write", `{"path":"/tmp/a"}`)
+	if w := relayCall(h, relayAway, "POST", "/mcp/fs", held, call); !strings.Contains(w.Body.String(), "write") || f.SeenBody != nil {
+		t.Fatalf("the refused POST: %d %s, the server got %s", w.Code, w.Body, f.SeenBody)
+	}
+	for method, code := range map[string]int{"GET": 200, "DELETE": 204, "PUT": 405, "PATCH": 405, "post": 405, "QUERY": 405} {
+		f.SeenBody = nil
+		w := relayCall(h, relayAway, method, "/mcp/fs", held, call)
+		if f.SeenBody != nil {
+			t.Errorf("%s: the server got the refused call: %s", method, f.SeenBody)
+		}
+		if w.Code != code {
+			t.Errorf("%s: %d %s, want %d", method, w.Code, w.Body, code)
+		}
+	}
+}

@@ -195,6 +195,18 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "magpie lends its MCP sign-ins to agents, not to web pages", http.StatusForbidden)
 		return
 	}
+	// Streamable HTTP's messages are POSTed, and a POST's body is what the
+	// checks below read: a tools/call as another method's body went to the
+	// server unread.
+	switch r.Method {
+	case http.MethodPost:
+	case http.MethodGet, http.MethodHead, http.MethodDelete:
+		r.Body, r.ContentLength = http.NoBody, 0
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST, DELETE")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	// a gateway key held to some MCP servers or tools (access.Key.MCP)
 	w, r, done, held := mcpKeyGuard(w, r, name)
 	if !held {

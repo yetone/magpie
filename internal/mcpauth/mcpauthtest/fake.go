@@ -89,7 +89,8 @@ type Fake struct {
 	Tools []string
 	// Schema is each of Tools' inputSchema, any object when unset
 	Schema json.RawMessage
-	// SeenBody is the body of the last POST it was sent
+	// SeenBody is the body of the last POST it was sent, or of a later
+	// request of another method that had one
 	SeenBody []byte
 	// OpenInitialize is a server that answers initialize and tools/list
 	// without a token and asks for one only on tools/call, as Google
@@ -420,7 +421,7 @@ func (f *Fake) mcp(w http.ResponseWriter, r *http.Request) {
 	f.Calls = append(f.Calls, r.Method+" "+msg.Method+" "+r.Header.Get("Mcp-Session-Id"))
 	f.Seen = r.Header.Clone()
 	f.SeenQuery = r.URL.RawQuery
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || len(body) > 0 {
 		f.SeenBody = body
 	}
 	hold := f.HoldGet
