@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/pluginrt"
@@ -47,4 +48,22 @@ func TestBuiltinOnShowsItsPages(t *testing.T) {
 	run([]string{"routing", "groups"}, "builtin", "on", "routing")
 	run([]string{"routing", "groups", "sessions"}, "preset", "all")
 	run([]string{"routing", "groups", "sessions"}, "builtin", "off", "sessions")
+	// one in use is refused off, but an optional one is removed: what it
+	// does is stopped, and it isn't installed again by a preset
+	uses := map[string]int{"held": 1, "pointer": 1}
+	for id := range uses {
+		pluginrt.Register(pluginrt.Manifest{ID: id, Name: id, Optional: id == "pointer",
+			InUse: func() (int, error) { return uses[id], nil },
+			Leave: func() error { uses[id] = 0; return nil }})
+	}
+	if err := builtinCmd([]string{"off", "held"}); err == nil || uses["held"] != 1 {
+		t.Fatalf("one in use turned off: %v", err)
+	}
+	if err := builtinCmd([]string{"off", "pointer"}); err != nil || uses["pointer"] != 0 {
+		t.Fatalf("an optional one in use not removed: %v", err)
+	}
+	run([]string{"routing", "groups", "sessions"}, "preset", "all")
+	if out, err := stdoutOf(t, func() error { return builtinCmd(nil) }); err != nil || !strings.Contains(out, "pointer    not installed") {
+		t.Fatalf("listed: %v\n%s", err, out)
+	}
 }

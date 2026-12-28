@@ -91,7 +91,11 @@
   // names it (github:owner/repo, its page's or a git URL), never by its
   // package's name, which another repository can give too (#3685)
   const ghRepo = (spec) => { const m = /^(?:github:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?(?:www\.|ssh\.)?github\.com(?::\d+(?=\/))?[/:])([^/#\s]+\/[^/#\s]+?)(?:\.git)?(?:[/#].*)?$/i.exec(spec) || (isGit(spec) && /^([^:/#]+\/[^:/#]+)(?:#.*)?$/.exec(spec)); return m ? m[1].toLowerCase() : ""; };
+  // magpie's own that are installed first (pluginown.js)
+  const own = () => window.pmOwn?.list(builtins) || [];
   const entryOf = (pkg) => {
+    const o = own().find((l) => l.package === pkg);
+    if (o) return o.entry;
     const gr = (tagged || []).find((x) => x.package === pkg)?.github?.repo.toLowerCase() || ghRepo(pkg);
     return mine?.plugins?.find((e) => name(e.spec) === pkg || (gr && ghRepo(e.spec) === gr));
   };
@@ -146,11 +150,11 @@
   // "" for a package npm found whose package.json couldn't be read: its
   // kind nobody knows, so it is called none, never a provider
   const kindOf = (l) => l.kindUnknown ? "" : ({ middleware: "mw", hooks: "mw", agent: "ag", tools: "tl", page: "pg", privacy: "pm" })[l.kind] || "pv";
-  function kindChip(kind, name) {
+  function kindChip(kind, name, say) {
     const [d, word, tip] = KINDS[kind];
     const c = el("span", "pm-chip kind " + kind);
     c.append(glyph(d, 10, 1.5), el("span", "", t(name || word)));
-    c.title = t(tip);
+    c.title = t(say || tip);
     return c;
   }
   function logo(ic, big, kind) {
@@ -290,6 +294,7 @@
     Promise.allSettled([...parts, loadCore.then(() => askNPM()),
       import("./plugincounts.js").then(() => window.pmCounts.load(drawDiscover), () => { countsGone = true; drawDiscover(); }),
       import("./pluginpartners.js").then(drawDiscover),
+      import("./pluginown.js").then(() => { pmOwn.use({ builtins: (next) => { builtins = next; }, draw: drawBody, dlGlyph, logo, kindChip, byline, actionFor }); drawSoon(); }),
     ]).then(() => { inLoad--; soon && drawBody(); });
     weekPicks || import("./pluginweek.js").then((m) => { weekPicks = m.picks; weekDraw = m.draw; }, () => { weekPicks = () => null; }).then(drawDiscover);
     import("./pluginglide.js").catch(() => {});
@@ -655,6 +660,7 @@
   };
   function actionFor(pkg, nm, listed) {
     const b = el("button", "pm-act");
+    if (listed?.builtin) return pmOwn.action(b, listed);
     const e = entryOf(pkg);
     const op = busy.get(pkg);
     if (op === "add" || op === "upgrade" || op === "move") {
@@ -750,10 +756,10 @@
     who.append(byline(l));
     if (l.github) c.classList.add("gh");
     const go = actionFor(l.package, l.name, l);
-    top.append(logo(l.icon || l.npm?.icon, false, kindOf(l)), who, go);
+    top.append(l.builtin ? pmOwn.logo(l) : logo(l.icon || l.npm?.icon, false, kindOf(l)), who, go);
     const sum = sumIn(el("p", "pm-sum", summary(l)), l);
     const meta = el("div", "pm-meta");
-    if (kindOf(l)) meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook"));
+    if (kindOf(l)) meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook", l.tip));
     if (l.own) {
       const o = el("span", "pm-chip", t("Its own words"));
       o.title = t("Its name and summary are what the package says of itself in its package.json: nobody reviewed them");
@@ -865,7 +871,7 @@
   const nameOrder = (a, b) => byWords(a.name, b.name);
   // Most popular: by who uses it in magpie, then npm's downloads; stars
   // only order what neither knows
-  const byHot = (a, b) => usersOf(b) - usersOf(a) || hotOf(b) - hotOf(a) || (b.github?.stars || 0) - (a.github?.stars || 0) || nameOrder(a, b);
+  const byHot = (a, b) => !!b.builtin - !!a.builtin || usersOf(b) - usersOf(a) || hotOf(b) - hotOf(a) || (b.github?.stars || 0) - (a.github?.stars || 0) || nameOrder(a, b);
   const ranked = (list, how = sortPick) => [...list].sort(how === "name" ? nameOrder : how === "liked" && window.pmCounts ? (a, b) => pmCounts.order(a, b, byHot) : byHot);
 
   // every plugin the market can show: the list's, and the repositories
@@ -873,7 +879,7 @@
   function everything() {
     const listed = new Set((listings || []).map((l) => l.package));
     const gh = (tagged || []).filter((l) => !(l.github.package && listed.has(l.github.package)));
-    return [...(listings || []), ...gh];
+    return [...own(), ...(listings || []), ...gh];
   }
 
   // Count before filtering: a search may leave just one of two identically
@@ -903,13 +909,14 @@
   function byline(l) {
     const by = el("div", "pm-by");
     asPublished(by, l);
-    if (l.community) {
+    if (l.builtin) by.append(el("span", "", "magpie"));
+    else if (l.community) {
       const v = el("span", "pm-verified");
       v.append(glyph(SHIELD, 11, 1.5), el("span", "", t("magpie community")));
       v.title = t("Written for magpie by its community, in github.com/magpie-community/plugins");
       by.append(v);
-      return by;
     }
+    if (l.community) return by;
     const author = l.npm?.publisher || l.github?.owner;
     if (author || !sameNames.has(listingName(l))) by.append(el("span", "", author || l.package));
     if (l.github) {
@@ -1110,7 +1117,7 @@
   // page is drawn (phonetabs.js)
   window.pmTabs = () => [["builtin", t("Built-in")], ["discover", t("Discover")], ["installed", t("Installed")]];
   function head() {
-    const n = mine?.plugins?.length || 0;
+    const n = (mine?.plugins?.length || 0) + own().filter((l) => l.entry).length;
     const tabs = segs(pmTabs().map(([id, name]) => [id, id === "installed" && n ? name + " · " + n : name]), tab, (id) => {
       tab = id;
       try { localStorage.setItem("magpie.pluginTab", id); } catch {}
@@ -1425,7 +1432,7 @@
     } catch (e) {
       builtinsFailed = e.message;
     }
-    if (tab === "builtin") drawBody();
+    if (tab === "builtin" || own().length) drawBody();
   }
   function drawBuiltin() {
     const say = el("p", "feat-say", t("Parts of magpie not everyone needs. Switched off, a part leaves the sidebar, its pages and Settings; magpie works the same either way."));
@@ -1438,7 +1445,7 @@
 
   function drawInstalled() {
     if (!window.pmDrawInstalled) { iload(); body.replaceChildren(skeleton(2)); return; }
-    pmDrawInstalled({ body, mine, failed, busy, held, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover: () => { tab = "discover"; draw(); } });
+    pmDrawInstalled({ body, mine, own: own(), failed, busy, held, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover: () => { tab = "discover"; draw(); } });
   }
 
 
@@ -1586,7 +1593,7 @@
     if (!ask) for (const g of clashGroups(e, clashes)) window.pmClashLine ? who.append(pmClashLine(e, g, nameOfSpec, shownName)) : kload();
     if (mw && !e.off && !ask) who.append(mwLine(mw));
     if (gw && !e.off && !ask) who.append(gatewayLine(gw));
-    if (ag && !e.off && !ask) who.append(agentLine(ag));
+    if (ag && !e.off && !ask) who.append(pmAgentLine(ag));
     if (e.tools?.length && !e.off && !ask) who.append(toolsLine(e.tools, e));
     // off too: what its page may read is said before it is turned on
     if (e.page && !ask) who.append(pageLine(e.page));
@@ -1756,26 +1763,6 @@
   // when it has come
   const kload = () => kload.p ||= import("./pluginclash.js").then(drawSoon, () => {});
 
-  // agentLine is the agent a plugin adds, as the Agents page lists it, or
-  // why it isn't there
-  function agentLine(a) {
-    const d = el("div", "sub pm-mw");
-    if (a.error) {
-      d.textContent = t("Agent didn't load: {error}", { error: a.error });
-      d.classList.add("bad");
-      d.title = a.error;
-      return d;
-    }
-    // not found here, so Agents has no row (zzZ): say so, and the plugin's notice
-    if (a.missing) {
-      d.classList.add("pm-clash");
-      d.textContent = d.title = [t("{name} isn't in Agents: magpie doesn't find it in {path}", { name: a.name, path: a.looks || "~" }), a.notice].filter(Boolean).join(" ");
-      return d;
-    }
-    d.textContent = d.title = t("Adds {name} to Agents", { name: a.name });
-    return d;
-  }
-
   // toolsLine is the tools a plugin gives, which magpie's plugin tools MCP
   // server offers every agent: each by the name an agent sees, its
   // description on hover, and the server's address to copy into an agent
@@ -1914,6 +1901,7 @@
   function mdLoad() { return import("./pluginmd.js").catch(() => {}); }
   function markdown(src, o) { return window.pluginMarkdown ? window.pluginMarkdown(src, o) : el("div", "pm-md", src); }
   async function detail(l) {
+    if (l.builtin) return pmOwn.detail(l);
     const [pl, bird] = await Promise.all([import("./pluginlink.js").catch(() => null), import("./pluginbounce.js").catch(() => null), mdLoad()]);
     // a folder plugin: what it is comes from the folder, not from npm; a
     // git one's from the folder it was installed to

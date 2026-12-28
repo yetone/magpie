@@ -12,8 +12,10 @@ Any other model magpie serves that sees images can work the screen in its
 place, over the same protocol ([Another model](#another-model)). What the rest
 of this page says of a session holds for both, but where it names one.
 
-Only in a Mac build with cgo (`skydive.Available`). It is off until the user
-turns it on.
+Only in a Mac build with cgo (`skydive.Available`). In the window it is a
+plugin to install (`Optional`, [plugin runtime](plugin-runtime.md)): until
+then the sidebar has no Skydive. Installed, it is still off until the user
+turns it on. The gateway's proxy below doesn't depend on the plugin.
 
 ## Parts
 

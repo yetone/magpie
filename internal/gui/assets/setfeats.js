@@ -50,11 +50,13 @@ window.setFeatsFind = function (fq, dry) {
     r.dataset.id = f.id;
     const who = el("div", "who");
     who.append(el("div", "name", t(f.name)));
-    const sub = [f.on ? "" : t("Off"), f.sub ? t(f.sub) : ""].filter(Boolean).join(" · ");
+    const sub = [f.on || f.optional ? "" : t("Off"), f.sub ? t(f.sub) : ""].filter(Boolean).join(" · ");
     if (sub) who.append(el("div", "sub", sub));
     const go = el("button", "text", t("Open"));
     go.type = "button";
     go.onclick = () => {
+      // one that is installed (Skydive) is a card in Discover, not a switch
+      if (f.optional) { window.pluginTabTo?.("discover"); return show("plugins"); }
       featAt = { id: f.id, scrolled: false };
       clearTimeout(featAtEnd);
       featAtEnd = setTimeout(() => { featAt = null; }, 3000);

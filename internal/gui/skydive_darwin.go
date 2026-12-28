@@ -272,8 +272,13 @@ func (h *host) startSkydive(before int) {
 		if before != 0 {
 			awaitExit(before, handedOffWait)
 		}
-		if s := settings.Load(); s.Skydive && !handedOver.Load() {
-			_ = theSkydive.bind(h, s.SkydivePrefs)
+		if !handedOver.Load() {
+			theSkydive.mu.Lock()
+			theSkydive.app = h
+			theSkydive.mu.Unlock()
+			if settings.Load().Skydive {
+				theSkydive.follow()
+			}
 		}
 	}()
 }
@@ -283,6 +288,9 @@ func (h *host) startSkydive(before int) {
 func (h *host) leaveSkydive() {
 	h.dropSkydive()
 	go func() {
+		theSkydive.mu.Lock()
+		theSkydive.app = nil
+		theSkydive.mu.Unlock()
 		theSkydive.close()
 		theSkydive.unbind(h)
 	}()

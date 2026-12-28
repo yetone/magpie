@@ -23,7 +23,7 @@ the plugin host) are a different thing; see
 | Part | What it does | Source |
 | --- | --- | --- |
 | Registry | A plugin calls `pluginrt.Register(Manifest)` from `init`. `Registered` lists them by id; two with one id panic. `plugins/all` imports every plugin, and only `main.go` imports `plugins/all`, so core code and its tests run without any. | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go), [`plugins/all/all.go`](../../plugins/all/all.go) |
-| Manifest | `ID`, `API` (a caret range of the host API, `"^1"`; `pluginrt.API` is `"1.0"`), `Requires` and `Provides` (services), `Essential`, `Name`/`Sub` (English; the window translates them), `One`/`Many` (what is in use, of 1 or `{n}`), `InUse`, `Apply`, `Parts` (`{Slot, Key}`: the window's parts it is), `SetAt` (where Settings has its settings, a tab and the row they start at, `"privacy #redactList"`: its Plugins › Built-in row links there and to its `nav.page` while it is on (`featGo`), a link to settings hidden while it is off left out, and its settings, while it is off, say so first with a Turn on (`featOff`); `redact`, `search`, `gateway` and `otel` have one; netube99 on X), `Defaults` (its config), `Settings` (a struct of its settings, made into `Defaults` and a schema at `Register`) and `Client` (its files in the window, under `internal/gui/assets/plugins/<id>/`: scripts, its `i18n.js` and a `.css`). | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go) |
+| Manifest | `ID`, `API` (a caret range of the host API, `"^1"`; `pluginrt.API` is `"1.0"`), `Requires` and `Provides` (services), `Essential`, `Optional` (one the user installs: off until then under either preset, a card in Plugins › Discover and a row in Installed instead of a switch in Built-in; Skydive is the one), `Leave` (an Optional one's own switch turned off as it is removed), `About` (what its sheet says before it is installed), `Name`/`Sub` (English; the window translates them), `One`/`Many` (what is in use, of 1 or `{n}`), `InUse`, `Apply`, `Parts` (`{Slot, Key}`: the window's parts it is), `SetAt` (where Settings has its settings, a tab and the row they start at, `"privacy #redactList"`: its Plugins › Built-in row links there and to its `nav.page` while it is on (`featGo`), a link to settings hidden while it is off left out, and its settings, while it is off, say so first with a Turn on (`featOff`); `redact`, `search`, `gateway` and `otel` have one; netube99 on X), `Defaults` (its config), `Settings` (a struct of its settings, made into `Defaults` and a schema at `Register`) and `Client` (its files in the window, under `internal/gui/assets/plugins/<id>/`: scripts, its `i18n.js` and a `.css`). | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go) |
 | Lifecycle | `Runtime.Reconcile(on, config)`. Off first: every plugin no longer wanted, and every one requiring a service one of those provided, is disposed newest first. Then on: each wanted plugin whose requirements are provided (by `Core`, `settings`, `providers`, `gateway`, `window`, or an active plugin) is applied, again and again until no more can be. States: `off`, `pending` (waiting for a service, logged), `active`, `failed` (Apply returned an error or panicked, or the API range doesn't match; what it registered before is undone), `disposed`. A failed plugin never stops the others. | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go) |
 | Ctx | What `Apply` gets: `OnDispose(f)`, `Contribute(slot, key)`, `Provide(name, v)` (withdrawn when it goes), `Service(name)`, and its composed `Config`. Disposers run in reverse, each one's panic logged and the rest still run. | [`pluginrt.go`](../../internal/pluginrt/pluginrt.go) |
 | plugins.yml | `appdir.Config()/plugins.yml`: `preset` (`essentials` or `all`; `all` unless the user picks Essentials), `settled` (the defaults the file was last brought up to) and `plugins`, rows of `{id, enabled, config}` holding only what the user set. | [`config.go`](../../internal/pluginrt/config.go) |
@@ -149,8 +149,13 @@ as" (#3897).
   (`skydiveDesk.here`): in any other, `client.js` takes its button out and
   adds no page, though Plugins still lists it there. `page.js` draws it
   from `GET /api/skydive?seen=N`, a read that waits for the next change,
-  which `leave` ends. `InUse` is Skydive's own switch, so it can't be
-  turned off under a shortcut that still opens it. The floating window
+  which `leave` ends. It is `Optional`: until the user installs it from
+  Plugins › Discover the sidebar has no Skydive. Installing only adds the
+  page; the switch there is still what turns it on. `InUse` is that switch,
+  so whoever had it on before Skydive was a plugin has it installed
+  (`Settle`), and removing it turns the switch off first (`Leave`):
+  the running app lets the shortcut go and closes the window as it sees the
+  setting change (`skydiveDesk.follow`). The floating window
   beside it (`window.html`) is no part of the page: the app opens it
   ([Skydive](skydive.md)).
 - **Routing** (`plugins/routing`, `Client: i18n.js, routing.css,
@@ -520,8 +525,10 @@ Tests: `TestWindowActions`, `TestPluginPageActions`,
 What a plugin runs with is composed field by field (`Compose`), each value
 remembering its layer (`Source`):
 
-1. `default`: every plugin on, its `Manifest.Defaults`;
-2. `preset`: Essentials leaves every plugin not `Essential` off;
+1. `default`: every plugin on but an `Optional` one, its
+   `Manifest.Defaults`;
+2. `preset`: Essentials leaves every plugin not `Essential` off; no preset
+   turns an `Optional` one on;
 3. `user`: the rows of plugins.yml (`enabled`, and `config` merged into the
    defaults key by key, maps deeply);
 4. `in use`: a plugin whose `InUse` is above 0 is on whatever the rows say,
@@ -539,7 +546,9 @@ remembering its layer (`Source`):
   turns off what they don't want. A file below `settled: 1` is brought up
   once: the `essentials` a new install was written from 10-13 to 10-17
   becomes `all`, the user's own rows kept. Every write sets `settled`, so
-  an Essentials the user picks afterwards stays theirs. Then
+  an Essentials the user picks afterwards stays theirs. On every start it
+  also writes an `Optional` plugin that is in use and has no row of its own
+  as installed (`install`); one the user turned off keeps its row. Then
   `pluginrt.Refresh` makes the process's runtime and reconciles it. An error
   is printed and magpie starts.
 - **Every read**: `Refresh` loads plugins.yml again, composes it and
@@ -549,7 +558,9 @@ remembering its layer (`Source`):
 - **Switch**: `Set(id, on)` (`POST /api/plugins/builtin`, `magpie plugin
   builtin on|off <id>`) writes the user's row; `SetPreset` the preset
   (`magpie plugin preset essentials|all`). Off is refused while the plugin
-  is in use. On also brings back the pages it adds that *Features to show*
+  is in use, but for an `Optional` one, whose `Leave` runs before the row is
+  written: a plugins.yml that can't be read, or a `Leave` that fails, leaves
+  it installed. On also brings back the pages it adds that *Features to show*
   had left out (`gui.ShowBuiltinPages`).
 - **The window**: see [GUI app shell](gui-shell.md), "Built-in plugins".
 - **The gateway**: the process serving it runs `pluginrt.KeepFresh` (every
@@ -563,8 +574,8 @@ remembering its layer (`Source`):
 
 - A plugins.yml that can't be read or doesn't parse, or names another
   preset, is an error, never an empty file. `Refresh` returns it and leaves
-  the runtime as it was; before the first good read every plugin is on, as
-  before plugins existed. `Set` and `SetPreset` refuse to write over it, the
+  the runtime as it was; before the first good read every plugin but an
+  `Optional` one is on, as before plugins existed. `Set` and `SetPreset` refuse to write over it, the
   window says it above the list and disables every switch, and the CLI exits
   with it. The user fixes the file or removes it.
 - Writes hold `filelock.Mutex` (`plugins.yml.lock`) against other magpies
@@ -589,7 +600,10 @@ remembering its layer (`Source`):
 
 - `go test ./internal/pluginrt/` (`TestReconcile`, `TestCompatible`,
   `TestPluginsImportOnlyCore`, `TestCompose`, `TestSettleAndSet`,
-  `TestSettleBringsUpAnEssentialsInstall`, `TestBrokenFileIsKept`).
+  `TestSettleBringsUpAnEssentialsInstall`, `TestBrokenFileIsKept`,
+  `TestOptionalIsNotThereUntilInstalled`, `TestOptionalInstalledWhereInUse`),
+  `go test ./internal/gui/ -run TestSkydiveIsInstalled` and
+  `internal/gui/tests/skydive-plugin.test.cjs`.
 - `go test ./internal/pluginrt/ -run 'TestSchemaOf|TestValidate|TestSetConfig'`.
 - `go test ./internal/gui/ -run 'TestBuiltin|TestBootSaysBuiltinsOff'`
   (`TestBuiltinConfig`, `TestBuiltinClientsLoaded`).

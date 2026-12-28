@@ -29,10 +29,13 @@ func builtinCmd(rest []string) error {
 			if c.Enabled {
 				mark, how = green.Render("●"), "on"
 			}
-			if c.Source == pluginrt.FromInUse {
+			switch {
+			case c.Source == pluginrt.FromInUse:
 				how = "on, in use"
+			case c.Optional && !c.Enabled:
+				how = "not installed"
 			}
-			fmt.Printf("%s %-10s %-12s %s\n", mark, m.ID, how, muted.Render(m.Name))
+			fmt.Printf("%s %-10s %-13s %s\n", mark, m.ID, how, muted.Render(m.Name))
 		}
 		fmt.Println(muted.Render("in " + tildePath(pluginrt.Path())))
 		return nil
@@ -49,7 +52,7 @@ func builtinCmd(rest []string) error {
 	if i < 0 {
 		return fmt.Errorf("no built-in plugin %q", id)
 	}
-	if !on && cs[i].InUse > 0 {
+	if !on && cs[i].InUse > 0 && !cs[i].Optional {
 		return fmt.Errorf("%s is in use and stays on", id)
 	}
 	if err := pluginrt.Set(id, on); err != nil {

@@ -30,8 +30,9 @@ import (
 //	    config: {}
 //
 // What a plugin runs with is composed, field by field, from three layers:
-// the built-in default (every plugin on, its Manifest.Defaults), the
-// preset (Essentials leaves the plugins not Essential off), then the
+// the built-in default (every plugin on but the Optional ones, its
+// Manifest.Defaults), the preset (Essentials leaves the plugins not
+// Essential off, and neither preset installs an Optional one), then the
 // user's own rows. A plugin in use (Manifest.InUse) is on whatever they
 // say. `magpie plugin dump` shows the result and where each value came
 // from.
@@ -39,7 +40,9 @@ import (
 // Every install starts with All (Settle): a new user sees everything
 // magpie can do, and turns off what they don't want ("所有的内置插件默认
 // 都应该是开启的", the owner, 10-17). Essentials is only ever the user's
-// own pick, `magpie plugin preset essentials`.
+// own pick, `magpie plugin preset essentials`. An Optional plugin is the
+// exception: it isn't there until the user installs it ("没安装这个插件的话,
+// 不要显示在侧边栏", the owner on Skydive, 12-28).
 
 // Presets a plugins.yml can name.
 const (
@@ -113,13 +116,15 @@ const (
 
 // Composed is one plugin as plugins.yml and its use make it.
 type Composed struct {
-	ID      string            `json:"id" yaml:"id"`
-	Enabled bool              `json:"enabled" yaml:"enabled"`
-	Source  Source            `json:"source" yaml:"source"`
-	Chosen  bool              `json:"chosen" yaml:"chosen"` // plugins.yml's say, before what is in use
-	InUse   int               `json:"inUse" yaml:"inUse,omitempty"`
-	Config  map[string]any    `json:"config,omitempty" yaml:"config,omitempty"`
-	Sources map[string]Source `json:"configSources,omitempty" yaml:"configSources,omitempty"`
+	ID      string `json:"id" yaml:"id"`
+	Enabled bool   `json:"enabled" yaml:"enabled"`
+	Source  Source `json:"source" yaml:"source"`
+	Chosen  bool   `json:"chosen" yaml:"chosen"` // plugins.yml's say, before what is in use
+	// Optional is the manifest's: Enabled is then whether it is installed
+	Optional bool              `json:"optional,omitempty" yaml:"optional,omitempty"`
+	InUse    int               `json:"inUse" yaml:"inUse,omitempty"`
+	Config   map[string]any    `json:"config,omitempty" yaml:"config,omitempty"`
+	Sources  map[string]Source `json:"configSources,omitempty" yaml:"configSources,omitempty"`
 }
 
 // Compose layers f over the defaults for each manifest, in ms' order.
@@ -130,7 +135,7 @@ func Compose(ms []Manifest, f File) []Composed {
 	}
 	out := make([]Composed, 0, len(ms))
 	for _, m := range ms {
-		c := Composed{ID: m.ID, Enabled: true, Source: FromDefault, Config: map[string]any{}, Sources: map[string]Source{}}
+		c := Composed{ID: m.ID, Enabled: !m.Optional, Optional: m.Optional, Source: FromDefault, Config: map[string]any{}, Sources: map[string]Source{}}
 		for k, v := range m.Defaults {
 			c.Config[k], c.Sources[k] = v, FromDefault
 		}
@@ -192,31 +197,82 @@ func merge(under, over any) any {
 // Settle writes a first plugins.yml, All, when there is none, and brings
 // one settled to older defaults up to now's: an Essentials a new install
 // was written before settled 1 becomes All, the user's own rows kept
-// (what they turned off stays off). It says whether it wrote. A
-// plugins.yml that can't be read, or doesn't parse, is left as it is.
+// (what they turned off stays off). An Optional plugin found in use with
+// no row is written as installed. It says whether it wrote. A plugins.yml
+// that can't be read, or doesn't parse, is left as it is.
 func Settle() (bool, error) {
 	inProcess.Lock()
 	defer inProcess.Unlock()
 	fileLock.Lock()
 	defer fileLock.Unlock()
 	if _, err := os.Lstat(Path()); errors.Is(err, os.ErrNotExist) {
-		return true, write(File{Preset: PresetAll, Settled: settled})
+		f := File{Preset: PresetAll, Settled: settled}
+		install(&f)
+		return true, write(f)
 	}
 	f, there, err := Load()
-	if err != nil || !there || f.Settled >= settled {
+	if err != nil || !there {
 		return false, nil
 	}
-	if f.Preset == PresetEssentials {
-		f.Preset = PresetAll
+	changed := install(&f)
+	if f.Settled < settled {
+		if f.Preset == PresetEssentials {
+			f.Preset = PresetAll
+		}
+		f.Settled, changed = settled, true
 	}
-	f.Settled = settled
+	if !changed {
+		return false, nil
+	}
 	return true, write(f)
+}
+
+// install writes into f that each Optional plugin in use is installed,
+// where f doesn't say: the user switched it on before it was optional, or
+// brought settings where it is on from another computer. Being in use
+// already keeps it there, but only until it is switched off on its own
+// page, and that would take the page away with it. One whose use can't be
+// told is asked at the next start.
+func install(f *File) (changed bool) {
+	for _, m := range Registered() {
+		if !m.Optional || m.InUse == nil {
+			continue
+		}
+		i := slices.IndexFunc(f.Plugins, func(r Row) bool { return r.ID == m.ID })
+		if i >= 0 && f.Plugins[i].Enabled != nil {
+			continue
+		}
+		if n, err := m.InUse(); err != nil || n == 0 {
+			continue
+		}
+		if i < 0 {
+			f.Plugins = append(f.Plugins, Row{ID: m.ID})
+			i = len(f.Plugins) - 1
+		}
+		on := true
+		f.Plugins[i].Enabled = &on
+		changed = true
+	}
+	return changed
 }
 
 // Set turns plugin id on or off as the user's own choice, keeping the rest
 // of plugins.yml as it was. A plugins.yml that doesn't parse is not
-// written over: the user fixes it, or removes it.
+// written over: the user fixes it, or removes it. Off, an Optional plugin
+// is removed: what it does is stopped first (Leave), so it can't go on with
+// nothing in the window to say so.
 func Set(id string, on bool) error {
+	if ms := Registered(); !on {
+		i := slices.IndexFunc(ms, func(m Manifest) bool { return m.ID == id })
+		if i >= 0 && ms[i].Optional && ms[i].Leave != nil {
+			if _, _, err := Load(); err != nil {
+				return err
+			}
+			if err := ms[i].Leave(); err != nil {
+				return err
+			}
+		}
+	}
 	return update(func(f *File) {
 		i := slices.IndexFunc(f.Plugins, func(r Row) bool { return r.ID == id })
 		if i < 0 {
@@ -329,8 +385,8 @@ var (
 
 // Refresh composes plugins.yml with the registered plugins and brings the
 // process's runtime to it, made on the first call. A plugins.yml that
-// can't be read leaves the runtime as it was (every plugin on, before the
-// first good read) and is returned.
+// can't be read leaves the runtime as it was (before the first good read,
+// every plugin on but the Optional ones not in use) and is returned.
 func Refresh() ([]Composed, error) {
 	defMu.Lock()
 	defer defMu.Unlock()
@@ -341,7 +397,7 @@ func Refresh() ([]Composed, error) {
 	f, _, err := Load()
 	if err != nil {
 		if !def.reconciled {
-			def.Reconcile(allOn(ms), nil)
+			def.Reconcile(byDefault(ms), nil)
 		}
 		return nil, err
 	}
@@ -394,10 +450,11 @@ func KeepFresh(ctx context.Context, every func() time.Duration, also ...string) 
 	}
 }
 
-func allOn(ms []Manifest) map[string]bool {
+// byDefault is what is on with nothing said in plugins.yml.
+func byDefault(ms []Manifest) map[string]bool {
 	on := map[string]bool{}
-	for _, m := range ms {
-		on[m.ID] = true
+	for _, c := range Compose(ms, File{}) {
+		on[c.ID] = c.Enabled
 	}
 	return on
 }

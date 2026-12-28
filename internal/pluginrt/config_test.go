@@ -220,3 +220,131 @@ func TestKeepFreshFollowsPluginsYml(t *testing.T) {
 	}
 	wait(1)
 }
+
+// An Optional plugin isn't there until the user installs it, in either
+// preset and with nothing said, while every other one is on. In use, it is.
+func TestOptionalIsNotThereUntilInstalled(t *testing.T) {
+	uses := 0
+	ms := []Manifest{{ID: "plain"}, {ID: "opt", Essential: true, Optional: true, InUse: func() (int, error) { return uses, nil }}}
+	yes, no := true, false
+	for _, preset := range []string{"", PresetAll, PresetEssentials} {
+		if c := byID(Compose(ms, File{Preset: preset}))["opt"]; c.Enabled || !c.Optional || c.Source != FromDefault {
+			t.Errorf("preset %q: %+v", preset, c)
+		}
+		if c := byID(Compose(ms, File{Preset: preset, Plugins: []Row{{ID: "opt", Enabled: &yes}}}))["opt"]; !c.Enabled || c.Source != FromUser {
+			t.Errorf("installed, preset %q: %+v", preset, c)
+		}
+	}
+	if on := byDefault(ms); !on["plain"] || on["opt"] {
+		t.Errorf("by default: %v", on)
+	}
+	uses = 1
+	if c := byID(Compose(ms, File{}))["opt"]; !c.Enabled || c.Source != FromInUse {
+		t.Errorf("in use: %+v", c)
+	}
+	if on := byDefault(ms); !on["opt"] {
+		t.Errorf("in use, by default: %v", on)
+	}
+	if c := byID(Compose(ms, File{Plugins: []Row{{ID: "opt", Enabled: &no}}}))["opt"]; !c.Enabled || c.Chosen {
+		t.Errorf("in use, removed: %+v", c)
+	}
+}
+
+// One in use before it was optional is written as installed at the start,
+// so it doesn't leave with its own switch; one that isn't in use, one the
+// user removed and one whose use can't be told are left as they are.
+// Removing one stops it first, and not where plugins.yml can't be read.
+func TestOptionalInstalledWhereInUse(t *testing.T) {
+	home(t)
+	uses, left := 0, 0
+	var unknown error
+	Register(Manifest{ID: "optional-test", Optional: true,
+		InUse: func() (int, error) { return uses, unknown },
+		Leave: func() error { left++; uses = 0; return nil }})
+	t.Cleanup(func() {
+		regMu.Lock()
+		defer regMu.Unlock()
+		delete(registry, "optional-test")
+	})
+	row := func() *bool {
+		f, _, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range f.Plugins {
+			if r.ID == "optional-test" {
+				return r.Enabled
+			}
+		}
+		return nil
+	}
+	settle := func(want bool) {
+		t.Helper()
+		if wrote, err := Settle(); err != nil || wrote != want {
+			t.Fatalf("settle: %v %v, want %v", wrote, err, want)
+		}
+	}
+	settle(true)
+	settle(false)
+	if on := row(); on != nil {
+		t.Fatalf("installed with nobody asking: %v", *on)
+	}
+	uses, unknown = 1, os.ErrPermission
+	settle(false)
+	if on := row(); on != nil {
+		t.Fatalf("installed, its use unknown: %v", *on)
+	}
+	unknown = nil
+	settle(true)
+	if on := row(); on == nil || !*on {
+		t.Fatalf("in use, not written: %v", on)
+	}
+	uses = 0
+	settle(false)
+	if on := row(); on == nil || !*on {
+		t.Fatalf("switched off on its page, gone: %v", on)
+	}
+	uses = 1
+	if err := Set("optional-test", false); err != nil || left != 1 || uses != 0 {
+		t.Fatalf("removed: %v, stopped %d times", err, left)
+	}
+	uses = 1 // turned on elsewhere: the user's removal stays theirs
+	settle(false)
+	if on := row(); on == nil || *on {
+		t.Fatalf("a removed one written back: %v", on)
+	}
+	if err := Set("optional-test", true); err != nil || left != 1 {
+		t.Fatalf("installed: %v, stopped %d times", err, left)
+	}
+	if err := os.WriteFile(Path(), []byte("plugins: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set("optional-test", false); err == nil || left != 1 {
+		t.Fatalf("over a broken file: %v, stopped %d times", err, left)
+	}
+
+	// nothing read yet: what isn't in use isn't up either
+	defMu.Lock()
+	was := def
+	def = nil
+	defMu.Unlock()
+	t.Cleanup(func() {
+		defMu.Lock()
+		defer defMu.Unlock()
+		def = was
+	})
+	uses = 0
+	if _, err := Refresh(); err == nil || def.Active("optional-test") {
+		t.Fatalf("a broken file at the start: %v, up %v", err, def.Active("optional-test"))
+	}
+
+	// no plugins.yml yet, and in use
+	if err := os.Remove(Path()); err != nil {
+		t.Fatal(err)
+	}
+	uses = 1
+	settle(true)
+	if on := row(); on == nil || !*on {
+		t.Fatalf("in use, not written in a new plugins.yml: %v", on)
+	}
+}

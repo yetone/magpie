@@ -94,6 +94,7 @@ type skydiveDesk struct {
 	back func() error // live.GiveBack
 
 	mu     sync.Mutex
+	app    skydiver // the app it is in, once that is up (skydive_darwin.go)
 	client *skydive.Client
 	closed bool
 	stop   context.CancelFunc
@@ -415,6 +416,35 @@ func (d *skydiveDesk) turn(host skydiver, on bool) error {
 	return nil
 }
 
+// follow brings the shortcut, the window and the session to Skydive's
+// switch where it wasn't turned on its page (turn): the plugin removed, here
+// or by `magpie plugin builtin off skydive`, or settings from elsewhere. It
+// goes by the switch as it is now, which its page may have turned since.
+func (d *skydiveDesk) follow() {
+	d.mu.Lock()
+	host, c := d.app, d.client
+	bound := d.bound != "" || d.taken != ""
+	d.mu.Unlock()
+	if host == nil {
+		return
+	}
+	s := settings.Load()
+	switch {
+	case !s.Skydive:
+		d.unbind(host)
+		host.HideSkydive()
+		if c != nil {
+			c.Close()
+			c.Touch()
+		}
+	case !bound:
+		_ = d.bind(host, s.SkydivePrefs)
+		if c != nil {
+			c.Touch()
+		}
+	}
+}
+
 // choose saves the user's choices; what can change in a session that is on
 // changes in it, the rest is the next one's.
 func (d *skydiveDesk) choose(host skydiver, p settings.SkydivePrefs) error {
@@ -570,6 +600,9 @@ func lookOf(s settings.Settings) *skydiveLook {
 // looked tells the window, if it is made, that Settings changed from cur to
 // in: its read waits for something of the session.
 func (d *skydiveDesk) looked(in, cur settings.Settings) {
+	if in.Skydive != cur.Skydive {
+		d.follow()
+	}
 	if reflect.DeepEqual(lookOf(in), lookOf(cur)) {
 		return
 	}

@@ -22038,7 +22038,7 @@ function applyFeatures(list) {
 }
 function renderBuiltins(box, list, done) {
   const broken = list.find((f) => f.broken)?.broken;
-  const rows = list.flatMap((f) => {
+  const rows = list.filter((f) => !f.optional).flatMap((f) => { // those are installed: pluginown.js
     const r = el("div", "row pref feat-row");
     r.dataset.id = f.id;
     const who = el("div", "who");

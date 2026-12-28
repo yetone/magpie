@@ -69,7 +69,7 @@ function instCheck() {
   return { b, say };
 }
 window.pmDrawInstalled = function (ctx) {
-  const { body, mine, failed, busy, held, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover } = ctx;
+  const { body, mine, own, failed, busy, held, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover } = ctx;
   const out = [];
   const sink = { append(...xs) { out.push(...xs); } };
   if (failed && !mine) {
@@ -84,7 +84,8 @@ window.pmDrawInstalled = function (ctx) {
     replaceKeeping(body, out);
     return;
   }
-  const es = mine.plugins || [];
+  // magpie's own that are installed come first (pluginown.js)
+  const es = [...own.map((l) => l.entry).filter(Boolean), ...(mine.plugins || [])];
   if (!es.length) {
     const none = el("div", "pm-none");
     none.append(logo("", true), el("b", "", t("No plugins yet")), el("p", "", t("Install a subscription or a middleware from Discover; a subscription signs in from here.")));
@@ -113,12 +114,12 @@ window.pmDrawInstalled = function (ctx) {
     // one switched off as malware stays in sight, not folded away
     const on = rows.filter((e) => !e.off || e.malware), off = rows.filter((e) => e.off && !e.malware);
     const apart = on.length > 0 && off.length > 0;
-    list.replaceChildren(...(apart ? on : rows).map(installedRow));
+    list.replaceChildren(...(apart ? on : rows).map((e) => e.builtin ? pmOwn.row(e) : installedRow(e)));
     offList.replaceChildren(...(apart ? off : []).map(installedRow));
     head.say(apart ? off.length : 0);
   };
   instFill = fill;
-  const many = es.length > 1, asks = es.some((e) => onNPM(e.spec) || isGit(e.spec));
+  const many = es.length > 1, asks = es.some((e) => !e.builtin && (onNPM(e.spec) || isGit(e.spec)));
   if (many || asks) {
     const barKey = JSON.stringify([lang(), f.sig || "", sortOf("plugins"), many, asks]);
     let h;
@@ -149,6 +150,26 @@ window.pmDrawInstalled = function (ctx) {
   }
   pmLeftovers(sink, mine, logo, act, busy, held);
   replaceKeeping(body, out);
+};
+
+// pmAgentLine is a row's line on the agent its plugin adds, as the Agents
+// page lists it, or why it isn't there
+window.pmAgentLine = function (a) {
+  const d = el("div", "sub pm-mw");
+  if (a.error) {
+    d.textContent = t("Agent didn't load: {error}", { error: a.error });
+    d.classList.add("bad");
+    d.title = a.error;
+    return d;
+  }
+  // not found here, so Agents has no row (zzZ): say so, and the plugin's notice
+  if (a.missing) {
+    d.classList.add("pm-clash");
+    d.textContent = d.title = [t("{name} isn't in Agents: magpie doesn't find it in {path}", { name: a.name, path: a.looks || "~" }), a.notice].filter(Boolean).join(" ");
+    return d;
+  }
+  d.textContent = d.title = t("Adds {name} to Agents", { name: a.name });
+  return d;
 };
 
 // Plugins switched off fold below the ones on, as Providers' do (swang20201

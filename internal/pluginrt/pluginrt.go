@@ -39,16 +39,31 @@ type Manifest struct {
 	// others ("router.strategy/groups")
 	Requires, Provides []string
 	// Essential plugins are on in the Essentials preset, when the user
-	// picks it; every built-in is on otherwise, a new install's too
+	// picks it; every built-in is on otherwise, a new install's too, but
+	// for the Optional ones
 	Essential bool
+	// Optional plugins aren't there until the user installs them, whatever
+	// the preset: one not everyone wants, and which asks for a lot
+	// (Skydive sees the screen and moves the mouse). The window has them
+	// on the Plugins page beside the community's, to Install and Remove,
+	// not under Built-in's switches.
+	Optional bool
+	// Leave stops what an Optional plugin does as the user removes it, its
+	// own settings kept for when it is installed again: Set runs it first,
+	// so one in use can be removed.
+	Leave func() error
 	// Name and Sub say what it is, in English; the window translates them
 	Name, Sub string
+	// About is what an Optional one's sheet says beside Sub before it is
+	// installed: what installing it does and doesn't start
+	About string
 	// One and Many say what of it is in use, of 1 or of {n}
 	One, Many string
 	// InUse counts what the user has made with it (groups, warm-ups, items
 	// given to agents). One in use stays on whatever plugins.yml says: off,
 	// its things would go on working with nowhere to see or change them.
-	// An error counts as in use: unknown is never unused.
+	// An error counts as in use: unknown is never unused. An Optional one
+	// can be removed while in use (Leave).
 	InUse func() (int, error)
 	// Apply registers the plugin's parts; nil is a plugin of parts only
 	// (Contribute) that does nothing else

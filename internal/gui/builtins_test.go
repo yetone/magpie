@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,9 +42,10 @@ func TestBuiltinSwitch(t *testing.T) {
 	if _, err := pluginrt.Settle(); err != nil {
 		t.Fatal(err)
 	}
-	// a new install has every one on, so a new user sees all magpie does
+	// a new install has every one on, so a new user sees all magpie does,
+	// but for the optional ones, which are installed
 	for _, b := range builtinsState() {
-		if !b.On || b.State != pluginrt.Active {
+		if b.On == b.Optional || b.On != (b.State == pluginrt.Active) {
 			t.Fatalf("a new install: %+v", b)
 		}
 	}
@@ -96,6 +98,78 @@ func TestBuiltinSwitch(t *testing.T) {
 	}
 }
 
+// Skydive isn't there until it is installed: boot.js says so before the
+// sidebar paints. Installed, it is, whether it is switched on or not;
+// removed while it is on, it is switched off, its choices kept.
+func TestSkydiveIsInstalled(t *testing.T) {
+	if !skydive.Available {
+		t.Skip("this build doesn't list Skydive")
+	}
+	h := builtinHome(t)
+	if _, err := pluginrt.Settle(); err != nil {
+		t.Fatal(err)
+	}
+	app := &skyHost{}
+	was, last := theSkydive, settingsFollowed.last
+	theSkydive = newSkydiveDesk(true, (&skyEngine{}).client)
+	theSkydive.app, settingsFollowed.last = app, nil
+	t.Cleanup(func() { theSkydive.close(); theSkydive, settingsFollowed.last = was, last })
+	settingsFollowed.look()
+	there := func(want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		off := `"featuresOff":["skydive"]`
+		if want {
+			off = `"featuresOff":[]`
+		}
+		if !strings.Contains(rec.Body.String(), off) {
+			t.Fatalf("boot.js doesn't say %s: %s", off, rec.Body)
+		}
+		for _, b := range builtinsState() {
+			if b.ID == "skydive" && (b.On != want || !b.Optional) {
+				t.Fatalf("there %v: %+v", want, b)
+			}
+		}
+	}
+	post := func(on string) {
+		t.Helper()
+		if rec := postBuiltin(h, `{"id":"skydive","on":`+on+`}`); rec.Code != http.StatusOK {
+			t.Fatalf("on %s: %d %s", on, rec.Code, rec.Body)
+		}
+	}
+	there(false)
+	post("true")
+	there(true)
+	p := settings.Load().SkydivePrefs
+	p.Shortcut = "Ctrl+Shift+K"
+	if err := errors.Join(settings.SetSkydivePrefs(p), theSkydive.turn(app, true)); err != nil {
+		t.Fatal(err)
+	}
+	settingsFollowed.look()
+	if did := app.take(); did != "bind:Ctrl+Shift+K" {
+		t.Fatalf("switched on: %q", did)
+	}
+	there(true)
+	post("false")
+	there(false)
+	if did := app.take(); did != "bind: hide" {
+		t.Fatalf("removed while on, the app was told %q", did)
+	}
+	if s := settings.Load(); s.Skydive || s.SkydivePrefs.Shortcut != "Ctrl+Shift+K" {
+		t.Fatalf("removed: on %v, its shortcut %q", s.Skydive, s.SkydivePrefs.Shortcut)
+	}
+	// on from another computer's settings, never installed here
+	if err := settings.SetSkydive(true); err != nil {
+		t.Fatal(err)
+	}
+	settingsFollowed.look()
+	if did := app.take(); did != "bind:Ctrl+Shift+K" {
+		t.Fatalf("on by settings from elsewhere: %q", did)
+	}
+	there(true)
+}
+
 // A plugins.yml that doesn't parse leaves every plugin on, says so, and
 // no switch writes over it.
 func TestBuiltinBrokenFile(t *testing.T) {
@@ -120,7 +194,7 @@ func TestBuiltinBrokenFile(t *testing.T) {
 }
 
 // boot.js says what is off before the page paints: nothing for an
-// install as it starts, what Essentials leaves off once the user picks it.
+// install as it starts but what is to be installed, what Essentials leaves off once the user picks it.
 func TestBootSaysBuiltinsOff(t *testing.T) {
 	h := builtinHome(t)
 	boot := func() string {
@@ -131,7 +205,11 @@ func TestBootSaysBuiltinsOff(t *testing.T) {
 	if _, err := pluginrt.Settle(); err != nil {
 		t.Fatal(err)
 	}
-	if b := boot(); !strings.Contains(b, `"featuresOff":[]`) {
+	fresh := `"featuresOff":[]`
+	if skydive.Available {
+		fresh = `"featuresOff":["skydive"]` // not there until installed
+	}
+	if b := boot(); !strings.Contains(b, fresh) {
 		t.Fatalf("an install as it starts: %s", b)
 	}
 	if err := pluginrt.SetPreset(pluginrt.PresetEssentials); err != nil {
@@ -316,7 +394,7 @@ func TestBuiltinsTranslated(t *testing.T) {
 		}
 		block, _, _ = strings.Cut(block, "\n  },")
 		for _, m := range pluginrt.Registered() {
-			says := []string{m.Name, m.Sub, m.One, m.Many}
+			says := []string{m.Name, m.Sub, m.About, m.One, m.Many}
 			if sc := m.Schema(); sc != nil {
 				for _, p := range sc.Properties {
 					says = append(says, p.Title, p.Description)
