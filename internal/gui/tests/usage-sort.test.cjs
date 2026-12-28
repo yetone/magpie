@@ -108,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const ids = (list) => p.locator(`#${list} > .row.stat`).evaluateAll((rs) => rs.map((r) => r.dataset.id));
           const pick = (id) => p.locator(`#usagePane .row-head .us-sort[data-sort="${id}"]`);
           const choose = async (id, word) => {
-            await reader.inView(p, pick(id));
+            await reader.reach(p, pick(id));
             await pick(id).click();
             const menu = p.locator(".proto-menu");
             await menu.waitFor();
@@ -172,7 +172,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // a folded list hides its pick
           const fold = p.locator('#usagePane .row-head .fold[data-fold="models"]');
-          await reader.inView(p, fold);
+          await reader.reach(p, fold);
           await fold.click();
           assert.equal(await pick("models").isVisible(), false);
           await fold.click();
