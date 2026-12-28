@@ -315,6 +315,8 @@ func skydiveOptions(query string, glass bool) application.WebviewWindowOptions {
 	o.Name, o.Title, o.URL = skydiveWindow, "Skydive", skydiveAsset+"?"+query
 	o.HideOnEscape, o.HideOnFocusLost = false, false
 	o.Mac.CornerRadius = skydiveCorner
+	// or Wails has macOS draw one each time it is shown
+	o.Mac.DisableShadow = true
 	if glass { // which goes behind the page in place of the frosted panel (dressSkydive)
 		o.Mac.Backdrop = application.MacBackdropTransparent
 		o.URL += "&glass=1"
