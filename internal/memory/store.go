@@ -250,6 +250,15 @@ type index struct {
 	Files   map[string]*entry `json:"files"`
 }
 
+// settled is how far from now a memory file's time is before the index
+// keeps the file. A file system's clock stands still for some milliseconds
+// at a time (4 on many Linux kernels), so a file written twice in one of
+// those, to the same size, has one size and time for both texts, and the
+// index would go on giving the first: a change was read as it was before,
+// and the next one, its file not being what was read, was taken for the
+// user's own edit and dropped. A test sets it.
+var settled = time.Second
+
 // loadIndex is index.json, empty when it isn't there or can't be read: it
 // is only a cache.
 func loadIndex() *index {
@@ -582,10 +591,15 @@ func readShared() (*file, error) {
 				cacheable = false
 				continue
 			}
-			x.Files[name] = &entry{Size: info.Size(), Mod: info.ModTime(), Hash: h, Memory: m}
+			if time.Since(info.ModTime()).Abs() >= settled {
+				x.Files[name] = &entry{Size: info.Size(), Mod: info.ModTime(), Hash: h, Memory: m}
+				dirty = true
+			} else if x.Files[name] != nil {
+				delete(x.Files, name)
+				dirty = true
+			}
 			c := *m
 			m = &c
-			dirty = true
 		}
 		f.seen[id] = h
 		if f.metaB != nil && f.written[id] != h {

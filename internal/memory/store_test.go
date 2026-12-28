@@ -301,3 +301,45 @@ func TestIndexIsOnlyACache(t *testing.T) {
 		}
 	}
 }
+
+// A memory changed again within one tick of the file system's clock, to a
+// text as long as the one before, is read as it is now, and can be set
+// aside and removed after.
+func TestChangedWithinOneTickIsReadAsItIs(t *testing.T) {
+	fresh(t)
+	was := settled
+	settled = time.Hour // however slow this computer is
+	t.Cleanup(func() { settled = was })
+	m := save(t, "Uses pip", Fact, Global)
+	tick := time.Now()
+	sameTick := func() {
+		t.Helper()
+		if err := os.Chtimes(mdOf(m.ID), tick, tick); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sameTick()
+	if got := get(t, m.ID); got.Text != "Uses pip" {
+		t.Fatalf("%+v", got)
+	}
+	npm := "Uses npm"
+	if _, err := Edit(m.ID, Input{Text: &npm}, false); err != nil {
+		t.Fatal(err)
+	}
+	sameTick()
+	if got := get(t, m.ID); got.Text != "Uses npm" {
+		t.Fatalf("read as it was before the change: %+v", got)
+	}
+	if _, err := Forget(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, m.ID); got.Status != Archived {
+		t.Fatalf("forgotten, and still %s", got.Status)
+	}
+	if err := Remove(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mdOf(m.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a removed memory's file is still there: %v", err)
+	}
+}
