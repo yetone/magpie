@@ -20,6 +20,23 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
+
+// A click as a reader's: a control out of the window is wheeled into it
+// first. The page puts back a scroll that isn't the reader's, Playwright's
+// own at a press among them, so at 420px the Origin menu opened by a bar
+// under the window, and a press on Install went unanswered (#11744). One in the
+// window is pressed where it is: reach would take the bar held at the top
+// for one under itself.
+async function press(page, l) {
+  await l.waitFor({ state: "visible" });
+  const seen = await l.evaluate((e) => {
+    const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return r.top >= 0 && r.bottom <= innerHeight && !!hit && (hit === e || e.contains(hit));
+  });
+  if (!seen) await reach(page, l);
+  await l.click();
+}
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -162,17 +179,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the page's opening counted once (provider.CountPage), not each redraw
         assert.deepEqual(opts.pages, [{ page: "plugins" }]);
         // an origin picked: none
-        await view.locator(".pm-bar .pm-pop").first().click();
+        await press(page, view.locator(".pm-bar .pm-pop").first());
         await page.locator(".proto-menu .pm-item", { hasText: await tr("Other authors") }).click();
         await page.locator(".proto-menu").waitFor({ state: "hidden" }).catch(() => {});
         assert.equal(await sec.count(), 0, "an origin picked");
-        await view.locator(".pm-bar .pm-pop").first().click();
+        await press(page, view.locator(".pm-bar .pm-pop").first());
         await page.locator(".proto-menu .pm-item").first().click();
         await page.locator(".proto-menu").waitFor({ state: "hidden" }).catch(() => {});
         await sec.waitFor();
         // Not installed only: a partner whose plugin is installed goes
         const only = async () => {
-          await view.locator(".pm-bar .pm-pop").first().click();
+          await press(page, view.locator(".pm-bar .pm-pop").first());
           await page.locator(".proto-menu .pm-item", { hasText: await tr("Not installed only") }).click();
           await page.locator(".proto-menu").waitFor({ state: "hidden" }).catch(() => {});
         };
@@ -197,21 +214,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // its site's host, read beside its name
         assert.equal((await row("Notes Sync").locator(".pm-pname .pm-psite").textContent()).trim(), "notes.example");
         assert.equal(await row("Lens").locator(".pm-psite").count(), 0, "no site, no link");
-        await row("Notes Sync").locator(".pm-psite").click();
+        await press(page, row("Notes Sync").locator(".pm-psite"));
         assert.equal(await row("Notes Sync").locator(".pm-psite").getAttribute("title"), "notes.example");
         for (let i = 0; i < 80 && !opts.opened.length; i++) await page.waitForTimeout(25);
         assert.deepEqual(opts.opened, ["https://usemagpie.ai/go/notes/site"]);
         assert.equal(await page.locator(".pm-detail").count(), 0);
 
         // Install installs it, and the page counts nothing for it
-        await row("Lens").locator(".pm-act").click();
+        await press(page, row("Lens").locator(".pm-act"));
         const installed = await tr("Installed");
         await page.waitForFunction(([n, s]) => [...document.querySelectorAll("#view-plugins .pm-prow")].some((r) => r.querySelector(".pm-rwho b").textContent === n && r.querySelector(".pm-act").textContent.trim() === s), ["Lens", installed]);
         assert.deepEqual(opts.added, ["lens-plugin"]);
         assert.equal(opts.counted.filter((c) => c.what === "added").length, 0);
 
         // the row opens the plugin's page, counted
-        await row("Notes Sync").locator(".pm-rwho b").click();
+        await press(page, row("Notes Sync").locator(".pm-rwho b"));
         await page.locator(".pm-detail").waitFor();
         assert.deepEqual(opts.counted.filter((c) => c.what === "opened"), [{ what: "opened", ids: ["notes"] }]);
         // the page shown again: counted shown again, once
