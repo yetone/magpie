@@ -3,7 +3,6 @@ package gateway
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"slices"
 	"strings"
 )
 
@@ -21,28 +20,26 @@ import (
 // its own.
 type distinctIDEncoder struct {
 	streamEncoder
-	msgs []Message // what the agent holds
-	said []string  // this reply's own ids, so far
+	ids replyCallIDs
 }
 
 func (e *distinctIDEncoder) event(ev Event) {
 	if ev.Kind == KToolStart {
-		ev.ID = distinctCallID(ev.ID, e.said, e.msgs)
-		e.said = append(e.said, ev.ID)
+		ev.ID = e.ids.distinct(ev.ID)
 	}
 	e.streamEncoder.event(ev)
 }
 
 // distinctIDResult is a whole reply each of whose calls has an id of its own.
 func distinctIDResult(res Result, msgs []Message) Result {
-	var said []string
+	ids := replyCallIDs{msgs: msgs}
 	var parts []Part // res's, copied once one changes
 	for i, p := range res.Parts {
 		if p.Kind != ToolCall {
 			continue
 		}
-		id := distinctCallID(p.ID, said, msgs)
-		if said = append(said, id); id == p.ID {
+		id := ids.distinct(p.ID)
+		if id == p.ID {
 			continue
 		}
 		if parts == nil {
@@ -64,27 +61,68 @@ const (
 	distinctLen  = 8
 )
 
-// distinctCallID is id, or a new one when said or a call of msgs has it. An
-// empty one is the encoder's to make. One that carries a Gemini signature
-// stays: magpie made it, and the signature has to come back on it. The key
-// of the reasoning before a call (reasonedID) stays at the end of a new id:
-// it comes off as the request is read, which is when two calls would have
-// one id again.
-func distinctCallID(id string, said []string, msgs []Message) string {
-	own := reasonlessID(id)
-	if own == "" || callSignature(own) != "" {
-		return id
+// replyCallIDs is the ids a reply's calls can't have: those of the calls the
+// agent sent with the request, and of the reply's own so far.
+type replyCallIDs struct {
+	msgs []Message
+	// said and held are the reply's ids and msgs', without their reason
+	// keys; held is made once scanFew calls have looked through msgs
+	said, held map[string]struct{}
+	looked     int
+}
+
+// distinct is id, or a new one when a call has it already, as the reply's
+// next. An empty one is the encoder's to make. One that carries a Gemini
+// signature stays: magpie made it, and the signature has to come back on
+// it. The key of the reasoning before a call (reasonedID) stays at the end
+// of a new id: it comes off as the request is read, which is when two calls
+// would have one id again.
+func (r *replyCallIDs) distinct(id string) string {
+	if own := reasonlessID(id); own != "" && callSignature(own) == "" && r.has(own) {
+		id = anotherCallID(own) + id[len(own):]
 	}
-	if !slices.ContainsFunc(said, func(s string) bool { return reasonlessID(s) == own }) && !callHeld(own, msgs) {
-		return id
+	r.say(id)
+	return id
+}
+
+// say notes a call's id as one the reply gave.
+func (r *replyCallIDs) say(id string) {
+	if r.said == nil {
+		r.said = map[string]struct{}{}
 	}
+	r.said[reasonlessID(id)] = struct{}{}
+}
+
+func (r *replyCallIDs) has(own string) bool {
+	if _, ok := r.said[own]; ok {
+		return true
+	}
+	if r.held == nil {
+		if r.looked++; r.looked <= scanFew {
+			return callHeld(own, r.msgs)
+		}
+		r.held = map[string]struct{}{}
+		for _, m := range r.msgs {
+			for i := range m.Parts {
+				if p := &m.Parts[i]; p.Kind == ToolCall {
+					r.held[reasonlessID(p.ID)] = struct{}{}
+				}
+			}
+		}
+	}
+	_, ok := r.held[own]
+	return ok
+}
+
+// anotherCallID is a new id for a call whose own another call has.
+func anotherCallID(own string) string {
 	n := make([]byte, distinctLen/2)
 	rand.Read(n)
 	made := firstCallID(own) + distinctMark + hex.EncodeToString(n)
 	if len(made) > 64 { // the most a Responses upstream takes
 		made = "call_" + newID()
 	}
-	return made + id[len(own):]
+	return made
 }
 
 // callHeld reports whether a call of msgs has the id.
@@ -99,7 +137,7 @@ func callHeld(id string, msgs []Message) bool {
 	return false
 }
 
-// firstCallID is the id the upstream gave a call distinctCallID gave a new
+// firstCallID is the id the upstream gave a call replyCallIDs gave a new
 // one; any other id comes back as it is.
 func firstCallID(id string) string {
 	at := len(id) - distinctLen - len(distinctMark)

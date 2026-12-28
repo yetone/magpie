@@ -15097,7 +15097,7 @@ func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage)
 	}
 	// a call whose id another has goes out under one of its own
 	// (distinct_call_ids.go, #11235)
-	enc = &distinctIDEncoder{streamEncoder: enc, msgs: r.Messages}
+	enc = &distinctIDEncoder{streamEncoder: enc, ids: replyCallIDs{msgs: r.Messages}}
 	// a call naming no function reaches no client, nor any encoder
 	// beneath (nameless_calls.go, #7565)
 	return &namelessEncoder{streamEncoder: enc}

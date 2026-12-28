@@ -116,16 +116,20 @@ func (d *responsesDecoder) giveDone(it rItem, index *int, emit func(Event)) {
 // given only from a reply that completed, from an item that isn't cut
 // short: one that broke off is no call to run.
 func (d *responsesDecoder) giveListed(data string, output []rItem, completed bool, emit func(Event)) error {
-	none, called := !d.items, d.called || len(d.waiting) > 0
+	none, called := !d.items, d.called || d.waiting.n > 0
 	said := d.texts.any
 	give := map[int]*rCall{}
+	var waiting unlistedCalls
+	if completed {
+		waiting = d.unlisted()
+	}
 	for i, it := range output {
 		switch it.Type {
 		case "function_call", "custom_tool_call", "tool_search_call":
 			if !completed || it.Status == "incomplete" {
 				continue
 			}
-			if c := d.waitingAs(it); c != nil {
+			if c := waiting.as(it); c != nil {
 				c.listed = true
 				give[i] = c
 			} else if !called {
@@ -176,14 +180,46 @@ func (d *responsesDecoder) giveListed(data string, output []rItem, completed boo
 	return nil
 }
 
-// waitingAs is the call waiting that a listed item is, by its item id or
-// its call id; nil when it is none of them. Two may share an id, so one an
-// item was found for already is no other's.
-func (d *responsesDecoder) waitingAs(it rItem) *rCall {
-	for _, c := range d.waiting {
-		if !c.ended && !c.listed && (it.ID != "" && c.itemID == it.ID || it.CallID != "" && c.callID == it.CallID) {
-			return c
+// unlistedCalls is the calls waiting whose items never ended, in order,
+// under each one's item id and call id.
+type unlistedCalls struct{ byItem, byCall map[string][]*rCall }
+
+func (d *responsesDecoder) unlisted() (u unlistedCalls) {
+	for _, c := range d.waiting.all() {
+		if c.ended {
+			continue
+		}
+		if u.byItem == nil {
+			u.byItem, u.byCall = map[string][]*rCall{}, map[string][]*rCall{}
+		}
+		if c.itemID != "" {
+			u.byItem[c.itemID] = append(u.byItem[c.itemID], c)
+		}
+		if c.callID != "" {
+			u.byCall[c.callID] = append(u.byCall[c.callID], c)
 		}
 	}
-	return nil
+	return u
+}
+
+// as is the call waiting that a listed item is, by its item id or its call
+// id; nil when it is none of them. Two may share an id, so one an item was
+// found for already is no other's.
+func (u unlistedCalls) as(it rItem) *rCall {
+	first := func(m map[string][]*rCall, id string) *rCall {
+		q := m[id]
+		for len(q) > 0 && q[0].listed {
+			q = q[1:]
+			m[id] = q
+		}
+		if len(q) == 0 {
+			return nil
+		}
+		return q[0]
+	}
+	a, b := first(u.byItem, it.ID), first(u.byCall, it.CallID)
+	if a == nil || b != nil && b.nth < a.nth {
+		return b
+	}
+	return a
 }

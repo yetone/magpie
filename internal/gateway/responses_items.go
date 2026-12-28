@@ -62,6 +62,17 @@ type customCall struct {
 	index  *int
 	input  strings.Builder
 	begun  bool
+	inOpen
+}
+
+func (c *customCall) keys() (k [3]foundBy) {
+	if c.itemID != "" {
+		k[0] = keyOfID(c.itemID)
+	}
+	if c.index != nil {
+		k[1] = keyOfPlace(int64(*c.index))
+	}
+	return k
 }
 
 // customArgsHead is how a custom call's arguments begin, as the request
@@ -151,7 +162,7 @@ func (d *responsesDecoder) asFunctionCall(data string) (lines []string, ok bool)
 			if ev.Type == "response.output_item.added" {
 				if c == nil {
 					c = &customCall{itemID: ev.Item.ID, index: ev.OutputIndex}
-					d.customs = append(d.customs, c)
+					d.customs.add(c)
 				}
 				lines = append(lines, line(ev.Type, map[string]any{"item": item("")}))
 				if ev.Item.Input != "" {
@@ -164,7 +175,7 @@ func (d *responsesDecoder) asFunctionCall(data string) (lines []string, ok bool)
 				if input == "" {
 					input = c.input.String()
 				}
-				d.dropCustom(c)
+				d.customs.drop(c)
 			}
 			return []string{line(ev.Type, map[string]any{"item": item(customArgs(input))})}, true
 		case ev.Item.Type == "tool_search_call" && ev.Item.Execution != "server":
@@ -214,29 +225,18 @@ func (d *responsesDecoder) customDelta(c *customCall, piece string) string {
 // output_index (an upstream whose ids change per event, as Copilot's do,
 // #2974), else the one open when the event names neither.
 func (d *responsesDecoder) customOf(itemID string, index *int) *customCall {
-	for _, c := range d.customs {
-		if itemID != "" && c.itemID == itemID {
+	if itemID != "" {
+		if c := d.customs.find(keyOfID(itemID)); c != nil {
 			return c
 		}
 	}
-	for _, c := range d.customs {
-		if index != nil && c.index != nil && *c.index == *index {
-			return c
-		}
+	if index != nil {
+		return d.customs.find(keyOfPlace(int64(*index)))
 	}
-	if itemID == "" && index == nil && len(d.customs) == 1 {
-		return d.customs[0]
+	if itemID == "" && d.customs.n == 1 {
+		return d.customs.first()
 	}
 	return nil
-}
-
-func (d *responsesDecoder) dropCustom(c *customCall) {
-	for i, o := range d.customs {
-		if o == c {
-			d.customs = append(d.customs[:i], d.customs[i+1:]...)
-			return
-		}
-	}
 }
 
 // rArgsOf is a call's arguments as a function_call's string: a string

@@ -304,17 +304,32 @@ func TestDistinctCallIDLeavesOthers(t *testing.T) {
 	long := strings.Repeat("x", 60)
 	held := []Message{{Role: "assistant", Parts: []Part{{Kind: ToolCall, ID: "call_1"}, {Kind: ToolCall, ID: long}}}, {Role: "tool", Parts: []Part{{Kind: ToolResult, CallID: "call_7"}}}}
 	signed := signedID("call_1", "c2lnbmVk")
+	// as the next call's id of a reply that said said, both while its few
+	// calls look through held and after
+	distinct := func(id string, said ...string) string {
+		t.Helper()
+		few, many := replyCallIDs{msgs: held}, replyCallIDs{msgs: held, looked: scanFew}
+		for _, s := range said {
+			few.say(s)
+			many.say(s)
+		}
+		got := few.distinct(id)
+		if m := many.distinct(id); (m == id) != (got == id) || len(m) != len(got) {
+			t.Errorf("%q went as %q, and as %q after many calls", id, got, m)
+		}
+		return got
+	}
 	for _, id := range []string{"call_2", "call_7", "", signed, "call_2" + key} {
-		if got := distinctCallID(id, []string{"call_3", signed}, held); got != id {
+		if got := distinct(id, "call_3", signed); got != id {
 			t.Errorf("%q went as %q", id, got)
 		}
 	}
 	for _, id := range []string{"call_1", "call_3", long, "call_1" + key, "call_3" + key} {
-		got := distinctCallID(id, []string{"call_3"}, held)
+		got := distinct(id, "call_3")
 		if got == id || got == "" || len(reasonlessID(got)) > 64 || strings.HasSuffix(id, key) != strings.HasSuffix(got, key) {
 			t.Errorf("%q went as %q", id, got)
 		}
-		if again := distinctCallID(id, []string{got, reasonlessID(id)}, held); again == got {
+		if again := distinct(id, got, reasonlessID(id)); again == got {
 			t.Errorf("%q went as %q twice", id, got)
 		}
 		if first := firstCallID(reasonlessID(got)); id != long && first != reasonlessID(id) {

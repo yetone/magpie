@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -34,11 +33,12 @@ import (
 // (listedOnly).
 type unendedTidy struct {
 	buf  stageBuf
-	open []*openItem // in the order they were added
-	gave int64       // the events put in: later sequence_numbers move on by it
+	open openList[*openItem]
+	gave int64 // the events put in: later sequence_numbers move on by it
 	// the stream had a message, a call: an item, or a delta of one
 	message, call bool
-	used          []int64 // the output_index of each item it had
+	used          map[int64]bool // the output_index of each item it had
+	last          int64          // the highest of them
 	// listed and cut: the items given that only the last event had, and
 	// the calls there that weren't, as they aren't whole
 	listed, cut int
@@ -56,11 +56,29 @@ type openItem struct {
 	said     []byte
 	saidDone bool // the vendor said it is whole (its …done event came)
 	parts    []*openPart
+	partOf   map[int64]*openPart // parts by place, once there are many
 	// lost: it grew past openItemMost, and what is kept can't end it
 	lost bool
 	// clash: another item was added in its place while it was open, so
 	// that an event there is about either, for the client too
 	clash bool
+	inOpen
+}
+
+// keys: the last is what an item added in its place has too.
+func (it *openItem) keys() [3]foundBy {
+	k := [3]foundBy{keyOfPlace(it.at), {}, it.clashKey()}
+	if it.id != "" {
+		k[1] = keyOfID(it.id)
+	}
+	return k
+}
+
+func (it *openItem) clashKey() foundBy {
+	if it.at >= 0 {
+		return foundBy{by: 'c', at: it.at}
+	}
+	return foundBy{by: 'c', at: it.at, id: it.id}
 }
 
 // openPart is a part of an open message.
@@ -174,7 +192,7 @@ func (it *openItem) key() string {
 // of is the open item an event is about: by its output_index, or by its id
 // when the event has none.
 func (t *unendedTidy) of(data []byte) *openItem {
-	if len(t.open) == 0 {
+	if t.open.n == 0 {
 		return nil
 	}
 	e := gjson.Parse(bytesStr(data))
@@ -191,19 +209,12 @@ func (t *unendedTidy) of(data []byte) *openItem {
 // no number.
 func (t *unendedTidy) at(at gjson.Result, id string) *openItem {
 	if at.Type == gjson.Number {
-		for _, it := range t.open {
-			if it.at == at.Int() {
-				return it
-			}
-		}
+		return t.open.find(keyOfPlace(at.Int()))
+	}
+	if id == "" {
 		return nil
 	}
-	for _, it := range t.open {
-		if id != "" && it.id == id {
-			return it
-		}
-	}
-	return nil
+	return t.open.find(keyOfID(id))
 }
 
 func (t *unendedTidy) add(data []byte) {
@@ -218,21 +229,16 @@ func (t *unendedTidy) add(data []byte) {
 		it.at = at.Int()
 	}
 	it.keep(&it.said, inside(item.Get(it.key())))
-	for _, o := range t.open {
-		if o.at == it.at && (it.at >= 0 || o.id == it.id) {
-			o.clash, it.clash = true, true
-		}
+	// of several there, those after the first said so as they came
+	if o := t.open.find(it.clashKey()); o != nil {
+		o.clash, it.clash = true, true
 	}
-	t.open = append(t.open, it)
+	t.open.add(it)
 }
 
 func (t *unendedTidy) done(data []byte) {
-	it := t.of(data)
-	for i, o := range t.open {
-		if o == it {
-			t.open = append(t.open[:i], t.open[i+1:]...)
-			return
-		}
+	if it := t.of(data); it != nil {
+		t.open.drop(it)
 	}
 }
 
@@ -247,15 +253,27 @@ func partKey(typ string) string {
 // partAt is the item's part in the place at, begun as one of typ when it
 // has none there.
 func (it *openItem) partAt(at int64, typ string) *openPart {
-	var p *openPart
-	for _, o := range it.parts {
-		if o.at == at {
-			p = o
+	if it.partOf != nil {
+		if p := it.partOf[at]; p != nil {
+			return p
+		}
+	} else {
+		for _, p := range it.parts {
+			if p.at == at {
+				return p
+			}
 		}
 	}
-	if p == nil {
-		p = &openPart{at: at, typ: typ}
-		it.parts = append(it.parts, p)
+	p := &openPart{at: at, typ: typ}
+	it.parts = append(it.parts, p)
+	switch {
+	case it.partOf != nil:
+		it.partOf[at] = p
+	case len(it.parts) > scanFew:
+		it.partOf = map[int64]*openPart{}
+		for _, p := range it.parts {
+			it.partOf[p.at] = p
+		}
 	}
 	return p
 }
@@ -293,8 +311,8 @@ func (it *openItem) partEvent(typ string, data []byte) {
 // completed is response.completed with the events that end what is still
 // open before it.
 func (t *unendedTidy) completed(ev, data []byte) []byte {
-	open := t.open
-	t.open = nil
+	open := t.open.all()
+	t.open = openList[*openItem]{}
 	// the list is the whole reply again: it is parsed only when something
 	// is open, or when it names a kind the stream had none of
 	if len(open) == 0 && !t.names(data) || !gjson.ValidBytes(data) {
@@ -309,9 +327,12 @@ func (t *unendedTidy) completed(ev, data []byte) []byte {
 		out.seq = sq.Int() + t.gave
 	}
 	output := res.Get("output").Array()
-	for _, it := range open {
-		if !it.clash {
-			it.end(&out, it.listedIn(output))
+	if len(open) > 0 {
+		listed := listItems(output)
+		for _, it := range open {
+			if !it.clash {
+				it.end(&out, listed.item(it))
+			}
 		}
 	}
 	t.listedOnly(&out, output)
@@ -331,9 +352,16 @@ func (t *unendedTidy) had(data []byte) {
 	case "call":
 		t.call = true
 	}
-	if at := e.Get("output_index"); at.Type == gjson.Number && !slices.Contains(t.used, at.Int()) {
-		t.used = append(t.used, at.Int())
+	if at := e.Get("output_index"); at.Type == gjson.Number {
+		t.use(at.Int())
 	}
+}
+
+func (t *unendedTidy) use(at int64) {
+	if t.used == nil {
+		t.used, t.last = map[int64]bool{}, at
+	}
+	t.used[at], t.last = true, max(t.last, at)
 }
 
 // names says whether a response.completed may list an item of a kind the
@@ -388,7 +416,7 @@ func (t *unendedTidy) unsaid(res gjson.Result) bool {
 // names them. A call that isn't whole is left out, and counted.
 func (t *unendedTidy) listedOnly(out *relayOut, output []gjson.Result) {
 	message, call := !t.message, !t.call
-	var ids []string
+	ids := map[string]bool{}
 	for i, l := range output {
 		typ := l.Get("type").Str
 		switch kindOf(typ) {
@@ -401,20 +429,20 @@ func (t *unendedTidy) listedOnly(out *relayOut, output []gjson.Result) {
 				continue
 			}
 			id := l.Get("call_id").Str
-			if id == "" || l.Get("name").Str == "" || slices.Contains(ids, id) || !listedWhole(l) {
+			if id == "" || l.Get("name").Str == "" || ids[id] || !listedWhole(l) {
 				t.cut++
 				continue
 			}
-			ids = append(ids, id)
+			ids[id] = true
 		default:
 			continue
 		}
 		at := int64(i)
-		if slices.Contains(t.used, at) {
+		if t.used[at] {
 			// the stream had another item in its place
-			at = slices.Max(t.used) + 1
+			at = t.last + 1
 		}
-		t.used = append(t.used, at)
+		t.use(at)
 		giveListed(out, at, typ, l)
 		t.listed++
 	}
@@ -514,19 +542,68 @@ func (t *unendedTidy) numbered(ev, data []byte) []byte {
 	return withData(ev, append(nd, data[sq.Index+len(sq.Raw):]...))
 }
 
-// listedIn is the item as response.completed lists it: under its call_id or
-// its id, or as the same kind of item in its place (GitHub Copilot gives
+// listedItems is response.completed's output, by what its items are found by.
+type listedItems struct {
+	output []gjson.Result
+	under  map[foundBy]*listedUnder
+}
+
+// listedUnder is the places of the items under one id, and how many times
+// one of them was looked into.
+type listedUnder struct {
+	at     []int
+	looked int
+}
+
+// listedLooks is how many times the items under one id are looked into: a
+// reply gives each its own, and each look reads the item.
+const listedLooks = 64
+
+// listedKey is what an item is found by: its call_id, which is one's own,
+// or, for one that has none, its id.
+func listedKey(callID, id string) foundBy {
+	switch {
+	case callID != "":
+		return foundBy{by: 'c', id: callID}
+	case id != "":
+		return keyOfID(id)
+	}
+	return foundBy{}
+}
+
+func listItems(output []gjson.Result) listedItems {
+	o := listedItems{output, map[foundBy]*listedUnder{}}
+	for i, l := range output {
+		k := listedKey(l.Get("call_id").Str, l.Get("id").Str)
+		if k.isNone() {
+			continue
+		}
+		if o.under[k] == nil {
+			o.under[k] = &listedUnder{}
+		}
+		o.under[k].at = append(o.under[k].at, i)
+	}
+	return o
+}
+
+// item is the open item as response.completed lists it: under its call_id
+// or its id, or as the same kind of item in its place (GitHub Copilot gives
 // an item another id in every event, itemids.go). An item listed as cut
 // short, a call under another call_id than the client was given, and a
 // message that reads otherwise than it streamed are not it.
-func (it *openItem) listedIn(output []gjson.Result) gjson.Result {
-	for _, l := range output {
-		if (it.id != "" && l.Get("id").Str == it.id || it.callID != "" && l.Get("call_id").Str == it.callID) && it.is(l) {
-			return l
+func (o listedItems) item(it *openItem) gjson.Result {
+	if u := o.under[listedKey(it.callID, it.id)]; u != nil {
+		for _, i := range u.at {
+			if u.looked++; u.looked > listedLooks {
+				break
+			}
+			if it.is(o.output[i]) {
+				return o.output[i]
+			}
 		}
 	}
-	if it.at >= 0 && it.at < int64(len(output)) && it.is(output[it.at]) {
-		return output[it.at]
+	if it.at >= 0 && it.at < int64(len(o.output)) && it.is(o.output[it.at]) {
+		return o.output[it.at]
 	}
 	return gjson.Result{}
 }

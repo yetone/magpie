@@ -248,6 +248,9 @@ type opaqueChoice struct {
 	opaque string
 	ids    []string
 	kept   map[string]string
+	// the first n of ids are kept with the opaque with
+	n    int
+	with string
 }
 
 func (t *copilotOpaqueTap) Read(p []byte) (int, error) {
@@ -350,7 +353,12 @@ func (t *copilotOpaqueTap) keep(c *opaqueChoice) {
 	if c.opaque == "" {
 		return
 	}
-	for _, id := range c.ids {
+	if c.with != c.opaque {
+		c.with, c.n = c.opaque, 0
+	}
+	ids := c.ids[c.n:]
+	c.n = len(c.ids)
+	for _, id := range ids {
 		if c.kept[id] == c.opaque {
 			continue
 		}
