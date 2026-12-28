@@ -181,13 +181,27 @@ func ollamaChatBody(req ollamaRequest, generate, stream bool) ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// ollamaOpen is a tool call of the last assistant message with no result
+// yet.
+type ollamaOpen struct {
+	inOpen
+	id, name string
+}
+
+func (c *ollamaOpen) keys() (k [3]foundBy) {
+	k[0] = keyOfID(c.id)
+	if c.name != "" {
+		k[1] = keyOfName(c.name)
+	}
+	return k
+}
+
 // ollamaMessages are Ollama's messages in Chat Completions' shape. A tool
 // call gets an id when it has none (Ollama's have none before 0.12.x),
 // and a tool's result is matched to its call by the id it names, else by
 // the tool's name, else in order.
 func ollamaMessages(in []ollamaMessage) ([]map[string]any, error) {
-	type call struct{ id, name string }
-	var open []call
+	var open openList[*ollamaOpen]
 	out := make([]map[string]any, 0, len(in))
 	for i, m := range in {
 		role := strings.ToLower(m.Role)
@@ -203,7 +217,7 @@ func ollamaMessages(in []ollamaMessage) ([]map[string]any, error) {
 			}
 			if len(m.ToolCalls) > 0 {
 				calls := make([]map[string]any, 0, len(m.ToolCalls))
-				open = open[:0]
+				open = openList[*ollamaOpen]{}
 				for j, tc := range m.ToolCalls {
 					id := tc.ID
 					if id == "" {
@@ -220,7 +234,7 @@ func ollamaMessages(in []ollamaMessage) ([]map[string]any, error) {
 					}
 					calls = append(calls, map[string]any{"id": id, "type": "function",
 						"function": map[string]any{"name": tc.Function.Name, "arguments": args}})
-					open = append(open, call{id, tc.Function.Name})
+					open.add(&ollamaOpen{id: id, name: tc.Function.Name})
 				}
 				msg["tool_calls"] = calls
 				if m.Content == "" {
@@ -230,19 +244,19 @@ func ollamaMessages(in []ollamaMessage) ([]map[string]any, error) {
 			out = append(out, msg)
 		case "tool":
 			id := m.ToolCallID
-			pick := -1
-			for j, c := range open {
-				if id != "" && c.id == id || id == "" && m.ToolName != "" && c.name == m.ToolName {
-					pick = j
-					break
-				}
+			var pick *ollamaOpen
+			switch {
+			case id != "":
+				pick = open.find(keyOfID(id))
+			case m.ToolName != "":
+				pick = open.find(keyOfName(m.ToolName))
 			}
-			if pick < 0 && id == "" && len(open) > 0 {
-				pick = 0
+			if pick == nil && id == "" {
+				pick = open.first()
 			}
-			if pick >= 0 {
-				id = open[pick].id
-				open = append(open[:pick], open[pick+1:]...)
+			if pick != nil {
+				id = pick.id
+				open.drop(pick)
 			}
 			if id == "" {
 				return nil, fmt.Errorf("messages[%d]: a tool result with no tool call before it", i)

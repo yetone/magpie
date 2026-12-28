@@ -8,7 +8,8 @@ import "slices"
 const scanFew = 16
 
 // foundBy is what an event finds an open item of its reply by: its id, its
-// place (output_index), or the two together.
+// place (output_index), or the two together. A tool's result finds its call
+// by the id or by the tool's name.
 type foundBy struct {
 	by byte
 	at int64
@@ -16,6 +17,7 @@ type foundBy struct {
 }
 
 func keyOfID(id string) foundBy        { return foundBy{by: 'i', id: id} }
+func keyOfName(name string) foundBy    { return foundBy{by: 'n', id: name} }
 func keyOfPlace(at int64) foundBy      { return foundBy{by: 'p', at: at} }
 func (k foundBy) isNone() bool         { return k.by == 0 }
 func (k foundBy) in(a [3]foundBy) bool { return a[0] == k || a[1] == k || a[2] == k }
