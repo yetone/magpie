@@ -606,17 +606,28 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   user's own turn or a conversation told whole with its `<current_turn>`,
   was set aside as material and the run stopped early (FremontDango on
   Discord, 11-30). A part never ends inside a character's cluster
-  (`charEnd`), and is cut after the dot of an image file's extension
-  (`imageEnd`), so no line of a part names an image Claude Code would try
-  first. The text, and so the prompt cache, is the same either way.
+  (`charEnd`), and is cut (`partEnd`) after the dot of an image file's
+  extension (`imageEnd`: before any blank JavaScript trims, a quote after
+  it or a backslash in it included), so no line of a part names an image.
+  Claude Code reads such a line as that file, from this computer's disk,
+  and sends it to the model: a caller elsewhere would have a picture of
+  the owner's by naming it. A part that would end in `[I` or `[O` ends a
+  letter sooner: Claude Code takes those for the terminal's focus and
+  drops them, and a paste of nothing else has it attach the clipboard's
+  picture. The text, and so the prompt cache, is the same either way.
   Typing redraws the prompt per part, so its cost grows with the square
   of the size (a real 2.1.316 with no account: 200KB in 4s, 400KB in
   16s, 800KB in 66s). Past `typedHead` (64KB, 500 parts) and `typedTail`
   (192KB, 1500 parts) the middle is pasted as one (`typedSplit`), so the
   start, the instructions, and the end, the turn to answer, stay typed.
   `TestParts`, `TestShimTypesLongMessages` (red on the whole paste) and
-  `TestShimPastesTheMiddleOfAHugeMessage` hold it. A line that is only an
-  image's path, in words, is no longer read by Claude Code as that file.
+  `TestShimPastesTheMiddleOfAHugeMessage` hold it. The middle can't be cut
+  at a name, so each image's name that ends there gets a space and a word
+  joiner after it (`unnamed`); Claude Code takes the joiner out again, and
+  the space stays. A console that drops the paste marks (`OldConsole`)
+  joins parts as it likes, so there the whole text goes through `unnamed`.
+  `TestShimWordsAddNoPicture` holds that no words add a picture, and a row
+  that has more images than were sent ends the turn all the same (below).
   As it ends, Claude Code keeps such a middle for its prompt's history, in
   `<config>/paste-cache/<hash of the text>.txt` with a line of
   `history.jsonl` naming it, and clears it after 30 days. The helper
@@ -638,9 +649,10 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   the one before (`send`). Claude Code reads an image's file after the
   paste returns, so the helper waits for `[Image #N]` with N past the
   paste before; without that wait the second of two images was lost.
-  Words with a line that ends naming an image file (`a.jpg` in an `ls`)
-  are tried as that file first (2.1.318 asks the clipboard for it, about
-  0.45s) and taken in after, and Claude Code keeps one mark of a paste
+  Words with a line that ends naming an image file (`a.jpg` in an `ls`),
+  which magpie no longer pastes as such, were tried as that file first
+  (2.1.318 asks the clipboard for it, about 0.45s) and taken in after, and
+  Claude Code keeps one mark of a paste
   being taken in for every paste: an image pasted meanwhile cleared it,
   and Enter sent the message without the words, which came in the next
   prompt (#5548). So words are waited for too, until their last words
@@ -1104,9 +1116,11 @@ message's tail was answered as the message. Now, while a message just sent
 waits for its row, the rows' words (a user row's text, a queued message's)
 are compared with the words pasted, white space, the `<pasted_content>`
 wrapper Claude Code puts round a paste of its own, `[Image #N]` marks and
-format characters aside, in place with no copy; the paths of images Claude
-Code says it took (`[Image: source: <path>]` meta rows) are left out, and
-the images are counted. Only the wrapper is left out (`pasteWrappers`): an
+format characters aside, in place with no copy, and the images are counted.
+A row with more images than magpie pasted holds one Claude Code took from
+this computer on its own, a file words named or the clipboard's picture:
+the turn ends there and is asked again of `-p`
+(`TestShimPictureNotSentIsUnpastable`, `TestWholeInImageNotSent`). Only the wrapper is left out (`pasteWrappers`): an
 opening tag that ends a line paired by its id with a closing tag that
 starts one, the outer pair alone. A paste tag in the message's own words,
 a conversation from a client that is Claude Code itself among them, is

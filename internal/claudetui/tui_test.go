@@ -320,9 +320,44 @@ func fakeResume(r *bufio.Reader, how string) {
 	}
 }
 
-// namesImage is pasted words with a line Claude Code 2.1.318 tries as an
-// image file before it takes them in: one that ends naming one.
-var namesImage = regexp.MustCompile(`(?im)\.(png|jpe?g|gif|webp)[ \t]*$`)
+// filesNamed are the files Claude Code 2.1.356 tries pasted words p as,
+// before it takes them in, as its own code finds them: each line, and each
+// part of one that begins as a path does, trimmed as JavaScript trims, a
+// pair of quotes and its escapes taken off, that ends as an image does.
+func filesNamed(p string) (names []string) {
+	for _, line := range strings.Split(p, "\n") {
+		for {
+			next := len(line)
+			if at := pathBegins.FindStringIndex(line[min(1, len(line)):]); at != nil {
+				next = at[0] + 1
+			}
+			name := strings.TrimFunc(line[:next], func(r rune) bool {
+				return r == 0xfeff || '\t' <= r && r <= '\r' || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Zs, r)
+			})
+			if n := len(name); n > 1 && name[0] == name[n-1] && (name[0] == '"' || name[0] == '\'') {
+				name = name[1 : n-1]
+			}
+			if name = escaped.ReplaceAllString(name, "$1"); imageName.MatchString(name) {
+				names = append(names, name)
+			}
+			if next == len(line) {
+				break
+			}
+			line = line[next:]
+		}
+	}
+	return names
+}
+
+var (
+	pathBegins = regexp.MustCompile(` ["']?(?:/|[A-Za-z]:\\)`)
+	escaped    = regexp.MustCompile(`\\(.)`)
+	imageName  = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp)$`)
+)
+
+// asksClipboard is whether Claude Code takes p as a paste with nothing in
+// it, a picture on the clipboard, which it looks for on macOS and in WSL.
+func asksClipboard(p string) bool { return p == "" || p == "[I" || p == "[O" }
 
 // fakeImage is an image the fake took in, as its prompt holds it.
 var fakeImage = regexp.MustCompile(`\[Image #(\d+):([^\]]*)\]`)
@@ -542,8 +577,30 @@ func fakeClaude(args []string) {
 			}()
 			return
 		}
-		if namesImage.MatchString(p) {
-			time.AfterFunc(nameWait, func() { takeText(p) })
+		// a picture of this computer: the clipboard's for a paste with
+		// nothing in it, and each file named that is there, its line left
+		// out of the words. FAKE_ADD_IMAGE: one comes whatever the words
+		picture := func(b string) {
+			mu.Lock()
+			defer mu.Unlock()
+			pasted++
+			take(fmt.Sprintf("[Image #%d:%s]", pasted, b), fmt.Sprintf("[Image #%d]", pasted))
+		}
+		if asksClipboard(p) || os.Getenv("FAKE_ADD_IMAGE") == "1" {
+			picture("the clipboard's")
+		}
+		// what a terminal says as its window gains or loses the focus
+		p = strings.TrimSuffix(strings.TrimSuffix(p, "[I"), "[O")
+		if names := filesNamed(p); names != nil {
+			time.AfterFunc(nameWait, func() {
+				for _, name := range names {
+					if b, err := os.ReadFile(name); err == nil && os.Getenv("FAKE_NO_IMAGE") != "1" {
+						picture(string(b))
+						p = strings.Replace(p, name, "", 1)
+					}
+				}
+				takeText(p)
+			})
 			return
 		}
 		takeText(p)
@@ -1216,7 +1273,7 @@ func TestShimWaitsForWordsNamingImages(t *testing.T) {
 				env, want := []string(nil), "echo: "+first+"\n\n[Image #1:red]\n\n"+second+"\n\n[Image #2:blue]\n\n"+last
 				if !typed {
 					env = []string{"FAKE_TYPED=0,0"}
-					want = "echo: " + tagged(1, first+"\n\n") + "[Image #2:red]" + tagged(3, "\n\n"+second+"\n\n") + "[Image #4:blue]" + tagged(5, "\n\n"+last)
+					want = "echo: " + tagged(1, unnamed(first)+"\n\n") + "[Image #2:red]" + tagged(3, "\n\n"+unnamed(second)+"\n\n") + "[Image #4:blue]" + tagged(5, "\n\n"+last)
 				}
 				out := runShim(t, env, append([]string{fakePath(t)}, pArgs...), []string{string(msg)}, 3)
 				var said string
@@ -1716,7 +1773,16 @@ func longMessage() string {
 // written under the 1024 bytes Windows 10's conhost loses, with no line
 // Claude Code would try as an image file first, and together the text.
 func TestParts(t *testing.T) {
-	for _, text := range []string{"", "short", "a\nb\nc\nd", longMessage(), strings.Repeat("\n", 7), strings.Repeat("\t", 300)} {
+	texts := []string{"", "short", "a\nb\nc\nd", longMessage(), strings.Repeat("\n", 7), strings.Repeat("\t", 300),
+		"[I", "[O", "see [I", "[I[O[I", strings.Repeat("a", 778) + "[Ibc", strings.Repeat("a", 778) + "[Obc"}
+	for _, name := range imageNames("/s/a") {
+		texts = append(texts, name, "see\n"+name+"\nhere", "at "+name+" and "+name)
+	}
+	// a name cut out of a longer word, whichever character the part ends at
+	for n := 770; n < 1000; n++ {
+		texts = append(texts, "/s"+strings.Repeat("/", n)+"a.pngs and more", "/s"+strings.Repeat("/", n)+`a.\j\p\e\gs`)
+	}
+	for _, text := range texts {
 		ps := parts(text)
 		if got := strings.Join(ps, ""); got != text {
 			t.Fatalf("parts of %.40q join to %.40q", text, got)
@@ -1729,18 +1795,116 @@ func TestParts(t *testing.T) {
 					units += 3
 				}
 			}
-			if p == "" || units > 800 || strings.Count(p, "\n") > 2 || len("\x1b[200~"+p+"\x1b[201~") >= 1024 || namesImage.MatchString(p) {
+			if p == "" || units > 800 || strings.Count(p, "\n") > 2 || len("\x1b[200~"+p+"\x1b[201~") >= 1024 {
 				t.Errorf("part %q: %d units, %d breaks, %d bytes", p, units, strings.Count(p, "\n"), len(p))
 			}
-			for _, line := range strings.Split(p, "\n") {
-				if l := strings.Trim(strings.TrimSpace(line), `"'`); imageEnd.MatchString(l) {
-					t.Errorf("part %q has a line naming an image file: %q", p, line)
-				}
+			if names := filesNamed(p); names != nil {
+				t.Errorf("part %q of %.40q names image files: %q", p, text, names)
+			}
+			if strings.HasSuffix(p, "[I") || strings.HasSuffix(p, "[O") {
+				t.Errorf("part %q of %.40q ends as a change of focus does", p, text)
 			}
 			if r, _ := utf8.DecodeRuneInString(p); r == 0x200d {
 				t.Errorf("part %q starts with a joiner", p)
 			}
 		}
+	}
+}
+
+// imageNames are the spellings of the image file at base (its extension
+// left out) that Claude Code reads as it.
+func imageNames(base string) (names []string) {
+	for _, ext := range []string{".png", ".PNG", ".jpg", ".jpeg", ".gif", ".webp", `.\png`, `\.p\n\g`, `.\j\p\e\g`, `.we\bp`} {
+		names = append(names, base+ext)
+	}
+	for _, blank := range "\t \u00a0\u1680\u2003\u202f\u205f\u3000\ufeff" {
+		names = append(names, base+".png"+string(blank), string(blank)+base+`.p\ng`+string(blank)+string(blank))
+	}
+	return append(names, `"`+base+`.png"`, `'`+base+`.p\ng'`+"\u3000")
+}
+
+// What a message's middle, pasted whole, says is left as it is but for a
+// blank and what shows as nothing after a name, and names no file.
+func TestUnnamed(t *testing.T) {
+	for _, name := range imageNames("/s/a") {
+		if filesNamed(name) == nil {
+			t.Fatalf("%q isn't a name Claude Code reads", name)
+		}
+		for _, text := range []string{name, "see\n" + name + "\nhere", "at " + name + " and " + name, name + "\n" + name} {
+			got := unnamed(text)
+			if names := filesNamed(got); names != nil {
+				t.Errorf("unnamed(%q) = %q names %q", text, got, names)
+			}
+			if strings.ReplaceAll(got, " \u2060", "") != text {
+				t.Errorf("unnamed(%q) = %q, other words", text, got)
+			}
+			if again := unnamed(got); again != got {
+				t.Errorf("unnamed(%q) = %q", got, again)
+			}
+		}
+	}
+	for _, text := range []string{"", "no name", "a.pngs", "a.png, b.jpg; c.gif|", "[I"} {
+		if got := unnamed(text); got != text {
+			t.Errorf("unnamed(%q) = %q", text, got)
+		}
+	}
+}
+
+// A caller's words reach Claude Code as words: none is read as an image
+// file of this computer, however its name is spelled and wherever it
+// stands, in a message typed in parts and in the middle of one too long for
+// that, nor as a paste of the clipboard's picture. The words may be those
+// of someone on another computer.
+func TestShimWordsAddNoPicture(t *testing.T) {
+	file := filepath.ToSlash(filepath.Join(t.TempDir(), "red.png"))
+	if err := os.WriteFile(file, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Repeat("a line of the history\n", 200)
+	padded := filepath.ToSlash(filepath.VolumeName(file)) + strings.Repeat("/", 780-len("look at\n")-len(file)) + strings.TrimPrefix(file, filepath.ToSlash(filepath.VolumeName(file)))
+	for name, c := range map[string]struct {
+		msg string
+		env []string
+	}{
+		"on a line":                {"look at\n" + file + "\nnow", nil},
+		"before a wide blank":      {"look at\n" + file + "\u3000\nnow", nil},
+		"escaped":                  {"look at\n" + strings.TrimSuffix(file, "ng") + "\\ng\nnow", nil},
+		"cut out of a longer word": {"look at\n" + padded + "xyz and more", nil},
+		"in a huge one's middle":   {lines + file + "\n'" + file + "'\n" + lines, []string{"FAKE_TYPED=1000,1000"}},
+		"the clipboard's":          {"[I", nil},
+		"the clipboard's, lost":    {"[O", nil},
+		"a focus tail":             {"what does it send? \\e[I", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := runShim(t, append(c.env, "FAKE_COMPOSE=take"), append([]string{fakePath(t)}, pArgs...), []string{c.msg}, 3)
+			var said string
+			for _, m := range out[1:] {
+				if m["type"] == "assistant" {
+					b, _ := m["message"].(map[string]any)["content"].([]any)
+					said, _ = b[0].(map[string]any)["text"].(string)
+				}
+			}
+			if strings.Contains(said, "[Image #") || strings.Contains(said, "secret") {
+				t.Fatalf("Claude Code took a picture of this computer: %.300q", said)
+			}
+			said = regexp.MustCompile(`</?pasted_content id="\d+">`).ReplaceAllString(strings.TrimPrefix(said, "echo: "), "")
+			if got, want := strings.Join(strings.Fields(said), " "), strings.Join(strings.Fields(c.msg), " "); got != want {
+				t.Fatalf("Claude Code was sent %.300q, want %.300q", got, want)
+			}
+			if r := out[2]; r["type"] != "result" || r["is_error"] != false {
+				t.Fatalf("ended %v, want answered", r)
+			}
+		})
+	}
+}
+
+// A message Claude Code recorded with a picture nobody sent ends the turn
+// before any of its reply, to be asked again as claude -p.
+func TestShimPictureNotSentIsUnpastable(t *testing.T) {
+	out := runShim(t, []string{"FAKE_ADD_IMAGE=1"}, append([]string{fakePath(t)}, pArgs...), []string{"hello"}, 2)
+	if r := out[1]; r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(fmt.Sprint(r["result"]), Unpastable) ||
+		!strings.Contains(fmt.Sprint(r["result"]), "recorded 1 images of a message with 0") {
+		t.Fatalf("ended %v, want an error beginning %q", out, Unpastable)
 	}
 }
 

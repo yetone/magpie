@@ -29,8 +29,11 @@ import (
 // that with nothing said. One that isn't whole ends the turn as
 // Unpastable, before any of its reply, so the bridge asks it again as
 // claude -p, which is sent the message itself.
-// What Claude Code makes of the message once it has it is its own: a
-// path it took as an image, as it says, isn't missing (sameWordsBut).
+// So does one Claude Code recorded with an image nobody sent: it reads a
+// pasted line that names an image file as that file, and a paste with
+// nothing in it as the picture on the clipboard, and the words may be
+// those of someone on another computer. parts and unnamed keep the words
+// from it; this is what is left where they don't.
 
 // wholeWait is how long a message whose words no row holds yet waits for
 // another row, in case the one read wasn't its.
@@ -128,6 +131,21 @@ func markAt(s string) int {
 	return n + len(tail)
 }
 
+// imageMarks counts the image marks in s.
+func imageMarks(s string) int {
+	n := 0
+	for {
+		i := strings.Index(s, "[Image #")
+		if i < 0 {
+			return n
+		}
+		if size := markAt(s[i:]); size > 0 {
+			n++
+		}
+		s = s[i+1:]
+	}
+}
+
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 func isWord(c byte) bool  { return isDigit(c) || c == '_' || 'a' <= c|0x20 && c|0x20 <= 'z' }
 
@@ -205,24 +223,13 @@ var pasteName = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(pattern.String())
 })
 
-// sameWordsBut is whether a, the words sent, and b, a row's, have the same
-// words, with any of taken, each once, left out of a where b doesn't hold
-// it: an image file's path Claude Code took as the image, as it says in a
-// row after the message's (imageSources). n is how many were left out. A
-// paste tag in a is compared as its words; only b can add a wrapper
-// (wrappers, b's) or the backslash Claude Code escapes such a tag with.
-func sameWordsBut(a, b string, taken []string, wrappers []pasteSpan) (bool, int) {
+// sameWords is whether a, the words sent, and b, a row's, have the same
+// words. A paste tag in a is compared as its words; only b can add a
+// wrapper (wrappers, b's) or the backslash Claude Code escapes such a tag
+// with.
+func sameWords(a, b string, wrappers []pasteSpan) bool {
 	x, y := words{s: a}, words{s: b, wrappers: wrappers}
-	used := make([]bool, len(taken))
-	n := 0
 	for {
-		if len(taken) > 0 {
-			if end := takenAt(x, y, taken, used); end > 0 {
-				x.i, x.space = end, x.began
-				n++
-				continue
-			}
-		}
 		r, t := x.next(), y.next()
 		if t == '<' && strings.HasPrefix(y.s[y.i:], `\`) && strings.ContainsRune(pasteAngles, r) &&
 			!strings.HasPrefix(x.s[x.i:], `\`) && pasteName().MatchString(x.s[x.i:]) {
@@ -230,57 +237,12 @@ func sameWordsBut(a, b string, taken []string, wrappers []pasteSpan) (bool, int)
 			continue
 		}
 		if r != t {
-			return false, n
-		}
-		if r < 0 {
-			return true, n
-		}
-	}
-}
-
-// takenAt is where in x's words one of taken not yet used ends, quoted or
-// not, when it is x's next word whole and y doesn't go on with it (Claude
-// Code left it there): 0 when none is.
-func takenAt(x, y words, taken []string, used []bool) int {
-	at := x
-	switch r := at.next(); {
-	case r == ' ':
-		// at.i is the next word's first byte
-	case r < 0 || x.began:
-		return 0
-	default:
-		at.i -= utf8.RuneLen(r)
-	}
-	s := x.s[at.i:]
-	for k, p := range taken {
-		end := 0
-		switch {
-		case used[k] || p == "":
-			continue
-		case strings.HasPrefix(s, p):
-			end = len(p)
-		case len(s) > len(p)+1 && (s[0] == '"' || s[0] == '\'') && strings.HasPrefix(s[1:], p) && s[1+len(p)] == s[0]:
-			end = len(p) + 2
-		default:
-			continue
-		}
-		if end < len(s) && !(s[end] < utf8.RuneSelf && asciiSpace[s[end]]) || sameUpTo(x, y, at.i+end) {
-			continue
-		}
-		used[k] = true
-		return at.i + end
-	}
-	return 0
-}
-
-// sameUpTo is whether y goes on as x does till x has read up to stop.
-func sameUpTo(x, y words, stop int) bool {
-	for x.i < stop {
-		if r := x.next(); r < 0 || r != y.next() {
 			return false
 		}
+		if r < 0 {
+			return true
+		}
 	}
-	return true
 }
 
 // letters counts s's characters as words reads them, its spaces and the
@@ -297,9 +259,10 @@ func letters(s string, wrappers []pasteSpan) int {
 
 // messageCut is a message Claude Code recorded otherwise than it was
 // pasted: got and sent count its characters, white space aside, and
-// gotImages and sentImages its images when its words were whole. its is
-// that the row is the message's own, short of marks alone: no other is
-// waited for. missing is what kind of characters the row is short of.
+// gotImages and sentImages its images when its words were whole, or when
+// it has more than were sent. its is that the row is the message's own,
+// short of marks alone or with images added: no other is waited for.
+// missing is what kind of characters the row is short of.
 type messageCut struct {
 	got, sent, gotImages, sentImages int
 	its                              bool
@@ -308,6 +271,8 @@ type messageCut struct {
 
 func (e *messageCut) Error() string {
 	switch {
+	case e.gotImages > e.sentImages:
+		return fmt.Sprintf("Claude Code recorded %d images of a message with %d%s", e.gotImages, e.sentImages, cutHint())
 	case e.gotImages < e.sentImages:
 		return fmt.Sprintf("Claude Code recorded %d of the message's %d images%s", e.gotImages, e.sentImages, cutHint())
 	case e.got < e.sent:
@@ -397,30 +362,35 @@ type heardRow struct {
 
 // wholeIn is nil when one of the messages the transcript recorded since one
 // was sent (said) has the words pasted (sent) and its images, or when it
-// recorded none it could read. Claude Code takes a pasted image file's
-// path as the image, by rules of its own, and says which it took (taken):
-// those are left out of the words, and their images out of the count.
+// recorded none it could read. A row with more images than were sent is
+// none of them, whatever its words: the model was given a file or a
+// picture of this computer's that the message doesn't hold.
 //
 // Claude Code records a message as it reads it: its letters composed, and
 // some of what shows as nothing left out. One that differs in that alone
 // (asRecorded) is whole. It was taken for another's row, two seconds were
 // waited for its own, and the turn was then asked again as claude -p.
-func wholeIn(sent string, images int, said []heardRow, taken []string) error {
+func wholeIn(sent string, images int, said []heardRow) error {
 	if len(said) == 0 {
 		return nil
 	}
-	got, gotImages, whole, unexplained, its := 0, images, false, false, false
+	got, gotImages, whole, added, its := 0, images, false, 0, false
 	nearest := "" // the row that holds the most
 	for _, h := range said {
-		if extra := h.images - images; extra > 0 && pathsIn(sent, taken) < extra && pathsIn(asRecorded(sent), allRecorded(taken)) < extra {
-			unexplained = true
-			continue
-		}
-		same, n, wrappers := sameRow(sent, h.words, taken)
+		same, wrappers := sameRow(sent, h.words)
 		if !same {
 			if a, b := asRecorded(sent), asRecorded(h.words); a != sent || b != h.words {
-				same, n, _ = sameRow(a, b, allRecorded(taken))
+				same, _ = sameRow(a, b)
 			}
+		}
+		has := h.images
+		if has < 0 { // its words may still name one
+			has = imageMarks(h.words) - imageMarks(sent)
+		}
+		if has > images {
+			added = max(added, has)
+			its = its || same
+			continue
 		}
 		if !same {
 			if n := letters(h.words, wrappers); n >= got {
@@ -429,13 +399,13 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 			its = its || seenForm(sent) == seenForm(h.words)
 			continue
 		}
-		if h.images < 0 || h.images-n >= images {
+		if h.images < 0 || h.images == images {
 			return nil
 		}
-		whole, gotImages = true, max(0, h.images-n)
+		whole, gotImages = true, h.images
 	}
-	if unexplained {
-		return errUnexplained
+	if added > 0 {
+		return &messageCut{gotImages: added, sentImages: images, its: its}
 	}
 	cut := &messageCut{got: got, sent: letters(sent, nil), gotImages: gotImages, sentImages: images, its: its}
 	if whole {
@@ -452,15 +422,6 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 func asRecorded(text string) string { return composed(twoSigns.Replace(text)) }
 
 var twoSigns = strings.NewReplacer("\U0001107f", "", "\U00016fe4", "")
-
-// allRecorded is each of paths, asRecorded.
-func allRecorded(paths []string) []string {
-	all := make([]string, len(paths))
-	for i, p := range paths {
-		all[i] = asRecorded(p)
-	}
-	return all
-}
 
 // takenOut is whether Claude Code may take r out of a message on Enter.
 // Its rule, read in the program of 2.1.358 and the same in 2.1.340 (#9629):
@@ -480,33 +441,16 @@ func takenOut(r rune) bool {
 		!unicode.Is(unicode.Prepended_Concatenation_Mark, r)
 }
 
-// sameRow is sameWordsBut for a row's words, with the wrappers Claude Code
+// sameRow is sameWords for a row's words, with the wrappers Claude Code
 // put round a paste in it, when it did, read as such.
-func sameRow(sent, row string, taken []string) (same bool, n int, wrappers []pasteSpan) {
-	same, n = sameWordsBut(sent, row, taken, nil)
+func sameRow(sent, row string) (same bool, wrappers []pasteSpan) {
+	same = sameWords(sent, row, nil)
 	if !same && strings.Contains(row, `<pasted_content id="`) {
 		if wrappers = pasteWrappers(row); len(wrappers) > 0 {
-			same, n = sameWordsBut(sent, row, taken, wrappers)
+			same = sameWords(sent, row, wrappers)
 		}
 	}
-	return same, n, wrappers
-}
-
-// errUnexplained is a row with more images than were pasted, for which
-// Claude Code hasn't said (yet) that it took as many of the paste's
-// paths: one it doesn't say, says late or says otherwise (a path it
-// made its own) isn't judged, rather than failed each time it is sent.
-var errUnexplained = errors.New("Claude Code took words of the message as images it didn't name")
-
-// pathsIn counts the paths of taken that sent holds.
-func pathsIn(sent string, taken []string) int {
-	n := 0
-	for _, p := range taken {
-		if p != "" && strings.Contains(sent, p) {
-			n++
-		}
-	}
-	return n
+	return same, wrappers
 }
 
 // cutHint is what a message Claude Code didn't get whole is told of where
@@ -521,15 +465,15 @@ func cutHint() string {
 }
 
 // checkWhole is wholeIn for a message just sent, given wholeWait for the
-// row that is its, and for what Claude Code says it took as images.
+// row that is its.
 func (s *shim) checkWhole(sent string, images int) error {
 	s.hold()
 	by := time.After(wholeWait)
 	for {
 		s.rowsMu.Lock()
-		said, taken := slices.Clone(s.said), slices.Clone(s.taken)
+		said := slices.Clone(s.said)
 		s.rowsMu.Unlock()
-		err := wholeIn(sent, images, said, taken)
+		err := wholeIn(sent, images, said)
 		if err == nil {
 			return s.unhold(nil)
 		}
@@ -541,14 +485,9 @@ func (s *shim) checkWhole(sent string, images int) error {
 			continue
 		case <-by:
 		case <-s.Exited():
-			if !errors.Is(err, errUnexplained) {
-				// not its screen: the transcript there holds the
-				// message's words (messageUntaken)
-				err = fmt.Errorf("%w; Claude Code ended (%v)", err, s.Exit())
-			}
-		}
-		if errors.Is(err, errUnexplained) {
-			err = nil
+			// not its screen: the transcript there holds the message's
+			// words (messageUntaken)
+			err = fmt.Errorf("%w; Claude Code ended (%v)", err, s.Exit())
 		}
 		return s.unhold(err)
 	}
@@ -575,70 +514,11 @@ func (s *shim) heard(row func() heardRow) {
 	s.rowsMu.Unlock()
 }
 
-// heardTaken keeps the image files' paths Claude Code says, in a row after
-// a message's, it took as the images, while one sent is checked, and has
-// it checked again.
-func (s *shim) heardTaken(raw json.RawMessage) {
-	s.rowsMu.Lock()
-	checking := s.said != nil
-	s.rowsMu.Unlock()
-	if !checking {
-		return
-	}
-	paths := imageSources(raw)
-	if len(paths) == 0 {
-		return
-	}
-	s.rowsMu.Lock()
-	if s.said != nil {
-		s.taken = append(s.taken, paths...)
-	}
-	s.rowsMu.Unlock()
-	select {
-	case s.rowsCh <- struct{}{}:
-	default:
-	}
-}
-
-// heardAll ends what heard and heardTaken keep, as send returns.
+// heardAll ends what heard keeps, as send returns.
 func (s *shim) heardAll() {
 	s.rowsMu.Lock()
-	s.said, s.taken = nil, nil
+	s.said = nil
 	s.rowsMu.Unlock()
-}
-
-// heardTaken tells an emitter that checks messages whole (shim) of a meta
-// row, which may say what Claude Code took as images.
-func (t *translator) heardTaken(raw json.RawMessage) {
-	if h, ok := t.out.(interface{ heardTaken(json.RawMessage) }); ok {
-		h.heardTaken(raw)
-	}
-}
-
-// imageSource begins a text block of the meta row Claude Code records
-// after a message for each image file's path it took as the image:
-// "[Image: source: C:\a\x.png]" (2.1.319).
-const imageSource = "[Image: source: "
-
-// imageSources is the paths a meta row says were taken as images.
-func imageSources(raw json.RawMessage) []string {
-	if !bytes.Contains(raw, []byte(imageSource)) {
-		return nil
-	}
-	var m struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	_ = json.Unmarshal(raw, &m)
-	var paths []string
-	for _, b := range m.Content {
-		if p, ok := strings.CutPrefix(b.Text, imageSource); ok && b.Type == "text" && strings.HasSuffix(p, "]") {
-			paths = append(paths, p[:len(p)-1])
-		}
-	}
-	return paths
 }
 
 // heard tells an emitter that checks messages whole (shim) what one that

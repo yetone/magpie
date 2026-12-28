@@ -93,8 +93,6 @@ type shim struct {
 	// said is the words of the messages that reached the transcript since
 	// one was sent, to check it whole (whole.go); nil when none is
 	said []heardRow
-	// taken is the image files' paths Claude Code took as images meanwhile
-	taken []string
 	// a turn is going: from a message's row to the turn's end
 	busy bool
 
@@ -1387,16 +1385,64 @@ var (
 )
 
 // imageEnd is where a line, or a part of one Claude Code tries as a path,
-// ends naming an image file: Claude Code 2.1.316 reads such a line of a
-// paste as that file before it takes the paste in, so a part pasted after
-// it would be taken first. A part is cut after the name's dot, and no
-// line of a part names one.
-var imageEnd = lazyre.New(`(?i)\.(?:png|jpe?g|gif|webp)["']?(?:[ \t\n]|$)`)
+// ends naming an image file, its extension and closing quote captured:
+// Claude Code reads such a line of a paste as that file and gives the model
+// its picture. The words may be those of someone on another computer, who
+// would so be shown a file of this one, and a part pasted after it would be
+// taken first. Claude Code trims the line as JavaScript does (a no-break
+// space, a full-width one, U+FEFF), takes a pair of quotes off and a
+// backslash from before any character ("a.p\ng"), and then asks for the
+// extension (2.1.312 to 2.1.356).
+var imageEnd = lazyre.New(`(?i)(\.\\?(?:p\\?n\\?g|j\\?p\\?(?:e\\?)?g|g\\?i\\?f|w\\?e\\?b\\?p)["']?)(?:[\p{Z}\t\n\x{feff}]|$)`)
+
+// unnamed is text with every image file's name that ends a line of it, or a
+// part Claude Code tries as a path (imageEnd), followed by a space and a
+// word joiner, which shows as nothing and isn't trimmed, so none is read as
+// the file. Claude Code takes the joiner out of the message (takenOut).
+func unnamed(text string) string {
+	at := imageEnd.Regexp().FindAllStringSubmatchIndex(text, -1)
+	if at == nil {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text) + len(at)*len(joiner))
+	done := 0
+	for _, m := range at {
+		if strings.HasPrefix(text[m[3]:], joiner) {
+			continue // done already (typeText's old console)
+		}
+		b.WriteString(text[done:m[3]])
+		b.WriteString(joiner)
+		done = m[3]
+	}
+	b.WriteString(text[done:])
+	return b.String()
+}
+
+const joiner = " \u2060"
+
+// partEnd is where p, words to be pasted as one part, must end earlier for
+// Claude Code to take them as words: after the dot of an image file's name
+// that ends it (a long name with more letters after it, cut there), and
+// before the "I" or "O" of a "[I" or "[O" that ends it. Those are what a
+// terminal sends as its window gains or loses the focus: Claude Code takes
+// them off a paste's end, and a paste with nothing else in it as one of the
+// clipboard's picture, which it adds to the message on macOS and in WSL.
+func partEnd(p string) int {
+	if strings.HasSuffix(p, "[I") || strings.HasSuffix(p, "[O") {
+		return len(p) - 1
+	}
+	if m := imageEnd.Regexp().FindAllStringSubmatchIndex(p, -1); m != nil && m[len(m)-1][1] == len(p) {
+		return m[len(m)-1][0] + 1
+	}
+	return len(p)
+}
 
 // parts is text cut into the parts Claude Code takes as typed words, in
 // order: each within partUnits, partBytes and partBreaks, cut after a line
 // break, else after a space, else between characters, and never with a
-// line that ends naming an image file (imageEnd).
+// line that ends naming an image file (imageEnd) or an end Claude Code
+// takes for something else than words (partEnd).
 func parts(text string) []string {
 	cuts := map[int]bool{}
 	for _, m := range imageEnd.Regexp().FindAllStringIndex(text, -1) {
@@ -1443,6 +1489,7 @@ func parts(text string) []string {
 				space = i
 			}
 		}
+		end = start + partEnd(text[start:end])
 		out = append(out, text[start:end])
 		start = end
 	}
@@ -1477,7 +1524,8 @@ func charEnd(text string, start, i int) int {
 
 // typedSplit is a message's parts as they are written: the head and the
 // tail typed, part by part, and the middle between them as one paste, ""
-// for a message within typedHead and typedTail.
+// for a message within typedHead and typedTail. No line of the middle
+// names an image file either (unnamed).
 func typedSplit(ps []string) (head []string, middle string, tail []string) {
 	h, n := 0, 0
 	for h < len(ps) && h < typedHeadParts && n+len(ps[h]) <= typedHead {
@@ -1492,7 +1540,7 @@ func typedSplit(ps []string) (head []string, middle string, tail []string) {
 	if t == h {
 		return ps, "", nil
 	}
-	return ps[:h], strings.Join(ps[h:t], ""), ps[t:]
+	return ps[:h], unnamed(strings.Join(ps[h:t], "")), ps[t:]
 }
 
 // typeText pastes text into Claude Code's prompt as the words it takes
@@ -1502,6 +1550,11 @@ func typedSplit(ps []string) (head []string, middle string, tail []string) {
 // the tail, as any paste Claude Code may take in late. after is as for
 // shown.
 func (s *shim) typeText(text string, after int) (int, error) {
+	if tuidrive.OldConsole() {
+		// it may drop a paste's marks, and Claude Code then takes a read
+		// of over 800 characters as a paste, wherever that cuts the text
+		text = unnamed(text)
+	}
 	head, middle, tail := typedSplit(parts(text))
 	write := func(ps []string) error {
 		for i, p := range ps {
@@ -1550,9 +1603,8 @@ func typedWait(n int) time.Duration {
 // and presses Enter, again while the message
 // hasn't reached the transcript: an Enter that lands while the paste is
 // still being taken in is part of it. A piece is taken in a moment after
-// it is pasted where Claude Code reads a file for it: an image's path, and
-// words with a line that names an image file ("a.jpg" in an ls), which it
-// tries as one before it takes the words. Claude Code takes any paste
+// it is pasted where Claude Code reads a file for it, an image's path
+// (words never name one: parts, unnamed). Claude Code takes any paste
 // ending as the end of pasting, so a piece pasted meanwhile that is taken
 // first lets Enter send the message without the words, and they show in
 // the prompt after it (2.1.318).
