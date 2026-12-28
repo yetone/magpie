@@ -713,18 +713,23 @@ func ixGeminiReply(w http.ResponseWriter, r *http.Request, p provider.Provider, 
 	rd := ixReader{model: model, emit: emit, steps: map[int64]*ixStep{}}
 	var failed string
 	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/json") {
-		b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+		b, err := io.ReadAll(heldWhole(res.Body))
 		if err != nil {
 			failed = cutMidReply(p.Name, err)
 		} else {
 			failed = rd.whole(gjson.ParseBytes(b))
 		}
 	} else {
-		failed = rd.read(res.Body)
-		if failed == "" && !rd.completed && r.Context().Err() == nil {
+		var body io.Reader = res.Body
+		if !stream {
+			body = heldWhole(body)
+		}
+		var err error
+		failed, err = rd.read(body)
+		if err != nil {
+			failed = cutMidReply(p.Name, err)
+		} else if failed == "" && !rd.completed && r.Context().Err() == nil {
 			failed = cutMidReply(p.Name, io.ErrUnexpectedEOF)
-		} else if failed != "" && strings.HasPrefix(failed, "\x00") {
-			failed = cutMidReply(p.Name, errors.New(failed[1:]))
 		}
 	}
 	if r.Context().Err() != nil {
@@ -790,6 +795,7 @@ type ixStep struct {
 	args strings.Builder
 	last string // the last arguments_delta, for a stream that sends them whole
 	init string // the arguments its step.start named
+	size int64  // what it keeps
 }
 
 // ixReader reads an Interactions reply as Gemini chunks.
@@ -797,8 +803,10 @@ type ixReader struct {
 	model     string
 	emit      func(map[string]any) bool
 	steps     map[int64]*ixStep
-	completed bool // interaction.completed came
-	said      bool // a chunk with parts was emitted
+	completed bool  // interaction.completed came
+	said      bool  // a chunk with parts was emitted
+	took      int64 // how much of the stream was read
+	kept      int64 // how much the steps not ended yet keep
 }
 
 // part emits one part of the model's turn.
@@ -808,34 +816,44 @@ func (x *ixReader) part(p map[string]any) bool {
 		"modelVersion": x.model})
 }
 
-// read reads the stream, and says why it failed: "" when it didn't, or
-// "\x00" and the read's error when the connection was lost.
-func (x *ixReader) read(body io.Reader) string {
+// read reads the stream, and says why it failed, "" when it didn't: what it
+// said of itself, or err, the read's, or one longer than magpie holds.
+func (x *ixReader) read(body io.Reader) (msg string, err error) {
 	var data []string
+	held := 0 // of data
 	br := newLineReader(body)
 	for {
 		line, err := br.next()
+		if x.took += int64(len(line)) + 1; x.took > streamMost && err == nil {
+			return "", errStreamTooLong()
+		}
 		if line == "" && len(data) > 0 {
 			ev := strings.Join(data, "\n")
-			data = nil
+			data, held = nil, 0
 			if ev != "[DONE]" {
 				if msg, stop := x.event(gjson.Parse(ev)); msg != "" || stop {
-					return msg
+					return msg, nil
+				}
+				if x.kept > wordsMost {
+					return "", errWordsTooLong()
 				}
 			}
 		} else if d, ok := strings.CutPrefix(line, "data:"); ok {
+			if held += len(d) + blockKept; held > eventMost {
+				return "", errEventTooLong
+			}
 			data = append(data, strings.TrimPrefix(d, " "))
 		}
 		if err != nil {
-			if len(data) > 0 {
+			if len(data) > 0 && !pastHolding(err) {
 				if msg, _ := x.event(gjson.Parse(strings.Join(data, "\n"))); msg != "" {
-					return msg
+					return msg, nil
 				}
 			}
 			if err != io.EOF {
-				return "\x00" + err.Error()
+				return "", err
 			}
-			return ""
+			return "", nil
 		}
 	}
 }
@@ -857,7 +875,12 @@ func (x *ixReader) event(ev gjson.Result) (string, bool) {
 				s.init = a.String()
 			}
 		}
+		s.size = int64(len(st.Raw)) + blockKept
+		if was := x.steps[idx]; was != nil {
+			x.kept -= was.size
+		}
 		x.steps[idx] = s
+		x.kept += s.size
 		// a step that came whole in its start
 		switch s.typ {
 		case "model_output":
@@ -901,11 +924,16 @@ func (x *ixReader) event(ev gjson.Result) (string, bool) {
 				}
 				s.args.WriteString(v)
 				s.last = v
+				s.size += int64(len(v))
+				x.kept += int64(len(v))
 			}
 		}
 	case "step.stop":
 		s := x.steps[idx]
 		delete(x.steps, idx)
+		if s != nil {
+			x.kept -= s.size
+		}
 		if s != nil && s.typ == "function_call" {
 			fc := map[string]any{"name": s.name, "args": ixArgs(s)}
 			if s.id != "" {

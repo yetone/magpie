@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -203,4 +204,69 @@ func TestLongReplyIsKept(t *testing.T) {
 	if n := k.all.Load(); n != 0 {
 		t.Errorf("counts of tokens and keepalives are taken for %d bytes kept", n)
 	}
+}
+
+// Copilot's Interactions replies too: its calls are kept until each ends,
+// the data lines of an event until it ends, and a client that doesn't
+// stream has the whole of it kept.
+func TestEndlessInteractionsReplyIsGivenUpOn(t *testing.T) {
+	const kb = 1 << 10
+	keptLess(t, 256*kb, 1024*kb, 2048*kb)
+	was := eventMost
+	eventMost = 512 * kb
+	t.Cleanup(func() { eventMost = was })
+	const (
+		head = "data: {\"interaction\":{\"object\":\"interaction\"},\"event_type\":\"interaction.created\"}\n\n"
+		tail = "data: {\"interaction\":{\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\ndata: [DONE]\n\n"
+		call = "data: {\"index\":1,\"step\":{\"type\":\"function_call\",\"id\":\"a\",\"name\":\"f\"},\"event_type\":\"step.start\"}\n\n"
+		stop = "data: {\"index\":1,\"event_type\":\"step.stop\"}\n\n"
+	)
+	args := "data: {\"index\":1,\"delta\":{\"arguments\":\"" + strings.Repeat("a", kb) + "\",\"type\":\"arguments_delta\"},\"event_type\":\"step.delta\"}\n\n"
+	text := func(size int) string {
+		var b strings.Builder
+		for i := 0; b.Len() < size; i++ {
+			fmt.Fprintf(&b, "data: {\"index\":0,\"delta\":{\"text\":\"%s\",\"type\":\"text\"},\"event_type\":\"step.delta\"}\n\n", endlessWords(i))
+		}
+		return b.String()
+	}
+	for _, c := range []struct {
+		name, ix string
+		stream   bool
+		long     bool
+	}{
+		{"a call's arguments", head + call + strings.Repeat(args, 400) + stop + tail, true, true},
+		{"calls that never end", head + manySteps(400) + tail, true, true},
+		{"an event of many lines", head + strings.Repeat("data: \n", 4000) + "\n" + tail, true, true},
+		{"text, whole", head + text(1500*kb) + tail, false, true},
+		{"a stream with no end", head + text(3000*kb) + tail, true, true},
+		{"many calls, each ended", head + strings.Repeat(call+strings.Repeat(args, 100)+stop, 10) + tail, true, false},
+		{"a long text", head + text(1200*kb) + tail, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := &copilotIxUp{ix: c.ix}
+			s := copilotIx(t, u)
+			var body map[string]any
+			if err := json.Unmarshal([]byte(ixAs(t, "text.req.json", "copilot/gemini-3.8-flash")), &body); err != nil {
+				t.Fatal(err)
+			}
+			body["stream"] = c.stream
+			b, _ := json.Marshal(body)
+			got := ixPost(t, s.Handler(), "", string(b)).Body.String()
+			if said := strings.Contains(got, "more than magpie holds") || strings.Contains(got, "longer than magpie holds"); said != c.long {
+				t.Errorf("said too long: %v, want %v: %d bytes, …%q", said, c.long, len(got), got[max(0, len(got)-400):])
+			}
+			if asked := len(u.asked()); asked != 1 {
+				t.Errorf("Copilot was asked %d times", asked)
+			}
+		})
+	}
+}
+
+// manySteps is n calls begun and never ended.
+func manySteps(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "data: {\"index\":%d,\"step\":{\"type\":\"function_call\",\"id\":\"%s\",\"name\":\"f\"},\"event_type\":\"step.start\"}\n\n", i+2, strings.Repeat("a", 1<<10))
+	}
+	return b.String()
 }

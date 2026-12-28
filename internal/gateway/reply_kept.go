@@ -26,6 +26,10 @@ func errStreamTooLong() error {
 	return tooLongError(fmt.Sprintf("the provider's stream is over %d MB, more "+tooLongToHold, streamMost>>20))
 }
 
+func errWordsTooLong() error {
+	return tooLongError(fmt.Sprintf("the provider's reply has over %d MB of text, more "+tooLongToHold, wordsMost>>20))
+}
+
 // blockKept is what a call or another block takes kept, its words apart.
 const blockKept = 256
 
@@ -48,7 +52,7 @@ func (k *replyKept) of(dec func(string, func(Event)) error) func(string, func(Ev
 			return err
 		}
 		if k.words.Load() > wordsMost {
-			return tooLongError(fmt.Sprintf("the provider's reply has over %d MB of text, more "+tooLongToHold, wordsMost>>20))
+			return errWordsTooLong()
 		}
 		if k.all.Load() > wholeMost {
 			return errWholeTooLong
