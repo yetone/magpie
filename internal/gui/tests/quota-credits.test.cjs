@@ -94,8 +94,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await stage("李雷").locator(".bar i").evaluate((i) => i.style.width), left ? "29%" : "71%");
         const act = page.locator(".rt-act", { hasText: "李雷" }).first();
         await act.waitFor();
-        assert.ok(squash(await act.locator(".st").textContent()).startsWith(w.stage), await act.locator(".st").textContent());
-        // an account counted in shares alone: the share only
+        // its windows are drawn a line each (1106a33a89), so what is left is
+        // said there and not a second time above them
+        assert.deepEqual((await act.locator(".wq .v").allTextContents()).map(squash), [w.card]);
+        assert.equal(squash(await act.locator(".st").textContent()), "");
+        // an account counted in shares alone, with no card read: the share only
         const plain = page.locator(".rt-act", { hasText: "韩梅梅" }).first();
         assert.ok(squash(await plain.locator(".st").textContent()).startsWith(w.plain), await plain.locator(".st").textContent());
 
