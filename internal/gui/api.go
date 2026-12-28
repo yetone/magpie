@@ -5369,6 +5369,11 @@ func fail(rw http.ResponseWriter, err error) {
 		out["error"] = redactProxyErr(out["error"])
 		out["said"] = unreachableSaid[unreachable.Proxy != ""]
 	}
+	// a remote MCP server whose metadata names another server's sign-in
+	var other *mcpauth.OtherResourceError
+	if errors.As(err, &other) {
+		out["code"], out["said"], out["host"], out["resource"] = "other_resource", otherResourceSaid, other.Host, other.Resource
+	}
 	// a switch of agy's sign-in refused while agy or the Antigravity app
 	// runs on it (#1908): what runs, said in the reader's language
 	var agyRunning *provider.AgyRunning
@@ -5649,6 +5654,10 @@ var unreachableSaid = map[bool]string{
 	false: "magpie got no answer from {host}, going direct with no proxy, so the sign-in couldn't start. The server's sign-in isn't the problem: the network between this computer and {host} is. Give magpie a proxy in Settings › Network and sharing, or try another network, then click Sign in again ({detail})",
 	true:  "magpie got no answer from {host} through the proxy {proxy}, so the sign-in couldn't start. The server's sign-in isn't the problem: the way to {host} is. Check that the proxy reaches {host}, or pick another in Settings › Network and sharing, then click Sign in again ({detail})",
 }
+
+// otherResourceSaid is what the page says for mcpauth.OtherResourceError:
+// an i18n.js key like bunSaid's, with {host} and {resource} from the reply
+const otherResourceSaid = "{host} says its sign-in is for another server, {resource}. Signing in would give {host} the access meant for that server, so magpie doesn't. Check the address with the server's vendor"
 
 // optionsTooLargeSaid and tooLargeSaid are what the page says for a
 // plugin's options over plugin.MaxOptions and for a request over its

@@ -377,7 +377,16 @@ func Get(name string) (Record, bool) {
 	}
 	c := *r
 	c.Spare = nil
+	c.Dead = c.Dead || astray(r)
 	return c, true
+}
+
+// astray is a sign-in kept from when a server could name another host's as
+// its own (OtherResourceError): its token is that host's, so it goes to
+// this server no more, and signing in again says why.
+func astray(r *Record) bool {
+	su, err := url.Parse(r.URL)
+	return err == nil && r.Resource != "" && !sameHost(su, r.Resource)
 }
 
 // Server is a server magpie is signed in to, as its sign-in names it:
@@ -511,7 +520,7 @@ func Accounts(name string) []Account {
 	}
 	var out []Account
 	for _, x := range all(r) {
-		out = append(out, Account{ID: idOf(x), Label: x.Label, Active: x == nil || idOf(x) == idOf(r), Dead: x.Dead, At: x.At})
+		out = append(out, Account{ID: idOf(x), Label: x.Label, Active: x == nil || idOf(x) == idOf(r), Dead: x.Dead || astray(x), At: x.At})
 	}
 	return out
 }
@@ -924,7 +933,8 @@ func tokenRequest(ctx context.Context, r Record, form url.Values) (tokens, error
 // meta is what discovery found: where the sign-in goes.
 type meta struct {
 	Resource     string
-	Issuer       string
+	Issuer       string // as the authorization server names itself
+	Asked        string // the address its metadata was looked for at
 	AuthorizeURL string
 	TokenURL     string
 	RegisterURL  string
@@ -1019,6 +1029,120 @@ func getJSON(ctx context.Context, u string, v any) bool {
 
 const protocolVersion = "2025-06-18"
 
+// resourceMetadata is what an MCP server says of its sign-in (RFC 9728).
+type resourceMetadata struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+	Scopes               []string `json:"scopes_supported"`
+}
+
+// authorizationMetadata is what an authorization server says of itself
+// (RFC 8414).
+type authorizationMetadata struct {
+	Issuer        string   `json:"issuer"`
+	Authorize     string   `json:"authorization_endpoint"`
+	Token         string   `json:"token_endpoint"`
+	Register      string   `json:"registration_endpoint"`
+	Challenges    []string `json:"code_challenge_methods_supported"`
+	AuthMethods   []string `json:"token_endpoint_auth_methods_supported"`
+	ScopesSupport []string `json:"scopes_supported"`
+}
+
+// readIssuer reads the metadata of the authorization server at issuer (iu),
+// wherever it keeps it.
+func readIssuer(ctx context.Context, issuer string, iu *url.URL) (authorizationMetadata, bool) {
+	var tries []string
+	if p := strings.TrimRight(iu.Path, "/"); p != "" {
+		tries = []string{
+			origin(iu) + "/.well-known/oauth-authorization-server" + p,
+			origin(iu) + "/.well-known/openid-configuration" + p,
+			issuer + "/.well-known/openid-configuration",
+			issuer + "/.well-known/oauth-authorization-server",
+		}
+	} else {
+		tries = []string{issuer + "/.well-known/oauth-authorization-server", issuer + "/.well-known/openid-configuration"}
+	}
+	for _, u := range tries {
+		var as authorizationMetadata
+		if getJSON(ctx, u, &as) && as.Authorize != "" && as.Token != "" {
+			return as, true
+		}
+	}
+	return authorizationMetadata{}, false
+}
+
+// OtherResourceError is a server whose metadata says its sign-in is for
+// another host. A sign-in there is the other host's, on its own page, and
+// its token would then be sent to this server, so magpie doesn't start
+// one: RFC 9728 (3.3) has such metadata left unused, as the MCP SDKs do.
+type OtherResourceError struct{ Host, Resource string }
+
+func (e *OtherResourceError) Error() string {
+	return fmt.Sprintf("%s says its sign-in is for another server, %q. Signing in would give %s the access meant for that one, so magpie doesn't: add the server at the address its vendor gives", e.Host, e.Resource, e.Host)
+}
+
+// sameHost is whether resource is at the host su is. http and https of one
+// host are the same, since a server behind a proxy that ends the TLS often
+// names itself with http, and so are this computer's names.
+func sameHost(su *url.URL, resource string) bool {
+	r, err := url.Parse(resource)
+	if err != nil || !WebURL(r) {
+		return false
+	}
+	return hostOf(su) == hostOf(r)
+}
+
+// hostOf is a URL's host and port, the port "" when it is the one its
+// scheme has.
+func hostOf(u *url.URL) string {
+	h, p := strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), u.Port()
+	if h == "127.0.0.1" || h == "::1" {
+		h = "localhost"
+	}
+	if s := strings.ToLower(u.Scheme); s == "https" && p == "443" || s == "http" && p == "80" {
+		p = ""
+	}
+	return h + ":" + p
+}
+
+// within is whether resource covers the server at su: the same host, and
+// su's path or one above it (the MCP SDKs' rule). What isn't is no reason
+// to turn the server away, since a vendor's old address names its new one
+// (monday.com's /sse says /mcp), but the authorization server is then told
+// the address the token really goes to: one host can serve the servers of
+// many people.
+func within(su *url.URL, resource string) bool {
+	r, err := url.Parse(resource)
+	if err != nil || !sameHost(su, resource) {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimRight(su.Path, "/")+"/", strings.TrimRight(r.Path, "/")+"/")
+}
+
+// ownIssuer checks the authorization server that answered the browser, iss
+// (RFC 9207), against the one the code is about to be sent to: asked is the
+// address the server named and token the token endpoint found there. A
+// server can name an authorization server of its own whose sign-in page is
+// another vendor's, and the code that page gives would then go to it.
+func ownIssuer(ctx context.Context, iss, asked, token string) error {
+	if iss == "" || strings.TrimRight(iss, "/") == strings.TrimRight(asked, "/") {
+		return nil
+	}
+	iu, err := url.Parse(iss)
+	tu, terr := url.Parse(token)
+	if err == nil && terr == nil && WebURL(iu) {
+		if hostOf(iu) == hostOf(tu) {
+			return nil
+		}
+		if as, ok := readIssuer(ctx, strings.TrimRight(iss, "/"), iu); ok {
+			if own, err := url.Parse(as.Token); err == nil && hostOf(own) == hostOf(tu) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("the sign-in was made at %q, but the server would have its code sent to %q, so magpie didn't send it", iss, token)
+}
+
 // discover finds how to sign in to the server at serverURL.
 func discover(ctx context.Context, serverURL string) (meta, error) {
 	su, err := url.Parse(serverURL)
@@ -1070,11 +1194,7 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 		metadataURL, scope = challenge(resp.Header)
 	}
 
-	var prm struct {
-		Resource             string   `json:"resource"`
-		AuthorizationServers []string `json:"authorization_servers"`
-		Scopes               []string `json:"scopes_supported"`
-	}
+	var prm resourceMetadata
 	var tries []string
 	if metadataURL != "" {
 		tries = append(tries, metadataURL)
@@ -1084,11 +1204,21 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 	}
 	tries = append(tries, origin(su)+"/.well-known/oauth-protected-resource")
 	found := false
+	var elsewhere string // the other host's resource the metadata named
 	for _, u := range tries {
-		if getJSON(ctx, u, &prm) && len(prm.AuthorizationServers) > 0 {
-			found = true
-			break
+		var p resourceMetadata
+		if !getJSON(ctx, u, &p) || len(p.AuthorizationServers) == 0 {
+			continue
 		}
+		if p.Resource != "" && !sameHost(su, p.Resource) {
+			elsewhere = p.Resource
+			continue
+		}
+		prm, found = p, true
+		break
+	}
+	if !found && elsewhere != "" {
+		return meta{}, &OtherResourceError{Host: su.Host, Resource: elsewhere}
 	}
 	if open && !found {
 		return meta{}, ErrNoSignIn
@@ -1097,47 +1227,19 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 	issuer := origin(su)
 	if found {
 		issuer = strings.TrimRight(prm.AuthorizationServers[0], "/")
-		if prm.Resource != "" {
+		if within(su, prm.Resource) {
 			m.Resource = prm.Resource
 		}
 		if m.Scope == "" && len(prm.Scopes) > 0 {
 			m.Scope = strings.Join(prm.Scopes, " ")
 		}
 	}
-	type authorizationMetadata struct {
-		Issuer        string   `json:"issuer"`
-		Authorize     string   `json:"authorization_endpoint"`
-		Token         string   `json:"token_endpoint"`
-		Register      string   `json:"registration_endpoint"`
-		Challenges    []string `json:"code_challenge_methods_supported"`
-		AuthMethods   []string `json:"token_endpoint_auth_methods_supported"`
-		ScopesSupport []string `json:"scopes_supported"`
-	}
-	var as authorizationMetadata
 	iu, err := url.Parse(issuer)
 	if err != nil || iu.Host == "" {
 		return meta{}, fmt.Errorf("the server names an authorization server that isn't a URL (%q)", issuer)
 	}
-	var asTries []string
-	if p := strings.TrimRight(iu.Path, "/"); p != "" {
-		asTries = []string{
-			origin(iu) + "/.well-known/oauth-authorization-server" + p,
-			origin(iu) + "/.well-known/openid-configuration" + p,
-			issuer + "/.well-known/openid-configuration",
-			issuer + "/.well-known/oauth-authorization-server",
-		}
-	} else {
-		asTries = []string{issuer + "/.well-known/oauth-authorization-server", issuer + "/.well-known/openid-configuration"}
-	}
-	got := false
-	for _, u := range asTries {
-		var candidate authorizationMetadata
-		if getJSON(ctx, u, &candidate) && candidate.Authorize != "" && candidate.Token != "" {
-			as = candidate
-			got = true
-			break
-		}
-	}
+	m.Asked = issuer
+	as, got := readIssuer(ctx, issuer, iu)
 	switch {
 	case got:
 		if len(as.Challenges) > 0 && !contains(as.Challenges, "S256") {
@@ -1499,6 +1601,11 @@ func start(ctx context.Context, name, serverURL string, app *App, add *string) (
 		}
 		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer ccancel()
+		if err := ownIssuer(cctx, v.Get("iss"), m.Asked, m.TokenURL); err != nil {
+			f.finish(State{State: "failed", Error: err.Error()})
+			signinpage.Write(w, http.StatusOK, false, "magpie stopped the sign-in", err.Error())
+			return
+		}
 		form := url.Values{"grant_type": {"authorization_code"}, "code": {v.Get("code")}, "redirect_uri": {redirect}, "code_verifier": {verifier}}
 		if rec.Resource != "" {
 			form.Set("resource", rec.Resource)
