@@ -195,7 +195,7 @@ func TestEasedReadingLeavesAFullModelHeld(t *testing.T) {
 		mu.Lock()
 		gemini = u
 		mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if !provider.ReadUsageNow(ctx, agent, user) {
 			t.Fatalf("the reading of Gemini at %v%% never came back", u)

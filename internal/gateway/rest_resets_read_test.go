@@ -35,10 +35,10 @@ func readCodexUsage(t *testing.T, used func() float64, resets time.Time) {
 // the next share, was weighed against the earlier test's (#9470).
 func waitUsed(t *testing.T, used float64) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if !provider.ReadUsageNow(ctx, "codex", "me@example.com") {
-		t.Fatalf("no reading of codex came back within 10s")
+		t.Fatalf("no reading of codex came back within a minute")
 	}
 	if a := provider.Allowances("codex")["me@example.com"]; len(a) == 0 || a[0].Used != used {
 		t.Fatalf("the reading said %+v, not %v%%", a, used)

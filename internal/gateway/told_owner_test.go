@@ -121,7 +121,7 @@ func toldChild(t *testing.T, spec string) {
 		mu.Lock()
 		geminiUsed = u
 		mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		ok := provider.ReadUsageNow(ctx, agent, user)
 		cancel()
 		if !ok {

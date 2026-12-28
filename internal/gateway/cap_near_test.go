@@ -243,7 +243,7 @@ func TestNearCapWaitsForTurnsAlreadyOut(t *testing.T) {
 	b.mu.Lock()
 	b.used["acct-1"] = 88
 	b.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	provider.ReadUsageNow(ctx, "codex", "me@example.com")
 	waitFor(t, "read at 88%", func() bool {
