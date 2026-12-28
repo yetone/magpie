@@ -15,6 +15,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -68,7 +69,19 @@ func askedWhole(to provider.Protocol, path string, body []byte) (string, []byte,
 var wholeMost int64 = 256 << 20
 
 // errWholeTooLong is what reading such a reply past wholeMost fails with.
-var errWholeTooLong = fmt.Errorf("the provider's reply is over %d MB, more "+tooLongToHold, wholeMost>>20)
+var errWholeTooLong error = tooLongError(fmt.Sprintf("the provider's reply is over %d MB, more "+tooLongToHold, wholeMost>>20))
+
+// A tooLongError says why a reply, or an event of one, was given up on for
+// its length: it is no lost connection, and the reply isn't gone on with.
+type tooLongError string
+
+func (e tooLongError) Error() string { return string(e) }
+
+// pastHolding reports whether reading a reply failed for its length.
+func pastHolding(err error) bool {
+	var e tooLongError
+	return errors.As(err, &e)
+}
 
 // tooLongToHold ends what magpie says of a reply, or an event of one, that
 // it gave up on for its length. The same one isn't asked again for it

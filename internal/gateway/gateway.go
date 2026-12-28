@@ -12475,7 +12475,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 // (every stream on an HTTP/2 connection that dropped ends so) was taken by
 // dsh's pi-ai for an error it doesn't retry, and the turn failed (#470).
 func cutMidReply(name string, err error) string {
-	if err == errWholeTooLong {
+	if pastHolding(err) {
 		return name + ": " + err.Error()
 	}
 	return name + ": connection lost mid-reply (" + err.Error() + ")"
@@ -14394,7 +14394,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		}
 		return writeVendorErrorFrom(w, from, actual, p, res, msg, b), msg
 	}
-	dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
+	dec := new(replyKept).of(carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p)))
 	rd, sse := eventStream(res)
 	if !sse {
 		// the provider ignored stream:true; read the whole reply as one
@@ -14403,7 +14403,6 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		msg := p.Name + " " + didNotStream + ": " + provider.APIError(b, "unexpected reply")
 		return writeError(w, from, 502, msg), msg
 	}
-	bound := heldWhole(rd)
 	// a Gemini reply that says nothing is a failure, not a turn's end
 	// (#667)
 	empty := emptyFails(actual)
@@ -14425,7 +14424,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		spent = spent || spends(ev)
 		col.add(ev)
 	}))
-	err = readSSE(bound, func(_, data string) error {
+	err = readSSE(rd, func(_, data string) error {
 		b := eventBytes(data)
 		if actual == provider.Chat {
 			tail.see(b) // nothing of another API's is asked of it
@@ -14447,7 +14446,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	held()
 	if err != nil {
 		// a partial answer is not an answer
-		msg := nameOnce(p, bound.told(err).Error())
+		msg := nameOnce(p, err.Error())
 		return writeError(w, from, 502, msg), msg
 	}
 	// a reply the vendor refused part way is no answer either: handed

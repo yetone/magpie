@@ -571,7 +571,8 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	// voided: what the reply's void failed with, once it is asked again
 	// for more than it named (Server.voided)
 	voided := ""
-	empties := 0 // the times such a reply was asked again here
+	empties := 0      // the times such a reply was asked again here
+	var has replyKept // what is kept of the reply, over all its tries
 	said, stop := false, ""
 	var kept []Event       // the reply's end, while nothing is said in it
 	var before, this Usage // what the tries before this one billed, and this try
@@ -768,7 +769,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					return writeError(w, from, 502, failed), failed
 				}
 			} else {
-				dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
+				dec := has.of(carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p)))
 				attemptSee := see
 				if names := textCallNames(request.Tools); names != nil {
 					t := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
@@ -957,7 +958,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// an error the client already has ends the reply: nothing of it
 		// goes on after it (a group member's mid-reply error fails the
 		// try at once, for the group's next member, #733)
-		if errSent || p.PassesErrors() || !cont.again(failedStatus, failedCode, again, r.Context()) {
+		if errSent || p.PassesErrors() || pastHolding(serr) || !cont.again(failedStatus, failedCode, again, r.Context()) {
 			if held != nil {
 				// what was held goes as the text it is, as it used to;
 				// a reply that goes on reads it again instead

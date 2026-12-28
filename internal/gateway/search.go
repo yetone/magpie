@@ -1771,6 +1771,7 @@ func (s *Server) searchRounds(ctx context.Context, q *Request, tool, fetchName s
 // askTranslated is a round for a provider asked on to.
 func (s *Server) askTranslated(p provider.Provider, to provider.Protocol, model string, in http.Header, reply http.Header) round {
 	first := true
+	var has replyKept // of every round: each is kept for the next
 	return func(ctx context.Context, req *Request) (<-chan Event, int, string) {
 		q := *req
 		q.Stream = true
@@ -1802,7 +1803,7 @@ func (s *Server) askTranslated(p provider.Provider, to provider.Protocol, model 
 			defer close(events)
 			defer res.Body.Close()
 			defer brokeOn(ctx.Done(), "a reply's stream", events)
-			dec := decoderFor(p, actual, q.Tools)
+			dec := has.of(decoderFor(p, actual, q.Tools))
 			send := func(ev Event) error {
 				select {
 				case events <- ev:

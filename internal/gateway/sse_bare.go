@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 
 	"github.com/yetone/magpie/internal/shelf"
@@ -33,7 +32,7 @@ const bareLimit = 1 << 20
 // relay, for as long as it went on.
 var eventMost = 64 << 20
 
-var errEventTooLong = errors.New("an event of the provider's stream is longer " + tooLongToHold)
+var errEventTooLong error = tooLongError("an event of the provider's stream is longer " + tooLongToHold)
 
 // bareErrors is r with every line that is a JSON error object of its own
 // (bareError) written as a data event. Lines that start anything else go
@@ -62,6 +61,8 @@ type bareErrorReader struct {
 	// mid: what went on last stopped inside a line, whose rest goes on
 	// as it comes
 	mid bool
+	// all is how much was read of the stream
+	all int64
 	// long is how much of the event under way went on already
 	long int
 	// looked: how much of in, from its front, is known to hold no line's
@@ -117,6 +118,11 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 		n, err := b.r.Read(b.buf[len(b.in):])
 		b.in = b.in[:len(b.in)+n]
 		b.err = err
+		if b.all += int64(n); b.all > relayMost() && err == nil {
+			// no half line is handed on to be told of instead
+			b.in = b.in[:bytes.LastIndexByte(b.in, '\n')+1]
+			b.err = errStreamTooLong()
+		}
 		if n > 0 {
 			b.judge(false)
 		}
