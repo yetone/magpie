@@ -7930,9 +7930,20 @@ func withTaskNotices(results []Part, msgs []Message) []Part {
 	return out
 }
 
-// skillBody is the text Claude Code sends after a Skill call's result:
-// the skill's SKILL.md, headed with where its files are.
-var skillBody = lazyre.New(`^Base directory for this skill: `)
+// untagged is text without its <system-reminder> tags. Most have none, and
+// are not read by the pattern: it takes 32 KB of scratch each time Go's
+// pool has none left, which a request of many messages asked for again and
+// again (#11772).
+func untagged(text string) string {
+	if !strings.Contains(text, "system-reminder") {
+		return text
+	}
+	return reminderTag.ReplaceAllString(text, "")
+}
+
+// skillBody heads the text Claude Code sends after a Skill call's result:
+// the skill's SKILL.md, after where its files are.
+const skillBody = "Base directory for this skill: "
 
 // withSkillBodies hands the run each skill's body that came after the
 // results, at the end of its Skill call's result. Claude Code answers a
@@ -7974,8 +7985,8 @@ func withSkillBodies(results []Part, msgs []Message) []Part {
 				last = p.CallID
 			case p.Kind != Text || !seen:
 			default:
-				body := strings.TrimSpace(reminderTag.ReplaceAllString(p.Text, ""))
-				if !skillBody.MatchString(body) {
+				body := strings.TrimSpace(untagged(p.Text))
+				if !strings.HasPrefix(body, skillBody) {
 					continue
 				}
 				if out == nil {
@@ -7988,7 +7999,7 @@ func withSkillBodies(results []Part, msgs []Message) []Part {
 				}
 				// the Skill call's result, else the one it follows, else the last
 				for loads < len(out) && (out[loads].CallID == "" || !skills[out[loads].CallID] ||
-					strings.Contains(out[loads].Text, "Base directory for this skill: ")) {
+					strings.Contains(out[loads].Text, skillBody)) {
 					loads++
 				}
 				k := loads
@@ -8062,7 +8073,7 @@ func midTurnSaid(text string) []string {
 // of the user's: empty within its reminder tags, or a hook's notice, a
 // token count, or a notice userWords knows (injected).
 func agentNotice(text string) bool {
-	t := strings.TrimSpace(reminderTag.ReplaceAllString(text, ""))
+	t := strings.TrimSpace(untagged(text))
 	if t == "" || hookNotice.MatchString(t) || tokenCount.MatchString(t) || desktopNote.MatchString(t) {
 		return true
 	}
