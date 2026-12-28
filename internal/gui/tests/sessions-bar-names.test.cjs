@@ -26,20 +26,23 @@ const LONG_SKILL = "document-skills:frontend-design";
 const allDays = Array.from({ length: 20 }, (_, i) => back(19 - i)).map((d, i) => ({
   date: iso(d),
   usage: [
-    { agent: "claude", cwd: LONG_DIR, model: LONG_MODEL, input: 30000 * (i + 1), output: 4000, cache_read: 0, cache_write: 0, cost: 1.5, priced: true },
-    { agent: "codex", cwd: "/work/b", model: "gpt-5", input: 10000, output: 2000, cache_read: 0, cache_write: 0, cost: 0.4, priced: true },
+    { agent: "claude", cwd: LONG_DIR, model: LONG_MODEL, input: 30000 * (i + 1), output: 4000, cache_read: 0, cache_write: 0, cost: 964.15, priced: i > 0 },
+    { agent: "codex", cwd: "/work/b", model: "gpt-5", input: 10000, output: 2000, cache_read: 0, cache_write: 0, cost: 750.35, priced: true },
   ],
   active: [],
 }));
 
 function serve(lang) {
-  const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/settings.json", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
+  const fx = { rate: 7.2, at: "2026-09-28T00:00:00Z", stale: false };
+  const settings = { lang, theme: "light", currency: "cny", fx };
+  const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/settings.json", fields: [] }], profiles: [], settings, fx };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
+    if (url.pathname === "/api/settings") return json(settings);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/sessions/progress") return json({ indexing: false });
     if (url.pathname === "/api/sessions") return json({ sessions: [], dirs: ["/test/sessions"] });
@@ -89,12 +92,20 @@ function lined(rs) {
   }
 }
 
-// each bar row of the four cards: its name's full and shown widths, its bar's
+// each bar row of the four cards: its name's full and shown widths, its bar's,
+// and whether its cost stays inside the card on one line
 const rows = (page) => page.evaluate(() => {
   const out = [];
   const pick = (sel, name, track) => document.querySelectorAll(sel).forEach((r) => {
+    const cardEl = r.closest(".sess-card");
     const n = r.querySelector(name), b = r.querySelector(track).getBoundingClientRect();
-    out.push({ sel, text: n.textContent, full: n.scrollWidth, shown: n.clientWidth, bar: b.width, left: b.left, right: b.right, card: r.closest(".sess-card").id });
+    const c = r.querySelector(".c");
+    const cr = c ? c.getBoundingClientRect() : null;
+    const cardRight = cardEl.getBoundingClientRect().right;
+    out.push({
+      sel, text: n.textContent, full: n.scrollWidth, shown: n.clientWidth, bar: b.width, left: b.left, right: b.right, card: cardEl.id,
+      costText: c ? c.textContent : "", costFull: c ? c.scrollWidth : 0, costShown: c ? c.clientWidth : 0, costRight: cr ? cr.right : 0, cardRight,
+    });
   });
   pick("#sessProjects .sess-bar", ".n", ".track");
   pick("#sessModels .sess-bar", ".n", ".track");
@@ -102,6 +113,13 @@ const rows = (page) => page.evaluate(() => {
   pick("#sessSkills .sess-skill .line", ".n", ".track");
   return out;
 });
+
+function costsFit(rs) {
+  for (const r of rs.filter((x) => x.costText)) {
+    assert.ok(r.costFull <= r.costShown + 0.5, `${r.sel} cost "${r.costText}" overflowed its column: ${r.costFull} > ${r.costShown}`);
+    assert.ok(r.costRight <= r.cardRight + 0.5, `${r.sel} cost "${r.costText}" past its card: ${r.costRight} > ${r.cardRight}`);
+  }
+}
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
@@ -134,15 +152,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(r.bar >= 60, `${r.sel} "${r.text}" bar ${r.bar}`);
         }
         lined(rs);
+        costsFit(rs);
+        assert.ok(rs.some((r) => r.costText.length >= 10 && r.costText.endsWith("+")), "large cost with unpriced suffix shown: " + JSON.stringify(rs.map((r) => r.costText)));
+        const over = await page.evaluate(() => [...document.querySelectorAll("#sessGrid .sess-card")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.id));
+        assert.deepEqual(over, []);
         assert.ok(rs.some((r) => r.text === LONG_DIR.split("/").pop()) && rs.some((r) => r.text === LONG_MODEL));
       });
 
       await t.test("narrow: the long names shortened, no bar under 5em", async () => {
         await page.setViewportSize({ width: 420, height: 900 });
+        await page.waitForFunction(() => !document.body.classList.contains("side-nav"));
         await page.waitForTimeout(100);
         const rs = await rows(page);
         for (const r of rs) assert.ok(r.bar >= 59, `${r.sel} "${r.text}" bar ${r.bar}`);
         lined(rs);
+        costsFit(rs);
         assert.ok(rs.some((r) => r.full > r.shown), "a long name should be shortened at 420 wide");
         // nothing past its card
         const over = await page.evaluate(() => [...document.querySelectorAll("#sessGrid .sess-card")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.id));
@@ -151,10 +175,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       await t.test("wide again", async () => {
         await page.setViewportSize({ width: 1600, height: 900 });
+        await page.waitForFunction(() => document.body.classList.contains("side-nav"));
         await page.waitForTimeout(100);
         const rs = await rows(page);
         for (const r of rs) assert.ok(r.full <= r.shown + 0.5, `${r.sel} "${r.text}" cut short`);
         lined(rs);
+        costsFit(rs);
       });
       assert.deepEqual(errors, []);
     });
