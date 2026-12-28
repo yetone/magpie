@@ -19,21 +19,25 @@ const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, ".
 const ENDED = "orca@latest called process.exit(1) while loading, which would end every plugin, so it was left out. Switch it off or remove it on Plugins › Installed.";
 const CRASHED = "opencode-native-auth@latest ended the process every plugin runs in while it loaded (the plugin host quit: signal: segmentation fault), so the others were started without it. Update it, switch it off and on to try again, or remove it on Plugins › Installed.";
 const OLDER = "opencode-old-remote-auth@latest called process.exit(1) while loading, which would end every plugin, so it was left out. Switch it off or remove it on Plugins › Installed.";
+// a version with a hole a message could run a command through: sent
+// nothing until it is updated, and its row says that, not "Didn't load"
+const HELD = "@magpie-community/opencode-agy-tui-auth 0.1.117 can be made to run commands on this computer by a message sent to it, so magpie sends it nothing until it is 0.1.118 or newer: update it on Plugins › Installed";
 const installed = [
   { spec: "orca@latest", providers: [], version: "1.3.1", error: ENDED, ended: "process.exit(1)" },
   { spec: "opencode-native-auth@latest", providers: [], version: "2.0.0", latest: "2.0.1", error: CRASHED, crashed: true },
   { spec: "opencode-old-remote-auth@latest", providers: [], version: "1.0.0", error: OLDER },
+  { spec: "@magpie-community/opencode-agy-tui-auth@latest", providers: [], version: "0.1.117", latest: "0.1.118", error: HELD, safeFrom: "0.1.118" },
 ];
 
 // each language's tab, "Didn't load", and the row's buttons with what the
 // sentences call them
 const L = {
-  en: { tab: "Installed", lead: "Didn't load: ", off: ["Switch off", /switch it off/i], rm: ["Remove", /remove it/], up: ["Update", /Update or/] },
-  zh: { tab: "已安装", lead: "没有加载成功：", off: ["停用", /停用/], rm: ["移除", /移除/], up: ["更新", /更新/] },
-  "zh-TW": { tab: "已安裝", lead: "沒有載入成功：", off: ["停用", /停用/], rm: ["移除", /移除/], up: ["更新", /更新/] },
-  ja: { tab: "インストール済み", lead: "読み込めませんでした：", off: ["オフにする", /オフにする|オフにして/], rm: ["削除", /削除/], up: ["アップデート", /アップデート/] },
-  de: { tab: "Installiert", lead: "Nicht geladen: ", off: ["Ausschalten", /schalte es aus/i], rm: ["Entfernen", /entferne es/], up: ["Aktualisieren", /Aktualisiere/] },
-  ko: { tab: "설치됨", lead: "불러오지 못했어요: ", off: ["끄기", /끄거나|껐다/], rm: ["제거", /제거/], up: ["업데이트", /업데이트/] },
+  en: { tab: "Installed", lead: "Didn't load: ", off: ["Switch off", /switch it off/i], rm: ["Remove", /remove it/], up: ["Update", /Update or/], held: "Paused: a message sent to v0.1.117 can run commands on this computer. Update it to v0.1.118 or newer." },
+  zh: { tab: "已安装", lead: "没有加载成功：", off: ["停用", /停用/], rm: ["移除", /移除/], up: ["更新", /更新/], held: "已暂停：发给 v0.1.117 的消息能在这台电脑上执行命令。请更新到 v0.1.118 或更高版本。" },
+  "zh-TW": { tab: "已安裝", lead: "沒有載入成功：", off: ["停用", /停用/], rm: ["移除", /移除/], up: ["更新", /更新/], held: "已暫停：傳給 v0.1.117 的訊息能在這台電腦上執行命令。請更新到 v0.1.118 或更高版本。" },
+  ja: { tab: "インストール済み", lead: "読み込めませんでした：", off: ["オフにする", /オフにする|オフにして/], rm: ["削除", /削除/], up: ["アップデート", /アップデート/], held: "一時停止中：v0.1.117 に送ったメッセージで、このコンピューターのコマンドを実行できてしまいます。v0.1.118 以降にアップデートしてください。" },
+  de: { tab: "Installiert", lead: "Nicht geladen: ", off: ["Ausschalten", /schalte es aus/i], rm: ["Entfernen", /entferne es/], up: ["Aktualisieren", /Aktualisiere/], held: "Angehalten: Eine Nachricht an v0.1.117 kann Befehle auf diesem Computer ausführen. Aktualisiere auf v0.1.118 oder neuer." },
+  ko: { tab: "설치됨", lead: "불러오지 못했어요: ", off: ["끄기", /끄거나|껐다/], rm: ["제거", /제거/], up: ["업데이트", /업데이트/], held: "일시 중지됨: v0.1.117에 보낸 메시지로 이 컴퓨터에서 명령을 실행할 수 있어요. v0.1.118 이상으로 업데이트하세요." },
 };
 
 function server(lang) {
@@ -79,7 +83,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await view.locator(".pm-row .sub.bad").nth(installed.length - 1).waitFor({ state: "attached" });
           // pluginended.js, imported when a row has such a line; without it the
           // checks below say what the row reads instead
-          await view.locator(".pm-row .sub.whole").nth(1).waitFor({ state: "attached" }).catch(() => {});
+          await view.locator(".pm-row .sub.whole").nth(2).waitFor({ state: "attached" }).catch(() => {});
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
             await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-ended-row-${engine}-${lang}-${width}.png`) });
@@ -94,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             };
           }));
           const row = (error) => rows.find((r) => r.title === error);
-          const ended = row(ENDED), crashed = row(CRASHED), older = row(OLDER);
+          const ended = row(ENDED), crashed = row(CRASHED), older = row(OLDER), held = row(HELD);
           assert.equal(rows.length, installed.length);
           for (const [name, r] of Object.entries({ ended, crashed, older })) assert.ok(r, `no row has the ${name} one's whole error as its tooltip`);
           for (const r of [ended, crashed]) {
@@ -110,6 +114,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(crashed.buttons.includes(w.up[0]), `no ${w.up[0]}: ${crashed.buttons}`);
           assert.match(crashed.says, w.up[1]);
           assert.equal(older.says, w.lead + OLDER);
+          assert.equal(held.says, w.held);
+          assert.equal(held.cut, false, `the row's words are cut: ${held.says}`);
+          assert.ok(held.buttons.includes(w.up[0]), `no ${w.up[0]}: ${held.buttons}`);
           const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           assert.ok(over <= 0, `the page scrolls sideways by ${over}px`);
           assert.deepEqual(errors, []);

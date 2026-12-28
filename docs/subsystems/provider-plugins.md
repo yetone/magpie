@@ -473,6 +473,16 @@ An npm plugin version that an advisory calls malware is never installed, and one
 - **What the page says.** `fail` gives the page `malwareSaid` and `advisoryUnknownSaid` (i18n keys) with `{name}` and `{v}`. The unknown one also has `{detail}`: for each source its host, what came of asking it (a status, "no answer in 10s", the connection's error) and, when it wasn't reached, the proxy it was asked through or that there was none (`AdvisoryReason`). A password in an address is taken out (`netproxy.Redact`, `redactProxyErr`). That text is English, for the log and the CLI. The reply also has the parts (`reasons`, JSON: the source, an i18n key or a status, the proxy), which `reasonWords` in app.js says in the reader's language in `{detail}`'s place: 「npm: 无响应 · GitHub: 连接被拒绝 · 不经过代理」 (`plugin-unchecked.test.cjs`).
 - **Tests.** Tests never ask the real endpoints: `advisoryInTests` is false, so every other test's install counts as checked. `advisory_test.go` serves the reporter's literal answers (`testdata/advisory`) from a fake server. `advisory_wait_test.go` has an npm that never answers, and the community repo's packages with both sources down. `advisory_headstart_test.go` has who is asked beside whom, a flag from either one, and the second try. `plugin-malware.test.cjs` covers the page.
 
+## A plugin version with a hole
+
+Some versions of a community package let a request's own words act on this computer. `safeFrom` ([`unsafe.go`](../../internal/plugin/unsafe.go)) names each such package, the provider it serves and its first safe version. The one there is agy-tui, below 0.1.118: it typed a message into agy's prompt without taking out the escape that ends a paste, so a message holding it went on as keys, agy's shell mode among them, and ran a command here.
+
+- **Sent nothing.** The host notes at load which of its plugins are below their safe version (`h.unsafe`), and `Fetch` refuses that provider's requests with `UnsafeError`. It is the version the host loaded that counts, not the one on disk: an update is written there while the old code still runs. Sign-in, models and usage go on. A version that can't be read counts as unsafe. A plugin run from a folder is the user's own copy, and is left alone.
+- **Updated at once.** `provider.RaiseUnsafe` runs as the gateway starts, and again after 1 minute, 2 minutes and so on up to an hour while an update fails. It doesn't wait for the plugins to be quiet (`UpdateWaits`), and updates with automatic updates off too, to exactly the safe version then. A plugin pinned to a version, or turned off, is left as the user set it.
+- **What the user sees.** Its row on Plugins › Installed says it is paused, why, and the version that ends it (`safeFrom` in `/api/plugins`); `magpie plugin list` says `paused:`. The gateway's side is in [gateway-routing.md](gateway-routing.md) (`failUnsafe`).
+- **Adding one.** Publish the fixed version first: a floor npm has no version for holds the plugin back with nothing to update to.
+- **Tests.** `TestUnsafeByInstalledVersion`, `TestUnsafePluginIsSentNothing`, `TestRaiseUnsafe`, `TestPluginWithAHoleFailsOver`, `TestPluginListSaysUnsafe`, `plugin-ended-row.test.cjs` and `routing-plugin-unsafe.test.cjs`.
+
 ## A GitHub plugin's update date
 
 A git plugin's details say when it was released, not when its repository

@@ -515,6 +515,11 @@ type host struct {
 	dead     chan struct{}
 	err      error
 	loaded   []Loaded
+	// unsafe is why a provider is sent nothing by this host: the version of
+	// its plugin the host loaded has a hole (Unsafe). It is the host's, not
+	// asked of the disk at each request: an update writes the new version
+	// there before the host running the old one is replaced.
+	unsafe map[string]error
 	// loading is the "loading" events so far, under mu (whileLoading)
 	loading []string
 	// renewing is how many sign-ins the host is renewing: stop lets them
@@ -1694,6 +1699,13 @@ func startWith(ctx context.Context, bun string, search *crashSearch) (*host, boo
 		if why := cmp.Or(search.out[e.Spec], leftOutFor(e.Spec, bun)); why != "" {
 			held = append(held, Loaded{Spec: e.Spec, Error: why, Crashed: true})
 			continue
+		}
+		if why := Unsafe(e); why != nil {
+			id, _ := safeFrom(why.Package)
+			if h.unsafe == nil {
+				h.unsafe = map[string]error{}
+			}
+			h.unsafe[id] = why
 		}
 		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options, moved[e.Spec]), Gateway(Target(e.Spec)), IsPath(e.Spec)})
 	}
@@ -3176,6 +3188,9 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 	)
 	err := onHost(func() (*host, error) { return get(ctx) }, func(got *host) (err error) {
 		h = got
+		if why := h.unsafe[r.Provider]; why != nil {
+			return why
+		}
 		id, c, err = h.beginStream(ctx)
 		return err
 	})

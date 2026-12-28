@@ -412,9 +412,12 @@ func listPlugins(ctx context.Context, asJSON bool) error {
 	}
 	for _, e := range l.Plugins {
 		state := green.Render("on")
+		unsafe := plugin.Unsafe(e)
 		switch {
 		case e.Off:
 			state = muted.Render("off")
+		case unsafe != nil:
+			state = "paused: " + unsafe.Error()
 		case errs[e.Spec] != "":
 			state = "failed: " + errs[e.Spec]
 		}

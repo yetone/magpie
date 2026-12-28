@@ -1281,6 +1281,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// and moves usage.jsonl into a gzipped part of the log once it is
 		// long, so a gateway that runs for months doesn't grow it forever
 		work.Go("usage.KeepLogRotated", func() { usage.KeepLogRotated(ctx) })
+		// and updates a plugin whose version has a hole at once, waiting for
+		// neither the hourly look nor for the plugins to be quiet
+		work.Go("provider.RaiseUnsafe", func() { provider.RaiseUnsafe(ctx) })
 		// and moves the built-in subscriptions being retired onto their plugins
 		work.Go("provider.KeepRetiringMoved", func() { provider.KeepRetiringMoved(ctx) })
 		// and makes a signed-in plugin's search API the web search's while
@@ -8019,7 +8022,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// computer's, never the provider's fault, and every plugin
 		// candidate shares the same host, so none rests, no other plugin
 		// is asked next, nor this one retried in place; any non-plugin
-		// candidate left in the group may still answer
+		// candidate left in the group may still answer. A plugin held back
+		// for its hole (failUnsafe) is alone in it: another plugin's
+		// candidate may answer too (pastHost)
 		hostFail := ""
 		if hw.failed() {
 			hostFail = pluginHostFail(hw.code(), hw.errBody())
@@ -8037,7 +8042,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if zdr {
 				left = notMates(cands[i+1:], &c)
 			} else if pluginNoRoom {
-				left = nonPluginCandidates(cands[i+1:])
+				left = pastHost(hostFail, cands[i+1:], &c)
 			}
 			if len(left) > 0 {
 				if !noRoom && !pluginNoRoom {
@@ -16510,9 +16515,10 @@ func toldFail(o *Try) string {
 
 // writeForwardError writes a transport or local host error returned by
 // s.forward / s.forwardTranslated. A plugin host out of slots
-// (plugin.ErrTooManyCalls, #10946) or without its Bun yet
-// (plugin.BunNotReadyError, #11615) returns 503 Service Unavailable saying
-// so instead of 502 Bad Gateway blaming the provider.
+// (plugin.ErrTooManyCalls, #10946), without its Bun yet
+// (plugin.BunNotReadyError, #11615) or holding back a plugin with a hole
+// (plugin.UnsafeError) returns 503 Service Unavailable saying so instead of
+// 502 Bad Gateway blaming the provider.
 func writeForwardError(w http.ResponseWriter, proto provider.Protocol, p provider.Provider, err error) (int, string) {
 	if pluginHostErr(err) {
 		msg := err.Error()
