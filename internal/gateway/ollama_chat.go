@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -329,12 +331,18 @@ type ollamaWriter struct {
 	done    bool
 
 	content, thinking strings.Builder
-	calls             []*ollamaToolCall
-	args              []strings.Builder
+	calls             map[int]*ollamaCallSoFar // by the index the reply gives each
+	nextCall          int                      // the index of a call that comes without one
 	finishReason      string
 	promptTokens      int
 	outputTokens      int
 	firstToken        time.Time
+}
+
+// ollamaCallSoFar is a tool call as a reply's chunks fill it in.
+type ollamaCallSoFar struct {
+	ollamaToolCall
+	args strings.Builder
 }
 
 func (o *ollamaWriter) Header() http.Header { return o.header }
@@ -427,21 +435,25 @@ func (o *ollamaWriter) chunk(c gjson.Result) {
 		think = ""
 	}
 	for _, tc := range d.Get("tool_calls").Array() {
-		i := len(o.calls)
+		i := o.nextCall
 		if idx := tc.Get("index"); idx.Exists() {
 			i = int(idx.Int())
 		}
-		for len(o.calls) <= i {
-			o.calls = append(o.calls, &ollamaToolCall{})
-			o.args = append(o.args, strings.Builder{})
+		c := o.calls[i]
+		if c == nil {
+			if o.calls == nil {
+				o.calls = map[int]*ollamaCallSoFar{}
+			}
+			c = &ollamaCallSoFar{}
+			o.calls[i], o.nextCall = c, max(o.nextCall, i+1)
 		}
 		if id := tc.Get("id").String(); id != "" {
-			o.calls[i].ID = id
+			c.ID = id
 		}
 		if n := tc.Get("function.name").String(); n != "" {
-			o.calls[i].Function.Name = n
+			c.Function.Name = n
 		}
-		o.args[i].WriteString(tc.Get("function.arguments").String())
+		c.args.WriteString(tc.Get("function.arguments").String())
 	}
 	if f := ch.Get("finish_reason").String(); f != "" {
 		o.finishReason = f
@@ -501,16 +513,17 @@ func (o *ollamaWriter) part(text, think string, calls []ollamaToolCall, done boo
 // toolCalls are the calls the reply made, their arguments as objects.
 func (o *ollamaWriter) toolCalls() []ollamaToolCall {
 	var out []ollamaToolCall
-	for i, c := range o.calls {
+	for _, i := range slices.Sorted(maps.Keys(o.calls)) {
+		c := o.calls[i]
 		if c.Function.Name == "" {
 			continue
 		}
-		tc := *c
-		tc.Function.Index = i
+		tc := c.ollamaToolCall
+		tc.Function.Index = len(out)
 		if tc.ID == "" {
-			tc.ID = fmt.Sprintf("call_%d", i)
+			tc.ID = fmt.Sprintf("call_%d", len(out))
 		}
-		args := strings.TrimSpace(o.args[i].String())
+		args := strings.TrimSpace(c.args.String())
 		if args == "" || !json.Valid([]byte(args)) {
 			if args != "" {
 				// what a model wrote that isn't JSON is kept, as a string
