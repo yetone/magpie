@@ -479,6 +479,7 @@ func gxSteps(raw json.RawMessage) ([]map[string]any, error) {
 	var steps []map[string]any
 	// open is the user_input or model_output step taking blocks, -1 for none
 	open := -1
+	var said growing
 	block := func(typ string, b map[string]any) {
 		if open < 0 || steps[open]["type"] != typ {
 			steps = append(steps, map[string]any{"type": typ, "content": []map[string]any{}})
@@ -486,7 +487,7 @@ func gxSteps(raw json.RawMessage) ([]map[string]any, error) {
 		}
 		content := steps[open]["content"].([]map[string]any)
 		if n := len(content); n > 0 && b["type"] == "text" && content[n-1]["type"] == "text" {
-			content[n-1]["text"] = content[n-1]["text"].(string) + b["text"].(string)
+			content[n-1]["text"] = said.add(content[n-1]["text"].(string), "", b["text"].(string))
 			return
 		}
 		steps[open]["content"] = append(content, b)
@@ -765,12 +766,13 @@ func ixGeminiReply(w http.ResponseWriter, r *http.Request, p provider.Provider, 
 // part, as a reply not streamed has them.
 func mergedParts(parts []map[string]any) []map[string]any {
 	out := []map[string]any{}
+	var said growing
 	for _, p := range parts {
 		if n := len(out); n > 0 && len(p) <= 2 && len(out[n-1]) <= 2 {
 			t, ok := p["text"].(string)
 			pt, pok := out[n-1]["text"].(string)
 			if ok && pok && t != "" && pt != "" && p["thought"] == out[n-1]["thought"] {
-				out[n-1]["text"] = pt + t
+				out[n-1]["text"] = said.add(pt, "", t)
 				continue
 			}
 		}

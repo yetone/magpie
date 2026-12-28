@@ -480,6 +480,8 @@ type subscriptionRun struct {
 	// the client was told them: a client that names them by ids of its own
 	// (AmpCode) has its results paired with them by position (remap)
 	shown []shownCall
+	// shownArgs is where the last of them's arguments are joined
+	shownArgs growing
 	// unended is whether the segment's reply has begun (KStart) and not
 	// ended, by its stop or an error, under r.mu: a Claude Code whose
 	// output ends then exited mid-reply (readOutput)
@@ -5324,7 +5326,7 @@ func (r *subscriptionRun) emit(ev Event) {
 			}
 		case KToolArgs:
 			if n := len(r.shown); n > 0 {
-				r.shown[n-1].args += ev.Text
+				r.shown[n-1].args = r.shownArgs.add(r.shown[n-1].args, "", ev.Text)
 			}
 		}
 	} else if ev.Kind == KError {
@@ -7587,6 +7589,7 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 		i--
 	}
 	var fresh, loose []Part
+	var said growing // the last result's words, with the captions after it
 	for _, m := range req.Messages[i:] {
 		captions := toolsImages(m)
 		theirs := m.Role == "user" && !captions
@@ -7602,10 +7605,9 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 				// not the tool's: continueWith tells them as a message of
 				// the user's (saidWithResults, #872, #1878).
 				last := &fresh[len(fresh)-1]
-				if last.Text != "" && p.Text != "" {
-					last.Text += "\n\n"
+				if p.Text != "" {
+					last.Text = said.add(last.Text, "\n\n", p.Text)
 				}
-				last.Text += p.Text
 			case p.Kind == Image && len(fresh) > 0 && theirs:
 				// the user's own, with their words: continueWith writes it
 				// in their message (imagesWithResults)
@@ -7956,6 +7958,9 @@ func withSkillBodies(results []Part, msgs []Message) []Part {
 		}
 	}
 	var out []Part
+	var said growing
+	calls := map[string]int{} // each result by its call's id, the first of one id
+	loads := 0                // the results before it are no Skill call's, or have their skill
 	seen := false
 	for _, m := range msgs[i:] {
 		if toolsImages(m) {
@@ -7975,21 +7980,25 @@ func withSkillBodies(results []Part, msgs []Message) []Part {
 				}
 				if out == nil {
 					out = slices.Clone(results)
+					for k, r := range out {
+						if _, ok := calls[r.CallID]; !ok {
+							calls[r.CallID] = k
+						}
+					}
 				}
 				// the Skill call's result, else the one it follows, else the last
-				k := slices.IndexFunc(out, func(r Part) bool {
-					return r.CallID != "" && skills[r.CallID] && !strings.Contains(r.Text, "Base directory for this skill: ")
-				})
-				if k < 0 {
-					k = slices.IndexFunc(out, func(r Part) bool { return r.CallID == last })
+				for loads < len(out) && (out[loads].CallID == "" || !skills[out[loads].CallID] ||
+					strings.Contains(out[loads].Text, "Base directory for this skill: ")) {
+					loads++
 				}
-				if k < 0 {
-					k = len(out) - 1
+				k := loads
+				if k == len(out) {
+					var ok bool
+					if k, ok = calls[last]; !ok {
+						k = len(out) - 1
+					}
 				}
-				if out[k].Text != "" {
-					out[k].Text += "\n\n"
-				}
-				out[k].Text += body
+				out[k].Text = said.add(out[k].Text, "\n\n", body)
 			}
 		}
 	}

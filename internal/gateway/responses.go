@@ -414,6 +414,7 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 		// sysModes: those lifted into the system prompt (latestModeInSystem)
 		var mode string
 		var sysModes []string
+		var system growing
 		var rawItems []json.RawMessage // decoded only for native standalone outputs and sealed reasoning
 		for i, it := range items {
 			if it.Role == "assistant" || strings.HasPrefix(it.Type, "function_call") || strings.HasPrefix(it.Type, "custom_tool_call") || strings.HasPrefix(it.Type, "tool_search") || it.Type == "reasoning" {
@@ -470,10 +471,7 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 				}
 				if it.Role == "system" || it.Role == "developer" {
 					if t := text(parts); t != "" {
-						if r.System != "" {
-							r.System += "\n\n"
-						}
-						r.System += t
+						r.System = system.add(r.System, "\n\n", t)
 					}
 					continue
 				}
@@ -1245,15 +1243,19 @@ func mergeTurns(msgs []Message) []Message {
 			continue
 		}
 		parts := make([]Part, 0, n)
+		// answered: a message of the run so far holds a result. Kept, not
+		// looked for in the parts before each message: 48,000 messages in a
+		// row, 3.9 MB, held a core for 12 to 27 seconds
+		answered := false
 		for k, m := range msgs[i:j] {
 			at := len(parts)
 			parts = append(parts, m.Parts...)
+			results := slices.ContainsFunc(m.Parts, isResult)
 			if k > 0 && m.Role == "user" && len(m.Parts) > 0 {
 				parts[at].starts = true
-				if !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(parts[:at], isResult) {
-					parts[at].opens = true
-				}
+				parts[at].opens = parts[at].opens || answered && !results
 			}
+			answered = answered || results
 		}
 		out = append(out, Message{Role: msgs[i].Role, Parts: parts})
 		i = j
@@ -1287,6 +1289,7 @@ func responseInstructions(r *Request) *Request {
 	out.Messages = nil
 	replied = false
 	block := 0 // the system text blocks before the first reply told so far
+	var system growing
 	for _, m := range r.Messages {
 		replied = replied || turnReplies(m)
 		if m.Role == "system" || m.Role == "developer" {
@@ -1297,10 +1300,7 @@ func responseInstructions(r *Request) *Request {
 					if plan.left() {
 						t = plan.text(m.Parts, &block)
 					}
-					if out.System != "" {
-						out.System += "\n\n"
-					}
-					out.System += t
+					out.System = system.add(out.System, "\n\n", t)
 				}
 			}
 			continue

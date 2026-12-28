@@ -1159,6 +1159,7 @@ func pairToolMessages(msgs []map[string]any) []map[string]any {
 	// user message carrying its result. A user message just emitted takes
 	// the text in, so two user messages never stand in a row (some
 	// models' chat templates turn them away).
+	var said growing // the user message out ends with, while it takes more in
 	toolAsUser := func(m map[string]any) {
 		text := contentText(m["content"])
 		if strings.TrimSpace(text) == "" {
@@ -1166,7 +1167,7 @@ func pairToolMessages(msgs []map[string]any) []map[string]any {
 		}
 		if n := len(out); n > 0 && out[n-1]["role"] == "user" {
 			if s, ok := out[n-1]["content"].(string); ok {
-				out[n-1]["content"] = s + "\n\n" + text
+				out[n-1]["content"] = said.add(s, "\n\n", text)
 				return
 			}
 		}
@@ -1337,16 +1338,19 @@ func withoutSilentAssistants(msgs []map[string]any) ([]map[string]any, bool) {
 	}
 	out := make([]map[string]any, 0, len(msgs))
 	dropped := false
+	own := -1 // the message of out that is a copy joined onto already
+	var said growing
 	for _, m := range msgs {
 		if silentAssistant(m) {
 			dropped = true
 			continue
 		}
 		if n := len(out); dropped && n > 0 && m["role"] == "user" && out[n-1]["role"] == "user" {
-			if joined, ok := joinedUserContent(out[n-1]["content"], m["content"]); ok {
-				prev := maps.Clone(out[n-1])
-				prev["content"] = joined
-				out[n-1] = prev
+			if joined, ok := joinedUserContent(out[n-1]["content"], m["content"], &said, own == n-1); ok {
+				if own != n-1 {
+					own, out[n-1] = n-1, maps.Clone(out[n-1])
+				}
+				out[n-1]["content"] = joined
 				continue
 			}
 		}
@@ -1358,12 +1362,14 @@ func withoutSilentAssistants(msgs []map[string]any) ([]map[string]any, bool) {
 
 // joinedUserContent is two user messages' content as one: two texts with a
 // blank line between them, else the parts of the first and then the
-// second's, a text becoming a text part.
-func joinedUserContent(a, b any) (any, bool) {
+// second's, a text becoming a text part. said is where the texts are
+// joined; own says that a was made here, so its parts may be added to where
+// they are.
+func joinedUserContent(a, b any, said *growing, own bool) (any, bool) {
 	as, aText := a.(string)
 	bs, bText := b.(string)
 	if aText && bText {
-		return as + "\n\n" + bs, true
+		return said.add(as, "\n\n", bs), true
 	}
 	parts := func(c any) ([]any, bool) {
 		switch c := c.(type) {
@@ -1388,7 +1394,10 @@ func joinedUserContent(a, b any) (any, bool) {
 	if !aok || !bok {
 		return nil, false
 	}
-	return append(slices.Clip(ap), bp...), true
+	if !own {
+		ap = slices.Clip(ap)
+	}
+	return append(ap, bp...), true
 }
 
 // aiStudioHost is Google AI Studio's Gemini API, whose OpenAI-compatible

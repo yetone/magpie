@@ -3084,6 +3084,7 @@ func citedBlocks(c *citer, text string) []any {
 	var blocks []any
 	var open map[string]any // the last text block, while it may go on
 	cited := false
+	var said growing
 	say := func(t string, cites []map[string]any, tail bool) {
 		switch {
 		case len(cites) > 0:
@@ -3092,7 +3093,7 @@ func citedBlocks(c *citer, text string) []any {
 			cited = true
 			return
 		case tail && open != nil, open != nil && !cited:
-			open["text"] = open["text"].(string) + t
+			open["text"] = said.add(open["text"].(string), "", t)
 			return
 		}
 		open = map[string]any{"type": "text", "text": t}

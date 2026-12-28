@@ -136,13 +136,14 @@ func replyText(ev []byte) (text string, end, ok bool) {
 			return "", false, len(cs) == 0
 		}
 		ok = true
+		var said growing
 		cs[0].Get("content.parts").ForEach(func(_, p gjson.Result) bool {
 			t := p.Get("text")
 			if t.Type != gjson.String || p.Get("thought").Bool() || len(p.Map()) != 1 {
 				ok = false
 				return false
 			}
-			text += t.String()
+			text = said.add(text, "", t.String())
 			return true
 		})
 		if fin := cs[0].Get("finishReason").String(); fin != "" {
@@ -201,13 +202,14 @@ func wholeCanned(b []byte) (string, bool) {
 	}
 	v := gjson.ParseBytes(b)
 	var text string
+	var said growing
 	ok := true
 	texts := func(parts gjson.Result, textType string, thought func(gjson.Result) bool) {
 		parts.ForEach(func(_, p gjson.Result) bool {
 			switch {
 			case thought(p):
 			case p.Get("type").String() == textType:
-				text += p.Get("text").String()
+				text = said.add(text, "", p.Get("text").String())
 			default:
 				ok = false
 			}
@@ -236,7 +238,7 @@ func wholeCanned(b []byte) (string, bool) {
 			if t := p.Get("text"); t.Type != gjson.String || len(p.Map()) != 1 {
 				ok = false
 			} else {
-				text += t.String()
+				text = said.add(text, "", t.String())
 			}
 			return ok
 		})

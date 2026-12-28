@@ -477,6 +477,7 @@ func latestUser(to provider.Protocol, items []gjson.Result) int {
 			content = it.Get("parts")
 		}
 		said, own := "", !content.IsArray()
+		var told growing
 		if !content.IsArray() {
 			said = content.String()
 		}
@@ -485,7 +486,7 @@ func latestUser(to provider.Protocol, items []gjson.Result) int {
 			case part.Get("type").String() == "tool_result" || part.Get("functionResponse").Exists() || part.Get("function_response").Exists():
 			default:
 				own = true
-				said += part.Get("text").String()
+				said = told.add(said, "", part.Get("text").String())
 			}
 			return true
 		})

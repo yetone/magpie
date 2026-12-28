@@ -732,6 +732,7 @@ type ixWriter struct {
 	failed  bool     // an error was said
 
 	steps    []map[string]any // each step, whole (the reply's steps when not streaming)
+	said     growing          // the text the open step takes more of
 	open     int              // the step still taking deltas, -1 for none
 	calls    bool             // the reply asks for a function's result
 	reason   string           // Gemini's finishReason
@@ -974,7 +975,7 @@ func (x *ixWriter) delta(d map[string]any) {
 	case "text":
 		content, _ := s["content"].([]map[string]any)
 		if n := len(content); n > 0 && content[n-1]["type"] == "text" {
-			content[n-1]["text"] = content[n-1]["text"].(string) + d["text"].(string)
+			content[n-1]["text"] = x.said.add(content[n-1]["text"].(string), "", d["text"].(string))
 		} else {
 			content = append(content, map[string]any{"type": "text", "text": d["text"]})
 		}
@@ -992,7 +993,7 @@ func (x *ixWriter) delta(d map[string]any) {
 		summary, _ := s["summary"].([]map[string]any)
 		text := d["content"].(map[string]any)["text"].(string)
 		if n := len(summary); n > 0 {
-			summary[n-1]["text"] = summary[n-1]["text"].(string) + text
+			summary[n-1]["text"] = x.said.add(summary[n-1]["text"].(string), "", text)
 		} else {
 			summary = append(summary, map[string]any{"type": "text", "text": text})
 		}

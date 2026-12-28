@@ -21,11 +21,18 @@ func (s *slab[T]) one(v T) *T {
 	return &s.buf[len(s.buf)-1]
 }
 
-// add adds v to the run being made.
+// add adds v to the run being made. A run longer than an array moves to one
+// at least twice its size, as far as values are left: moved for every 64
+// more, a turn of 48,000 parts was copied 750 times over, gigabytes for a
+// few megabytes sent.
 func (s *slab[T]) add(v T) {
 	if len(s.buf) == cap(s.buf) {
 		made := s.buf[s.open:]
-		s.buf = append(make([]T, 0, len(made)+min(slabMost, max(s.left, 1))), made...)
+		room := s.left
+		if room < 1 {
+			room = max(len(made), 1)
+		}
+		s.buf = append(make([]T, 0, len(made)+min(room, max(slabMost, len(made)))), made...)
 		s.open = 0
 	}
 	s.buf = append(s.buf, v)
