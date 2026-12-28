@@ -731,7 +731,7 @@ type ixWriter struct {
 	started bool     // the stream's 200 and first events are written
 	failed  bool     // an error was said
 
-	steps    []map[string]any // each step, whole (the reply's steps when not streaming)
+	steps    []map[string]any // each step, whole; of a stream only what the open one's kind is
 	said     growing          // the text the open step takes more of
 	open     int              // the step still taking deltas, -1 for none
 	calls    bool             // the reply asks for a function's result
@@ -953,6 +953,9 @@ func (x *ixWriter) output() {
 // start closes the open step and opens step.
 func (x *ixWriter) start(step map[string]any) {
 	x.stop()
+	if n := len(x.steps); x.stream && n > 0 {
+		x.steps[n-1] = nil // said, and read no more
+	}
 	x.open = len(x.steps)
 	whole := map[string]any{}
 	for k, v := range step {
@@ -971,6 +974,15 @@ func (x *ixWriter) delta(d map[string]any) {
 		return
 	}
 	s := x.steps[x.open]
+	if x.stream {
+		// said as it comes, and of its steps only a signature is asked
+		// again (thought): a stream isn't kept
+		if d["type"] == "thought_signature" {
+			s["signature"] = true
+		}
+		x.event("step.delta", map[string]any{"index": x.open, "delta": d})
+		return
+	}
 	switch d["type"] {
 	case "text":
 		content, _ := s["content"].([]map[string]any)
@@ -1006,9 +1018,6 @@ func (x *ixWriter) delta(d map[string]any) {
 			args = map[string]any{}
 		}
 		s["arguments"] = args
-	}
-	if x.stream {
-		x.event("step.delta", map[string]any{"index": x.open, "delta": d})
 	}
 }
 
