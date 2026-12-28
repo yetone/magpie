@@ -56,10 +56,19 @@ func dimWhole(t *testing.T, path string) map[string]string {
 	return out
 }
 
+// dimIndexFiles gives direct calls to dimFiles the same database
+// lifetime as a listing. An open reader keeps the fixture locked on Windows.
+func dimIndexFiles() []file {
+	mu.Lock()
+	defer mu.Unlock()
+	defer useDBs()()
+	return dimFiles()
+}
+
 // dimListedRevs is the listing's size and rev of each session.
 func dimListedRevs() map[string]string {
 	out := map[string]string{}
-	for _, f := range dimFiles() {
+	for _, f := range dimIndexFiles() {
 		out[f.m().sid] = fmt.Sprintf("%d %s", f.size, f.m().rev)
 	}
 	return out
@@ -189,7 +198,7 @@ func TestDimReadsBehindOutsideMu(t *testing.T) {
 			t.Errorf("a session with no parse yet listed while its lines are read: %+v", s)
 		}
 	}
-	fs := dimFiles()
+	fs := dimIndexFiles()
 	if len(fs) != 2 {
 		t.Errorf("listed while read behind: %+v, want the two with a prompt, cold", fs)
 	}

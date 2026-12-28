@@ -32,12 +32,13 @@ func TestDshDirInCustomDataDirectory(t *testing.T) {
 	}
 
 	// DSH Desktop stable state.json (version 1)
-	desktopDir := filepath.Join(home, "desktop-dsh")
+	// The files live on the test host, but their contents name macOS paths.
+	const desktopDir = "/Users/test/desktop-dsh"
 	statePath := filepath.Join(appData, "DSH Desktop", "data-directory", "state.json")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(statePath, []byte(`{"version":1,"activeHome":"`+filepath.ToSlash(desktopDir)+`","previousHome":null,"generation":2,"updatedAt":"2026-12-21T00:00:00.000Z"}`), 0o600); err != nil {
+	if err := os.WriteFile(statePath, []byte(`{"version":1,"activeHome":"`+desktopDir+`","previousHome":null,"generation":2,"updatedAt":"2026-12-21T00:00:00.000Z"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := DshDirIn("darwin", home, appData, noEnv); got != desktopDir {
@@ -49,8 +50,8 @@ func TestDshDirInCustomDataDirectory(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(nextLocPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	nextChosen := filepath.Join(home, "moved-next-dsh")
-	if err := os.WriteFile(nextLocPath, []byte(`{"home":"`+filepath.ToSlash(nextChosen)+`"}`), 0o600); err != nil {
+	const nextChosen = "/Users/test/moved-next-dsh"
+	if err := os.WriteFile(nextLocPath, []byte(`{"home":"`+nextChosen+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := DshDirIn("darwin", home, appData, func(k string) string {
