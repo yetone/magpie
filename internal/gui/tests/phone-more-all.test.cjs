@@ -121,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await openMore(page);
       // Put the row over a real card. A refresh can finish between the
       // press and the browser's click, even after leaving Providers.
-      const point = await page.evaluate(({ card, to, change }) => {
+      const point = await page.evaluate(({ card, from, to, change }) => {
         const box = document.querySelector(".nav-more-menu"), row = box.querySelector(`[data-v="${to}"]`);
         const under = document.querySelector(card), r = under.getBoundingClientRect();
         box.scrollTop += row.getBoundingClientRect().top + row.offsetHeight / 2 - (r.top + r.height / 2);
@@ -134,11 +134,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (change === "refresh") {
             providers.providers[0].name = "Updated";
             renderProviders();
-            window.nameDuringPress = document.querySelector("#providers .name").textContent;
+            // the Providers list isn't drawn under another page (d9b2bca6cd)
+            window.nameDuringPress = from === "providers" ? document.querySelector("#providers .name").textContent : "";
           } else document.body.dispatchEvent(new Event("scroll"));
         }, { once: true });
         return { x, y };
-      }, { card, to, change });
+      }, { card, from, to, change });
       await page.touchscreen.tap(point.x, point.y);
       assert.equal(await page.evaluate(() => window.pressedRow), to, "touch started on the intended row");
       await page.waitForSelector(`#view-${to}:visible, #modal:visible`);
@@ -149,8 +150,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (change === "refresh") {
         // Even with More still open, replacing the visible row during
         // the press can cost Safari the click after touchend.
-        assert.equal(await page.evaluate(() => window.nameDuringPress), "Demo");
-        assert.equal(await page.locator("#providers .name").first().textContent(), "Updated");
+        assert.equal(await page.evaluate(() => window.nameDuringPress), from === "providers" ? "Demo" : "");
+        // The list is as last told where it is drawn: at once under the
+        // Providers page left just now, else as that page is opened, before
+        // it is asked for again.
+        assert.equal(await page.evaluate((from) => {
+          if (from !== "providers") show("providers");
+          return document.querySelector("#providers .name").textContent;
+        }, from), "Updated");
       }
       assert.deepEqual(page.errors, []);
     });
