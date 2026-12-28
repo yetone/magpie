@@ -36,6 +36,7 @@ import (
 // code-only lines must match too; progress past unitKept bytes counts.
 type loopGuard struct {
 	pending  []byte // what came of an event not yet whole
+	looked   int    // of pending, from its front: known to end no event (eventUnended)
 	think    unitRun
 	text     unitRun
 	args     blankRun
@@ -389,13 +390,15 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 	// of the last write: what eventSays gives is read before feed returns
 	// and the runs keep copies, so only an event's part to come is copied
 	// (a copy of every write was an allocation an event of every reply)
-	p, own := b, len(g.pending) > 0
+	p, own, from := b, len(g.pending) > 0, 0
 	if own {
 		g.pending = append(g.pending, b...)
-		p = g.pending
+		p, from = g.pending, g.looked
 	}
+	g.looked = 0
 	for {
-		end := eventEnd(p)
+		end := eventEndFrom(p, from)
+		from = 0
 		if end < 0 {
 			break
 		}
@@ -440,6 +443,7 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 	if len(p) > pendingMost {
 		p = nil
 	}
+	g.looked = eventUnended(p)
 	g.keep(p, own)
 	return loopTrip{}, false
 }

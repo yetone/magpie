@@ -32,6 +32,7 @@ import (
 type refusalHandover struct {
 	proto   provider.Protocol
 	pending []byte // an event not yet whole
+	looked  int    // of pending, from its front: known to end no event (eventUnended)
 	spoke   bool   // the answer began: nothing is handed over any more
 
 	blocks int          // Anthropic: content blocks begun
@@ -79,19 +80,26 @@ func (h *holdWriter) passOver(b []byte) {
 	o := h.over
 	o.pending = append(o.pending, b...)
 	for !o.spoke && !h.handedOver {
-		p := o.pending
+		p, from := o.pending, o.looked
+		o.looked = 0
 		if len(p) > 0 && p[0] == ':' {
 			// a comment, keepalive's: no event, gone at once
-			i := bytes.IndexByte(p, '\n')
+			i := bytes.IndexByte(p[from:], '\n')
 			if i < 0 {
+				o.looked = eventUnended(p)
+				if len(p) > holdMost {
+					o.spoke = true
+				}
 				break
 			}
+			i += from
 			h.out(p[:i+1])
 			o.pending = p[i+1:]
 			continue
 		}
-		end := eventEnd(p)
+		end := eventEndFrom(p, from)
 		if end < 0 {
+			o.looked = eventUnended(p)
 			if len(p) > holdMost {
 				o.spoke = true // no events to read: let it go as it comes
 			}
@@ -314,6 +322,7 @@ type splicedWriter struct {
 	off     int // added to each content block's or output item's index
 	seq     int // Responses: the next sequence_number
 	pending []byte
+	looked  int // of pending, from its front: known to end no event
 }
 
 func (s *splicedWriter) Header() http.Header { return s.w.Header() }
@@ -332,23 +341,27 @@ func (s *splicedWriter) Flush() {
 func (s *splicedWriter) Write(b []byte) (int, error) {
 	s.pending = append(s.pending, b...)
 	for {
-		p := s.pending
-		if len(p) > 0 && p[0] == ':' {
-			i := bytes.IndexByte(p, '\n')
+		p, from := s.pending, s.looked
+		s.looked = 0
+		if len(p) > 0 && p[0] == ':' && len(p) <= holdMost {
+			i := bytes.IndexByte(p[from:], '\n')
 			if i < 0 {
+				s.looked = eventUnended(p)
 				break
 			}
+			i += from
 			if _, err := s.w.Write(p[:i+1]); err != nil {
 				return 0, err
 			}
 			s.pending = p[i+1:]
 			continue
 		}
-		end := eventEnd(p)
+		end := eventEndFrom(p, from)
 		if end < 0 {
+			s.looked = eventUnended(p)
 			if len(p) > holdMost {
 				// not events: as it comes
-				s.pending = nil
+				s.pending, s.looked = nil, 0
 				if _, err := s.w.Write(p); err != nil {
 					return 0, err
 				}

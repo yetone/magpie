@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 
 	"github.com/yetone/magpie/internal/shelf"
@@ -26,6 +27,13 @@ import (
 // bareLimit is how much of a bare JSON value is held while its lines come:
 // past it, it is no error object, and goes on as it came.
 const bareLimit = 1 << 20
+
+// eventMost is the longest event of a stream, 48 MB of an image as base64.
+// A provider's event without an end was held whole, by every stage of the
+// relay, for as long as it went on.
+var eventMost = 64 << 20
+
+var errEventTooLong = errors.New("an event of the provider's stream is longer than magpie holds")
 
 // bareErrors is r with every line that is a JSON error object of its own
 // (bareError) written as a data event. Lines that start anything else go
@@ -54,6 +62,11 @@ type bareErrorReader struct {
 	// mid: what went on last stopped inside a line, whose rest goes on
 	// as it comes
 	mid bool
+	// long is how much of the event under way went on already
+	long int
+	// looked: how much of in, from its front, is known to hold no line's
+	// end, and isn't looked through again when more is read after it
+	looked int
 	// bare is a JSON value's lines so far, held until they parse; the scan
 	// fields track JSON string and nesting state incrementally so settle
 	// calls json.Valid only when the outer { or [ closes.
@@ -162,16 +175,22 @@ func (b *bareErrorReader) write(x []byte) {
 // judge moves what of in can be judged to out; at the body's end
 // (eof) all of it.
 func (b *bareErrorReader) judge(eof bool) {
+	from := b.looked
+	b.looked = 0
 	for len(b.in) > 0 || eof && len(b.bare) > 0 {
-		i := bytes.IndexByte(b.in, '\n')
+		i := bytes.IndexByte(b.in[from:], '\n')
+		if i >= 0 {
+			i += from
+		}
+		from = 0
 		if b.mid {
 			// the rest of a line that went on already
 			if i < 0 {
-				b.pass(b.in)
-				b.in = b.in[:0]
+				b.under()
 				return
 			}
 			b.pass(b.in[:i+1])
+			b.long += i + 1
 			b.in = b.in[i+1:]
 			b.mid, b.blank = false, false
 			continue
@@ -184,11 +203,17 @@ func (b *bareErrorReader) judge(eof bool) {
 			line, b.in = b.in, b.in[:0]
 		case b.bare == nil && !mayBeBare(b.in):
 			// a line under way that can't be one: on now, as it came
-			b.pass(b.in)
-			b.in = b.in[:0]
-			b.mid = true
+			b.under()
+			return
+		case len(b.bare)+len(b.in) > bareLimit:
+			// past the limit before it ended: no error object either
+			if b.bare != nil {
+				b.release()
+			}
+			b.under()
 			return
 		default:
+			b.looked = len(b.in)
 			return // held until it ends
 		}
 		t := bytes.TrimSpace(line)
@@ -217,6 +242,32 @@ func (b *bareErrorReader) judge(eof bool) {
 		}
 		b.pass(line)
 		b.blank = len(t) == 0
+		switch {
+		case b.blank:
+			b.long = 0
+		case sseField(t) && t[0] != ':':
+			b.grown(len(line))
+		}
+	}
+}
+
+// under hands on what was read of a line that hasn't ended, as it came.
+// An event grown past eventMost ends the stream: what reads it after this
+// holds a line until it ends.
+func (b *bareErrorReader) under() {
+	n := len(b.in)
+	b.pass(b.in)
+	b.in = b.in[:0]
+	b.mid = true
+	b.grown(n)
+}
+
+// grown counts n more bytes of the event under way, and ends the stream
+// once it is past what magpie holds of one.
+func (b *bareErrorReader) grown(n int) {
+	b.long += n
+	if b.long > eventMost && (b.err == nil || b.err == io.EOF) {
+		b.err = errEventTooLong
 	}
 }
 
@@ -256,18 +307,16 @@ func (b *bareErrorReader) scanBare(line []byte) {
 // when it is an error, as it came when it isn't. One grown past
 // bareLimit goes as it came.
 func (b *bareErrorReader) settle() {
+	if len(b.bare) > bareLimit {
+		b.release()
+		return
+	}
 	if b.bareDead || b.bareStr || b.bareDepth != 0 {
-		if len(b.bare) > bareLimit {
-			b.release()
-		}
 		return
 	}
 	t := bytes.TrimSpace(b.bare)
 	if !json.Valid(t) {
 		b.bareDead = true
-		if len(b.bare) > bareLimit {
-			b.release()
-		}
 		return
 	}
 	data, ok := bareError(t)

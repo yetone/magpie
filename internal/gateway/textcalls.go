@@ -639,11 +639,15 @@ func tagsOnly(s string) bool {
 	return ok && len(calls) == 0 && rest == ""
 }
 
+// spaceMost is how much white space is held back after a call; more than
+// that is handed on.
+const spaceMost = 64 << 10
+
 // spaceBack keeps s, the text about to be handed on, back with what is
 // held or pending when it is only spaces after a call the reply made
 // itself (native).
 func spaceBack(native, holding bool, pending, held, s string) (string, string, string) {
-	if !native || s == "" || strings.TrimSpace(s) != "" {
+	if !native || s == "" || len(pending)+len(s) > spaceMost || strings.TrimSpace(s) != "" {
 		return pending, held, s
 	}
 	if holding {
@@ -1046,6 +1050,7 @@ type textCallSee struct {
 	see     func(Event)
 	pending string // the text's end, which may be a mark begun
 	held    string
+	holds   growing // where held is joined
 	holding bool
 	// the reply made a call itself: no call is read out of its text, but
 	// tags left in it (an upstream that made calls of DeepSeek's invokes
@@ -1102,7 +1107,7 @@ func (t *textCallSee) event(ev Event) {
 		s := t.pending + ev.Text
 		t.pending = ""
 		if t.holding {
-			t.held += s
+			t.held = t.holds.add(t.held, "", s)
 			return
 		}
 		at, tail := textCallAt(s)
@@ -1179,6 +1184,7 @@ type textCallTidy struct {
 	buf     []byte
 	pending string
 	held    string
+	holds   growing // where held is joined
 	holding bool
 	native  bool
 	called  map[string]bool // the tools the reply called itself
@@ -1281,7 +1287,7 @@ func (t *textCallTidy) line(line []byte) []byte {
 		s = t.pending + s
 		t.pending = ""
 		if t.holding {
-			t.held += s
+			t.held = t.holds.add(t.held, "", s)
 			s = ""
 		} else if at, tail := textCallAt(s); at >= 0 {
 			t.holding, t.held, s = true, s[at:], s[:at]

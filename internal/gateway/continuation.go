@@ -509,10 +509,12 @@ func (c *continuation) unecho(s string) string {
 	if c.echo == "" {
 		return s
 	}
-	c.seen += s
-	if len(c.seen) < len(c.echo) && strings.HasPrefix(c.echo, c.seen) {
+	// what has come so far is how the echo begins, so only s is compared
+	if n := len(c.seen) + len(s); n < len(c.echo) && c.echo[len(c.seen):n] == s {
+		c.seen = c.echo[:n]
 		return "" // could still be the echo
 	}
+	c.seen += s
 	if strings.HasPrefix(c.seen, c.echo) {
 		s = c.seen[len(c.echo):]
 	} else {

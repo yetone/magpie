@@ -846,7 +846,7 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 		start map[string]any
 		text  strings.Builder
 		args  strings.Builder
-		sig   string
+		sig   strings.Builder
 	}
 	blocks := map[int]*block{}
 	var order []*block
@@ -896,7 +896,7 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 				b.text.WriteString(t)
 			case "signature_delta":
 				t, _ := d["signature"].(string)
-				b.sig += t
+				b.sig.WriteString(t)
 			case "input_json_delta":
 				t, _ := d["partial_json"].(string)
 				b.args.WriteString(t)
@@ -970,7 +970,7 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 				res.content = append(res.content, map[string]any{"type": "text", "text": b.text.String()})
 			}
 		case "thinking":
-			res.content = append(res.content, map[string]any{"type": "thinking", "thinking": b.text.String(), "signature": b.sig})
+			res.content = append(res.content, map[string]any{"type": "thinking", "thinking": b.text.String(), "signature": b.sig.String()})
 		case "redacted_thinking":
 			res.content = append(res.content, b.start)
 		case "tool_use":

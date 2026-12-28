@@ -350,7 +350,7 @@ func (o *ollamaWriter) Write(p []byte) (int, error) {
 	if !o.sse || o.status >= 300 {
 		return len(p), nil
 	}
-	for {
+	for more := lineEnded(o.buf, len(p)) >= 0; more; {
 		i := bytes.IndexByte(o.buf, '\n')
 		if i < 0 {
 			break

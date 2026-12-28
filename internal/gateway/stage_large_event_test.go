@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -145,7 +147,63 @@ func holdingStages() map[string]func() holdingStage {
 			s := &sseTap{h: http.Header{"Content-Type": {"text/event-stream"}}, on: func(string, []byte) bool { return true }}
 			return holdingStage{func(b []byte) { s.Write(b) }, func() []byte { return s.buf }}
 		},
+		"the loop guard": func() holdingStage {
+			s := &loopGuard{}
+			return holdingStage{func(b []byte) { s.feed(b) }, func() []byte { return s.pending }}
+		},
+		"the first token": func() holdingStage {
+			s := &firstToken{start: time.Now()}
+			return holdingStage{s.see, func() []byte { return s.pend }}
+		},
+		"the handover": func() holdingStage {
+			s := newHoldWriter(httptest.NewRecorder(), true)
+			s.over = &refusalHandover{proto: provider.Responses, seq: -1}
+			return holdingStage{s.passOver, func() []byte { return s.over.pending }}
+		},
+		"a refusal after": func() holdingStage {
+			s := newHoldWriter(httptest.NewRecorder(), true)
+			return holdingStage{s.refusalAfter, func() []byte { return s.after }}
+		},
+		"a spliced reply": func() holdingStage {
+			s := &splicedWriter{w: httptest.NewRecorder(), proto: provider.Responses}
+			return holdingStage{func(b []byte) { s.Write(b) }, func() []byte { return s.pending }}
+		},
+		"interactions": func() holdingStage {
+			s := &ixWriter{w: httptest.NewRecorder(), header: http.Header{}, sse: true, status: 200, open: -1}
+			return holdingStage{func(b []byte) { s.Write(b) }, func() []byte { return s.buf }}
+		},
+		"Ollama": func() holdingStage {
+			s := &ollamaWriter{w: httptest.NewRecorder(), header: http.Header{}, sse: true, status: 200}
+			return holdingStage{func(b []byte) { s.Write(b) }, func() []byte { return s.buf }}
+		},
+		"reasoning recalled": func() holdingStage {
+			from := &givenBody{}
+			s := &recallTap{ReadCloser: from}
+			return holdingStage{func(b []byte) { from.give(s, b) }, func() []byte { return s.line }}
+		},
+		"Copilot's opaque reasoning": func() holdingStage {
+			from := &givenBody{}
+			s := &copilotOpaqueTap{ReadCloser: from}
+			return holdingStage{func(b []byte) { from.give(s, b) }, func() []byte { return s.buf }}
+		},
 	}
+}
+
+// givenBody is a reply's body whose next read is what give is given.
+type givenBody struct{ next []byte }
+
+func (g *givenBody) Read(p []byte) (int, error) {
+	n := copy(p, g.next)
+	g.next = g.next[n:]
+	return n, nil
+}
+
+func (g *givenBody) Close() error { return nil }
+
+// give has tap, which reads g, read b.
+func (g *givenBody) give(tap io.Reader, b []byte) {
+	g.next = b
+	tap.Read(make([]byte, len(b)))
 }
 
 // What a reader holds of an event was looked through when it came: with an

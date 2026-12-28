@@ -314,6 +314,7 @@ type writer struct {
 	mode     int
 	status   int
 	buf      bytes.Buffer
+	looked   int // of buf, from its front: known to end no event (eventUnended)
 	done     bool
 }
 
@@ -365,12 +366,13 @@ func (rw *writer) Write(p []byte) (int, error) {
 	}
 	rw.buf.Write(p)
 	for {
-		b := rw.buf.Bytes()
+		b, from := rw.buf.Bytes(), rw.looked
+		rw.looked = 0
 		// a comment between two events (": keepalive") goes on as it
 		// comes, as no onEvent sees it: held for the event after it, an
 		// agent behind a proxy heard nothing while its vendor reasoned
 		// silently, and the proxy hung up (#2402)
-		if c := commentLines(b); c > 0 {
+		if c := commentLines(b, from); c > 0 {
 			_, err := rw.w.Write(b[:c])
 			rw.buf.Next(c)
 			if err != nil {
@@ -378,8 +380,9 @@ func (rw *writer) Write(p []byte) (int, error) {
 			}
 			continue
 		}
-		i, n := eventEnd(b)
+		i, n := eventEnd(b, from)
 		if i < 0 {
+			rw.looked = eventUnended(b)
 			break
 		}
 		ev := b[:i+n]
@@ -464,32 +467,53 @@ func (rw *writer) event(ev []byte) error {
 // commentLines is how long the whole comment lines (": keepalive") and
 // blank lines at the start of b are: b starts where an event does, so none
 // of them is part of one.
-func commentLines(b []byte) int {
+// The first from bytes of b were read before and ended nothing.
+func commentLines(b []byte, from int) int {
 	n := 0
-	for n < len(b) && (b[n] == ':' || b[n] == '\n' || b[n] == '\r') {
-		i := bytes.IndexByte(b[n:], '\n')
-		if i < 0 || b[n] == '\r' && i != 1 {
-			break
+	for n < len(b) {
+		switch {
+		case b[n] == '\n':
+			n++
+			continue
+		case b[n] == '\r' && n+1 < len(b) && b[n+1] == '\n':
+			n += 2
+			continue
+		case b[n] == ':':
+			at := max(n, from)
+			if i := bytes.IndexByte(b[at:], '\n'); i >= 0 {
+				n = at + i + 1
+				continue
+			}
 		}
-		n += i + 1
+		return n
 	}
 	return n
 }
 
 // eventEnd is where the first complete event in b ends, and the length of
 // the blank line that ends it.
-func eventEnd(b []byte) (int, int) {
-	i := bytes.Index(b, []byte("\n\n"))
-	j := bytes.Index(b, []byte("\r\n\r\n"))
-	switch {
-	case i < 0 && j < 0:
-		return -1, 0
-	case j >= 0 && (i < 0 || j < i):
-		return j, 4
-	default:
-		return i, 2
+// The first from bytes of b were read before and ended nothing: an event
+// that comes in many small pieces isn't searched from its start at each.
+func eventEnd(b []byte, from int) (int, int) {
+	for i := from; i < len(b); i++ {
+		n := bytes.IndexByte(b[i:], '\n')
+		if n < 0 {
+			break
+		}
+		i += n
+		switch rest := b[i+1:]; {
+		case len(rest) > 0 && rest[0] == '\n':
+			return i, 2
+		case i > 0 && b[i-1] == '\r' && len(rest) > 1 && rest[0] == '\r' && rest[1] == '\n':
+			return i - 1, 4
+		}
 	}
+	return -1, 0
 }
+
+// eventUnended is how much of b, which ends no event, isn't read again for
+// its end: all but the last bytes, which may begin one.
+func eventUnended(b []byte) int { return max(0, len(b)-3) }
 
 // splitEvent finds the one data line of an event that has JSON in it:
 // what comes before the JSON, the JSON, and what comes after it.

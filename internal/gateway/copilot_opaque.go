@@ -254,7 +254,7 @@ func (t *copilotOpaqueTap) Read(p []byte) (int, error) {
 	n, err := t.ReadCloser.Read(p)
 	if n > 0 && !t.done {
 		t.buf = append(t.buf, p[:n]...)
-		t.look()
+		t.look(n)
 	}
 	if err == io.EOF && !t.done && t.whole {
 		t.done = true
@@ -265,11 +265,12 @@ func (t *copilotOpaqueTap) Read(p []byte) (int, error) {
 }
 
 // look tells a stream from a reply sent whole by its first byte, and reads
-// a stream's whole lines.
-func (t *copilotOpaqueTap) look() {
+// a stream's whole lines. The last n bytes held are new.
+func (t *copilotOpaqueTap) look(n int) {
 	if !t.sure {
 		b := bytes.TrimLeft(t.buf, " \t\r\n")
 		if len(b) == 0 {
+			t.buf = t.buf[:0]
 			return
 		}
 		t.sure, t.whole = true, b[0] == '{'
@@ -280,7 +281,7 @@ func (t *copilotOpaqueTap) look() {
 		}
 		return
 	}
-	for {
+	for more := lineEnded(t.buf, n) >= 0; more; {
 		i := bytes.IndexByte(t.buf, '\n')
 		if i < 0 {
 			break

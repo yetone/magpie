@@ -29,6 +29,8 @@ type citer struct {
 	hits []Hit
 	line string // the line being said, not yet ended
 	held string // whitespace lines held for the next line
+	// where the two are joined
+	lines, helds growing
 }
 
 // on is whether there are pages a line may cite.
@@ -36,21 +38,22 @@ func (c *citer) on() bool { return len(c.hits) > 0 }
 
 // feed takes text and says each line it ends: its text and citations.
 func (c *citer) feed(text string, say func(text string, cites []map[string]any, tail bool)) {
-	c.line += text
 	for {
-		i := strings.IndexByte(c.line, '\n')
+		// the line being said holds no line's end
+		i := strings.IndexByte(text, '\n')
 		if i < 0 {
+			c.line = c.lines.add(c.line, "", text)
 			return
 		}
-		line := c.line[:i+1]
-		c.line = c.line[i+1:]
+		line := c.line + text[:i+1]
+		c.line, text = "", text[i+1:]
 		c.end(line, say)
 	}
 }
 
 func (c *citer) end(line string, say func(string, []map[string]any, bool)) {
 	if strings.TrimSpace(line) == "" {
-		c.held += line
+		c.held = c.helds.add(c.held, "", line)
 		return
 	}
 	line, c.held = c.held+line, ""

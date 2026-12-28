@@ -2373,6 +2373,7 @@ type responsesDecoder struct {
 	calling bool            // a function call is open
 	sent    strings.Builder // the open call's argument deltas given so far
 	held    string          // its deltas since they made whole JSON, not given yet
+	holds   growing         // where held is joined
 	whole   jsonWhole       // where its deltas stand in their JSON
 	full    string          // the open call's arguments as its done events give them
 	// waiting are the calls added but not given yet, in the order added;
@@ -2494,7 +2495,7 @@ func (d *responsesDecoder) giveWaiting(all bool, emit func(Event)) error {
 // it the deltas are whole JSON, which the done events may yet replace.
 func (d *responsesDecoder) argsDelta(delta string, emit func(Event)) {
 	if d.whole.feed(delta) {
-		d.held += delta
+		d.held = d.holds.add(d.held, "", delta)
 		return
 	}
 	text := d.held + delta

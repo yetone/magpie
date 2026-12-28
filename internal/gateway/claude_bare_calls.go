@@ -26,7 +26,8 @@ import (
 type bareCalls struct {
 	holding bool
 	held    string
-	mark    int // of held, what the messages before this one wrote
+	mark    int     // of held, what the messages before this one wrote
+	joined  growing // where held is joined
 }
 
 // push takes the next of the reply's words and says which go to the client
@@ -35,7 +36,7 @@ func (c *bareCalls) push(s string) string {
 	if !c.holding {
 		return s
 	}
-	c.held += s
+	c.held = c.joined.add(c.held, "", s)
 	return ""
 }
 

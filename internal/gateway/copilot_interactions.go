@@ -1038,11 +1038,14 @@ func cmp0(a, b string) string {
 	return b
 }
 
-// lineReader reads a stream's lines, of any length, without their ends.
+// lineReader reads a stream's lines, of any length up to eventMost, without
+// their ends.
 type lineReader struct {
-	r   io.Reader
-	buf []byte
-	err error
+	r      io.Reader
+	chunk  []byte // what a read goes into, made once
+	buf    []byte
+	looked int // how much of buf, from its front, holds no line's end
+	err    error
 }
 
 func newLineReader(r io.Reader) *lineReader { return &lineReader{r: r} }
@@ -1050,20 +1053,27 @@ func newLineReader(r io.Reader) *lineReader { return &lineReader{r: r} }
 // next is the next line; at the stream's end, the last of it with the
 // read's error.
 func (l *lineReader) next() (string, error) {
-	chunk := make([]byte, 32<<10)
+	if l.chunk == nil {
+		l.chunk = make([]byte, 32<<10)
+	}
 	for {
-		if i := bytes.IndexByte(l.buf, '\n'); i >= 0 {
+		if i := bytes.IndexByte(l.buf[l.looked:], '\n'); i >= 0 {
+			i += l.looked
 			line := strings.TrimRight(string(l.buf[:i]), "\r")
-			l.buf = l.buf[i+1:]
+			l.buf, l.looked = l.buf[i+1:], 0
 			return line, nil
+		}
+		l.looked = len(l.buf)
+		if len(l.buf) > eventMost {
+			l.buf, l.looked, l.err = nil, 0, errEventTooLong
 		}
 		if l.err != nil {
 			line := strings.TrimRight(string(l.buf), "\r")
-			l.buf = nil
+			l.buf, l.looked = nil, 0
 			return line, l.err
 		}
-		n, err := l.r.Read(chunk)
-		l.buf = append(l.buf, chunk[:n]...)
+		n, err := l.r.Read(l.chunk)
+		l.buf = append(l.buf, l.chunk[:n]...)
 		if err != nil {
 			l.err = err
 		}

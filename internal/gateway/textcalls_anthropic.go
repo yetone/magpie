@@ -34,6 +34,7 @@ type anthropicTextCalls struct {
 	stopHeld  []byte // its stop, while text of it is held
 	pending   string
 	held      string
+	holds     growing // where held is joined
 	holding   bool
 	native    bool            // the reply made a call itself
 	called    map[string]bool // the tools it called
@@ -82,7 +83,7 @@ func (t *anthropicTextCalls) textOn(ev []byte, said string) []byte {
 	s := t.pending + said
 	t.pending = ""
 	if t.holding {
-		t.held += s // held is never empty here, so a string of its own
+		t.held = t.holds.add(t.held, "", s) // held is never empty here, so a string of its own
 		return nil
 	}
 	if at, tail := textCallAt(s); at >= 0 {

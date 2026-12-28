@@ -135,6 +135,7 @@ func chatCallStarts() []chatDecoder {
 func chatDecoderState(d chatDecoder) string {
 	held := d.held
 	d.held = nil
+	d.leads = growing{} // lead's own room, which prints as its address
 	s := fmt.Sprintf("%#v", d)
 	for _, h := range held {
 		s += fmt.Sprintf(" held{%d %q %q %q %q}", h.index, h.id, h.sent(), h.name, h.args.String())

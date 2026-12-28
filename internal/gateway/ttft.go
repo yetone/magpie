@@ -81,6 +81,8 @@ type firstToken struct {
 	began bool
 	read  int
 	pend  []byte
+	// looked: of pend, from its front, known to end no event (eventUnended)
+	looked int
 	// flow: how many bytes of content events had come by each time, one
 	// mark a millisecond, from the first content on
 	flow []flowMark
@@ -117,14 +119,15 @@ func (f *firstToken) see(b []byte) {
 	// of the last write: what is read of them isn't kept, and only an
 	// event's part to come is copied (a copy of every write was an
 	// allocation an event of every reply)
-	p, own := b, len(f.pend) > 0
+	p, own, from := b, len(f.pend) > 0, 0
 	if own {
 		f.pend = append(f.pend, b...)
-		p = f.pend
+		p, from = f.pend, f.looked
 	}
 	d := max(time.Since(f.start), time.Millisecond)
 	for !f.off {
-		end := eventEnd(p)
+		end := eventEndFrom(p, from)
+		from = 0
 		if end < 0 {
 			break
 		}
@@ -185,6 +188,7 @@ func (f *firstToken) see(b []byte) {
 			f.text = d
 		}
 	}
+	f.looked = eventUnended(p)
 	switch {
 	case f.off || len(p) == 0:
 		f.pend = nil

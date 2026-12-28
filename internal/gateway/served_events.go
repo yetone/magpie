@@ -60,13 +60,28 @@ func (f *servedEventsFilter) Read(p []byte) (int, error) {
 		if f.err != nil {
 			return 0, f.err
 		}
-		line, err := f.br.ReadBytes('\n')
+		line, err := f.read()
 		f.err = err
 		f.out = f.line(line)
 	}
 	n := copy(p, f.out)
 	f.out = f.out[n:]
 	return n, nil
+}
+
+// read is the stream's next line, none longer than magpie holds.
+func (f *servedEventsFilter) read() ([]byte, error) {
+	var line []byte
+	for {
+		part, err := f.br.ReadSlice('\n')
+		line = append(line, part...)
+		if err != bufio.ErrBufferFull {
+			return line, err
+		}
+		if len(line) > eventMost {
+			return nil, errEventTooLong
+		}
+	}
 }
 
 // line is one line of the stream as it goes on.

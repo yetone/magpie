@@ -1796,6 +1796,8 @@ type chatDecoder struct {
 	// could still be such a tag's start, thought is being inside one, and
 	// thoughtClose is the tag that ends it
 	lead         string
+	leads        growing // where lead is joined
+	leadBlank    int     // how much of lead, from its front, is white space
 	thought      bool
 	thoughtClose string
 	// code is where the thinking is in Markdown code, where a close tag is
@@ -1807,6 +1809,10 @@ type chatDecoder struct {
 	// close are left out of the answer, in whatever chunk they come
 	trim bool
 }
+
+// runMost is the longest run of backticks or tildes held back to see where
+// it ends.
+const runMost = 64 << 10
 
 // leadSpace is the white space a leading block of thinking may come
 // after: a relay writing Windows line ends puts "\r\n" before its <think>
@@ -1821,8 +1827,9 @@ var thoughtTags = map[string]string{"<thought>": "</thought>", "<thinking>": "</
 // <think> block of it as thinking.
 func (d *chatDecoder) text(s string, emit func(Event)) {
 	if !d.past && !d.thought {
-		d.lead += s
-		lead := strings.TrimLeft(d.lead, leadSpace)
+		d.lead = d.leads.add(d.lead, "", s)
+		lead := strings.TrimLeft(d.lead[d.leadBlank:], leadSpace)
+		d.leadBlank = len(d.lead) - len(lead)
 		for open := range thoughtTags {
 			if len(lead) < len(open) && strings.HasPrefix(open, lead) {
 				return
@@ -1844,9 +1851,11 @@ func (d *chatDecoder) text(s string, emit func(Event)) {
 	}
 	thoughtClose := d.thoughtClose
 	if d.thought {
+		// a run of markers without an end isn't waited for
+		run := len(d.lead) > runMost
 		s = d.lead + s
 		d.lead = ""
-		if i, keep := d.code.find(s, thoughtClose, false); i >= 0 {
+		if i, keep := d.code.find(s, thoughtClose, run); i >= 0 {
 			if i > 0 {
 				emit(Event{Kind: KThink, Text: s[:i]})
 			}
@@ -1997,7 +2006,7 @@ func (d *chatDecoder) end(emit func(Event)) {
 		k = KThink
 	}
 	emit(Event{Kind: k, Text: d.lead})
-	d.lead = ""
+	d.lead, d.leadBlank = "", 0
 }
 
 func (d *chatDecoder) decode(data string, emit func(Event)) error {

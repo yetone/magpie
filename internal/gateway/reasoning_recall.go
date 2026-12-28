@@ -437,7 +437,7 @@ func (t *recallTap) feed(b []byte) {
 		t.whole = append(t.whole, b...)
 	}
 	t.line = append(t.line, b...)
-	for {
+	for more := lineEnded(t.line, len(b)) >= 0; more; {
 		i := bytes.IndexByte(t.line, '\n')
 		if i < 0 {
 			break
