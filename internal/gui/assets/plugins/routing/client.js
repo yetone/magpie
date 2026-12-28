@@ -2677,6 +2677,7 @@ function routingPage(part) {
   const playing = new Map(); // the routes being played → the gen playing each
   let rp = null;            // a replay playing: see replay
   let day = "", days = [], past = [], pastCut = false; // a kept day looked at ("" for live), the days kept, its routes
+  let opened = 0; // the request another page opened here (openRoute) before the trace had it
   let tallies = null; // today's counts per account or key, from the history read (#3351); live only
   // the providers there are now, by their ids and the ids they had before
   // a rename, from the same read; null when it didn't say
@@ -5948,13 +5949,16 @@ function routingPage(part) {
     day = routes.has(id) ? "" : r.time.slice(0, 10);
     if (day) {
       await loadDays(day);
-      if (!past.some((x) => x.id === id)) past.push(r);
+      // the trace may have come meanwhile, with this one in it
+      if (routes.has(id)) { r = routes.get(id); day = ""; past = []; }
+      else if (!past.some((x) => x.id === id)) past.push(r);
     }
     if (!matchesPurpose(r)) purpose = [];
     offline("");
     window.show("routing");
     if (o.context) ctxFor = r.id;
     pick(r);
+    opened = day ? r.id : 0;
   };
 
   // a Claude Code subagent's turn, Desktop's or a terminal's, names no kind
@@ -8805,6 +8809,15 @@ function routingPage(part) {
         fresh = fresh.filter((id) => routes.has(id));
         if (moved.some((id) => routes.has(id))) numbers = false;
         if (routes.size !== had) numbers = false; // one gone: the list is another
+        // one opened from another page before this trace was read stands
+        // among its day's: the trace has it, so it stands among the live ones
+        // (the newest offered "Back to live", #5048)
+        if (opened && day && pinned?.id === opened && routes.has(opened)) {
+          day = ""; past = [];
+          pinned = opened === newest()?.id ? null : routes.get(opened);
+          numbers = false; // the list is another
+        }
+        opened = 0;
         const back = caught;
         caught = false;
         loaded = true;

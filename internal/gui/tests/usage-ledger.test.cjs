@@ -427,15 +427,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const asked = [];
         const { page, errors } = await open(lang, "light", asked);
         await page.route("**/api/gateway/trace?*", async route => {
-          await page.waitForTimeout(100);
+          await new Promise((res) => setTimeout(res, 100)); // no page timer: the page may close in it
           await route.fulfill({json:{mine:true, seq:1, routes:[{id:123,time:ROWS[0].t,agent:"codex",model:"gpt-6-sol",provider:"relay",order:[],tries:[],done:true,status:200}],totals:{requests:1,rerouted:0,errors:0},now:new Date().toISOString()}}).catch(()=>{});
         });
-        await page.waitForTimeout(5500);
         await wheelTo(page, page.locator(".led tbody tr").first());
         const link = (await reader.openRequest(page, page.locator(".led tbody tr").first())).getByText(lang === "en" ? "View routing" : "查看路由", { exact: true });
+        // Routing's script comes with the link and reads the trace then: the
+        // request is one of its day's until the trace names it as the newest
+        const traced = page.waitForResponse((r) => r.url().includes("/api/gateway/trace?"));
         await link.click();
         await page.locator("#view-routing").waitFor({state:"visible"});
-        assert.equal(await page.locator(".rt-log-head").getByText(lang === "en" ? "Back to live" : "回到实时", {exact:true}).count(), 0);
+        await traced;
+        await page.locator(".rt-log-head").getByText(lang === "en" ? "View usage" : "查看用量", {exact:true}).waitFor();
+        await page.locator(".rt-log-head").getByText(lang === "en" ? "Back to live" : "回到实时", {exact:true}).waitFor({state:"detached"});
         assert.deepEqual(errors, []);
         await page.close();
       });
