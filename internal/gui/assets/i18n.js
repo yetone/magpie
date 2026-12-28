@@ -8238,7 +8238,7 @@ const I18N = {
     "Free space": "剩餘空間",
     "Added upstream": "上游添加",
     "Counted by the vendor beyond what your agent sent: added on the way by the provider, a plugin or magpie": "供應商計入，但不是由 Agent 發出：由供應商、外掛或 magpie 在傳輸中加入",
-    "As many tokens as the vendor counted; the parts are measured from the request, and what it counted beyond them is added upstream": "總數為供應商計算的 token 數；各部分按請求內容測量，差額計入上游加入的部分",
+    "As many tokens as the vendor counted; the parts are measured from the request, and what it counted beyond them is added upstream": "總數為供應商計算的 token 數；各部分按請求內容測量，差額計入上游添加",
     "Context map": "上下文地圖",
     "Block grid": "方格",
     "Nothing in it": "這裡沒有內容",
