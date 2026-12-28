@@ -32,7 +32,16 @@ const wireOpen = new Set(); // recent-call ids whose HTTP headers are open
 let callsPage = 20;
 let callsShown = callsPage;
 
+// What the page was last drawn from. A change made on another page (a
+// provider's models, on Providers) puts its own reply in providers before
+// the reader is back here, so the list a read replaces no longer says what
+// this page shows (iola1999, #11509).
+let drawnFrom = null; // { list, says, hid }
+// what it says beside the list: in which language, and with the keys or not
+const pageSays = () => locale + (gwKeysShown() ? " keys" : "");
+
 function renderGatewayLoading() {
+  drawnFrom = null;
   const page = $("#view-gateway");
   page.classList.add("loading");
   page.setAttribute("aria-busy", "true");
@@ -97,6 +106,24 @@ function renderGatewayView() {
   // a gateway that hides the Agents page (a container, --gateway, On)
   // lists other computers' agents here, under the keys they call with
   if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));
+  drawnFrom = providers && { list: providers, says: pageSays(), hid: !!prefs?.requestTextHidden };
+}
+
+// followGateway draws the page again when something on it changed since it
+// was drawn, and when only the calls did, only them (an account's last
+// sign-in check isn't on it). It says whether all of it was drawn.
+function followGateway() {
+  const was = drawnFrom;
+  const rest = (p) => JSON.stringify({ ...p, gateway: { ...p.gateway, calls: 0 } }, (k, v) => (k === "seen" ? undefined : v));
+  if (!was || was.says !== pageSays() || was.list !== providers && rest(was.list) !== rest(providers)) {
+    renderGatewayView();
+    return true;
+  }
+  const hid = !!prefs?.requestTextHidden;
+  const calls = was.hid !== hid || JSON.stringify(was.list.gateway.calls) !== JSON.stringify(providers.gateway.calls);
+  drawnFrom = { ...was, list: providers, hid };
+  if (calls && !gatewayHeld(renderActivity)) renderActivity();
+  return false;
 }
 
 // Gateway keys are wanted while shared, and by a web page listed in
@@ -846,7 +873,12 @@ let modelQuery = "";
 // read, so no switch shows a state it doesn't know.
 let agentsOff = null;
 function readAgentsOff() {
-  api("agents-off").then((r) => { agentsOff = r; if (view === "gateway") renderGatewayModels(); }).catch(() => {});
+  api("agents-off").then((r) => {
+    // the same again: the list stays as it is drawn
+    if (JSON.stringify(r) === JSON.stringify(agentsOff)) return;
+    agentsOff = r;
+    if (view === "gateway" && drawnFrom) renderGatewayModels();
+  }).catch(() => {});
 }
 async function setAgentsOff(ids, off) {
   if (!ids.length) return;
@@ -1273,22 +1305,23 @@ magpie.plugin("gateway", (ctx) => {
     },
     // opened from another page that had the list: drawn from it at once,
     // not left as empty cards until the new one is in (#123)
+    // One drawn before follows what other pages changed since: the models
+    // of a provider, and an agent's picked model, which holds its switch
     draft() {
-      if (!$("#gateway").childElementCount) renderGatewayView();
+      if (!followGateway()) readAgentsOff();
     },
-    // The page is looked at and left open: coming back to the window
-    // redraws it only when something on it changed, and when only the calls
-    // did, only them (an account's last sign-in check isn't on it).
-    render(was) {
-      const json = (a) => JSON.stringify(a, (k, v) => (k === "seen" ? undefined : v));
-      const same = (a, b) => json(a) === json(b);
-      if (was && !$("#view-gateway").classList.contains("loading") && same({ ...was, gateway: { ...was.gateway, calls: 0 } }, { ...providers, gateway: { ...providers.gateway, calls: 0 } })) {
-        if (!same(was.gateway.calls, providers.gateway.calls) && !gatewayHeld(renderActivity)) renderActivity();
-      } else renderGatewayView();
+    // the page is looked at and left open: coming back to the window
+    // redraws only what changed
+    render() {
+      followGateway();
       // other computers' agents are asked again when drawn the same too
       if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));
       // and what each key has used of its limits, read on open only before
       refreshGatewayKeys();
+    },
+    // the language changed while the page is open
+    relang() {
+      if (providers && drawnFrom) renderGatewayView();
     },
     // the recent calls again, a page of them (the setting changed)
     calls() {
