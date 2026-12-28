@@ -6288,6 +6288,18 @@ body.window.mac .modal-grip { top: calc(-1 * var(--grip-h)); }
 }
 .modal .editor.framed > .ehead, .modal .editor.framed > .bar { flex: none; min-height: 48px; margin: 0; padding: 0 18px; }
 .modal .editor.framed > .ehead { border-bottom: 1px solid var(--line-2); }
+/* a provider's head where it is narrow (jimlee0824v2 on X, a phone's
+   folded screen): its name and its switch are one line, its plan and its
+   site the next. On one line the plan wrapped word by word in what was left
+   of it and the switch ran off the side. The .grow between them breaks it. */
+@media (max-width: 640px) {
+  .editor.roomy:not(.lib-editor) > .ehead { flex-wrap: wrap; row-gap: 0; align-content: center; padding-block: 8px; }
+  .editor.roomy:not(.lib-editor) > .ehead > b { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .editor.roomy:not(.lib-editor) > .ehead > :is(.ic, .pswitch) { flex: none; }
+  .editor.roomy:not(.lib-editor) > .ehead > .grow { order: 1; flex: 1 0 100%; }
+  .editor.roomy:not(.lib-editor) > .ehead > :is(.note, .site) { order: 2; min-width: 0; }
+  .editor.roomy:not(.lib-editor) > .ehead > .note { flex: 1 1 0; }
+}
 .modal .editor.framed > .bar { border-top: 1px solid var(--line-2); }
 .modal .editor.framed > .editor-error { flex: none; padding: 8px 18px; border-top: 1px solid var(--line-2); }
 /* what's new after an update: each release's notes, one under another,
