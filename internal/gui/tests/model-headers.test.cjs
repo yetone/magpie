@@ -12,6 +12,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { sheetIn, sheetDone } = require("./model-sheet.cjs");
+const { press } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const ark = {
@@ -87,8 +88,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a row with no width to spare stays inside its model's row
         const [r, p] = [await row("ep-a").boundingBox(), await pair.boundingBox()];
         assert.ok(p.x >= r.x && p.x + p.width <= r.x + r.width + 0.5, `the header row fits its model row (${JSON.stringify([r, p])})`);
-        // ep-b's taken away by ×
-        await row("ep-b").locator(".mheaders .pair button").click();
+        // ep-b's taken away by ×, wheeled to: a header was just typed, and
+        // the app puts Playwright's own scroll back while a field has the
+        // focus, so at 420px × stayed under the fold (#11003)
+        await press(page, row("ep-b").locator(".mheaders .pair button"));
         assert.equal(await row("ep-b").locator(".mheaders .pair").count(), 0);
         assert.deepEqual(saves, [], "nothing is sent before the Save");
         if (process.env.ARTIFACT_DIR) {
@@ -107,7 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await sheetIn(page);
         const reset = row("ep-b").getByRole("button", { name: L["Restore default"], exact: true });
         assert.equal(await reset.getAttribute("title"), L["Its own name, every reasoning level it has, whether it sees images, the API it is asked on, the model it is the same as, its own id, its list price, its listed window and reply limit, and no headers or system prompt of its own"]);
-        await reset.click();
+        await press(page, reset);
         assert.equal(await row("ep-b").locator(".mheaders .pair").count(), 0);
         await sheetDone(page);
         await editor.locator(".bar button.primary").click();

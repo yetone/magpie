@@ -353,7 +353,10 @@ async function openProvPrefs(page, id) {
 // inEditor brings a control in a provider's editor into sight. The editor
 // is in the modal, whose body isn't a view, so the app lets the scroll
 // stand; then it waits till no box has scrolled for ten frames, so a check
-// that a click left the page where it was reads it at rest.
+// that a click left the page where it was reads it at rest. Model settings
+// lies over the editor in a sheet that scrolls on its own (modelsheet.js):
+// a control in it is brought into the sheet's sight, not the body's under it.
+const editorScroller = ".msheet > .mnames, .ebody";
 async function inEditor(page, locator) {
   // a code scroll is put back (gui-shell.md, "A click never moves"): the
   // wheel over the editor's body, as a reader, till the element is inside
@@ -363,8 +366,8 @@ async function inEditor(page, locator) {
   await locator.waitFor({ state: "visible" });
   let inside = false;
   for (let i = 0; i < 200; i++) {
-    const at = await locator.evaluateAll((es) => {
-      const e = es.length === 1 ? es[0] : null, body = e?.closest(".ebody");
+    const at = await locator.evaluateAll((es, scroller) => {
+      const e = es.length === 1 ? es[0] : null, body = e?.closest(scroller);
       if (!e || !e.isConnected) return null;
       if (!body) return { none: true };
       const r = e.getBoundingClientRect(), v = body.getBoundingClientRect();
@@ -385,7 +388,7 @@ async function inEditor(page, locator) {
       const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       const over = !!h && h !== e && !e.contains(h);
       return { top: r.top, bottom: r.bottom, vt: v.top, vb: v.bottom, px, py, over, low: r.top > (v.top + v.bottom) / 2 };
-    });
+    }, editorScroller);
     if (!at) { await page.waitForTimeout(40); continue; }
     if (at.none) { await locator.scrollIntoViewIfNeeded(); inside = true; break; }
     if (at.top >= at.vt + 8 && at.bottom <= at.vb - 8 && !at.over) { inside = true; break; }
@@ -398,12 +401,12 @@ async function inEditor(page, locator) {
     const by = far ? Math.min(left / 2, 1200) : 40;
     await page.mouse.wheel(0, up ? -by : by);
     await page.waitForTimeout(30);
-    if (far) await locator.evaluateAll((es) => new Promise((done) => {
-      const body = es[0]?.closest(".ebody"), end = performance.now() + 1000;
+    if (far) await locator.evaluateAll((es, scroller) => new Promise((done) => {
+      const body = es[0]?.closest(scroller), end = performance.now() + 1000;
       let last = body?.scrollTop, same = 0;
       const f = () => { const now = body?.scrollTop; same = now === last ? same + 1 : 0; last = now; if (same >= 3 || performance.now() > end) done(); else requestAnimationFrame(f); };
       requestAnimationFrame(f);
-    }));
+    }), editorScroller);
   }
   await page.evaluate(() => new Promise((done) => {
     let last = "", same = 0;
@@ -413,12 +416,12 @@ async function inEditor(page, locator) {
   }));
   // the editor drawn again meanwhile (a load come in) starts at its top:
   // reached again
-  if (inside && await locator.evaluateAll((es) => {
-    const e = es.length === 1 ? es[0] : null, body = e?.closest(".ebody");
+  if (inside && await locator.evaluateAll((es, scroller) => {
+    const e = es.length === 1 ? es[0] : null, body = e?.closest(scroller);
     if (!e || !body) return !!e;
     const r = e.getBoundingClientRect(), v = body.getBoundingClientRect();
     return r.top >= v.top && r.bottom <= v.bottom;
-  })) return;
+  }, editorScroller)) return;
   }
   throw new Error("not brought into the editor's sight: " + locator);
 }
