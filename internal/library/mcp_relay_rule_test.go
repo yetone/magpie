@@ -30,6 +30,9 @@ func TestRelayRule(t *testing.T) {
 	t.Cleanup(func() { loginVars = lv })
 	t.Setenv("RELAY_RULE_ORG", "acme")
 
+	if err := os.Remove(path()); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	if rule, err := relayRule("neon"); err != nil || rule.Headers != nil || rule.Off != nil {
 		t.Fatalf("no Library yet: %+v, %v", rule, err)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -37,7 +38,7 @@ func relayRule(name string) (gateway.MCPRule, error) {
 		return slices.DeleteFunc(l.MCP, func(s *Server) bool { return s == nil || !s.Remote() }), err
 	})
 	savedMu.RUnlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return gateway.MCPRule{}, fmt.Errorf("magpie's Library can't be read, so the MCP server %s isn't lent to another computer: %w", name, err)
 	}
 	i := slices.IndexFunc(all, func(s *Server) bool { return s.Name == name })

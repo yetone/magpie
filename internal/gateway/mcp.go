@@ -236,8 +236,7 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 	// The caller's query stays here. No agent is given one (library's
 	// through), the server's own address goes as the Library has it, and a
 	// caller's went in place of it: ?read_only=false over the user's
-	// ?read_only=true, with the user's sign-in, and a gateway key sent as
-	// ?key= went to the server.
+	// ?read_only=true, with the user's sign-in.
 	headers, err := mcpHeaders(r, rule)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
