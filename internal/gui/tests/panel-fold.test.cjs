@@ -141,7 +141,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await toEnd(page);
       await stays(page, "Show less", ".agent-more");
       assert.equal(await page.locator(".agent-more").getAttribute("aria-expanded"), "false");
-      // a row opened above the open one, which closes, then closed again
+      // a row opened above the open one, which closes, then closed again. Show
+      // less left blank room at the foot to stay where it was: the reader goes
+      // back out of it first, as from inside it a row closing would leave the
+      // panel less than a third full, and the page comes down on purpose then
+      // (hold in app.js)
+      await page.mouse.wheel(0, -200);
+      await page.waitForFunction(() => !document.querySelector("#view-agents > .view-room")?.offsetHeight);
       await toEnd(page);
       const row = '.row.agent[data-id="agent-9"]';
       await stays(page, "opening a row", row + " .ag-sum", row);
