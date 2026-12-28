@@ -75,10 +75,11 @@ function serve(lang, lib, calls) {
 const words = {
   en: { remove: "Remove from the library", removeSkill: "Remove", addServer: "＋ Add a server", name: "Name", add: "Add" },
   zh: { remove: "从资源库移除", removeSkill: "移除", addServer: "＋ 添加服务器", name: "名称", add: "添加" },
+  de: { remove: "Aus der Bibliothek entfernen", removeSkill: "Entfernen", addServer: "＋ Server hinzufügen", name: "Name", add: "Hinzufügen" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh"]) {
+  for (const lang of ["en", "zh", "de"]) {
     test(`${engine} ${lang}: the market's marks follow the library`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const context = await browser.newContext({ viewport: { width: 1000, height: 760 }, reducedMotion: "reduce" });
@@ -135,7 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await seg("mcp", "servers");
         await view.getByRole("button", { name: words[lang].addServer, exact: true }).click();
         const ed = page.locator(".lib-editor");
-        await ed.locator('input[placeholder="e.g. github"], input[placeholder="例如 github"]').fill("fetch");
+        await ed.locator('input[placeholder="e.g. github"], input[placeholder="例如 github"], input[placeholder="z. B. github"]').fill("fetch");
         await ed.locator("textarea.lib-cmd").fill("uvx mcp-server-fetch");
         const market = answered("servers");
         await ed.getByRole("button", { name: words[lang].add, exact: true }).click();
@@ -157,6 +158,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
 
       assert.equal(await page.evaluate(() => window.__focus), 0, "the window was focused again");
+
+      // KkitHello31319 on X: a skill added from Discover showed "Added" and a
+      // sheet with nothing to take it out again; only its row in the Skills
+      // list did. The sheet of an added one removes it, a server's too.
+      await t.test("an added one is removed from its sheet in Discover", async () => {
+        const sheet = page.locator("#modal .mk-sheet"), remove = page.getByRole("button", { name: words[lang].remove, exact: true });
+        // one that isn't in the library has nothing to remove
+        await card("skills", "acme/skills/pdf").click();
+        await sheet.waitFor();
+        assert.equal(await remove.count(), 0, "a skill not in the library has a Remove");
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+        // both are back in the library, and a fresh page shows them added
+        lib.servers = [structuredClone(pw)]; lib.skills = [structuredClone(pdf)];
+        await page.reload();
+        for (const [kind, id, list] of [["mcp", "playwright", "servers"], ["skills", "acme/skills/pdf", "skills"]]) {
+          if (kind === "skills") await page.locator(":is(.lib-tabs .opt, .nav-s):visible").nth(3).click();
+          await card(kind, id).locator(".mk-have").waitFor();
+          await card(kind, id).click();
+          await sheet.waitFor();
+          // it all fits, on a phone's width too, and no part covers another
+          const wide = page.viewportSize();
+          for (const width of [wide.width, 360]) {
+            await page.setViewportSize({ width, height: wide.height });
+            const off = await sheet.locator(".bar").evaluate((b) => {
+              const d = b.closest(".dialog").getBoundingClientRect();
+              const parts = [...b.children].filter((e) => !e.classList.contains("grow")).map((e) => ({ text: e.textContent, r: e.getBoundingClientRect(), cut: e.scrollWidth > e.clientWidth + 1 }));
+              return parts.filter(({ r, cut }, i) => cut || r.left < d.left - .5 || r.right > d.right + .5 || r.bottom > d.bottom + .5 ||
+                parts.some((o, j) => j > i && r.left < o.r.right - .5 && o.r.left < r.right - .5 && r.top < o.r.bottom - .5 && o.r.top < r.bottom - .5)).map((p) => p.text);
+            });
+            assert.deepEqual(off, [], `${width}: parts of the sheet's bar run out or cover each other`);
+            if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${engine}-${lang}-${kind}-${width}.png` });
+          }
+          await page.setViewportSize(wide);
+          // Cancel in the question takes nothing
+          await remove.click();
+          await page.locator(".lib-editor .danger-fill").waitFor();
+          await page.keyboard.press("Escape");
+          await page.locator(".lib-editor .danger-fill").waitFor({ state: "detached" });
+          assert.equal(lib[list].length, 1, "asking alone removed it");
+          await card(kind, id).click();
+          await remove.click();
+          const market = answered(kind === "mcp" ? "servers" : "skills");
+          await page.locator(".lib-editor .danger-fill").click();
+          await market;
+          await card(kind, id).locator(".mk-add").waitFor();
+          assert.equal(await card(kind, id).locator(".mk-have").count(), 0);
+          assert.equal(lib[list].length, 0, "it is still in the library");
+        }
+      });
+
       assert.deepEqual(errors, []);
     });
   }
