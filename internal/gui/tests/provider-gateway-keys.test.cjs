@@ -6,8 +6,8 @@
 // be unticked (justforlxz on X: such keys were locked, so the list did
 // nothing); one held to this provider alone is ticked and stays ticked. The changes wait for
 // Save, go out before the provider's own save, and a closed editor drops
-// them. A provider no key could use has no row. In every language, wide and
-// narrow, in Chromium and WebKit.
+// them. A provider no key could use has no row, and none is shown before the
+// answer says so. In every language, wide and narrow, in Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -58,6 +58,7 @@ function serve(lang, posts, keys) {
         keys.post?.(body);
         return json({ keys: keys.of(url.searchParams.get("provider")) });
       }
+      await keys.wait;
       return json({ keys: keys.of(url.searchParams.get("provider")) });
     }
     if (url.pathname.startsWith("/api/provider/") && req.method() === "POST") {
@@ -254,6 +255,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator(".editor label", { hasText: new RegExp(`^${await tr("Gateway keys")}$`) }).count(), 0);
         assert.deepEqual(errors, []);
       });
+      // the row used to be drawn with "…" and taken away as the answer came,
+      // so every row under it moved up 36px (account-proxy-test, WebKit)
+      test(`${engine} ${lang} ${width}px: with no key the answer moves no row; with one the row is there at once the next time`, async (t) => {
+        let answer;
+        const held = () => { keys.wait = new Promise((done) => { answer = done; }); };
+        const keys = { of: () => [] };
+        held();
+        const { page, errors, tr } = await open(t, "Relay", keys);
+        const rows = () => page.locator(".editor details.advanced").evaluate((d) => [...d.querySelectorAll("label")].filter((l) => l.offsetHeight)
+          .map((l) => `${l.textContent} ${Math.round(l.getBoundingClientRect().top - d.getBoundingClientRect().top)}`));
+        const before = await rows();
+        assert(before.length > 3, `Advanced's rows are drawn: ${before}`);
+        answer();
+        await button(page).waitFor({ state: "detached" });
+        assert.deepEqual(await rows(), before, "a row moved as the answer came");
+
+        const again = async () => {
+          await page.keyboard.press("Escape");
+          await page.locator("#modal").waitFor({ state: "hidden" });
+          held();
+          await page.locator(".row.provider", { hasText: "Relay" }).click();
+          await unfold(page);
+        };
+        keys.of = () => [{ id: "k1", name: "One", reach: "whole" }];
+        await again();
+        assert.equal(await button(page).isVisible(), false, "no row before a key is known of");
+        answer();
+        await page.waitForFunction((s) => document.querySelector(".editor button.gw-keys")?.textContent === s, await tr("Every key"));
+        await button(page).waitFor();
+        await again();
+        await button(page).waitFor();
+        assert.equal(await button(page).textContent(), "…", "a window that knows of a key keeps the row's place");
+        answer();
+        await page.waitForFunction((s) => document.querySelector(".editor button.gw-keys")?.textContent === s, await tr("Every key"));
+        assert.deepEqual(errors, []);
+      });
+
       // justforlxz's case: new keys, each on every model, and keys held to
       // other providers. Each click ticks or unticks, by mouse and by
       // Space and Enter, Save writes it, and the editor opened again shows

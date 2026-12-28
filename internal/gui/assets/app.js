@@ -7808,6 +7808,7 @@ const apartRow = (p, at = new Comment()) => p?.account?.agent === "claude" ? (im
 const agentAccountsRow = (p, at = new Comment()) => p?.id ? (import("./agentaccounts.js").then(() => at.isConnected && at.replaceWith(...agentAccountsField(p)), () => {}), [at]) : [];
 function gatewayKeysRow(p) {
   const b = el("button", "rt-cond on gw-keys", "…"), row = p?.id ? field(t("Gateway keys"), b) : [];
+  for (const n of row) n.hidden = !window.anyGatewayKey;
   if (p?.id) import("./providerkeys.js").then(() => gatewayKeysFill(p, b, row), () => {});
   return row;
 }

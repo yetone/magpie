@@ -46,10 +46,16 @@
       btn.classList.toggle("set", tickedOf(keys, now()).length < keys.length);
     };
     api("provider-keys?provider=" + encodeURIComponent(p.id)).then((out) => {
-      if (!btn.isConnected) return;
       keys = out?.keys || [];
+      // the row is drawn unseen till this window has been told of a key:
+      // drawn with "…" and taken away again when there is none, it moved
+      // every row under it up as the answer came, and a click on its way
+      // to one of them landed on another
+      window.anyGatewayKey = keys.length > 0;
+      if (!btn.isConnected) return;
       // no key to give: the row says nothing worth its room
       if (!keys.length) { for (const n of row) n.remove(); return; }
+      for (const n of row) n.hidden = false;
       show();
     }, () => { for (const n of row) n.remove(); });
     btn.onclick = (e) => {
