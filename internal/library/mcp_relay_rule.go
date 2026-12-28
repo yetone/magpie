@@ -20,7 +20,44 @@ import (
 // gateway key has none of it, so the gateway holds it to the Library's
 // rule: the headers, the tools turned off, the server turned off.
 
-func init() { gateway.MCPRelay = relayRule }
+// The plugins' tools have an address of their own there too
+// (/mcp/magpie/tools), held to the Library the same way.
+
+func init() {
+	gateway.MCPRelay = relayRule
+	gateway.PluginToolsOff = pluginToolsOff
+}
+
+// pluginToolsOff is gateway.PluginToolsOff: a plugin's tool is off when its
+// server in the Library is hidden (PluginServerOn), has the tool turned
+// off, or was removed by the user. A plugin given no server yet
+// (adoptPlugins) has none off.
+func pluginToolsOff() (func(plugin, tool string) bool, error) {
+	type rules struct {
+		MCP     []*Server `json:"mcp"`
+		Offered []string  `json:"pluginsOffered"`
+	}
+	savedMu.RLock()
+	l, err := filememo.ReadNow("library plugin tools off", path(), func(b []byte) (l rules, err error) {
+		if b = edit.TrimBOM(b); len(b) == 0 {
+			return l, nil
+		}
+		err = json.Unmarshal(b, &l)
+		l.MCP = slices.DeleteFunc(l.MCP, func(s *Server) bool { return s == nil || s.Plugin == "" })
+		return l, err
+	})
+	savedMu.RUnlock()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return func(plugin, tool string) bool {
+		i := slices.IndexFunc(l.MCP, func(s *Server) bool { return s.Plugin == plugin })
+		if i < 0 {
+			return slices.Contains(l.Offered, plugin)
+		}
+		return l.MCP[i].Hidden || slices.Contains(l.MCP[i].DisabledTools, tool)
+	}, nil
+}
 
 // relayRule is gateway.MCPRelay: what a caller on another computer is held
 // to at the server called name. A sign-in with no server of its name in

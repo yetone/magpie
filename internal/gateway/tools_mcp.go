@@ -84,6 +84,26 @@ func withToolSkills(r *http.Request) *http.Request {
 	return r.WithContext(plugin.WithoutSkills(r.Context(), why))
 }
 
+// PluginToolsOff says which tools of which plugins (plugin.Name) the user
+// turned off in the Library: a tool turned off, or a plugin hidden from
+// agents. An agent on this computer has it in its own config, and the MCP
+// router holds its callers to it; the tools' own address, which anyone with
+// a gateway key can ask, is held to it here. nil until the library sets it.
+var PluginToolsOff func() (off func(plugin, tool string) bool, err error)
+
+// toolsOff is which of the plugins' tools r is not given: those turned off
+// in the Library, for a caller on another computer.
+func toolsOff(r *http.Request) (func(mcpTool) bool, error) {
+	if PluginToolsOff == nil || local(r) {
+		return func(mcpTool) bool { return false }, nil
+	}
+	off, err := PluginToolsOff()
+	if err != nil {
+		return nil, fmt.Errorf("magpie's Library can't be read, so another computer is given none of its plugins' tools: %w", err)
+	}
+	return func(t mcpTool) bool { return off(plugin.Name(t.spec), t.Name) }, nil
+}
+
 func (s *Server) toolsMCP(w http.ResponseWriter, r *http.Request) {
 	if !toolsServes(w, r) {
 		return
@@ -284,8 +304,15 @@ func (s *Server) toolsMCPServe(r *http.Request, m mcpMessage, one string, served
 		if err != nil {
 			return nil, map[string]any{"code": -32603, "message": "magpie couldn't load its plugins: " + err.Error()}
 		}
+		off, err := toolsOff(r)
+		if err != nil {
+			return nil, map[string]any{"code": -32603, "message": err.Error()}
+		}
 		list := make([]any, 0, len(ts))
 		for _, t := range ts {
+			if off(t) {
+				continue
+			}
 			schema := t.Schema
 			if len(schema) == 0 || !json.Valid(schema) {
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -313,8 +340,15 @@ func (s *Server) toolsMCPServe(r *http.Request, m mcpMessage, one string, served
 		if err != nil {
 			return toolResult("magpie couldn't load its plugins: "+err.Error(), true), nil
 		}
+		off, err := toolsOff(r)
+		if err != nil {
+			return toolResult(err.Error(), true), nil
+		}
 		for _, t := range ts {
 			if t.name == p.Name {
+				if off(t) {
+					return nil, map[string]any{"code": -32602, "message": "the tool " + p.Name + " is turned off in magpie's Library"}
+				}
 				said, err := s.toolsMCPRun(r, t, p.Arguments)
 				if err != nil {
 					return toolResult(err.Error(), true), nil
