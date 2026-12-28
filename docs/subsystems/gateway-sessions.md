@@ -2051,7 +2051,8 @@ machine, or another with an enabled gateway key, behind the same Host check.
 A key that is held (`heldKey`: a budget, models or accounts) is refused the
 summary and gets the ledger filtered to its own `CallerKey`, with its filter
 lists cut to its own rows (`usageapi.OwnPage`): the ledger's facets are drawn
-from every call in the period, so without the cut they would name other keys.
+from every call in the period, so without the cut they would name other keys,
+and the user's other computers (`TestHeldKeyIsToldOfNoOtherComputer`).
 `TestUsageOverGateway` covers both, and a red when either cut is removed.
 Both read their query strictly
 ([`internal/usageapi/params.go`](../../internal/usageapi/params.go),

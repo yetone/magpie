@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
 	"github.com/yetone/magpie/internal/usageapi"
@@ -79,5 +82,53 @@ func TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions(t *testing.T) {
 	}
 	if agents["local"] != 1 || agents["claude"] != 1 {
 		t.Fatalf("agent split: %+v", ledger.By["agent"])
+	}
+}
+
+// A held key's requests name the computers it was used on alone, not the
+// others whose usage sync brings here.
+func TestHeldKeyIsToldOfNoOtherComputer(t *testing.T) {
+	fresh(t)
+	keys, secrets := newCaller(t, "Held")
+	if _, err := access.Update("limit-key", access.Change{Key: keys[0].ID, Limit: &access.Limit{Period: "day", Tokens: 1_000_000}}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	usage.Append(usage.Record{Time: now.Add(-time.Minute), Agent: "claude", Provider: "relay", Model: "m", Input: 1, Status: 200, CallerKeyID: keys[0].ID})
+	day := func(id, name, key string) {
+		t.Helper()
+		at := now.Add(-2 * time.Minute)
+		if err := usage.KeepShared(usage.SharedDay{Computer: id, Name: name, Day: at.Local().Format(time.DateOnly), Calls: []usage.SharedCall{{Record: usage.Record{
+			Time: at, Agent: "alma", Provider: "office", Model: "m", Input: 1, Status: 200, CallerKeyID: key,
+		}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day("aaaaaaaaaaaaaaaa", "Work Mac", keys[0].ID)
+	day("bbbbbbbbbbbbbbbb", "Home Mac", "")
+	handler := lanGuard(New().Handler())
+	for who, want := range map[string][]string{secrets[0]: {"", "Work Mac"}, "": {"", "Home Mac", "Work Mac"}} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/magpie/usage/requests?period=all", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		if who != "" {
+			r.Header.Set("x-api-key", who)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		var page usageapi.Ledger
+		if err := json.Unmarshal(w.Body.Bytes(), &page); w.Code != 200 || err != nil {
+			t.Fatal(w.Code, err, w.Body)
+		}
+		var got []string
+		for _, c := range page.Computers {
+			got = append(got, c.Name)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("held %v: told of %q, want %q", who != "", got, want)
+		}
+		if who != "" && strings.Contains(w.Body.String(), "Home Mac") {
+			t.Errorf("held key told of a computer it wasn't used on: %s", w.Body)
+		}
 	}
 }

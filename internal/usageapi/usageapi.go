@@ -752,6 +752,8 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 // providers and accounts only someone else's calls reached. The split by
 // key is counted without the key's pick, so it is cut to the key's own
 // share too, or it would tell a holder every other key's calls (#2521).
+// The computers are every one of the user's that sync brings usage from,
+// by name: those the key called on alone.
 func OwnPage(l Ledger, key string) Ledger {
 	l.CallerKeys = slices.DeleteFunc(l.CallerKeys, func(g Group) bool { return g.CallerKeyID != key })
 	for _, by := range []map[string][]Share{l.By, l.ChartBy} {
@@ -765,6 +767,7 @@ func OwnPage(l Ledger, key string) Ledger {
 		accounts[r.Account()] = true
 	}
 	l.Accounts = slices.DeleteFunc(l.Accounts, func(a Account) bool { return !accounts[a.ID] })
+	l.Computers = slices.DeleteFunc(l.Computers, func(s Share) bool { return s.Calls == 0 })
 	return l
 }
 
