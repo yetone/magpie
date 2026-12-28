@@ -3493,9 +3493,14 @@ at the provider's own Chat base, including a Token Plan region's
 `TestXiaomiMiMoReadAloud`, #11495 and #9553). The text goes in the assistant
 message, any instructions before it in a user message. An OpenAI voice
 or none takes `mimo_default`; other names go as given. The whole answer's
-`choices[0].message.audio.data` is decoded as mp3 by default, wav or raw
-PCM16 (the chat page's `pcm`). Other formats and SSE are refused locally,
-and `speed`, which MiMo has no field for, is left out. The `-voicedesign`
+`choices[0].message.audio.data` is decoded as mp3 by default, or wav.
+Raw PCM16 (the chat page's `pcm`) of the built-in voices is asked for as a
+stream, and each chunk's `delta.audio.data` is passed on as it comes
+(`mimoLive`, `TestXiaomiMiMoSpeechIsPassedOnAsItIsMade`), or as OpenAI's
+`speech.audio.delta` events with `stream_format` `sse`. The headers wait
+for the first audio, so an answer with none is still an error another model
+can be tried after. SSE for anything else and other formats are refused
+locally, and `speed`, which MiMo has no field for, is left out. The `-voicedesign`
 model makes its voice from `instructions` and `-voiceclone` copies the
 recording sent as `voice` (`data:audio/wav;base64,…`); a request without
 one is refused locally. The pages send neither, so `servingEach` and

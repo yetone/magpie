@@ -43,6 +43,11 @@ type vendorAsk struct {
 	// answer is given the request's context, for an answer that is a URL
 	// to fetch the audio from (DashScope's)
 	answer func(ctx context.Context, b []byte) (out []byte, ctype string, in, outTokens int, err error)
+	// live, when set, is given a success's answer unread, in place of
+	// answer, for a vendor that sends its audio as it makes it (MiMo's
+	// PCM). It reads as far as the first audio, so an answer with none is
+	// still an error another model can be tried after.
+	live func(res *http.Response) (liveAnswer, string, error)
 	// sign, when set, signs the request in the vendor's own headers in
 	// place of p.Sign (openspeech's X-Api-Key, speech_volcengine.go)
 	sign func(http.Header)

@@ -41,12 +41,12 @@ User-Agent: magpie/dev
 
 == speech xiaomi/mimo-v2.5-tts ,"response_format":"pcm","speed":1.25,"instructions":"Whisper."
 POST https://api.xiaomimimo.com/v1/chat/completions
-Accept: application/json
+Accept: text/event-stream
 Authorization: Bearer key-xiaomi
 Content-Type: application/json
 User-Agent: magpie/dev
 
-"{\"audio\":{\"format\":\"pcm16\",\"voice\":\"mimo_default\"},\"messages\":[{\"content\":\"Whisper.\",\"role\":\"user\"},{\"content\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"role\":\"assistant\"}],\"model\":\"mimo-v2.5-tts\",\"stream\":false}"
+"{\"audio\":{\"format\":\"pcm16\",\"voice\":\"mimo_default\"},\"messages\":[{\"content\":\"Whisper.\",\"role\":\"user\"},{\"content\":\"Hi, \\\"you\\\" \\u0026 \\u003cme\\u003e.\",\"role\":\"assistant\"}],\"model\":\"mimo-v2.5-tts\",\"stream\":true}"
 
 == speech google/gemini-2.5-flash-preview-tts 
 POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent

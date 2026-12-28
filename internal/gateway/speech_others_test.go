@@ -42,7 +42,8 @@ func (c *asIsTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // byte what it was before DeepSeek's own were served (#6589):
 // testdata/speech_others.txt was written by this test at e004e9cb47, the
 // commit before. A relay with DeepSeek's preset and models of the same
-// names is one of them.
+// names is one of them. Since then Xiaomi MiMo's speech in PCM is asked for
+// as a stream (cheez_ai on X); its other formats are asked for as before.
 func TestOtherVendorsAudioAsItWas(t *testing.T) {
 	fresh(t)
 	for _, p := range []provider.Provider{

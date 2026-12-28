@@ -129,6 +129,13 @@ func (sp *speechRequest) streams() bool { return true }
 // not read whole first (serveRetrieval).
 type streamedRetrieval interface{ streams() bool }
 
+// liveAnswer is a vendor's audio put in the client's shape as it is read,
+// and the tokens the vendor had counted by its end.
+type liveAnswer interface {
+	io.Reader
+	tokens() (in, out int)
+}
+
 // speechTail is how much of an answer's end is kept to read its usage:
 // gpt-4o-mini-tts's SSE ends with a speech.audio.done event that has it.
 const speechTail = 16 << 10

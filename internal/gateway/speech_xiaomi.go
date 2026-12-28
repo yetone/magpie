@@ -16,12 +16,17 @@ package gateway
 //	   "usage": {"prompt_tokens": n, "completion_tokens": m, "seconds": s}}
 
 import (
+	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"net/http"
 	"path"
 	"strings"
 
@@ -205,6 +210,8 @@ func needsVoiceMade(p provider.Provider, model string) bool {
 // direction: optional, but for voicedesign, whose voice it describes.
 // Like ASR this goes to the configured Chat base, including a Token
 // Plan's region (#11495, #9553). speed has no field there and is left out.
+// PCM is asked for as a stream and handed on as MiMo makes it, so a long
+// text plays from its first words (cheez_ai on X); mp3 and wav come whole.
 // https://mimo.mi.com/docs/zh-CN/api/audio/tts-post
 func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendorAsk, string) {
 	text := str(sp.req, "input")
@@ -223,8 +230,15 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 	default:
 		return nil, fmt.Sprintf("response_format %q isn't one Xiaomi MiMo reads in: mp3 (the default), wav or pcm", format)
 	}
-	if str(sp.req, "stream_format") == "sse" {
-		return nil, "Xiaomi MiMo speech is answered whole here: ask without stream_format sse"
+	// MiMo streams PCM alone, and its made voices all at the end; the rest
+	// is asked for whole
+	streams := format == "pcm16" && !isMiMoVoiceDesign(model) && !isMiMoVoiceClone(model)
+	events := str(sp.req, "stream_format") == "sse"
+	if events && !streams {
+		if format != "pcm16" {
+			return nil, "Xiaomi MiMo streams pcm only: ask with response_format pcm, or without stream_format sse"
+		}
+		return nil, model + " is answered whole: ask without stream_format sse"
 	}
 	var voice string
 	if v := sp.req["voice"]; v != nil && json.Unmarshal(v, &voice) != nil {
@@ -254,9 +268,9 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 		messages = append(messages, map[string]string{"role": "user", "content": how})
 	}
 	messages = append(messages, map[string]string{"role": "assistant", "content": text})
-	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "audio": audio, "stream": false})
+	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "audio": audio, "stream": streams})
 	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/chat/completions"
-	return &vendorAsk{url: url, body: body, proto: provider.Chat,
+	ask := &vendorAsk{url: url, body: body, proto: provider.Chat,
 		answer: func(_ context.Context, b []byte) ([]byte, string, int, int, error) {
 			var res struct {
 				Choices []struct {
@@ -286,5 +300,165 @@ func (sp *speechRequest) xiaomiSpeech(p provider.Provider, model string) (*vendo
 			}
 			return res.Choices[0].Message.Audio.Data, mimeType, res.Usage.PromptTokens, res.Usage.CompletionTokens, nil
 		},
-	}, ""
+	}
+	if streams {
+		ask.accept = "text/event-stream"
+		ask.live = func(res *http.Response) (liveAnswer, string, error) {
+			return mimoLive(res, ask, mimeType, events)
+		}
+	}
+	return ask, ""
+}
+
+// mimoSpeech is MiMo's streamed speech read as the client asked for it: PCM
+// as it comes, or OpenAI's speech.audio events around it. Each chunk of
+// MiMo's has a piece of the audio in delta.audio.data; the last ones say why
+// it ended and what it cost (mimo.mi.com, read 12-28).
+type mimoSpeech struct {
+	from    *bufio.Reader
+	events  bool
+	ready   []byte // what the client is given next
+	odd     []byte // half a sample, held for the event after
+	heard   bool   // any audio yet
+	reason  string // finish_reason
+	in, out int
+	end     error // why there is no more
+}
+
+// mimoLive is a streamed answer read as far as its first audio. A MiMo that
+// answers whole all the same is read as one.
+func mimoLive(res *http.Response, ask *vendorAsk, mimeType string, events bool) (liveAnswer, string, error) {
+	m := &mimoSpeech{from: bufio.NewReader(io.LimitReader(res.Body, 256<<20)), events: events}
+	if events {
+		mimeType = "text/event-stream"
+	}
+	if kind, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); kind != "text/event-stream" {
+		b, err := io.ReadAll(io.LimitReader(res.Body, 256<<20))
+		if err != nil {
+			return nil, "", err
+		}
+		audio, _, in, out, err := ask.answer(context.Background(), b)
+		if err != nil {
+			return nil, "", err
+		}
+		m.in, m.out = in, out
+		m.give(audio)
+		m.stop(io.EOF)
+		return m, mimeType, nil
+	}
+	for len(m.ready) == 0 && m.end == nil {
+		m.next()
+	}
+	if len(m.ready) == 0 {
+		return nil, "", m.end
+	}
+	return m, mimeType, nil
+}
+
+func (m *mimoSpeech) tokens() (in, out int) { return m.in, m.out }
+
+func (m *mimoSpeech) Read(p []byte) (int, error) {
+	for len(m.ready) == 0 {
+		if m.end != nil {
+			return 0, m.end
+		}
+		m.next()
+	}
+	n := copy(p, m.ready)
+	m.ready = m.ready[n:]
+	return n, nil
+}
+
+// next reads one line of the answer.
+func (m *mimoSpeech) next() {
+	line, err := m.from.ReadBytes('\n')
+	data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+	data = bytes.TrimSpace(data)
+	if ok && string(data) == "[DONE]" {
+		m.over(true)
+		return
+	}
+	if ok && len(data) > 0 {
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					Audio struct{ Data []byte }
+				}
+				FinishReason string `json:"finish_reason"`
+			}
+			Usage struct {
+				PromptTokens     int `json:"prompt_tokens"`
+				CompletionTokens int `json:"completion_tokens"`
+			}
+			Error *struct{ Message string }
+		}
+		if json.Unmarshal(data, &chunk) != nil {
+			m.stop(fmt.Errorf("the answer isn't Xiaomi MiMo's speech: %.200s", data))
+			return
+		}
+		if chunk.Error != nil && chunk.Error.Message != "" {
+			m.stop(errors.New(chunk.Error.Message))
+			return
+		}
+		m.in, m.out = max(m.in, chunk.Usage.PromptTokens), max(m.out, chunk.Usage.CompletionTokens)
+		for _, c := range chunk.Choices {
+			m.reason = cmp.Or(c.FinishReason, m.reason)
+			if len(c.Delta.Audio.Data) > 0 {
+				m.heard = true
+				m.give(c.Delta.Audio.Data)
+			}
+		}
+	}
+	if err == io.EOF {
+		m.over(false)
+	} else if err != nil {
+		m.stop(err)
+	}
+}
+
+// over is the answer's end. One that never said it was done was cut off.
+func (m *mimoSpeech) over(done bool) {
+	switch {
+	case !m.heard:
+		why := ""
+		if m.reason != "" {
+			why = " (finish_reason " + m.reason + ")"
+		}
+		m.stop(errors.New("Xiaomi MiMo answered without audio" + why))
+	case m.reason == "content_filter":
+		m.stop(errors.New("Xiaomi MiMo stopped reading (finish_reason content_filter)"))
+	case !done && m.reason == "":
+		m.stop(io.ErrUnexpectedEOF)
+	default:
+		m.stop(io.EOF)
+	}
+}
+
+// give hands audio on. An event holds whole samples, as its reader plays
+// each by itself.
+func (m *mimoSpeech) give(audio []byte) {
+	if !m.events {
+		m.ready = append(m.ready, audio...)
+		return
+	}
+	audio = append(m.odd, audio...)
+	whole := len(audio) &^ 1
+	m.odd = bytes.Clone(audio[whole:])
+	if whole > 0 {
+		m.event(map[string]any{"type": "speech.audio.delta", "audio": audio[:whole]})
+	}
+}
+
+// stop ends the answer, after OpenAI's last event when it ended well.
+func (m *mimoSpeech) stop(why error) {
+	m.end = why
+	if m.events && why == io.EOF {
+		m.event(map[string]any{"type": "speech.audio.done",
+			"usage": map[string]int{"input_tokens": m.in, "output_tokens": m.out, "total_tokens": m.in + m.out}})
+	}
+}
+
+func (m *mimoSpeech) event(e map[string]any) {
+	b, _ := json.Marshal(e)
+	m.ready = append(append(append(m.ready, "data: "...), b...), "\n\n"...)
 }

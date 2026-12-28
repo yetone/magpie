@@ -397,8 +397,17 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		var code int
 		var res *http.Response // a streamed answer, not read yet
 		var natIn, natOut int
+		var live liveAnswer // res's audio in the client's shape
 		if st, ok := req.(streamedRetrieval); ok && st.streams() && nat == nil {
 			res, b, got, code, err = s.retrieveOpen(ctx, c.p, provider.Chat, base+path, ctype, "", out)
+		} else if nat != nil && nat.live != nil {
+			res, b, got, code, err = s.retrieveOpenSigned(ctx, c.p, nat.proto, nat.url, ctype, cmp.Or(nat.accept, "application/json"), out, nat.sign)
+			if res != nil {
+				if live, got, err = nat.live(res); err != nil {
+					res.Body.Close()
+					res, code, err = nil, 502, fmt.Errorf("%s: %v", provider.HostOf(nat.url), err)
+				}
+			}
 		} else if nat != nil {
 			// whole, then put in the client's shape
 			if nat.exchange != nil {
@@ -461,7 +470,12 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			w.Header().Set("Content-Type", req.answerType(got))
 			w.WriteHeader(code)
 			var cut error
-			in, outTokens, cut = copyAnswer(w, res.Body)
+			if live != nil {
+				_, _, cut = copyAnswer(w, live)
+				in, outTokens = live.tokens()
+			} else {
+				in, outTokens, cut = copyAnswer(w, res.Body)
+			}
 			res.Body.Close()
 			call.Millis = time.Since(start).Milliseconds()
 			if cut != nil {

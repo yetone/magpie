@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
@@ -203,7 +206,7 @@ func TestXiaomiMiMoReadAloud(t *testing.T) {
 			if calls != 1 || code != 200 || h.Get("Content-Type") != mime || !bytes.Equal(got, []byte{0, 255, 128, 2}) {
 				t.Fatalf("MiMo speech: %d calls, %d %q %q", calls, code, h.Get("Content-Type"), got)
 			}
-			if sent.Model != model || sent.Stream || sent.Audio.Format != format || sent.Audio.Voice != voice {
+			if sent.Model != model || sent.Stream != (format == "pcm16") || sent.Audio.Format != format || sent.Audio.Voice != voice {
 				t.Fatalf("MiMo request: %+v", sent)
 			}
 			ms := sent.Messages
@@ -387,5 +390,148 @@ func TestXiaomiMiMoSpeechErrors(t *testing.T) {
 		if audio, _ := m.sent["audio"].(map[string]any); audio["voice"] != "x" {
 			t.Fatalf("a name that may be a voice of MiMo's: %v", m.sent)
 		}
+	}
+}
+
+// mimoChunk is one event of MiMo's streamed speech, as its docs show it.
+func mimoChunk(audio, finish, usage string) string {
+	d := `{"content":"","audio":null}`
+	if audio != "" {
+		d = `{"content":"","audio":{"id":"a","data":"` + audio + `","expires_at":null,"transcript":null}}`
+	}
+	if finish == "" {
+		finish = "null"
+	} else {
+		finish = `"` + finish + `"`
+	}
+	return `data: {"id":"x","object":"chat.completion.chunk","model":"mimo-v2.5-tts","choices":[{"index":0,"delta":` + d + `,"finish_reason":` + finish + `}],"usage":` + cmp.Or(usage, "null") + "}\n\n"
+}
+
+// mimoStreaming answers with what the test writes, when it writes it.
+func mimoStreaming(t *testing.T) (*Server, *io.PipeWriter, *map[string]any) {
+	t.Helper()
+	s, _ := mimoUp(t, "https://api.xiaomimimo.com/v1")
+	from, up := io.Pipe()
+	t.Cleanup(func() { up.Close() })
+	sent := map[string]any{}
+	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		json.NewDecoder(r.Body).Decode(&sent)
+		r.Body.Close()
+		return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}}, Body: from, Request: r}, nil
+	})}
+	return s, up, &sent
+}
+
+// PCM plays from its first words: what MiMo has made is with the client
+// while MiMo is still reading the rest (cheez_ai on X). The vendor's end is
+// held until the client has the first audio, so an answer read whole first
+// never gets there.
+func TestXiaomiMiMoSpeechIsPassedOnAsItIsMade(t *testing.T) {
+	for _, c := range []struct{ name, body, mime, first, rest string }{
+		{"pcm", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"pcm"}`, "audio/pcm", "\x00\xff\x80", "\x02\x03\x04"},
+		// an event has whole samples: the third byte waits for its other half
+		{"sse", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"pcm","stream_format":"sse"}`, "text/event-stream",
+			`data: {"audio":"AP8=","type":"speech.audio.delta"}` + "\n\n",
+			`data: {"audio":"gAIDBA==","type":"speech.audio.delta"}` + "\n\n" +
+				`data: {"type":"speech.audio.done","usage":{"input_tokens":8,"output_tokens":21,"total_tokens":29}}` + "\n\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, up, sent := mimoStreaming(t)
+			srv := httptest.NewServer(s.Handler())
+			t.Cleanup(srv.Close)
+			t.Cleanup(func() { up.Close() }) // before the server waits for its handlers
+			go io.WriteString(up, ": hello\n\n"+mimoChunk("", "", "")+mimoChunk("AP+A", "", ""))
+			ctx, stop := context.WithTimeout(context.Background(), time.Minute)
+			defer stop()
+			req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/v1/audio/speech", strings.NewReader(c.body))
+			req.Header.Set("Content-Type", "application/json")
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			first := make([]byte, len(c.first))
+			if _, err := io.ReadFull(res.Body, first); err != nil || string(first) != c.first || res.StatusCode != 200 || res.Header.Get("Content-Type") != c.mime {
+				t.Fatalf("the first audio: %d %q %q %v", res.StatusCode, res.Header.Get("Content-Type"), first, err)
+			}
+			io.WriteString(up, mimoChunk("AgME", "", "")+mimoChunk("", "stop", "")+
+				`data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":21,"total_tokens":29}}`+"\n\ndata: [DONE]\n\n")
+			up.Close()
+			if rest, err := io.ReadAll(res.Body); err != nil || string(rest) != c.rest {
+				t.Fatalf("the rest: %q %v", rest, err)
+			}
+			if audio, _ := (*sent)["audio"].(map[string]any); (*sent)["stream"] != true || audio["format"] != "pcm16" {
+				t.Fatalf("sent %v", *sent)
+			}
+			srv.Close() // the call is written down once the handler is done
+			if r := lastRecord(t); r.Operation != "speech" || r.Status != 200 || r.Error != "" || r.Input != 8 || r.Output != 21 {
+				t.Fatalf("usage %+v", r)
+			}
+		})
+	}
+}
+
+// What goes wrong before any audio is said as an error, as a whole
+// answer's is; what goes wrong after it is in the usage record.
+func TestXiaomiMiMoSpeechStreamGoesWrong(t *testing.T) {
+	const pcm = `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"pcm"}`
+	for _, c := range []struct{ name, up, says string }{
+		{"filtered", mimoChunk("", "content_filter", ""), "without audio (finish_reason content_filter)"},
+		{"nothing", "data: [DONE]\n\n", "without audio"},
+		{"an error", `data: {"error":{"code":"500","message":"the voice is busy"}}` + "\n\n", "the voice is busy"},
+		{"not speech", "data: <html>\n\n", "isn't Xiaomi MiMo's speech"},
+	} {
+		s, up, _ := mimoStreaming(t)
+		go func() { io.WriteString(up, c.up); up.Close() }()
+		code, h, got := postSpeech(t, s, "/v1/audio/speech", pcm)
+		var e struct{ Error struct{ Message string } }
+		if json.Unmarshal(got, &e) != nil || code != 502 || !strings.HasPrefix(h.Get("Content-Type"), "application/json") || !strings.Contains(e.Error.Message, c.says) {
+			t.Fatalf("%s: %d %q %s", c.name, code, h.Get("Content-Type"), got)
+		}
+	}
+	for _, c := range []struct{ name, up, says string }{
+		{"cut off", mimoChunk("AP+AAg==", "", ""), "unexpected EOF"},
+		{"filtered on the way", mimoChunk("AP+AAg==", "", "") + mimoChunk("", "content_filter", "") + "data: [DONE]\n\n", "content_filter"},
+		{"an error on the way", mimoChunk("AP+AAg==", "", "") + `data: {"error":{"message":"the voice is busy"}}` + "\n\n", "the voice is busy"},
+	} {
+		s, up, _ := mimoStreaming(t)
+		go func() { io.WriteString(up, c.up); up.Close() }()
+		if code, _, got := postSpeech(t, s, "/v1/audio/speech", pcm); code != 200 || !bytes.Equal(got, []byte{0, 255, 128, 2}) {
+			t.Fatalf("%s: %d %q", c.name, code, got)
+		}
+		if got := s.Recent()[0].Error; !strings.HasPrefix(got, "the answer was cut off") || !strings.Contains(got, c.says) {
+			t.Fatalf("%s: recorded %q", c.name, got)
+		}
+	}
+}
+
+// Only PCM of the built-in voices is streamed; the rest is asked for whole,
+// and events are refused for it with what to ask instead.
+func TestXiaomiMiMoSpeechAskedWhole(t *testing.T) {
+	s, m := mimoUp(t, "https://api.xiaomimimo.com/v1")
+	const design = `"model":"xiaomi/mimo-v2.5-tts-voicedesign","input":"Hi.","instructions":"An old sailor."`
+	for _, body := range []string{
+		`{"model":"xiaomi/mimo-v2.5-tts","input":"Hi."}`,
+		`{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"wav"}`,
+		`{` + design + `,"response_format":"pcm"}`,
+		`{"model":"xiaomi/mimo-v2.5-tts-voiceclone","input":"Hi.","voice":"data:audio/wav;base64,UklGRg==","response_format":"pcm"}`,
+	} {
+		if code, _, got := postSpeech(t, s, "/v1/audio/speech", body); code != 200 || m.sent["stream"] != false {
+			t.Fatalf("%s: %d %q, sent %v", body, code, got, m.sent)
+		}
+	}
+	asked := len(m.urls)
+	for body, says := range map[string]string{
+		`{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","stream_format":"sse"}`: "response_format pcm",
+		`{` + design + `,"response_format":"pcm","stream_format":"sse"}`:       "answered whole",
+	} {
+		if code, _, got := postSpeech(t, s, "/v1/audio/speech", body); code != 400 || !strings.Contains(string(got), says) || len(m.urls) != asked {
+			t.Fatalf("%s: %d %s", body, code, got)
+		}
+	}
+	// one that answers whole all the same is read as one, events and all
+	if code, h, got := postSpeech(t, s, "/v1/audio/speech", `{"model":"xiaomi/mimo-v2.5-tts","input":"Hi.","response_format":"pcm","stream_format":"sse"}`); code != 200 ||
+		h.Get("Content-Type") != "text/event-stream" || !strings.Contains(string(got), `"audio":"AP+AAg=="`) || !strings.Contains(string(got), "speech.audio.done") {
+		t.Fatalf("whole: %d %q %s", code, h.Get("Content-Type"), got)
 	}
 }
