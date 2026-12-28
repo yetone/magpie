@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -630,6 +631,18 @@ func audioFrame(typ string) bool {
 	return typ == "input_audio_buffer.append" || strings.HasSuffix(typ, "input_audio.append") || strings.HasSuffix(typ, "audio.delta")
 }
 
+// eventFrame: a frame that says something, so is masked and read, rather
+// than one of bare sound: every text frame, and a binary one that holds an
+// object as text, which Gemini Live answers in and a vendor may take. It
+// need not be JSON magpie can read, since a vendor may be less strict.
+func eventFrame(typ websocket.MessageType, b []byte) bool {
+	if typ == websocket.MessageText {
+		return true
+	}
+	b = trimJSON(bytes.TrimPrefix(trimJSON(b), []byte("\ufeff")))
+	return len(b) > 0 && b[0] == '{' && utf8.Valid(b) && !bytes.ContainsFunc(b, func(r rune) bool { return r < ' ' && r != '\t' && r != '\n' && r != '\r' })
+}
+
 type realtimeSession struct {
 	to    string // who serves it, for the log
 	host  string // and where, for what the client is told
@@ -820,7 +833,7 @@ func (rh *realtimeHold) out(typ websocket.MessageType, b []byte) ([]byte, error)
 	switch {
 	case ok:
 		return kept, nil
-	case typ == websocket.MessageBinary, h.offOnly:
+	case !eventFrame(typ, b), h.offOnly:
 		return b, nil
 	}
 	return nil, errRealtimeNotJSON
@@ -855,7 +868,7 @@ func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, f
 		if fromClient && rs.levels != nil {
 			b = rs.levels(b)
 		}
-		if typ == websocket.MessageText {
+		if eventFrame(typ, b) {
 			kind := topGet(b, "type").String()
 			switch {
 			case audioFrame(kind):

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +32,7 @@ type rtUp struct {
 	mu     sync.Mutex
 	opened []*http.Request
 	frames []string
+	binary []string                  // the binary frames, which it answers in kind
 	closed chan websocket.StatusCode // how each session's client side ended
 	url    string
 }
@@ -60,21 +62,25 @@ func (u *rtUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			u.closed <- websocket.CloseStatus(err)
 			return
 		}
+		u.mu.Lock()
 		if typ == websocket.MessageBinary {
+			u.binary = append(u.binary, string(b))
+		} else {
+			u.frames = append(u.frames, string(b))
+		}
+		u.mu.Unlock()
+		if typ == websocket.MessageBinary && gjson.GetBytes(b, "type").String() != "response.create" {
 			c.Write(ctx, typ, b)
 			continue
 		}
-		u.mu.Lock()
-		u.frames = append(u.frames, string(b))
-		u.mu.Unlock()
 		switch gjson.GetBytes(b, "type").String() {
 		case "close.me":
 			c.Close(websocket.StatusNormalClosure, "bye")
 			u.closed <- websocket.StatusNormalClosure
 			return
 		case "response.create":
-			c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.audio.delta","delta":"QUJD"}`))
-			c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.done","response":{"status":"completed","usage":{"input_tokens":100,"output_tokens":20,"input_token_details":{"cached_tokens":40}}}}`))
+			c.Write(ctx, typ, []byte(`{"type":"response.audio.delta","delta":"QUJD"}`))
+			c.Write(ctx, typ, []byte(`{"type":"response.done","response":{"status":"completed","usage":{"input_tokens":100,"output_tokens":20,"input_token_details":{"cached_tokens":40}}}}`))
 		default:
 			c.Write(ctx, websocket.MessageText, []byte(`{"type":"echo","got":`+string(b)+`}`))
 		}
@@ -345,16 +351,39 @@ func TestRealtimeMasked(t *testing.T) {
 		t.Fatalf("%v %v", err, resp)
 	}
 	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
-	rtSend(t, c, websocket.MessageText, `{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"key `+secret+`"}]}}`)
-	_, b := rtRead(t, c)
-	if !strings.Contains(b, secret) {
-		t.Errorf("the echo didn't get the value back: %s", b)
+	item := `{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"key ` + secret + `"}]}}`
+	lax := strings.TrimSuffix(item, "}") + ",}" // which a vendor may read
+	for _, f := range []struct {
+		name, frame string
+		typ         websocket.MessageType
+	}{
+		{"an event", item, websocket.MessageText},
+		{"an event in a binary frame", item, websocket.MessageBinary},
+		{"one with a comma too many", " \ufeff" + lax, websocket.MessageBinary},
+	} {
+		rtSend(t, c, f.typ, f.frame)
+		typ, b := rtRead(t, c)
+		if typ != f.typ || !strings.Contains(b, secret) {
+			t.Errorf("%s: the echo, %v, didn't get the value back: %s", f.name, typ, b)
+		}
+		u.mu.Lock()
+		sent := slices.Concat(u.frames, u.binary)
+		u.frames, u.binary = nil, nil
+		u.mu.Unlock()
+		if len(sent) != 1 || strings.Contains(sent[0], secret) || !strings.Contains(sent[0], "key ") {
+			t.Errorf("%s: the vendor was sent %s", f.name, sent)
+		}
 	}
-	u.mu.Lock()
-	sent := u.frames[0]
-	u.mu.Unlock()
-	if strings.Contains(sent, secret) || !strings.Contains(sent, "key ") {
-		t.Fatalf("the vendor was sent %s", sent)
+	for _, sound := range []string{"{\x00\"\x00" + secret, "{\"\xff" + secret, secret} {
+		rtSend(t, c, websocket.MessageBinary, sound)
+		if _, b := rtRead(t, c); b != sound {
+			t.Errorf("sound came back as %q", b)
+		}
+		u.mu.Lock()
+		if sent := u.binary[len(u.binary)-1]; sent != sound {
+			t.Errorf("sound was sent as %q", sent)
+		}
+		u.mu.Unlock()
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 	rtClosed(t, u)
@@ -395,6 +424,12 @@ func TestRealtimeDeepFrame(t *testing.T) {
 // with a 429 before the vendor is asked. With the key limits plugin off,
 // a limited key opens none (503).
 func TestRealtimeHeldToKeyLimit(t *testing.T) {
+	t.Run("text frames", func(t *testing.T) { realtimeHeldToKeyLimit(t, websocket.MessageText) })
+	// as Gemini Live answers
+	t.Run("binary frames", func(t *testing.T) { realtimeHeldToKeyLimit(t, websocket.MessageBinary) })
+}
+
+func realtimeHeldToKeyLimit(t *testing.T, typ websocket.MessageType) {
 	u, _, ts := rtServe(t)
 	t.Setenv("MAGPIE_ADDR", "")
 	t.Setenv("MAGPIE_PUBLIC_URL", "")
@@ -412,7 +447,7 @@ func TestRealtimeHeldToKeyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a key with its limit unspent: %v %v", err, resp)
 	}
-	rtSend(t, c, websocket.MessageText, `{"type":"response.create"}`)
+	rtSend(t, c, typ, `{"type":"response.create"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
@@ -524,18 +559,27 @@ func TestRealtimeHeldKeyNamesNoOtherModel(t *testing.T) {
 	}
 
 	// a vendor may read this one, and magpie can't
-	rtSend(t, held, websocket.MessageText, `{"type":"session.update","session":{"model":"evil","temperature":NaN}}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, b, err := held.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
-		t.Errorf("an event that isn't JSON: %q %v", b, err)
+	for _, typ := range []websocket.MessageType{websocket.MessageText, websocket.MessageBinary} {
+		if typ == websocket.MessageBinary {
+			held = dial(secrets[0])
+		}
+		u.mu.Lock()
+		u.binary = nil
+		u.mu.Unlock()
+		rtSend(t, held, typ, `{"type":"session.update","session":{"model":"evil","temperature":NaN}}`)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, b, err := held.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Errorf("an event that isn't JSON, in a %v frame: %q %v", typ, b, err)
+			held.CloseNow()
+		}
+		rtClosed(t, u)
+		u.mu.Lock()
+		if len(u.frames) != n || len(u.binary) != 0 {
+			t.Errorf("the vendor was sent %s %s", u.frames[n:], u.binary)
+		}
+		u.mu.Unlock()
 	}
-	rtClosed(t, u)
-	u.mu.Lock()
-	if len(u.frames) != n {
-		t.Errorf("the vendor was sent %s", u.frames[len(u.frames)-1])
-	}
-	u.mu.Unlock()
 
 	for i, name := range map[int]string{1: "a key that may use all of the provider's", 2: "a key held to nothing"} {
 		c := dial(secrets[i])
