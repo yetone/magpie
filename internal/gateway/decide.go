@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
@@ -598,7 +599,7 @@ func (s *Server) systemOne(ctx context.Context, p provider.Provider, model strin
 	}
 	rec.Millis = time.Since(start).Milliseconds()
 	s.keepDecide(ctx, p, &rec, d)
-	usage.Append(rec)
+	budget.Append(rec)
 	if out != nil {
 		return nil, out
 	}
