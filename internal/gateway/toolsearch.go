@@ -159,9 +159,9 @@ func searchAsFunctionIn(body []byte, inPlace bool) ([]byte, bool) {
 // request's tools nor an earlier additional_tools item has: tm itself, a
 // namespace with only the tools of it not offered yet, or nil when there
 // is none. placed records what it gives.
-func unplaced(tm map[string]any, have map[string]map[string]any, placed map[string]map[string]bool) map[string]any {
+func unplaced(tm map[string]any, have toolsHad, placed map[string]map[string]bool) map[string]any {
 	k := toolKey(tm)
-	old, done := have[k], placed[k]
+	old, done := have.top[k], placed[k]
 	if tm["type"] != "namespace" {
 		if old != nil || done != nil {
 			return nil
@@ -188,7 +188,7 @@ func unplaced(tm map[string]any, have map[string]map[string]any, placed map[stri
 			continue
 		}
 		if old != nil {
-			if was, _ := old["tools"].([]any); containsNamed(was, nm["name"]) {
+			if _, had := have.inside(k)[nameKey(nm["name"])]; had {
 				continue
 			}
 		}

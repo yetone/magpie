@@ -579,10 +579,20 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 	}
 	r.Messages = mergeTurns(r.Messages)
 	sent := len(q.Tools)
+	var offered map[string]bool // the names in r.Tools, from the first tool found on
 	offer := func(i int, t Tool, ns nsTool) {
 		// a tool searched for twice, or sent as well, is offered once
-		if i >= sent && slices.ContainsFunc(r.Tools, func(o Tool) bool { return o.Name == t.Name }) {
-			return
+		if i >= sent {
+			if offered == nil {
+				offered = make(map[string]bool, len(r.Tools)+len(found))
+				for _, o := range r.Tools {
+					offered[o.Name] = true
+				}
+			}
+			if offered[t.Name] {
+				return
+			}
+			offered[t.Name] = true
 		}
 		if ns != (nsTool{}) {
 			if r.Namespaced == nil {

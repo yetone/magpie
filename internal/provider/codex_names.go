@@ -92,6 +92,8 @@ func CodexToolNames(body []byte) []byte {
 
 // codexNamesBad reports whether body names a tool the backend refuses,
 // read where codexToolNames reads it, without decoding the conversation.
+// Namespaces deep in one another are left to codexToolNames: finding a
+// tool's type and its tools reads all that is in it, at each level.
 func codexNamesBad(body []byte) bool {
 	bad := false
 	name := func(v gjson.Result) {
@@ -99,8 +101,15 @@ func codexNamesBad(body []byte) bool {
 			bad = true
 		}
 	}
+	deep := 0
 	var tools func(ts gjson.Result)
 	tools = func(ts gjson.Result) {
+		deep++
+		defer func() { deep-- }()
+		if deep > 4 {
+			bad = true
+			return
+		}
 		ts.ForEach(func(_, t gjson.Result) bool {
 			switch t.Get("type").String() {
 			case "function", "custom":

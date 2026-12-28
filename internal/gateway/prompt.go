@@ -1749,7 +1749,11 @@ func (b *promptBuilder) responses(body []byte) bool {
 	})
 }
 
-func (b *promptBuilder) responsesTool(t json.RawMessage) {
+func (b *promptBuilder) responsesTool(t json.RawMessage) { b.responsesToolIn(t, false) }
+
+// responsesToolIn is responsesTool for a tool that is in Codex's functions
+// already, where another namespace of that name counts as any other does.
+func (b *promptBuilder) responsesToolIn(t json.RawMessage, inside bool) {
 	var d struct {
 		Type     string            `json:"type"`
 		Name     string            `json:"name"`
@@ -1769,9 +1773,9 @@ func (b *promptBuilder) responsesTool(t json.RawMessage) {
 	if d.Type == "namespace" || len(d.Tools) > 0 {
 		// a namespace of tools: Codex's own functions one by one, any other
 		// as one, as an MCP server's
-		if name == "functions" {
+		if name == "functions" && !inside {
 			for _, x := range d.Tools {
-				b.responsesTool(x)
+				b.responsesToolIn(x, true)
 			}
 			return
 		}

@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -167,7 +166,7 @@ func liftTools(body []byte, withFound bool) []byte {
 			nested, _ := tm["tools"].([]any)
 			for _, n := range nested {
 				if nm, _ := n.(map[string]any); nm != nil {
-					if old := have[toolKey(nm)]; found && old != nil {
+					if old := have.top[toolKey(nm)]; found && old != nil {
 						delete(old, "defer_loading")
 					}
 					tools = addTool(tools, have, nm)
@@ -175,17 +174,24 @@ func liftTools(body []byte, withFound bool) []byte {
 			}
 			return
 		}
-		if old := have[toolKey(tm)]; found && old != nil {
+		if old := have.top[toolKey(tm)]; found && old != nil {
 			// Keep the current definition, but load what the search found
 			// there too. A namespace's other tools stay deferred.
 			delete(old, "defer_loading")
 			if old["type"] == "namespace" && tm["type"] == "namespace" {
 				more, _ := tm["tools"].([]any)
-				names := toolsByName(more)
-				nested, _ := old["tools"].([]any)
-				for _, n := range nested {
-					if nm, _ := n.(map[string]any); nm != nil && names[toolKey(nm)] != nil {
-						delete(nm, "defer_loading")
+				in := have.inside(toolKey(tm))
+				for _, n := range more {
+					nm, _ := n.(map[string]any)
+					if nm == nil {
+						continue
+					}
+					name := nameKey(nm["name"])
+					for _, had := range in[name] {
+						delete(had, "defer_loading")
+					}
+					if len(in[name]) > 0 {
+						in[name] = nil // loaded; the name is still had
 					}
 				}
 			}
@@ -295,16 +301,50 @@ func decodeAny(raw []byte) any {
 	return v
 }
 
+// toolsHad is the tools a request offers so far: by their names, and a
+// namespace's own by theirs. A tool added was compared with every one its
+// namespace had, which took 100,000 of them over 100 seconds.
+type toolsHad struct {
+	top map[string]map[string]any              // by toolKey
+	in  map[string]map[string][]map[string]any // a namespace's by its toolKey, then by nameKey: those not known to be loaded
+}
+
 // toolsByName is a request's tools by their names, a hosted tool without
 // one (web_search) by its type.
-func toolsByName(tools []any) map[string]map[string]any {
-	have := map[string]map[string]any{}
+func toolsByName(tools []any) toolsHad {
+	have := toolsHad{top: map[string]map[string]any{}, in: map[string]map[string][]map[string]any{}}
 	for _, t := range tools {
 		if tm, _ := t.(map[string]any); tm != nil {
-			have[toolKey(tm)] = tm
+			have.top[toolKey(tm)] = tm
 		}
 	}
 	return have
+}
+
+// inside is the tools of the namespace whose toolKey is k, by nameKey.
+func (h toolsHad) inside(k string) map[string][]map[string]any {
+	in, ok := h.in[k]
+	if !ok {
+		nested, _ := h.top[k]["tools"].([]any)
+		in = make(map[string][]map[string]any, len(nested))
+		for _, n := range nested {
+			nm, _ := n.(map[string]any)
+			name := nameKey(nm["name"])
+			in[name] = append(in[name], nm)
+		}
+		h.in[k] = in
+	}
+	return in
+}
+
+// nameKey is a tool's name as a map's key: a client may have sent it as
+// anything, an object too.
+func nameKey(name any) string {
+	if s, ok := name.(string); ok {
+		return s
+	}
+	b, _ := marshalPlain(name)
+	return "\x00" + string(b)
 }
 
 func toolKey(tm map[string]any) string {
@@ -317,11 +357,11 @@ func toolKey(tm map[string]any) string {
 
 // addTool is tools with tm among them: a tool added once, and a namespace
 // given again adding to the one there the tools it didn't have.
-func addTool(tools []any, have map[string]map[string]any, tm map[string]any) []any {
+func addTool(tools []any, have toolsHad, tm map[string]any) []any {
 	k := toolKey(tm)
-	old := have[k]
+	old := have.top[k]
 	if old == nil {
-		have[k] = tm
+		have.top[k] = tm
 		return append(tools, tm)
 	}
 	if old["type"] != "namespace" || tm["type"] != "namespace" {
@@ -329,23 +369,18 @@ func addTool(tools []any, have map[string]map[string]any, tm map[string]any) []a
 	}
 	nested, _ := old["tools"].([]any)
 	more, _ := tm["tools"].([]any)
+	in := have.inside(k)
 	for _, nt := range more {
 		nm, _ := nt.(map[string]any)
-		if nm != nil && !containsNamed(nested, nm["name"]) {
+		if nm == nil {
+			continue
+		}
+		name := nameKey(nm["name"])
+		if _, had := in[name]; !had {
 			nested = append(nested, nm)
+			in[name] = append(in[name], nm)
 		}
 	}
 	old["tools"] = nested
 	return tools
-}
-
-// containsNamed reports whether tools has one named name, which a client
-// may have sent as anything.
-func containsNamed(tools []any, name any) bool {
-	for _, o := range tools {
-		if om, _ := o.(map[string]any); reflect.DeepEqual(om["name"], name) {
-			return true
-		}
-	}
-	return false
 }

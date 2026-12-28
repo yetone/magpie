@@ -64,6 +64,7 @@ func TestHeldKeyNamesNoOtherModel(t *testing.T) {
 		{"models alone", chat, `"models":["evil"]`, nil, []string{`"models"`}},
 		{"models, another case", chat, `"Models":["evil"]`, nil, nil},
 		{"models, escaped", chat, `"model\u0073":["evi\u006c"]`, nil, []string{"model\\u0073"}},
+		{"models, a long s", chat, `"modelſ":["evil"]`, nil, nil},
 		{"fallbacks", msgs, `"fallbacks":[{"model":"evil"},{"model":"m3","max_tokens":5}]`, []string{`"fallbacks":[{"model":"m3","max_tokens":5}]`}, nil},
 		{"the vendor's own fallback", msgs, `"fallbacks":"default"`, nil, []string{`"default"`}},
 		{"litellm", chat, `"fallbacks":[{"m1":["evil"]}],"context_window_fallbacks":[{"m1":["evil"]}]`, nil, nil},

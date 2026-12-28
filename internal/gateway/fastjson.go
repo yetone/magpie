@@ -122,7 +122,7 @@ func decodeValid(data []byte, dst any, v reflect.Value, members []memberSpan, sh
 		}
 		return json.Unmarshal(append(data[:start+1:start+1], close), dst)
 	}
-	if err := fillJSONIn(trimJSON(data), v.Elem(), members, share); err != nil {
+	if err := fillJSONIn(trimJSON(data), v.Elem(), members, share, fillDeep); err != nil {
 		v.Elem().SetZero()
 		return json.Unmarshal(data, dst)
 	}
@@ -510,13 +510,20 @@ func (f *fastFields) field(key []byte) int {
 // fillJSON decodes raw, a whole valid JSON value, into v; errSlowJSON or
 // another error leaves it to encoding/json.
 func fillJSON(raw []byte, v reflect.Value, share jsonShare) error {
-	return fillJSONIn(raw, v, nil, share)
+	return fillJSONIn(raw, v, nil, share, fillDeep)
 }
+
+// fillDeep is how many lists, maps and structs in one another fillJSON
+// decodes: it reads each to its end before what is in it. Only a type that
+// holds itself, as a namespace's tools can be namespaces, goes deeper, and
+// a megabyte 4,000 namespaces deep was read 4,000 times.
+const fillDeep = 32
 
 // fillJSONIn is fillJSON with where raw's members are, when known
 // (longBody): a struct or map at raw's top is filled from them. share
-// is decodeJSONView's: every raw value is raw's own bytes.
-func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonShare) error {
+// is decodeJSONView's: every raw value is raw's own bytes. deep is how
+// many more levels it goes down.
+func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonShare, deep int) error {
 	t := v.Type()
 	if t == viewRawType {
 		v.SetBytes(raw[:len(raw):len(raw)])
@@ -536,6 +543,9 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 		reflect.PointerTo(t).Implements(jsonUnmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType)) {
 		return json.Unmarshal(raw, v.Addr().Interface()) // it decodes itself
 	}
+	if deep < 0 {
+		return errSlowJSON
+	}
 	null := bytes.Equal(raw, jsonNull)
 	switch t.Kind() {
 	case reflect.Pointer:
@@ -549,7 +559,7 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 		if v.IsNil() {
 			v.Set(reflect.New(t.Elem()))
 		}
-		return fillJSONIn(raw, v.Elem(), members, share)
+		return fillJSONIn(raw, v.Elem(), members, share, deep)
 	case reflect.String:
 		if null {
 			return nil
@@ -620,7 +630,7 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 				err = errSlowJSON // a key twice: encoding/json merges them
 				return false
 			}
-			err = fillJSON(val, v.Field(f.index[i]), share)
+			err = fillJSONIn(val, v.Field(f.index[i]), nil, share, deep-1)
 			return err == nil
 		})
 		return err
@@ -671,7 +681,7 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 		}
 		var err error
 		for i, el := range elems {
-			if err = fillJSON(el, v.Index(i), share); err != nil {
+			if err = fillJSONIn(el, v.Index(i), nil, share, deep-1); err != nil {
 				break
 			}
 		}
@@ -701,7 +711,7 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 				return false
 			}
 			el := reflect.New(t.Elem()).Elem()
-			if err = fillJSON(val, el, share); err != nil {
+			if err = fillJSONIn(val, el, nil, share, deep-1); err != nil {
 				return false
 			}
 			v.SetMapIndex(reflect.ValueOf(name), el)

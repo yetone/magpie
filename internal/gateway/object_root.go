@@ -72,8 +72,21 @@ func objectRootsBody(proto provider.Protocol, body []byte) ([]byte, bool) {
 // as it is, and most requests' tools are all such, with a union deeper
 // in. A key named twice counts as its last, as the decoder foldTools
 // reads reads it. Nothing is copied: a tool's description, escapes and
-// all, is skipped over, not decoded.
+// all, is skipped over, not decoded. A namespace in more than
+// namespacesDeep others is answered with true, for foldTools to see.
 func toolsFold(proto provider.Protocol, tools []byte) bool {
+	return toolsFoldIn(proto, tools, namespacesDeep)
+}
+
+// namespacesDeep is how deep namespaces of tools are looked into where
+// they are, as JSON: each level finds its tools' ends anew, and 1 MB in
+// 1,000 of them took 4 to 9 seconds. Codex puts none in another.
+const namespacesDeep = 4
+
+func toolsFoldIn(proto provider.Protocol, tools []byte, deep int) bool {
+	if deep < 0 {
+		return true
+	}
 	tools = trimJSON(tools)
 	if len(tools) == 0 || tools[0] != '[' {
 		return false
@@ -104,7 +117,7 @@ func toolsFold(proto provider.Protocol, tools []byte) bool {
 			return true
 		})
 		if proto == provider.Responses && stringIs(tp, "namespace") {
-			fold = nested != nil && toolsFold(proto, nested)
+			fold = nested != nil && toolsFoldIn(proto, nested, deep-1)
 			return !fold
 		}
 		if proto == provider.Chat && len(ps) > 0 && ps[0] == '{' {

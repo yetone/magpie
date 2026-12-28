@@ -48,12 +48,15 @@ import (
 // whose tools are functions.
 func mistralToolsOff(body []byte) bool {
 	tools, _, ok := topMember(body, "tools")
-	return ok && otherThanFunctions(tools)
+	return ok && otherThanFunctions(tools, namespacesDeep)
 }
 
 // otherThanFunctions reports whether raw, a list of tools, has one that
-// isn't a function or a namespace of functions.
-func otherThanFunctions(raw []byte) (found bool) {
+// isn't a function or a namespace of functions, deep namespaces down.
+func otherThanFunctions(raw []byte, deep int) (found bool) {
+	if deep < 0 {
+		return true
+	}
 	if len(raw) == 0 || raw[0] != '[' {
 		return false
 	}
@@ -62,7 +65,7 @@ func otherThanFunctions(raw []byte) (found bool) {
 		switch string(typ) {
 		case "function":
 		case "namespace":
-			found = otherThanFunctions(memberOrNil(t, "tools"))
+			found = otherThanFunctions(memberOrNil(t, "tools"), deep-1)
 		default:
 			found = true
 		}

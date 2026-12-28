@@ -6574,8 +6574,10 @@ Nothing is disabled by default.
   beside those magpie reads is taken out, and the request goes on without
   it. For a key held to no model (`heldNames.offOnly`) only what names a
   disabled model goes: a `preset` or a tool with no model fixed stays, and a
-  body that names none is sent byte for byte. Not covered: a model a vendor
-  picks by itself (a preset, `openrouter/auto`).
+  body that names none is sent byte for byte. A field more than 32 values
+  deep (`heldDeep`) isn't read further: it goes when something in it is
+  named as a model or a list of tools is, and stays when nothing is. Not
+  covered: a model a vendor picks by itself (a preset, `openrouter/auto`).
 - A provider's own API (`/v1/magpie/native/<provider>/…`) takes requests
   magpie doesn't know, so `nativeOff`
   ([`internal/gateway/native_off.go`](../../internal/gateway/native_off.go))

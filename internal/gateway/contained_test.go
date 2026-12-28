@@ -199,12 +199,17 @@ func TestCopilotShapesTypeListInTwoBranches(t *testing.T) {
 }
 
 // Two nested tools whose names are objects were compared as map keys are.
-func TestContainsNamedWithAnObjectName(t *testing.T) {
+func TestNestedToolsWithAnObjectName(t *testing.T) {
 	name := func(n string) map[string]any { return map[string]any{"name": map[string]any{"n": n}} }
-	if !containsNamed([]any{name("a")}, name("a")["name"]) || containsNamed([]any{name("a")}, name("b")["name"]) {
-		t.Fatal("not told apart by what they are")
+	space := func(tools ...any) map[string]any {
+		return map[string]any{"type": "namespace", "name": "s", "tools": tools}
 	}
-	if !containsNamed([]any{map[string]any{"name": "a"}}, "a") || containsNamed([]any{"a", nil}, "a") {
-		t.Fatal("a plain name isn't found as before")
+	tools := []any{space(name("a"), map[string]any{"name": "a"}, "a", nil)}
+	have := toolsByName(tools)
+	tools = addTool(tools, have, space(name("a"), name("b"), map[string]any{"name": "a"}, map[string]any{"name": "b"}, "b"))
+	got, _ := marshalPlain(tools)
+	want := `[{"name":"s","tools":[{"name":{"n":"a"}},{"name":"a"},"a",null,{"name":{"n":"b"}},{"name":"b"}],"type":"namespace"}]`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -207,6 +208,52 @@ type heldNames struct {
 	offOnly bool
 	denied  int // the names taken out so far, but for those of a tool that went with them
 	found   int // every name that was not allowed
+	depth   int // how many values the one being read is in (inside)
+}
+
+// heldDeep is how deep a request's own fields are read. Each level finds
+// its members' ends anew, so that a megabyte 9,000 levels deep took 6 to
+// 14 seconds; no field a vendor has is near as deep as this.
+const heldDeep = 32
+
+// inside goes one value further in; ok is false when that is deeper than
+// is read. back comes back out, either way.
+func (h *heldNames) inside() (ok bool) {
+	h.depth++
+	return h.depth <= heldDeep
+}
+
+func (h *heldNames) back() { h.depth-- }
+
+// tooDeep takes out a value that is not read and may name a model.
+func (h *heldNames) tooDeep() {
+	h.denied++
+	h.found++
+}
+
+// mayName says a member somewhere in raw, valid JSON, has a name that
+// models, or tools that run one, are given under. It reads raw once.
+func mayName(raw []byte) bool {
+	for i := 0; i < len(raw); {
+		j := bytes.IndexByte(raw[i:], '"')
+		if j < 0 {
+			return false
+		}
+		from := i + j
+		i = skipJSONString(raw, from)
+		end := i
+		for i < len(raw) && isJSONSpace(raw[i]) {
+			i++
+		}
+		if i == len(raw) || raw[i] != ':' {
+			continue // a value
+		}
+		name := plainName(raw[from:end])
+		if names, _ := namesModels(name); names || name == "tools" || name == "plugins" {
+			return true
+		}
+	}
+	return false
 }
 
 // may says the key may use the model name, an empty one naming none.
@@ -236,10 +283,23 @@ var heldSchema = map[string]bool{
 }
 
 // plainName is a field's name whatever way it is spelled: analysis_models,
-// analysisModels and analysis-models are one.
+// analysisModels and analysis-models are one, and so is a ſ, which
+// encoding/json reads as an s.
 func plainName(quoted []byte) string {
 	name, _ := unquoteJSON(quoted)
-	return strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(name))
+	name = strings.ToLower(name)
+	if !strings.ContainsAny(name, "_-ſ") {
+		return name
+	}
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '_', '-':
+			return -1
+		case 'ſ':
+			return 's'
+		}
+		return r
+	}, name)
 }
 
 // namesModels says a field of that name (plainName) has a model for its
@@ -298,7 +358,14 @@ func (h *heldNames) fields(ms []bodyMember, rewritten bool) ([]bodyMember, bool)
 			h.denied++
 			changed = true
 		case name == "extrabody" && m.val[0] == '{':
+			if !h.inside() {
+				h.back()
+				h.tooDeep()
+				changed = true
+				continue
+			}
 			in, c := h.request(bodyMembers(m.val), false)
+			h.back()
 			if c {
 				m.val, changed = objectOf(in), true
 			}
@@ -328,7 +395,7 @@ func (h *heldNames) fields(ms []bodyMember, rewritten bool) ([]bodyMember, bool)
 		if keyIs(m.key, "parallel_tool_calls") {
 			return noTools
 		}
-		return keyIs(m.key, "tool_choice") && (noTools || choosesGone(m.val, gone))
+		return keyIs(m.key, "tool_choice") && (noTools || choosesGone(m.val, gone, heldDeep))
 	}), true
 }
 
@@ -378,6 +445,14 @@ func (h *heldNames) input(raw []byte) []byte {
 // "id") without those that run a model the key may not use, and how many
 // are left; the types and names of those that went are put in gone.
 func (h *heldNames) tools(raw []byte, kind string, gone map[string]bool) ([]byte, int) {
+	defer h.back()
+	if !h.inside() {
+		if len(elementsOf(raw)) == 0 {
+			return raw, 0
+		}
+		h.tooDeep()
+		return []byte("[]"), 0
+	}
 	var out [][]byte
 	changed := false
 	stay := map[string]bool{}
@@ -545,6 +620,17 @@ func (h *heldNames) member(m bodyMember) (out bodyMember, changed, ok bool) {
 
 // value is what a field that names no model itself may have in it.
 func (h *heldNames) value(raw []byte) []byte {
+	if raw[0] != '{' && raw[0] != '[' {
+		return raw
+	}
+	defer h.back()
+	if !h.inside() {
+		if !mayName(raw) {
+			return raw
+		}
+		h.tooDeep()
+		return []byte("null")
+	}
 	switch raw[0] {
 	case '{':
 		if ms, changed := h.members(bodyMembers(raw)); changed {
@@ -570,6 +656,11 @@ func (h *heldNames) value(raw []byte) []byte {
 // ones the key may not use; ok is false when none is left. A fallback
 // that names no model is one the vendor picks ("default", {"gpt": …}).
 func (h *heldNames) models(raw []byte, many, fallback bool) (out []byte, ok bool) {
+	defer h.back()
+	if !h.inside() && (raw[0] == '{' || raw[0] == '[') {
+		h.tooDeep()
+		return raw, false
+	}
 	switch raw[0] {
 	case '"':
 		s, _ := unquoteJSON(raw)
@@ -626,16 +717,20 @@ func (h *heldNames) models(raw []byte, many, fallback bool) (out []byte, ok bool
 }
 
 // choosesGone says a tool_choice names a tool that went, by its type or
-// its name, itself or among its tools.
-func choosesGone(raw []byte, gone map[string]bool) bool {
+// its name, itself or among its tools. One more than deep levels in, it
+// is taken for one that does.
+func choosesGone(raw []byte, gone map[string]bool, deep int) bool {
+	if deep < 0 {
+		return true
+	}
 	switch raw[0] {
 	case '"':
 		s, _ := unquoteJSON(raw)
 		return gone[s]
 	case '{':
-		return slices.ContainsFunc(bodyMembers(raw), func(m bodyMember) bool { return choosesGone(m.val, gone) })
+		return slices.ContainsFunc(bodyMembers(raw), func(m bodyMember) bool { return choosesGone(m.val, gone, deep-1) })
 	case '[':
-		return slices.ContainsFunc(elementsOf(raw), func(el json.RawMessage) bool { return choosesGone(el, gone) })
+		return slices.ContainsFunc(elementsOf(raw), func(el json.RawMessage) bool { return choosesGone(el, gone, deep-1) })
 	}
 	return false
 }
