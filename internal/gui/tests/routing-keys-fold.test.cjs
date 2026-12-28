@@ -213,7 +213,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // open, the fold says no pick of its own: agnes-key-12's row does
       assert.equal(await pick(), "");
       assert.equal((await keyRow("agnes-key-12").locator(":scope > .pick").textContent()).trim(), answering);
-      assert.equal(await keyRow("agnes-key-09").evaluate((li) => li.classList.contains("on")), false);
+      // agnes-key-09's light goes a frame or two after agnes-key-12's comes,
+      // once its answer has been flown home (#9824: read at once, it was
+      // still lit in some runs); it doesn't linger while the next is out
+      await page.waitForFunction(() => ![...document.querySelectorAll(".rt-accts li")].find((li) => li.querySelector(".who")?.textContent === "agnes-key-09").classList.contains("on"));
       assert.deepEqual(errors, []);
     });
 
