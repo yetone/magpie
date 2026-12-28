@@ -45,8 +45,8 @@ async function reach(page, locator) {
   if (!id) return;
   const v = await page.locator("#" + id).boundingBox();
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
-  let stalls = 0;
-  const position = () => locator.evaluateAll((es) => {
+  let stalls = 0, lists = true;
+  const position = () => locator.evaluateAll((es, lists) => {
     const e = es.length === 1 ? es[0] : null, view = e?.closest(".view");
     if (!view) return null;
     const b = e.getBoundingClientRect(), v = view.getBoundingClientRect();
@@ -57,8 +57,20 @@ async function reach(page, locator) {
     const top = Math.max(v.top, ...sticky.map((n) => n.getBoundingClientRect().bottom));
     const x = b.left + b.width / 2, y = b.top + b.height / 2;
     const inside = b.top >= top && b.bottom <= v.bottom, hit = document.elementFromPoint(x, y);
-    return { clear: inside && !!hit && (e === hit || e.contains(hit)), down: y > v.top + v.height / 2 };
-  });
+    const at = { clear: inside && !!hit && (e === hit || e.contains(hit)), down: y > v.top + v.height / 2 };
+    if (at.clear || !lists) return at;
+    // cut off by a list that scrolls by itself, as a request past the rows
+    // Routing's list has room for (6ef79817fc): the page's wheel never
+    // brings it out, so the reader wheels over what shows of the list
+    for (let l = e.parentElement; l && l !== view; l = l.parentElement) {
+      if (l.scrollHeight <= l.clientHeight || !/auto|scroll/.test(getComputedStyle(l).overflowY)) continue;
+      const r = l.getBoundingClientRect(), from = Math.max(r.top, top), to = Math.min(r.bottom, v.bottom);
+      if (b.height > r.height || (b.top >= r.top && b.bottom <= r.bottom)) continue;
+      if (to - from < 8) return { clear: false, down: r.top > v.top + v.height / 2 };
+      return { clear: false, down: b.bottom > r.bottom, list: { x: r.left + r.width / 2, y: (from + to) / 2, top: b.top } };
+    }
+    return at;
+  }, lists);
   // 20px a wheel: 120 of them reached only 2,400px down, and once Settings'
   // lines wrapped whole (arculongus on Discord) Allowances' last account
   // was further than that at 420px. The view's end stops it sooner.
@@ -76,6 +88,18 @@ async function reach(page, locator) {
       at = await position();
       if (at?.clear) return;
       if (!at) { await page.waitForTimeout(40); continue; }
+    }
+    if (at.list) {
+      await page.mouse.move(at.list.x, at.list.y);
+      await page.mouse.wheel(0, at.down ? 20 : -20);
+      // a list that doesn't take the wheel is left be: the page's turn
+      let moved = false;
+      for (let j = 0; j < 25 && !moved; j++) {
+        await page.waitForTimeout(40);
+        moved = await locator.evaluateAll((es, was) => es.length === 1 && Math.abs(es[0].getBoundingClientRect().top - was) > 0.5, at.list.top);
+      }
+      if (!moved) lists = false;
+      continue;
     }
     // landed, or the view is at its end and the wheel moves nothing: three
     // of those in turn and the control can't be brought clear
