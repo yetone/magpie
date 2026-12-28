@@ -102,9 +102,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await row(id).hover();
           await page.waitForTimeout(150);
           const before = await row(id).evaluate((e) => Math.round(e.getBoundingClientRect().top)), sc = await scrolled();
+          const centre = () => pill(id).evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round); });
+          const at = await centre();
           await pill(id).click();
           await page.waitForTimeout(200);
           assert.equal(await row(id).evaluate((e) => Math.round(e.getBoundingClientRect().top)), before, `${id}'s row moved`);
+          // the edge it gets as its menu opens took it to the row's second
+          // line, from under the pointer (#11289)
+          const now = await centre();
+          assert(Math.abs(now[0] - at[0]) <= 1 && Math.abs(now[1] - at[1]) <= 1, `${id}'s pill moved from ${at} to ${now}`);
           assert.equal(await scrolled(), sc, "a click scrolled");
         };
         const posted = async (n) => {

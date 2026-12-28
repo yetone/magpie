@@ -4217,6 +4217,9 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 @supports not selector(:focus-visible) {
   .accts.keys .acc > :is(.alane, .acap, .aspend, .abal):not(.set):not(.open):not(:focus) { padding: 0; box-shadow: none; background: none; }
 }
+/* opened or focused, one gets its edge outside the room it had: the row
+   isn't laid out again and the pill stays under the pointer (#11289) */
+.accts.keys .acc > :is(.alane, .acap, .aspend, .abal):not(.set):is(.open, :focus-visible) { margin-inline: -7px; }
 .accts.keys .acc > .key-acts { flex: none; display: flex; align-items: center; gap: 9px; margin-left: auto; }
 /* grants of credit that expire, several on a key: the pill wraps at its
    amounts rather than run past the row */
