@@ -126,7 +126,7 @@ func walkImagesIn(proto provider.Protocol, body []byte, src bool, swap func(imag
 			decodeJSON(turn["role"], &kind)
 			tool = kind == "tool"
 		}
-		content, swapped, err := swapImageBlocks(proto, turn[key], i == len(turns)-1, tool, src, swap)
+		content, swapped, err := swapImageBlocks(proto, turn[key], i == len(turns)-1, tool, src, imagesDeep, swap)
 		if err != nil {
 			return body, err
 		}
@@ -213,7 +213,7 @@ func anyImageBlock(proto provider.Protocol, turns []byte, contentKey string) boo
 		}
 		eachMember(turn, func(key, val []byte) bool {
 			if val[0] == '[' && (jsonStringIs(key, contentKey) || (proto == provider.Responses && jsonStringIs(key, "output"))) {
-				found = anyImageIn(proto, val)
+				found = anyImageIn(proto, val, imagesDeep)
 			}
 			return !found
 		})
@@ -222,9 +222,15 @@ func anyImageBlock(proto provider.Protocol, turns []byte, contentKey string) boo
 	return found
 }
 
+// imagesDeep is how many tool results in one another are looked into for
+// images. No API takes one inside another, and each level finds its blocks'
+// ends anew: a megabyte 4,000 deep with an image in it took five seconds.
+const imagesDeep = 4
+
 // anyImageIn is whether blocks, a valid JSON array, has a block
-// swapImageBlocks would look into (anyImageBlock).
-func anyImageIn(proto provider.Protocol, blocks []byte) bool {
+// swapImageBlocks would look into (anyImageBlock), in up to deep tool
+// results in one another.
+func anyImageIn(proto provider.Protocol, blocks []byte, deep int) bool {
 	kind := "image" // Anthropic's
 	switch proto {
 	case provider.Chat:
@@ -263,8 +269,8 @@ func anyImageIn(proto provider.Protocol, blocks []byte) bool {
 			}
 			return !found
 		})
-		if !found && len(inner) > 0 && inner[0] == '[' && (proto == provider.Gemini || toolResult) {
-			found = anyImageIn(proto, inner)
+		if !found && deep > 0 && len(inner) > 0 && inner[0] == '[' && (proto == provider.Gemini || toolResult) {
+			found = anyImageIn(proto, inner, deep-1)
 		}
 		return !found
 	})
@@ -273,8 +279,8 @@ func anyImageIn(proto provider.Protocol, blocks []byte) bool {
 
 // swapImageBlocks swaps the images among a turn's blocks, and those in an
 // Anthropic tool_result's, which are a tool's. raw is a value a decode
-// gave, read as valid (decodePart).
-func swapImageBlocks(proto provider.Protocol, raw json.RawMessage, last, tool, src bool, swap func(imageAt) (json.RawMessage, error)) (json.RawMessage, bool, error) {
+// gave, read as valid (decodePart). deep is as anyImageIn's.
+func swapImageBlocks(proto provider.Protocol, raw json.RawMessage, last, tool, src bool, deep int, swap func(imageAt) (json.RawMessage, error)) (json.RawMessage, bool, error) {
 	var blocks []json.RawMessage
 	if decodePart(raw, &blocks, shareRaw) != nil {
 		return raw, false, nil
@@ -300,10 +306,10 @@ func swapImageBlocks(proto provider.Protocol, raw json.RawMessage, last, tool, s
 			continue
 		}
 		// Gemini's function response holds a tool's images in its own parts
-		if proto == provider.Gemini && len(block["functionResponse"]) > 0 {
+		if proto == provider.Gemini && deep > 0 && len(block["functionResponse"]) > 0 {
 			var fr map[string]json.RawMessage
 			if decodePart(block["functionResponse"], &fr, shareRaw) == nil && len(fr["parts"]) > 0 {
-				content, nested, err := swapImageBlocks(proto, fr["parts"], last, true, src, swap)
+				content, nested, err := swapImageBlocks(proto, fr["parts"], last, true, src, deep-1, swap)
 				if err != nil {
 					return raw, false, err
 				}
@@ -315,8 +321,8 @@ func swapImageBlocks(proto provider.Protocol, raw json.RawMessage, last, tool, s
 				}
 			}
 		}
-		if proto == provider.Anthropic && kind == "tool_result" {
-			content, nested, err := swapImageBlocks(proto, block["content"], last, true, src, swap)
+		if proto == provider.Anthropic && deep > 0 && kind == "tool_result" {
+			content, nested, err := swapImageBlocks(proto, block["content"], last, true, src, deep-1, swap)
 			if err != nil {
 				return raw, false, err
 			}
