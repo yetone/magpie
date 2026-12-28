@@ -71,13 +71,21 @@ function serve(lang) {
   };
 }
 
-// a picker row's free tag: its text, its hover, and whether it sits in the row
-const tagOf = (row) => row.evaluate((li) => {
+// a picker row's free tag: its text, its hover, and whether it sits in the
+// row. The list is drawn again just after it opens: a row found and then
+// drawn anew measures 0, so the one in the page is asked for again
+const tagOf = async (row) => {
+  let tag;
+  do tag = await row.evaluate(measure); while (tag === "gone");
+  return tag;
+};
+const measure = (li) => {
+  if (!li.isConnected) return "gone";
   const f = li.querySelector(".badge.free");
   if (!f) return null;
   const r = li.getBoundingClientRect(), b = f.getBoundingClientRect();
   return { text: f.textContent, title: f.title, inside: b.width > 4 && b.left >= r.left && b.right <= r.right + 0.5 };
-});
+};
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const width of [1100, 420]) {
@@ -97,6 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the agent's model picker
         await page.goto("http://magpie.test/");
         await page.locator('#nav button[data-view="agents"]').click();
+        await page.locator(".agent-more").click(); // Codex isn't on magpie here: its row is in the fold
         await page.locator('#agents [data-key="model"]').first().click();
         const row = (label) => page.locator("#list li:not(.group):not(.custom)", { hasText: label }).first();
         await row("Nemotron Lite").waitFor();
