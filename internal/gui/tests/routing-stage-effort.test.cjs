@@ -56,8 +56,8 @@ function serve(lang, routes) {
 // the hover lines as the plugin's i18n.js has them
 const words = {
   en: { asked: "high reasoning, as Claude Code asked", fixed: "low reasoning, fixed on this model in the group; Codex asked for xhigh" },
-  zh: { asked: "high 推理强度，按 Claude Code 的要求", fixed: "low 推理强度，分组为此模型固定；Codex 原要求 xhigh" },
-  "zh-TW": { asked: "high 推理強度，按 Claude Code 的要求", fixed: "low 推理強度，分組為此模型固定；Codex 原要求 xhigh" },
+  zh: { asked: "high 推理强度，按 Claude Code 的要求", fixed: "low 推理强度，路由组为此模型固定；Codex 原要求 xhigh" },
+  "zh-TW": { asked: "high 推理強度，按 Claude Code 的要求", fixed: "low 推理強度，路由組為此模型固定；Codex 原要求 xhigh" },
   ja: { asked: "high の推論（Claude Code の指定どおり）", fixed: "low の推論、グループでこのモデルに固定。Codex の指定は xhigh" },
   de: { asked: "high Reasoning, wie von Claude Code verlangt", fixed: "low Reasoning, in der Gruppe für dieses Modell festgelegt; Codex verlangte xhigh" },
 };
