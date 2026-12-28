@@ -506,6 +506,9 @@ Declaring:
   notification shows. `Menu.popup` has the one dialog's place, so a question
   of the shell's closes it. On Windows it is opened for a window of its own,
   made for it on the thread that shows it (`nativePopupMenu`).
+  A page's tray icon is made while magpie runs, so Wails puts it up as it
+  is made (`newTray`); a second `Run` puts up another that can't be taken
+  away.
   An icon is decoded by magpie and handed to the system as a PNG
   (`decodeDesktopIcon`), never as the page sent it. A global shortcut has
   Command, Control or Option, or is a function key (`parseMacAccelerator`):
