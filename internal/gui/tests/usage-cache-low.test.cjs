@@ -76,7 +76,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.addInitScript(() => localStorage.setItem("magpie.usageTab", "usage"));
         await page.goto("http://magpie.test/?view=usage");
         await page.locator("#usageAccounts .row").first().waitFor();
-        await page.locator('#usageModels .row[data-id="so/decider"]').waitFor();
+        // whose model it is comes with the providers, which may answer after the
+        // usage: until then System One's rate is judged like any other's
+        await page.locator('#usageModels .row[data-id="so/decider"]:not(:has(.us-hit-low))').waitFor();
         if (process.env.ARTIFACT_DIR && width === 1100) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.locator("#usageModels").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-usage-cache-low-${lang}.png`) });
