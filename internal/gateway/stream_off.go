@@ -15,6 +15,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -61,9 +62,14 @@ func askedWhole(to provider.Protocol, path string, body []byte) (string, []byte,
 	return path, b, true
 }
 
+// wholeMost is the longest whole reply made a stream: all of it is held for
+// that, so a vendor that never stops sending is given up on there.
+var wholeMost int64 = 256 << 20
+
 // streamedWhole is res, a whole reply in to's shape to a request asked
 // streamed, as to's stream. A refusal, a reply that streams anyway and a
-// body that is no such reply go on as they came.
+// body that is no such reply go on as they came; one longer than wholeMost
+// fails.
 func streamedWhole(to provider.Protocol, res *http.Response) *http.Response {
 	if res == nil || res.StatusCode < 200 || res.StatusCode > 299 || res.Body == nil {
 		return res
@@ -71,8 +77,12 @@ func streamedWhole(to provider.Protocol, res *http.Response) *http.Response {
 	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		return res
 	}
-	b, err := io.ReadAll(res.Body)
+	b, err := io.ReadAll(io.LimitReader(res.Body, wholeMost+1))
 	res.Body.Close()
+	if int64(len(b)) > wholeMost {
+		res.Body = io.NopCloser(errReader{fmt.Errorf("the provider's reply is over %d MB, more than magpie holds to stream it", wholeMost>>20)})
+		return res
+	}
 	if err != nil {
 		// what was read, and the failure, as the reader would have met it
 		res.Body = io.NopCloser(io.MultiReader(bytes.NewReader(b), errReader{err}))

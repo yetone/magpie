@@ -198,6 +198,45 @@ func TestStreamOffAsksChatWhole(t *testing.T) {
 	}
 }
 
+// endless is a reply whose vendor never stops sending; read is how much of
+// it was taken.
+type endless struct {
+	read   int64
+	closed bool
+}
+
+func (e *endless) Read(b []byte) (int, error) {
+	if e.read > 64<<20 {
+		return 0, io.EOF // the test ends without the limit too
+	}
+	for i := range b {
+		b[i] = 'x'
+	}
+	e.read += int64(len(b))
+	return len(b), nil
+}
+
+func (e *endless) Close() error { e.closed = true; return nil }
+
+// A whole reply is held to be made a stream, so one without an end is given
+// up on; one as long as may be is still read.
+func TestStreamedWholeEnds(t *testing.T) {
+	was := wholeMost
+	wholeMost = 1 << 20
+	t.Cleanup(func() { wholeMost = was })
+	e := &endless{}
+	res := streamedWhole(provider.Chat, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: e})
+	b, err := io.ReadAll(res.Body)
+	if err == nil || len(b) != 0 || !e.closed || e.read > 4<<20 {
+		t.Errorf("read %d bytes of it, gave %d on, closed %v: %v", e.read, len(b), e.closed, err)
+	}
+	fits := strings.Repeat("x", 1<<20)
+	res = streamedWhole(provider.Chat, &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fits))})
+	if b, err := io.ReadAll(res.Body); err != nil || string(b) != fits {
+		t.Errorf("one just as long: %d bytes, %v", len(b), err)
+	}
+}
+
 // A refusal, a reply that streams anyway and a body that is no reply go
 // on as they came; a request not asked streamed is left as it was.
 func TestStreamedWholeLeavesTheRest(t *testing.T) {
