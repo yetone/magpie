@@ -3309,8 +3309,24 @@ OpenAI shape can't carry. GET, POST, PUT, PATCH and DELETE
   A provider's `PassHeaders` still passes on the names it lists, these
   too: the user chose them.
   `Sign` puts in the provider's key as it takes one, and magpie's
-  User-Agent goes in (`stampUA`). The answer's hop headers, `Set-Cookie`,
-  `Alt-Svc` and HSTS don't come back (`nativeAnswerDropped`).
+  User-Agent goes in (`stampUA`). The answer's hop headers,
+  `Alt-Svc` and HSTS don't come back (`nativeAnswerDropped`), nor what it
+  says to a browser about the origin it came from (`passHead`, next).
+- **Never a page of magpie's.** A link or a frame on any web page sends a
+  GET here with no `Origin`, so `corsGuard` has nothing to judge, and an
+  HTML answer would run as the gateway's own page, which may ask this
+  computer's gateway without a key. An answer passed on with its own
+  headers goes through `passHead`
+  ([`pass_head.go`](../../internal/gateway/pass_head.go)): the native
+  route, a relayed MCP server (`/mcp/<name>`) and the three ways to the
+  ChatGPT backend. It leaves out `Set-Cookie`, `Access-Control-*` (what
+  `corsAnswered` said stays), the vendor's own CSP, `Refresh` and the like
+  (`originHeader`), and `notAPage` adds `Content-Security-Policy: sandbox`
+  and `nosniff`. An answer or an error that keeps only the vendor's
+  `Content-Type` (Ark's media paths, a video's bytes, embeddings, passed-on
+  errors) gets `notAPage` too; a `video/*` one goes without the sandbox,
+  so it plays when opened on its own. A new route that passes a vendor's
+  `Content-Type` on calls one of the two.
 - **Redirects.** A redirect on the vendor's own origin (scheme, host and
   port, or http to https on the same host) is followed, signed; any other
   comes back to the caller as it came, `Location` included, and the host

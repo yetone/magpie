@@ -102,11 +102,7 @@ func CodexRelay() http.Handler {
 			return
 		}
 		defer res.Body.Close()
-		for k, vs := range res.Header {
-			if !hopHeader(k) {
-				w.Header()[k] = vs
-			}
-		}
+		passHead(w, res.Header, hopHeader)
 		w.WriteHeader(res.StatusCode)
 		flush := http.NewResponseController(w)
 		buf := make([]byte, 32<<10)

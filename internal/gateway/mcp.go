@@ -308,12 +308,7 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the MCP server "+name+" redirects to "+to+", where magpie doesn't send its sign-in: if the server has moved there, set that address in magpie's Library and sign in again", http.StatusBadGateway)
 		return
 	}
-	for k, v := range resp.Header {
-		if mcpHop[http.CanonicalHeaderKey(k)] || strings.EqualFold(k, "WWW-Authenticate") {
-			continue
-		}
-		w.Header()[k] = v
-	}
+	passHead(w, resp.Header, func(k string) bool { return mcpHop[k] || k == "Www-Authenticate" })
 	w.WriteHeader(resp.StatusCode)
 	flusher, _ := w.(http.Flusher)
 	// an event stream's headers go at once: a GET's stream may send nothing

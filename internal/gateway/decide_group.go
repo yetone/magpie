@@ -343,6 +343,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 			keepRetryOut(w.Header(), header, b)
 		}
 		w.Header().Set("Content-Type", ctype)
+		notAPage(w.Header())
 		w.WriteHeader(status)
 		w.Write(b)
 		return

@@ -33,6 +33,7 @@ func passError(w http.ResponseWriter, p provider.Provider, proto, upstream provi
 		if ct := res.Header.Get("Content-Type"); ct != "" {
 			w.Header().Set("Content-Type", ct)
 		}
+		notAPage(w.Header())
 		w.WriteHeader(status)
 		w.Write(b)
 		return status, nameOnce(p, words)

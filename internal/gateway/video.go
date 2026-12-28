@@ -1901,7 +1901,13 @@ func (s *Server) remoteVideoContent(ctx context.Context, w http.ResponseWriter, 
 		writeError(w, provider.Chat, res.StatusCode, nameOnce(p, said))
 		return
 	}
-	w.Header().Set("Content-Type", cmp.Or(res.Header.Get("Content-Type"), "video/mp4"))
+	ctype := cmp.Or(res.Header.Get("Content-Type"), "video/mp4")
+	w.Header().Set("Content-Type", ctype)
+	notAPage(w.Header())
+	if mt, _, err := mime.ParseMediaType(ctype); err == nil && strings.HasPrefix(mt, "video/") {
+		// opened on its own it plays: a browser's player needn't be boxed in
+		w.Header().Del("Content-Security-Policy")
+	}
 	if res.ContentLength > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
 	}

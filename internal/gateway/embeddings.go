@@ -468,6 +468,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			// passed on as it comes: audio, or SSE, is never held whole
 			heard.into(w.Header())
 			w.Header().Set("Content-Type", req.answerType(got))
+			notAPage(w.Header())
 			w.WriteHeader(code)
 			var cut error
 			if live != nil {
@@ -534,6 +535,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		}
 		heard.into(w.Header())
 		w.Header().Set("Content-Type", req.answerType(got))
+		notAPage(w.Header())
 		w.WriteHeader(code)
 		w.Write(b)
 		return

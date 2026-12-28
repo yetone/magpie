@@ -293,11 +293,7 @@ func (s *Server) alphaSearchAsked(w http.ResponseWriter, r *http.Request, body [
 			s.record(c)
 			continue
 		}
-		for k, vs := range res.Header {
-			if !hopHeader(k) {
-				w.Header()[k] = vs
-			}
-		}
+		passHead(w, res.Header, hopHeader)
 		w.WriteHeader(res.StatusCode)
 		io.Copy(w, res.Body)
 		res.Body.Close()

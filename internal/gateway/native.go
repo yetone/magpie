@@ -225,6 +225,7 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 			w.Header().Set(k, v)
 		}
 	}
+	notAPage(w.Header())
 	w.WriteHeader(res.StatusCode)
 	// a stream goes on as it comes
 	rc := http.NewResponseController(w)
@@ -372,10 +373,11 @@ func proxyIdentity(k string) bool {
 }
 
 // nativeAnswerDropped are the vendor's answer headers that don't come
-// back: the hop's own, its cookies, and what is about its own host.
+// back, beside its cookies and the others passHead leaves out: the hop's
+// own, and what is about its own host.
 var nativeAnswerDropped = map[string]bool{
 	"Connection": true, "Keep-Alive": true, "Te": true, "Trailer": true, "Transfer-Encoding": true, "Upgrade": true, "Proxy-Authenticate": true,
-	"Set-Cookie": true, "Alt-Svc": true, "Strict-Transport-Security": true,
+	"Alt-Svc": true, "Strict-Transport-Security": true,
 }
 
 // nativeSniffed is the protocol a reply at path is read for usage as.
@@ -538,12 +540,9 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if strings.Contains(ct, "json") || strings.HasPrefix(ct, "text/event-stream") {
 		sn = newSniffer(nativeSniffed(proto, at.Path), ct)
 	}
-	for k, vs := range res.Header {
-		if nativeAnswerDropped[http.CanonicalHeaderKey(k)] || (res.Uncompressed && (k == "Content-Length" || k == "Content-Encoding")) {
-			continue
-		}
-		w.Header()[k] = append([]string(nil), vs...)
-	}
+	passHead(w, res.Header, func(k string) bool {
+		return nativeAnswerDropped[k] || res.Uncompressed && (k == "Content-Length" || k == "Content-Encoding")
+	})
 	w.WriteHeader(res.StatusCode)
 	// as it comes, never held whole: a stream flushed as it arrives, a
 	// large file copied through

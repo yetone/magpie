@@ -1083,6 +1083,7 @@ func (x *ixWriter) finish() {
 		// an error in Google's shape, as the Gemini route said it
 		if ct := x.header.Get("Content-Type"); ct != "" {
 			x.w.Header().Set("Content-Type", ct)
+			notAPage(x.w.Header())
 		}
 		if x.started {
 			msg := topGet(x.buf, "error").Get("message").String()
