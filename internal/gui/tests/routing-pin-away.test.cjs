@@ -63,6 +63,15 @@ const words = {
   zh: { picked: "的请求是怎么路由的", last: "最近一个请求是怎么路由的", back: "回到实时" },
 };
 
+// a page opened from the nav: by its tab, or at a phone's width, where the
+// bar has no room for every tab, from More's menu (#6512)
+async function open(page, view) {
+  const tab = page.locator(`#nav > button[data-view="${view}"]`);
+  if (await tab.isVisible()) return tab.click();
+  await page.locator("#nav .nav-more").click();
+  await page.locator(`.nav-more-menu .pm-item[data-v="${view}"]`).click();
+}
+
 // the ways a reader goes from the page, and comes back to it
 const ways = {
   "another app": {
@@ -70,8 +79,8 @@ const ways = {
     back: (page) => page.evaluate(() => window.dispatchEvent(new Event("focus"))),
   },
   "another page": {
-    leave: (page) => page.locator('#nav button[data-view="agents"]').click(),
-    back: (page) => page.locator('#nav button[data-view="routing"]').click(),
+    leave: (page) => open(page, "agents"),
+    back: (page) => open(page, "routing"),
   },
   "the window hidden": {
     leave: (page) => page.evaluate(() => window.__hide(true)),
