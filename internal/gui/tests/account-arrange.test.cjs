@@ -38,8 +38,9 @@ function fixture() {
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/login/usage") return json(Object.fromEntries(logins.map((l, i) => [l.user, { windows: Array.from({ length: i % 3 + 1 }, () => ({ label: "Weekly", used: 10, limit: 100 })) }])));
-    // A page going from view sends a bodyless keepalive, not an edit.
-    if (request.method() === "POST" && url.pathname === "/api/page-away") return route.fulfill({ status: 204 });
+    // A page going from view sends a bodyless keepalive, not an edit; and
+    // the window says it is in use when it likes, a press or not
+    if (request.method() === "POST" && ["/api/page-away", "/api/update/using"].includes(url.pathname)) return route.fulfill({ status: 204 });
     if (request.method() === "POST" && url.pathname.startsWith("/api/")) {
       const body = request.postDataJSON();
       assert(body && typeof body === "object" && !Array.isArray(body), `Expected a JSON object for ${url.pathname}`);
@@ -71,7 +72,7 @@ function fixture() {
   return f;
 }
 
-test("the page-away signal is not an account-order mutation", async () => {
+test("the page's own signals are not account-order mutations", async () => {
   const f = fixture();
   const post = async (where, body) => {
     let response;
@@ -82,6 +83,7 @@ test("the page-away signal is not an account-order mutation", async () => {
     return response;
   };
   assert.deepEqual(await post("/api/page-away", null), { status: 204 });
+  assert.deepEqual(await post("/api/update/using", { open: true }), { status: 204 });
   assert.deepEqual(f.posted, []);
   await assert.rejects(post("/api/provider/arrange", null), /Expected a JSON object for \/api\/provider\/arrange/);
   assert.deepEqual(f.posted, []);
