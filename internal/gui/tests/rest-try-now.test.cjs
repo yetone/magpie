@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach: wheelInto, inEditor, settled } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const now = new Date();
@@ -85,12 +86,16 @@ const posted = async (lifted) => {
 };
 const scrolled = (page) => page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop > 0).map((e) => `${e.className}:${e.scrollTop}`)].join(" "));
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-// a reader wheels down to it, and it is the button under the pointer
+// a reader wheels down to it, on the page or in the provider's editor (a
+// dialog, no view of the page), and it is the button under the pointer
 async function reach(page, go) {
-  await page.mouse.move(200, 300);
-  for (let i = 0; i < 30 && !(await go.evaluate((e) => e.getBoundingClientRect().bottom < innerHeight - 80)); i++) await page.mouse.wheel(0, 200);
-  await page.waitForTimeout(200);
-  assert(await go.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), "the button can't be reached");
+  await (await go.evaluate((e) => !!e.closest(".ebody")) ? inEditor : wheelInto)(page, go);
+  // found and read in one call: a row drawn again between the two hands
+  // locator.evaluate the button just replaced, out of the page (#2658)
+  const clear = () => go.evaluateAll((es) => es.length === 1 && [es[0].getBoundingClientRect()].every((r) => es[0].contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))));
+  let on = await clear();
+  for (let i = 0; i < 25 && !on; i++) { await page.waitForTimeout(40); on = await clear(); }
+  assert(on, "the button can't be reached");
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -134,6 +139,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the row no longer says it rests, though the kept request does
         await row.locator(".st.rest").waitFor({ state: "detached" });
         assert.equal(await row.locator(".fix").count(), 0);
+        // the row's line gone, the page is that much shorter till the next
+        // frame gives it back its room (app.js, hold): read once drawn
+        await settled(page);
         assert.equal(await scrolled(page), sc, "the click scrolled");
         assert.deepEqual(errors, []);
       });
