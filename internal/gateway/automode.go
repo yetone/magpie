@@ -294,6 +294,11 @@ func capsPassing(ms []provider.Member) []provider.Member {
 // main (agent.ClassifierStandIn).
 var ClassifierStandIn func(agent, model string) string
 
+// ClaudeCalled is told of each request this computer's Claude Code sends,
+// for the settings that follow its main model to be brought along when
+// /model has moved it. Set by main (agent.ClaudeCalled); it doesn't block.
+var ClaudeCalled func()
+
 // classifierStandIn is ClassifierStandIn for a request Claude Code sent,
 // when it is the auto mode classifier: Claude Code names its sonnet tier
 // for it, not the session's model, so the first one after a switch in

@@ -4005,6 +4005,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	} else if agent == ScienceID {
 		asked = scienceTurn(asked, body)
 	}
+	if ClaudeCalled != nil && agent == "claude" && local(r) {
+		ClaudeCalled()
+	}
 	// a stand-in that is a tier at an effort of its own ("<model>:<level>",
 	// #536) is that model at that level, as were it asked for so
 	at := func(m string) string {

@@ -1074,6 +1074,36 @@ func TestAutoModeClassifierFollowsTheSwitchedModel(t *testing.T) {
 	}
 }
 
+// Each request of this computer's Claude Code tells ClaudeCalled, which
+// brings its tiers along to a model picked in /model; another agent's, and
+// a Claude Code's on another computer, have no settings.json here to follow.
+func TestClaudeCalledForThisComputersClaudeCode(t *testing.T) {
+	setHome(t, t.TempDir())
+	f := &fake{t: t, reply: `{"id":"r1","object":"response","model":"m1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1}}`}
+	setup(t, provider.Responses, f)
+	n := 0
+	ClaudeCalled = func() { n++ }
+	t.Cleanup(func() { ClaudeCalled = nil })
+	for _, c := range []struct {
+		name, agent, ua, from string
+		want                  int
+	}{
+		{"claude code here", "claude", "claude-cli/2.1.310 (external, cli)", "127.0.0.1:5000", 1},
+		{"claude code on another computer", "claude", "claude-cli/2.1.310 (external, cli)", "192.0.2.1:5000", 0},
+		{"another agent here", "opencode", "opencode/1.0", "127.0.0.1:5000", 0},
+	} {
+		n = 0
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"fake/m1","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`))
+		req.RemoteAddr = c.from
+		req.Header.Set("User-Agent", c.ua)
+		req.Header.Set("x-api-key", Token+"-"+c.agent)
+		New().Handler().ServeHTTP(httptest.NewRecorder(), req)
+		if n != c.want {
+			t.Errorf("%s: told %d times, want %d", c.name, n, c.want)
+		}
+	}
+}
+
 // From 2027-02-16 18:00 UTC Anthropic can answer Claude Code's own check
 // with a 400 whose code tells it the check is over; Claude Code knows it by
 // that code alone. The 400 and the code go back, asked once: not asked

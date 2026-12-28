@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
@@ -4071,6 +4072,70 @@ func ClassifierStandIn(agent, model string) string {
 		return m
 	}
 	return wslClaudeClassifier(model)
+}
+
+// claudeCalled is how this computer's Claude Code settings.json was when
+// ClaudeCalled last looked, and whether a round of it is under way.
+var claudeCalled struct {
+	sync.Mutex
+	path    string
+	size    int64
+	mod     time.Time
+	running bool
+	rounds  sync.WaitGroup
+}
+
+// claudeSettle is the wait settings.json is left alone for before
+// ClaudeCalled reads it. A model picked in magpie is written there first and noted in
+// the stash after: read between the two, every tier looks like one the
+// user put on the new model, and is kept off the next move for good.
+var claudeSettle = func() { time.Sleep(500 * time.Millisecond) }
+
+// ClaudeCalled brings Claude Code's tiers along to a main model /model has
+// moved (Agent.Follow), when a request of this computer's Claude Code
+// arrives and its settings.json has changed since the one before. Only
+// magpie's window ran Follow, as it draws the Agents page: with the window
+// closed, or magpie run without one, ANTHROPIC_DEFAULT_HAIKU_MODEL stayed
+// on the model before, and Claude Code's titles and other small calls went
+// on going there after a switch to another vendor's (JackyFill on X). An
+// unchanged file costs a stat, and no request waits for the rest. For
+// gateway.ClaudeCalled.
+func ClaudeCalled() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(here(home).claudeDir(), "settings.json")
+	c := &claudeCalled
+	// changed notes how the file is, and says whether that is news
+	changed := func() bool {
+		st, err := os.Stat(path)
+		if err != nil || c.path == path && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
+			return false
+		}
+		c.path, c.size, c.mod = path, st.Size(), st.ModTime()
+		return true
+	}
+	c.Lock()
+	defer c.Unlock()
+	if c.running || !changed() {
+		return
+	}
+	c.running = true
+	c.rounds.Add(1)
+	go func() {
+		defer c.rounds.Done()
+		for more := true; more; {
+			claudeSettle()
+			c.Lock()
+			more = changed()
+			c.Unlock()
+		}
+		_ = claude(home).Follow()
+		c.Lock()
+		c.running = false
+		c.Unlock()
+	}()
 }
 
 // claudeClassifierIn is ClassifierStandIn for the Claude Code at a place:

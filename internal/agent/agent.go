@@ -437,7 +437,7 @@ type Agent struct {
 	// Follow, for an agent whose own picker moves its main model where
 	// magpie keeps other settings following it (Claude Code's /model and
 	// its tiers), brings those along to the model picked there. Run as the
-	// Agents page is drawn.
+	// Agents page is drawn, and for Claude Code as it asks (ClaudeCalled).
 	Follow func() error
 	// RenameRefs, for an agent whose config names magpie's models beyond
 	// its fields (omp's other roles and fallback chains), moves those names
