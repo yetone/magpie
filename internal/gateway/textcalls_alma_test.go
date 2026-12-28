@@ -167,3 +167,36 @@ func TestDSMLAlmaResponsesPlugin(t *testing.T) {
 		}
 	}
 }
+
+// A provider says where in its message a text part is. A place no message
+// has, one below zero too, ended the reply where the calls written into
+// its text were to go in: the client got neither them nor the reply's end.
+func TestWrittenCallsWithAPlaceNoMessageHas(t *testing.T) {
+	stream := dsmlResponsesSSE("我先搜一下。\n\n" + observedPipes)
+	for _, at := range []string{"-1", "-9223372036854775808", "7", "1e300"} {
+		t.Run(at, func(t *testing.T) {
+			fresh(t)
+			odd := strings.ReplaceAll(stream, `"content_index":0`, `"content_index":`+at)
+			if odd == stream {
+				t.Fatal("the stream has no content_index")
+			}
+			scriptedOn(t, "a", provider.Responses, &scripted{replies: []reply{{200, "text/event-stream", odd}}})
+			srv := httptest.NewServer(New().Handler())
+			defer srv.Close()
+			res, err := http.Post(srv.URL+"/v1/responses", "application/json", strings.NewReader(`{"model":"a/m","stream":true,"input":"What is the latest Python?",`+
+				`"tools":[{"type":"function","name":"web_search","parameters":{"type":"object","properties":{"query":{"type":"string"}}},"strict":false}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			raw, err := io.ReadAll(res.Body)
+			if err != nil {
+				t.Fatalf("the reply was cut: %v", err)
+			}
+			if _, names, _, _, _ := responsesStreamRead(t, string(raw)); len(names) != 1 || names[0] != "web_search" ||
+				!strings.Contains(string(raw), "response.completed") {
+				t.Fatalf("calls %v, reply of %d bytes", names, len(raw))
+			}
+		})
+	}
+}

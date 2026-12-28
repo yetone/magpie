@@ -217,6 +217,19 @@ func (t *responsesTextCalls) doneText(s string) []byte {
 	return out
 }
 
+// heldPart is the held text's part of item, a message, nil when it has
+// none there. partIdx is as the provider said it, one below zero too.
+func (t *responsesTextCalls) heldPart(item map[string]any) map[string]any {
+	content, _ := item["content"].([]any)
+	if t.partIdx < 0 || t.partIdx >= len(content) {
+		return nil
+	}
+	if part, _ := content[t.partIdx].(map[string]any); part != nil && part["type"] == "output_text" {
+		return part
+	}
+	return nil
+}
+
 // itemText rewrites the held message item's part's text to s.
 func (t *responsesTextCalls) itemText(s string) []byte {
 	if t.itemDone == nil {
@@ -226,12 +239,10 @@ func (t *responsesTextCalls) itemText(s string) []byte {
 	ne := t.itemDone
 	if decodeNumbers(eventData(t.itemDone), &e) == nil {
 		if item, _ := e["item"].(map[string]any); item != nil {
-			if content, _ := item["content"].([]any); len(content) > t.partIdx {
-				if part, _ := content[t.partIdx].(map[string]any); part != nil && part["type"] == "output_text" {
-					part["text"] = s
-					if nb := reData(t.itemDone, e); nb != nil {
-						ne = nb
-					}
+			if part := t.heldPart(item); part != nil {
+				part["text"] = s
+				if nb := reData(t.itemDone, e); nb != nil {
+					ne = nb
 				}
 			}
 		}
@@ -464,12 +475,9 @@ func (t *responsesTextCalls) rewritten(ev, data []byte, s string, items []map[st
 		if m == nil || m["id"] != t.itemID {
 			continue
 		}
-		content, _ := m["content"].([]any)
-		if len(content) > t.partIdx {
-			if part, _ := content[t.partIdx].(map[string]any); part != nil && part["type"] == "output_text" {
-				part["text"] = s
-				changed = true
-			}
+		if part := t.heldPart(m); part != nil {
+			part["text"] = s
+			changed = true
 		}
 		break
 	}
