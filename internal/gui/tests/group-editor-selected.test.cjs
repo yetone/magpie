@@ -54,7 +54,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const at = `${theme} ${web ? "web" : "desktop"} ${width} ${lang}`;
             const context = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce", colorScheme: theme });
             const page = await context.newPage();
-            page.setDefaultTimeout(5000);
+            page.setDefaultTimeout(15000); // 5 s ran out once for a click, at load 199
             page.setDefaultNavigationTimeout(60000);
             const errors = [];
             page.on("pageerror", (e) => errors.push(e.message));
@@ -95,12 +95,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(got.save.h >= 28 && got.save.font >= 13, `${at}: Save is a push button's size (${got.save.h}px, ${got.save.font}px)`);
             assert.ok(got.cancel.h >= 28 && got.cancel.font >= 13, `${at}: Cancel matches it (${got.cancel.h}px, ${got.cancel.font}px)`);
             // scrolled to the foot, the bar is where it always was: after
-            // the editor's last row
+            // the editor's last row. The foot is in sight above the view's
+            // end, not the window's: a phone's tab bar has the last 50px,
+            // and a foot still under it leaves the bar held over the row
+            // (0.06 to 0.97px of it at 420px, #5049)
+            const end = await page.evaluate(() => document.querySelector("#view-groups").getBoundingClientRect().bottom);
             {
               const b = await ed.boundingBox();
-              await page.mouse.wheel(0, Math.round(b.y + b.height - 700 + 40));
+              await page.mouse.wheel(0, Math.round(b.y + b.height - end + 40));
             }
-            await page.waitForFunction(() => document.querySelector(".rt-gedit").getBoundingClientRect().bottom <= innerHeight);
+            await page.waitForFunction((end) => document.querySelector(".rt-gedit").getBoundingClientRect().bottom <= end, end);
             const foot = await page.evaluate(() => {
               const ed = document.querySelector(".rt-gedit"), bar = ed.querySelector(":scope > .bar");
               const last = bar.previousElementSibling;
