@@ -16897,8 +16897,17 @@ function flashCard(card, target = card, elapsed = 0) {
   };
 }
 
+// The card, or the account's row in one, that a menu bar cell names; a key's
+// balance shown on its plan's card (keyCards): that card.
+function quotaCardAt(box, name) {
+  const id = CSS.escape(name);
+  return box.querySelector(`[data-card="${id}"]`) || box.querySelector(`[data-bal-card="${id}"]`) || box.querySelector(`[data-provider="${id}"]`);
+}
+
 // A focus refresh rebuilds quota cards. Carry the active animation's time
 // to its replacement, preserving scroll position and the remaining duration.
+// The one asked for stays where it was in sight: accounts read in above it
+// pushed it out, with the scroll put back as it was (#5215).
 function keepQuotaFlash(box) {
   const view = box.closest(".view"), scroll = view?.scrollTop;
   const flashes = [...box.querySelectorAll(".subscription-card.flash, .pq-card.flash")].flatMap((card) => {
@@ -16908,6 +16917,12 @@ function keepQuotaFlash(box) {
       : `.subscription-card[data-provider="${CSS.escape(card.dataset.provider)}"]`;
     return [{ selector, elapsed: animation.currentTime || 0 }];
   });
+  // how far it is inside the view, from its top and from its foot
+  const inside = (x) => {
+    const r = x.getBoundingClientRect(), v = view.getBoundingClientRect();
+    return [r.top - v.top, v.bottom - r.bottom];
+  };
+  const asked = flashes.length && view && quotaCardAt(box, quotaFlashed), was = asked && inside(asked);
   return () => {
     for (const { selector, elapsed } of flashes) {
       const card = box.querySelector(selector);
@@ -16915,6 +16930,14 @@ function keepQuotaFlash(box) {
     }
     if (flashes.length && view) {
       view.scrollTop = scroll;
+      const now = was && Math.min(...was) > -1 && quotaCardAt(box, quotaFlashed);
+      if (now) {
+        view.scrollTop += inside(now)[0] - was[0];
+        // grown itself: its foot comes in too, while its top stays. By whole
+        // pixels: WebKit cuts the rest off, and redraws would add that up
+        const [top, foot] = inside(now);
+        if (foot < 0) view.scrollTop += Math.min(Math.ceil(-foot), top);
+      }
       readerLeaves(view);
     }
   };
@@ -16927,9 +16950,7 @@ function focusQuotaCard() {
   const box = mode === "panel" ? $("#panelQuota") : $("#subscriptionUsage");
   if (mode === "panel") setPanelTab("usage");
   else if (view !== "usage" || magpie.call("usage", "tab") !== "usage") return;
-  const id = CSS.escape(quotaFocus);
-  // a key's balance shown on its plan's card (keyCards): that card
-  const target = box.querySelector(`[data-card="${id}"]`) || box.querySelector(`[data-bal-card="${id}"]`) || box.querySelector(`[data-provider="${id}"]`);
+  const target = quotaCardAt(box, quotaFocus);
   // The one asked for is unfolded and opened in full.
   const quota = quotas?.find((q) => trayCardID(q) === quotaFocus);
   if (quota?.user && window.setQuotaAllFolded?.(quota.provider, false)) return;
@@ -16941,6 +16962,7 @@ function focusQuotaCard() {
     if (quotas && !quotasLoading) quotaFocus = "";
     return;
   }
+  quotaFlashed = quotaFocus;
   quotaFocus = "";
   flashCard(target.closest(".subscription-card, .pq-card"), target);
 }
@@ -17867,8 +17889,14 @@ function creditsRow(q, cls) {
   row.dataset.user = q.user;
   row.append(say, creditsButton(q));
   // unless a cap the user set holds it below 100%, before any are spent;
-  // and a Codex account's first and last, one of them at most
-  if (on) modDraw("creditsHeldSay", () => import("./creditscap.js"), () => { creditsHeldSay(q, say); if (!q.wallet) creditsCases(q, row); });
+  // and a Codex account's first and last, one of them at most. Drawn once
+  // the module is in, they don't push out the card asked for (#5215)
+  if (on) modDraw("creditsHeldSay", () => import("./creditscap.js"), () => {
+    const box = row.closest("#panelQuota, #subscriptionUsage"), back = box && keepQuotaFlash(box);
+    creditsHeldSay(q, say);
+    if (!q.wallet) creditsCases(q, row);
+    back?.();
+  });
   return row;
 }
 function creditsTitle(on, q) {
@@ -18958,6 +18986,7 @@ function ledRankEdges(box) {
 }
 
 let quotaFocus = ""; // pending provider/account card requested by the menu bar
+let quotaFlashed = ""; // the last one brought into sight
 let quotaFocusUntil = 0; // expire before a late quota response can move the reader
 let sessions = null; // { sessions, terminal, dirs }
 function fmtBytes(n) {
