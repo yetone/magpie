@@ -270,6 +270,7 @@ function routingPage(part) {
     groupBar.append(b);
     return b;
   });
+  groupBar.hidden = true; // no words on them till the first requests come: renderHist shows it
   const actHead = el("div", "row-head"), actNote = el("span", "note");
   const acts = el("div", "list rt-acts");
   const actLabel = el("span", "label");

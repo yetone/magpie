@@ -142,4 +142,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+
+  test(`${engine}: the ways to split the list come with their words, not before them`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    // each frame from the page's first: pills in sight with no words on them
+    await page.addInitScript(() => {
+      window.nameless = 0;
+      const look = () => {
+        window.nameless += [...document.querySelectorAll(".rt-group-by .rt-day")].filter((e) => e.offsetParent && !e.textContent.trim()).length;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    // a gateway slow to answer, as on a start
+    const reply = serve("en", fixture(), keys);
+    await page.route("**/*", async (route) => {
+      if (new URL(route.request().url()).pathname.startsWith("/api/")) await new Promise((r) => setTimeout(r, 300));
+      return reply(route);
+    });
+    await page.goto("http://magpie.test/?view=routing");
+    await page.locator(".rt-group-by .rt-day", { hasText: "By key" }).waitFor();
+    assert.equal(await page.evaluate(() => window.nameless), 0, "pills with no words on them, by the frame");
+  });
 }
