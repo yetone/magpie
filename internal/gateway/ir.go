@@ -1051,6 +1051,7 @@ type collector struct {
 	// string copied the whole reply so far every time
 	text   textRope
 	textAt int
+	sig    growing // the last reasoning's signature, joined
 	// fresh: a KThinkStart said the next reasoning is a block of its own
 	fresh bool
 	err   string
@@ -1145,7 +1146,7 @@ func (c *collector) add(ev Event) {
 		// a block signed with no text in it (Claude's thinking when its
 		// display is omitted) is a block all the same (#1445)
 		if p := c.open(); p != nil {
-			p.Signature += ev.Text
+			p.Signature = c.sig.add(p.Signature, "", ev.Text)
 			if ev.Name != "" {
 				p.SignedBy = ev.Name
 			}

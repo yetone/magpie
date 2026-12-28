@@ -2080,6 +2080,7 @@ func resultSaid(b aBlock) []aBlock {
 type anthropicDecoder struct {
 	server map[int]bool
 	whole  map[int]bool // the blocks whose start carried their input
+	marked int          // how many blocks the two hold (mark)
 	// Inputs are accumulated by block index, then matched to results by
 	// the server tool's id, which may arrive after another search's call
 	searchInputs map[int]*strings.Builder
@@ -2108,8 +2109,8 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 	if decodeJSON([]byte(data), &ev) == nil {
 		switch ev.Type {
 		case "content_block_start":
-			d.server[ev.Index] = ev.ContentBlock.Type == "server_tool_use"
-			d.whole[ev.Index] = false
+			d.mark(d.server, ev.Index, ev.ContentBlock.Type == "server_tool_use")
+			d.mark(d.whole, ev.Index, false)
 			delete(d.searchInputs, ev.Index)
 			delete(d.serverRaw, ev.Index)
 			delete(d.serverInput, ev.Index)
@@ -2140,7 +2141,7 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 					input := &strings.Builder{}
 					if fullInput(b.Input) {
 						input.Write(b.Input)
-						d.whole[ev.Index] = true
+						d.mark(d.whole, ev.Index, true)
 					}
 					d.searchInputs[ev.Index], d.searches[b.ID] = input, input
 				}
@@ -2193,7 +2194,7 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 				if err := decodeAnthropic(data, emit); err != nil {
 					return err
 				}
-				d.whole[ev.Index] = true
+				d.mark(d.whole, ev.Index, true)
 				emit(Event{Kind: KToolArgs, Text: string(ev.ContentBlock.Input)})
 				return nil
 			}
@@ -2235,19 +2236,22 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 }
 
 // plain is whether no open block needs this decoder: none is the
-// server's own, none had its input whole at its start.
-func (d *anthropicDecoder) plain() bool {
-	for _, on := range d.server {
-		if on {
-			return false
-		}
+// server's own, none had its input whole at its start. It is asked at
+// every event, so they are counted, not looked through.
+func (d *anthropicDecoder) plain() bool { return d.marked == 0 }
+
+// mark puts block i in of, one of server and whole, or takes it out.
+func (d *anthropicDecoder) mark(of map[int]bool, i int, on bool) {
+	if of[i] == on {
+		return
 	}
-	for _, on := range d.whole {
-		if on {
-			return false
-		}
+	if on {
+		of[i] = true
+		d.marked++
+	} else {
+		delete(of, i)
+		d.marked--
 	}
-	return true
 }
 
 // fullInput says whether a tool_use start's input is the call's own: an
