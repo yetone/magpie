@@ -131,6 +131,16 @@ func timesAsked(got string) string {
 	return strings.Join(order, " ")
 }
 
+// notKeptAlive holds the keepalive off for a test that asks tens of times
+// and wants the failure's status: the asks take seconds on a slow computer,
+// and a reply held that long is kept alive, a 200 with its failure inside.
+func notKeptAlive(t *testing.T) {
+	t.Helper()
+	held := keepHeldAfter
+	keepHeldAfter = time.Hour
+	t.Cleanup(func() { keepHeldAfter = held })
+}
+
 // A real Codex asks again by itself for a backend that fails: 37 requests
 // for one turn on one that answers 500 to each. Through magpie each of
 // those was asked again too, 216 of the same turn. Each account is asked
@@ -138,11 +148,7 @@ func timesAsked(got string) string {
 // an app that goes by Codex's name alone, which may not ask again, has
 // magpie's tries as before.
 func TestCodexTurnAsksEachAccountOnce(t *testing.T) {
-	// 39 asks take seconds on a slow computer, and a reply held that long is
-	// kept alive: it is a 200 then, its failure told inside it
-	held := keepHeldAfter
-	keepHeldAfter = time.Hour
-	t.Cleanup(func() { keepHeldAfter = held })
+	notKeptAlive(t)
 	for _, f := range []struct {
 		name string
 		says reply
@@ -279,6 +285,7 @@ func TestCodexTurnToldTheFailureNotTheLimit(t *testing.T) {
 // them, the statuses asked again for, a Patience of the subscription.
 // Codex's own sign-in goes by Settings', an account by its provider's.
 func TestCodexTurnKeepsTheUsersRetries(t *testing.T) {
+	notKeptAlive(t)
 	one, spare := 1, []string{"b@example.com"}
 	for _, c := range []struct {
 		name   string
