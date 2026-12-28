@@ -101,24 +101,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=usage");
         await page.locator(".subscription-card[data-provider='trae'] .subscription-account").nth(2).waitFor();
         const lines = await page.evaluate(() => [...document.querySelectorAll("#subscriptionUsage > .subscription-card")].map((c) => {
-          const line = getComputedStyle(c).getPropertyValue("--line").trim();
           const probe = document.createElement("i");
-          probe.style.color = line;
+          probe.style.color = "var(--line-2)";
           c.append(probe);
           const want = getComputedStyle(probe).color;
           probe.remove();
-          return { card: c.dataset.provider, want, rows: [...c.querySelectorAll(":scope > .subscription-account")].map((a) => {
-            const s = getComputedStyle(a);
-            return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor };
+          return { card: c.dataset.provider, want, rows: [...c.querySelectorAll(":scope > .subscription-acct")].map((a) => {
+            const s = getComputedStyle(a), name = getComputedStyle(a.querySelector(":scope > .subscription-account"));
+            return { width: s.borderTopWidth, style: s.borderTopStyle, color: s.borderTopColor, over: name.borderTopStyle };
           }) };
         }));
         for (const c of lines) {
           assert.ok(c.rows.length >= 2, `${at}: ${c.card} shows its accounts`);
-          assert.equal(c.rows[0].style, "none", `${at}: ${c.card}'s first account has no line over it`);
-          c.rows.slice(1).forEach((r, i) => {
-            assert.equal(r.style, "solid", `${at}: ${c.card}'s account ${i + 2} has a line over it`);
-            assert.equal(r.width, "1px", `${at}: ${c.card}'s account ${i + 2}'s line is a hairline`);
-            assert.equal(r.color, c.want, `${at}: ${c.card}'s account ${i + 2}'s line is the app's --line`);
+          // each in a box of its own (2a6ab83d8a), whose edge parts it from
+          // the next: no second line over its name
+          c.rows.forEach((r, i) => {
+            assert.equal(r.style, "solid", `${at}: ${c.card}'s account ${i + 1} has an edge`);
+            assert.equal(r.width, "1px", `${at}: ${c.card}'s account ${i + 1}'s edge is a hairline`);
+            assert.equal(r.color, c.want, `${at}: ${c.card}'s account ${i + 1}'s edge is the app's --line-2`);
+            assert.equal(r.over, "none", `${at}: ${c.card}'s account ${i + 1} has no line of its own inside its box`);
           });
         }
         const u = await bars(page, "#subscriptionUsage .quota-track");
