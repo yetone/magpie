@@ -205,6 +205,10 @@ type tierTry struct {
 	refused bool
 }
 
+// under is the writer beneath, for what is to be found there (namesUntold).
+// It is no Unwrap: what is held here is not to be written past.
+func (t *tierTry) under() http.ResponseWriter { return t.w }
+
 func newTierTry(w http.ResponseWriter) *tierTry { return &tierTry{w: w, h: http.Header{}} }
 
 func (t *tierTry) Header() http.Header { return t.h }

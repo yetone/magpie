@@ -184,6 +184,10 @@ type captureResponseWriter struct {
 	live *liveRow
 }
 
+// under is the writer beneath, for what is to be found there (namesUntold).
+// It is no Unwrap: what is held here is not to be written past.
+func (c *captureResponseWriter) under() http.ResponseWriter { return c.ResponseWriter }
+
 func (w *captureResponseWriter) Write(p []byte) (int, error) {
 	w.live.observe(p)
 	w.body.add(p)

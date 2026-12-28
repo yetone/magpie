@@ -798,14 +798,15 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 // them where the compact goes: to the seal's writer when it answers it,
 // not to the sign-in the compact would otherwise relay on. A writer the
 // key may not use is refused with nothing asked, though the sign-in is
-// one it may; a writer it may use answers it, though the sign-in isn't.
+// one it may, and not named to the key (told_names.go); a writer it may
+// use answers it, though the sign-in isn't.
 func TestNativeCompactionCompactKeepsTheKeysAccounts(t *testing.T) {
 	for _, c := range []struct {
 		name, allowed string
 		code          int
 		seen, says    string
 	}{
-		{"the writer is not the key's", "codex/me@example.com", 403, "", "sealed by biz@example.com, and only that account can read it"},
+		{"the writer is not the key's", "codex/me@example.com", 403, "", "sealed by (e-mail not shown), and only that account can read it"},
 		{"the writer is the key's", "codex/biz@example.com", 200, "acct-2", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

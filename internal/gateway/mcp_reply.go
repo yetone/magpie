@@ -73,6 +73,10 @@ func writtenCompact(raw []byte) bool {
 // before the status that writeJSON writes first.
 type measured struct{ http.ResponseWriter }
 
+// under is the writer beneath, for what is to be found there (namesUntold).
+// It is no Unwrap: what is held here is not to be written past.
+func (m measured) under() http.ResponseWriter { return m.ResponseWriter }
+
 func (m measured) WriteHeader(int) {}
 
 func (m measured) Write(b []byte) (int, error) {

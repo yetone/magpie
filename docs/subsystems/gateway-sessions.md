@@ -2158,6 +2158,23 @@ group held to an account, and to a model with its own account list;
 through groups alone, with an account left out and a group bound to
 another key.
 
+A refusal names the account or key it is about ("Keyed (bob-private) is
+at 99% of a usage window"), so a held key is sent it without the names it
+isn't told ([`told_names.go`](../../internal/gateway/told_names.go)):
+`routingUntold`, which every reply passes, holds a status of 400 or more
+up to `refusalMost` and writes "name not shown", "e-mail not shown" or
+"key not shown" for them; `streamError` does the same for one said in a
+stream under way, and `answerMCP` for one said in a tool's result, both a
+200. Told are the accounts the key's own list names and, with Quotas on,
+those its quotas name (`pinScopeOf`). An e-mail, a masked key and a phone
+number go wherever they stand; any other name only where magpie writes an
+account's (`nameStands`: a refusal that words one a new way adds its words
+there), so a model or a word of the caller's that some key is named after
+stays. A name for an account that may be signed in no more is given with
+`hideName`. A new writer around a reply has `Unwrap` or `under`
+(`TestReplyWritersSayWhatIsBeneath`). `TestRefusalsNameNoAccountToAHeldKey`
+covers four refusals on three routes.
+
 ### The log on disk
 
 `usage.jsonl` is never rewritten, but it no longer grows for as long as a

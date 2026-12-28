@@ -206,7 +206,7 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 		} else {
 			reply["result"] = result
 		}
-		out = append(out, reply)
+		out = append(out, untoldIn(r.Context()).rpcSaid(reply))
 	}
 	if x.streamed {
 		x.send(out[0])

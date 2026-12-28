@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/yetone/magpie/internal/access"
 )
@@ -44,14 +46,17 @@ var (
 // above every route, so no handler's reply keeps them.
 func routingUntold(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case ownCaller(r):
-		case magpieAsks(r):
-			w = &untoldWriter{ResponseWriter: w, notes: ownerNotes}
-		default:
-			w = &untoldWriter{ResponseWriter: w, notes: untoldNotes}
+		if ownCaller(r) {
+			next.ServeHTTP(w, r)
+			return
 		}
-		next.ServeHTTP(w, r)
+		u := &untoldWriter{ResponseWriter: w, notes: untoldNotes}
+		if magpieAsks(r) {
+			u.notes = ownerNotes
+		}
+		r, u.names = untoldNames(r)
+		next.ServeHTTP(u, r)
+		u.finish()
 	})
 }
 
@@ -70,6 +75,14 @@ type untoldWriter struct {
 	http.ResponseWriter
 	notes []string
 	wrote bool
+
+	// names are those the caller isn't told, nil for one told them all. A
+	// refusal's code and body are held till it ends and go out without
+	// them (told_names.go).
+	names   *hiddenNames
+	refused int // the held refusal's status
+	held    []byte
+	cut     bool // more of it came than is held: each write by itself
 }
 
 func (u *untoldWriter) untell() {
@@ -80,6 +93,13 @@ func (u *untoldWriter) untell() {
 }
 
 func (u *untoldWriter) WriteHeader(code int) {
+	if u.refused != 0 {
+		return
+	}
+	if u.names != nil && !u.wrote && code >= 400 && plainBody(u.ResponseWriter.Header()) {
+		u.refused, u.wrote = code, true
+		return
+	}
 	u.untell()
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		u.wrote = true
@@ -87,7 +107,50 @@ func (u *untoldWriter) WriteHeader(code int) {
 	u.ResponseWriter.WriteHeader(code)
 }
 
+// plainBody says a body under h is read as it is written.
+func plainBody(h http.Header) bool {
+	enc := h.Get("Content-Encoding")
+	return enc == "" || strings.EqualFold(enc, "identity")
+}
+
+// finish sends the refusal held, its request answered.
+func (u *untoldWriter) finish() {
+	if u.refused == 0 || u.cut {
+		return
+	}
+	u.send()
+}
+
+func (u *untoldWriter) send() {
+	b, h := u.names.body(u.held), u.ResponseWriter.Header()
+	switch {
+	case h.Get("Content-Length") == "" || len(u.held) == 0:
+	case u.cut:
+		h.Del("Content-Length")
+	default:
+		h.Set("Content-Length", strconv.Itoa(len(b)))
+	}
+	u.untell()
+	u.ResponseWriter.WriteHeader(u.refused)
+	if u.held = nil; len(b) > 0 {
+		_, _ = u.ResponseWriter.Write(b)
+	}
+}
+
 func (u *untoldWriter) Write(b []byte) (int, error) {
+	if u.refused != 0 {
+		if u.cut {
+			if _, err := u.ResponseWriter.Write(u.names.body(b)); err != nil {
+				return 0, err
+			}
+			return len(b), nil
+		}
+		if u.held = append(u.held, b...); len(u.held) > refusalMost {
+			u.cut = true
+			u.send()
+		}
+		return len(b), nil
+	}
 	if !u.wrote {
 		u.untell()
 		u.wrote = true
@@ -98,6 +161,9 @@ func (u *untoldWriter) Write(b []byte) (int, error) {
 // Flush sends the header first when nothing was written yet, as
 // net/http would, so they are taken off before.
 func (u *untoldWriter) Flush() {
+	if u.refused != 0 && !u.cut {
+		return
+	}
 	if !u.wrote {
 		u.untell()
 		u.wrote = true

@@ -275,6 +275,7 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 			// a compaction another provider sealed: the sign-in can't
 			// read it, and nothing here can compact it but its writer
 			if cp, foreign := foreignToSignin(body); foreign {
+				hideName(r.Context(), cp.Who)
 				writeError(w, provider.Responses, 400, checkpointError(model, cp))
 				return
 			}
@@ -366,6 +367,7 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 		// on codex-auto-review answered 400 invalid_encrypted_content)
 		if cp, foreign := foreignToSignin(body); foreign {
 			if !compactionAside(kind, model) {
+				hideName(r.Context(), cp.Who)
 				writeError(w, provider.Responses, 400, checkpointError(model, cp))
 				return
 			}
@@ -1024,6 +1026,7 @@ func (s *Server) compactCapped(ctx context.Context, on *provider.Provider, model
 	c.capped = h
 	ws := toldTo(withKey(ctx), barredOf([]candidate{c}, &c.p, false, provider.Responses, nil))
 	if cp, ok := checkpointOf(body); ok && sealed {
+		hideName(ctx, cp.Who)
 		msg, back := checkpointCappedError(model, cp, ws, now)
 		return msg, back, true
 	}
@@ -1147,6 +1150,7 @@ func sealedCompact(r *http.Request, model string, body []byte) (writer *provider
 	// writer gone it answers with the reason, for one on and serving the
 	// seal's model its answer is checkpointNotRouted — its own words for a
 	// healthy writer (native_compaction.go)
+	hideName(r.Context(), cp.Who)
 	why, _ := checkpointGone(model, "account", cp)
 	healthy, _ := checkpointNotRouted(model, "")
 	if why != healthy {

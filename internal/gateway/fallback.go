@@ -4216,6 +4216,10 @@ type holdWriter struct {
 	retold []retelling
 }
 
+// under is the writer beneath, for what is to be found there (namesUntold).
+// It is no Unwrap: what is held here is not to be written past.
+func (h *holdWriter) under() http.ResponseWriter { return h.w }
+
 // onceKept has f called once the reply is the agent's for good: some of it
 // has gone through, and none of it is still read for a refusal to hand to
 // the next candidate. What the try was asked with isn't read again from

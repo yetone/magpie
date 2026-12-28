@@ -291,6 +291,10 @@ type mcpToolsFilter struct {
 	newline    bool // the last event ended in a \r that a \n may yet follow
 }
 
+// under is the writer beneath, for what is to be found there (namesUntold).
+// It is no Unwrap: what is held here is not to be written past.
+func (f *mcpToolsFilter) under() http.ResponseWriter { return f.w }
+
 // utf8BOM is what a server may begin its answer with, and a reader of it
 // skips.
 var utf8BOM = []byte("\xef\xbb\xbf")
