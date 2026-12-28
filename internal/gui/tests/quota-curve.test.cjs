@@ -565,17 +565,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(left, 0, "no left borders");
 
         if (theme === "light") {
-          // several accounts: the next one is set apart from a curve's legend
+          // several accounts: the next one is set apart from a curve's
+          // legend, each in a box of its own (2a6ab83d8a)
           await card.locator(".quota-more").click();
-          const second = card.locator(".subscription-account", { hasText: "b@x.com" });
+          const second = card.locator(".subscription-acct", { hasText: "b@x.com" });
           // (after the curve, a Codex account's Auto-use row, #719, then its
-          // Use credits row, which closes its section)
-          assert.deepEqual(await second.evaluate((e) => [e.previousElementSibling.previousElementSibling.previousElementSibling.className, e.previousElementSibling.previousElementSibling.className, e.previousElementSibling.className]), ["quota-curve", "quota-autoreset ar-split", "quota-credits on"]);
-          assert.notEqual(await second.evaluate((e) => getComputedStyle(e).borderTopStyle), "none", "a rule between the accounts");
+          // Use credits row, which closes its box)
+          assert.deepEqual(await second.evaluate((e) => [...e.previousElementSibling.children].slice(-3).map((x) => x.className)), ["quota-curve", "quota-autoreset ar-split", "quota-credits on"]);
+          assert.equal(await second.evaluate((e) => getComputedStyle(e).borderTopStyle), "solid", "an edge between the accounts");
           const choose = async (name) => {
             await pick.click();
             const items = page.locator(".sess-menu .pm-item");
-            assert.deepEqual(await items.locator(".pm-name").allTextContents(), [w.off, w.two, w.cycle]);
+            // then any number of days (e47abdf468, quota-trend-days' own)
+            assert.deepEqual((await items.locator(".pm-name").allTextContents()).slice(0, 3), [w.off, w.two, w.cycle]);
             await items.filter({ hasText: name }).click();
           };
           // 2 days: the range turns, the page doesn't move, the pick is kept
