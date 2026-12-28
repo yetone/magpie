@@ -78,7 +78,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     for (const theme of ["dark", "light"]) for (const web of [false, true]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
       await t.test(`${theme} ${web ? "web" : "window"} ${lang}`, async () => {
-        const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
+        // tall enough for the whole sidebar: the last tab of a list that scrolls is faded at its foot
+        const context = await browser.newContext({ viewport: { width: 1100, height: 960 }, reducedMotion: "reduce" });
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
         page.setDefaultNavigationTimeout(60000);
