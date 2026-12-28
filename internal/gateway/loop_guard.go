@@ -205,6 +205,10 @@ const (
 	argCycleMaxP     = 64
 	argRepeatBytes   = 16384
 	argRunOnUnits    = 4
+	// argLoopsMost is how many calls written side by side are followed at
+	// once: each is 17 KB, and the vendor picks the index, so a reply that
+	// gave every few bytes one of their own took 400 times its size.
+	argLoopsMost = 64
 )
 
 var _ [argCycleWindow & (argCycleWindow - 1)]struct{}
@@ -468,6 +472,10 @@ func (g *loopGuard) argRun(idx int) *argRepeatRun {
 	}
 	r := g.argLoops[idx]
 	if r == nil {
+		if len(g.argLoops) >= argLoopsMost {
+			// calls come one after another: the old ones are done
+			clear(g.argLoops)
+		}
 		r = &argRepeatRun{}
 		g.argLoops[idx] = r
 	}
