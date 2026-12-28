@@ -14,8 +14,15 @@ import (
 const foldMost = 3 * time.Second
 
 // inOneGo fails t when f takes longer than foldMost each time of three.
+// Under the race detector it may take ten times that: every read costs
+// several times more there, on a machine busy with the other packages.
+// The run without it is the one that tells one reading from many.
 func inOneGo(t *testing.T, what string, f func()) {
 	t.Helper()
+	foldMost := foldMost
+	if raceOn {
+		foldMost *= 10
+	}
 	best := time.Hour
 	for range 3 {
 		at := time.Now()
