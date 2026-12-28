@@ -45,8 +45,8 @@ func TestOTelGenerationAgentName(t *testing.T) {
 			{"session tool", &OTelSpan{Session: true, Type: "tool", Name: "PRIVATE-TOOL", SessionID: "PRIVATE-SESSION"}, false},
 		} {
 			t.Run(agent.id+"/"+kind.name, func(t *testing.T) {
-				r := Record{Agent: agent.id, Time: at, Model: "m", Provider: "relay", Status: 200, Input: 10, Output: 5, CallerKeyName: "team-ci"}
-				body, err := json.Marshal((&otelExporter{}).traces([]otelItem{{record: r, span: kind.span}}))
+				r := Record{Agent: agent.id, Time: at, Model: "m", Provider: "relay", Status: 200, Input: 10, Output: 5, CallerKeyName: "team-ci", NativeSession: "SESSION-OF-ROW", Session: "s"}
+				body, err := json.Marshal((&otelExporter{}).traces([]otelItem{{record: r, span: kind.span, config: settings.OTel{Sessions: true}}}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -84,9 +84,11 @@ func TestOTelGenerationAgentName(t *testing.T) {
 					t.Errorf("model operation = %v, want chat", attrs["gen_ai.operation.name"])
 				}
 				if kind.span != nil && kind.span.Session {
-					if attrs["langfuse.session.id"] != "PRIVATE-SESSION" || attrs["langfuse.observation.type"] != kind.span.Type || attrs["magpie.timing.source"] != "recorded" {
+					if attrs["langfuse.session.id"] != "PRIVATE-SESSION" || attrs["session.id"] != "PRIVATE-SESSION" || attrs["langfuse.observation.type"] != kind.span.Type || attrs["magpie.timing.source"] != "recorded" {
 						t.Errorf("session attributes changed: %v", attrs)
 					}
+				} else if kind.span == nil && attrs["session.id"] != "SESSION-OF-ROW" || kind.span != nil && attrs["session.id"] != nil {
+					t.Errorf("session.id = %v", attrs["session.id"])
 				} else if attrs["magpie.gateway_key.name"] != "team-ci" {
 					t.Errorf("gateway key name = %v, want team-ci", attrs["magpie.gateway_key.name"])
 				}
@@ -144,7 +146,7 @@ func TestOTelAgentNameDoesNotAddMetricDimensions(t *testing.T) {
 				t.Errorf("metric split by session: count = %d, want 2", point.Count)
 			}
 			for _, a := range point.Attributes {
-				if a.Key == "gen_ai.agent.name" || a.Key == "langfuse.session.id" {
+				if a.Key == "gen_ai.agent.name" || a.Key == "langfuse.session.id" || a.Key == "session.id" {
 					t.Errorf("unexpected metric dimension %s", a.Key)
 				}
 			}
