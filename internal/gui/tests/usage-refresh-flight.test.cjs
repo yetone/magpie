@@ -227,7 +227,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     assert.deepEqual(errors, []);
   });
 
-  test(`${engine}: a pick's skeleton is ended by the timer's read of the same figures`, async (t) => {
+  test(`${engine}: a pick's skeleton is ended by the timer's read, which shares the pick's`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     const errors = [], log = [], gate = gates();
@@ -237,19 +237,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     p.setDefaultNavigationTimeout(60000);
     p.on("pageerror", (e) => errors.push(e.message));
     await p.clock.install({ time: now });
-    // The opening read and the timer's answer with the same figures, so the
-    // timer's read is equal to what the page already has and draws nothing of
-    // its own; the pick's read, let go last, answers with different ones.
-    let read = 0;
+    // The timer's read is the newest and draws, not the pick's; it joins the
+    // pick's request, still under way (readOnce), and its figures are the ones
+    // the page already has, so nothing but the skeleton asks for a draw.
     const base = windowServer("en", log, gate, { holdUsage: false, costFor: () => 0 });
     await p.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === "/api/usage") {
-        const period = url.searchParams.get("period"), mine = ++read;
-        log.push({ key: "usage", period, mine });
+        const period = url.searchParams.get("period"), cost = 1.11;
+        log.push({ key: "usage", period });
         const g = gate.hold("usage");
         await g.p;
-        const cost = mine === 2 ? 9.99 : 1.11; // only the pick's read differs
         return route.fulfill({ json: { period, calls: 1, errors: 0, input: 100, output: 10, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0, cost, bucket: "day", series: [{ label: "Mon", input: 100, output: 10, calls: 1, cost }], agents: [{ name: "Codex", calls: 1, cost }], models: [{ name: "gpt-6-sol", calls: 1, cost }], path: "~/.config/magpie/usage.jsonl" } });
       }
       return base(route);
@@ -265,17 +263,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     await p.locator("#period .opt").nth(0).click(); // today
     await gate.waitFor("usage", 2);
     assert.equal(await loading(), true, "a pick does not show the skeleton");
-    // the timer reads the same period; its figures are the ones already on hand
+    // the timer reads the same period: no second request for it
     await p.clock.fastForward(6e3);
-    await gate.waitFor("usage", 3);
-    gate.release("usage", -1); // the timer's read, the newest
+    await p.waitForTimeout(300);
+    assert.equal(gate.count("usage"), 2, "the timer asked again for the figures being read");
+    assert.equal(await loading(), true, "the skeleton went before the figures came");
+    gate.release("usage", "all");
     await p.locator("#view-usage:not(.loading)").waitFor();
     const shown = await p.locator("#view-usage").textContent();
     assert(shown.includes("1.11"), "the figures on hand did not end the skeleton: " + shown.slice(0, 200));
-    gate.release("usage", "all"); // the pick's read, late
-    await p.waitForTimeout(300);
-    const after = await p.locator("#view-usage").textContent();
-    assert(after.includes("1.11") && !after.includes("9.99"), "the late pick's figures were drawn: " + after.slice(0, 200));
     assert.deepEqual(errors, []);
   });
 
