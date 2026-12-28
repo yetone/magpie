@@ -178,6 +178,23 @@ export const PARTNERS = [
     until: "2027-01-28T00:00:00+08:00",
   },
   {
+    id: "aigocode-app",
+    name: "AIGoCode",
+    chat: "https://api.aigocode.dev/v1",
+    responses: "https://api.aigocode.dev/v1",
+    anthropic: "https://api.aigocode.dev",
+    keysUrl: "https://www.aigocode.net/dashboard/keys",
+    website: "https://www.aigocode.net/invite/MAGPIE?utm_source=magpie&utm_medium=app",
+    iconUrl: "https://usemagpie.ai/img/partner-aigocode-app.png",
+    notes: {
+      en: "One plan: Claude Code, Codex, Gemini",
+      zh: "包月畅用 Claude Code、Codex、Gemini",
+      "zh-TW": "包月暢用 Claude Code、Codex、Gemini",
+    },
+    from: "2026-12-28T00:00:00+08:00",
+    until: "2027-01-29T00:00:00+08:00",
+  },
+  {
     id: "gray",
     name: "Gray",
     plugin: "@gray-ai/magpie",
