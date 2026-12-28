@@ -30,10 +30,10 @@ func TestKeepSelfIsNoChange(t *testing.T) {
 func TestAutoSwitchChoiceIsNoChange(t *testing.T) {
 	p := provider.Provider{ID: "codex", Name: "Codex", SwitchOnly: true}
 	b := backup.Bundle{Providers: []provider.Provider{p}}
-	p.AutoSwitch, p.AutoSwitchSet = false, true
+	p.AutoSwitch, p.AutoSwitchSet, p.SwitchNext = false, true, provider.SwitchSoonest
 	kept := backup.Bundle{Providers: []provider.Provider{p}}
 	if hashes(b)["providers"] != hashes(kept)["providers"] {
-		t.Fatal("turning Codex's automatic switch off changed the providers hash")
+		t.Fatal("Codex's automatic switch, off or soonest first, changed the providers hash")
 	}
 }
 

@@ -36,10 +36,40 @@ function signInMovesLine(p, agent) {
   if (!m) return "";
   if (m.mode === "gateway") return gatewayMovesLine(agent);
   if (m.mode !== "moves") return "";
-  const on = m.share >= 100
+  const on = m.soonest
+    ? m.share >= 100
+      ? t("When the account {agent} is signed in to is used up, magpie signs it in to the ticked account with room whose weekly allowance resets soonest.", { agent })
+      : t("When the account {agent} is signed in to reaches {share}%, magpie signs it in to the ticked account with room whose weekly allowance resets soonest.", { agent, share: m.share })
+    : m.share >= 100
     ? t("When the account {agent} is signed in to is used up, magpie signs it in to the next ticked account with room.", { agent })
     : t("When the account {agent} is signed in to reaches {share}%, magpie signs it in to the next ticked account with room.", { agent, share: m.share });
   return on + (locale === "zh" || locale === "zh-TW" || locale === "ja" ? "" : " ") + (m.back ? t("It goes back to the first once that has room again.") : t("It stays on that one till it runs low too."));
+}
+
+// nextAccountRow is which account the switch goes to under Only switch its
+// sign-in: the next in order, or the one whose week resets soonest, whose
+// rest is lost first (nidhogg1024 on X). Only with two or more it could go
+// to; with one there is nothing to choose.
+function nextAccountRow(a, p, ls) {
+  const now = p.switchNext || "";
+  if (!now && ls.filter((l) => !l.active && l.on && !l.lapsed && !l.accessOnly && !l.pi).length < 2) return null;
+  const opts = [{ v: "", name: "In order" }, { v: "soonest", name: "Soonest weekly reset" }];
+  const pick = el("button", "sess-pick next-by" + (now ? " set" : ""));
+  pick.type = "button";
+  pick.title = t("Next account");
+  pick.dataset.value = now;
+  menuOf(pick);
+  pick.append(el("span", "", t(opts.find((o) => o.v === now)?.name || now)), svg(CHEV, 11, 1.6));
+  pick.onclick = (e) => {
+    e.stopPropagation();
+    if (pick.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(pick, opts, now, (v) => {
+      if (v !== now) accountAction("provider/switchnext", { id: p.id, switchNext: v }, t("Saved"));
+    }, "Next account", "sess-menu");
+  };
+  const row = el("div", "as-keep");
+  row.append(el("span", "", t("Next account")), pick);
+  return row;
 }
 
 // autoSwitchBox is Switch {agent}'s account automatically for a's accounts
@@ -72,6 +102,8 @@ window.autoSwitchBox = function (a, p, ls, kept) {
   if (on) {
     const say = signInMovesLine(p, a.agentName);
     if (say) box.append(el("div", "sign-in-moves", say));
+    const next = autoOnly && nextAccountRow(a, p, ls);
+    if (next) box.append(next);
   } else if (!autoOnly) {
     const opts = [{ v: "", name: t("the first account"), note: "", literalName: true }];
     for (const l of ls) if (!l.lapsed && !l.accessOnly && !l.pi) opts.push({ v: l.user, name: shownText(p, l.user), note: "", literalName: true });

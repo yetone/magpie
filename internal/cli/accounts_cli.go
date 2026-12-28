@@ -28,7 +28,8 @@ import (
 // `magpie accounts project <gemini|antigravity> <email> <project>`,
 // `magpie accounts alias <agent> <email> [<name>|--clear]`
 // `magpie accounts switch-only <codex|claude|agy-cli> [on|off]`
-// `magpie accounts auto-switch <codex|claude|agy-cli> [on|off]`
+// `magpie accounts auto-switch <codex|claude|agy-cli> [on|off]`, and
+// soonest or in-order for codex and claude
 // `magpie accounts auto-continue codex [on|off|<word>]`
 // `magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]`
 // — the subscriptions magpie remembers, how much of each one's allowance is
@@ -1608,9 +1609,12 @@ func switchOnlyCmd(args []string) error {
 // account with room by itself when the one it is on runs low. Off, the
 // agent's account changes only when the user picks one. agy's is off by
 // default (#1908); Codex's and Claude Code's are on till turned off
-// (#8542, xiaoyumuxi on Discord). With no on or off it says which it is.
+// (#8542, xiaoyumuxi on Discord). For those two, soonest turns it on and
+// has it take the account whose weekly allowance resets soonest, in-order
+// the next in the list again (provider.SetSwitchNext, nidhogg1024 on X).
+// With nothing after the agent it says which it is.
 func autoSwitchCmd(args []string) error {
-	const usage = "usage: magpie accounts auto-switch <codex|claude|agy-cli> [on|off]"
+	const usage = "usage: magpie accounts auto-switch <codex|claude> [on|off|soonest|in-order] | magpie accounts auto-switch agy-cli [on|off]"
 	if len(args) < 1 || len(args) > 2 {
 		return fmt.Errorf("%s", usage)
 	}
@@ -1628,6 +1632,8 @@ func autoSwitchCmd(args []string) error {
 			fmt.Printf("off · magpie switches %s's sign-in by itself only with switch-only on (magpie accounts switch-only %s on)\n", name, id)
 		case p.AutoSwitchOn() && p.SwitchOnly && id == "agy-cli":
 			fmt.Println("on · when the account agy is on runs low, magpie signs agy in to the next account with room, once agy and the Antigravity app have quit")
+		case p.AutoSwitchOn() && p.SwitchOnly && p.SwitchNext == provider.SwitchSoonest:
+			fmt.Printf("on · when the account %s is on runs low, magpie signs it in to the account with room whose weekly allowance resets soonest\n", name)
 		case p.AutoSwitchOn() && p.SwitchOnly:
 			fmt.Printf("on · when the account %s is on runs low, magpie signs it in to the next account with room\n", name)
 		default:
@@ -1640,15 +1646,33 @@ func autoSwitchCmd(args []string) error {
 	case "on":
 		on = true
 	case "off":
+	case provider.SwitchSoonest, "in-order":
+		if id == "agy-cli" {
+			return fmt.Errorf("%s", usage)
+		}
+		next := ""
+		if strings.ToLower(args[1]) == provider.SwitchSoonest {
+			next = provider.SwitchSoonest
+		}
+		if err := provider.SetSwitchNext(id, next); err != nil {
+			return err
+		}
+		on = true
 	default:
 		return fmt.Errorf("%s", usage)
 	}
 	if err := provider.SetAutoSwitch(id, on); err != nil {
 		return err
 	}
+	soonest := false
+	if p, err := provider.Find(id); err == nil {
+		soonest = p.SwitchNext == provider.SwitchSoonest
+	}
 	switch {
 	case on && id == "agy-cli":
 		fmt.Println(green.Render("✓"), "when the account agy is on runs low, magpie signs agy in to the next Antigravity CLI account with room; while agy or the Antigravity app runs, it waits until they have quit")
+	case on && soonest:
+		fmt.Println(green.Render("✓"), "when the account "+name+" is on runs low, magpie signs it in to the account with room whose weekly allowance resets soonest")
 	case on:
 		fmt.Println(green.Render("✓"), "when the account "+name+" is on runs low, magpie signs it in to the next account with room")
 	default:

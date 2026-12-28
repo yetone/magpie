@@ -21,6 +21,9 @@ type SignInMoves struct {
 	// Back: once the account moved off has room again, the agent is
 	// signed back in to it (returnsToFirst). Only "moves".
 	Back bool `json:"back,omitempty"`
+	// Soonest: it moves to the account whose longest allowance resets
+	// soonest, not the next in order (SwitchNext). Only "moves".
+	Soonest bool `json:"soonest,omitempty"`
 	// Routed: kept, but Claude Code goes through the gateway, so turning
 	// the switch on moves requests, not its sign-in (mode "gateway"
 	// then). Only "kept".
@@ -52,5 +55,5 @@ func SignInMovesOf(agent string) *SignInMoves {
 	case routed:
 		return &SignInMoves{Mode: "gateway"}
 	}
-	return &SignInMoves{Mode: "moves", Share: share, Back: returnsToFirst(agent), ByMagpie: true}
+	return &SignInMoves{Mode: "moves", Share: share, Back: returnsToFirst(agent), Soonest: switchesSoonest(agent), ByMagpie: true}
 }

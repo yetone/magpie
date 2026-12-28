@@ -252,6 +252,11 @@ type Provider struct {
 	// old Codex configuration that had no such choice. It is kept on this
 	// computer with SwitchOnly, and lets false stay off after a restart.
 	AutoSwitchSet bool `json:"autoSwitchSet,omitempty"`
+	// SwitchNext, under SwitchOnly, is which account magpie moves Codex's
+	// or Claude Code's sign-in to: "" the next in the list's order, or
+	// SwitchSoonest, the one whose longest allowance (the week's) resets
+	// soonest (nidhogg1024 on X). Kept on this computer.
+	SwitchNext string `json:"switchNext,omitempty"`
 	// PiAutoSwitch, on Codex's subscription, has magpie rotate Pi's own
 	// ChatGPT login (~/.pi/agent/auth.json, pi_switch.go) to the next
 	// eligible account with room when the one Pi uses is spent (ErEbus on
@@ -1702,6 +1707,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.Models, a.Unlisted, a.HideGrouped, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.HideGrouped, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
+	a.SwitchNext = pk.SwitchNext
 	a.PiAutoSwitch, a.PiPool = pk.PiAutoSwitch, slices.Clone(pk.PiPool)
 	a.CodexContinue = pk.CodexContinue
 
