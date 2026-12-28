@@ -141,7 +141,7 @@ func keepTools(b []byte, keep func(string) bool) ([]byte, bool) {
 // result's tools (a tools/list's answer) as edit makes them, and whether
 // any changed.
 func editListedTools(b []byte, edit func(tools json.RawMessage) (json.RawMessage, bool)) ([]byte, bool) {
-	t := bytes.TrimSpace(b)
+	t := bytes.TrimSpace(bytes.TrimPrefix(b, utf8BOM))
 	if len(t) > 0 && t[0] == '[' {
 		var msgs []json.RawMessage
 		if json.Unmarshal(t, &msgs) != nil {
@@ -149,7 +149,11 @@ func editListedTools(b []byte, edit func(tools json.RawMessage) (json.RawMessage
 		}
 		changed := false
 		for i, m := range msgs {
-			if out, ok := editListedTools(m, edit); ok {
+			if m = bytes.TrimSpace(m); len(m) > 0 && m[0] == '[' {
+				// no message is a batch: read as one, a batch in a batch
+				// would be read again at every level
+				msgs[i], changed = json.RawMessage("null"), true
+			} else if out, ok := editListedTools(m, edit); ok {
 				msgs[i], changed = out, true
 			}
 		}
@@ -271,15 +275,25 @@ type mcpToolsFilter struct {
 	// edit is a JSON-RPC message, or a batch of them, as it is to go, and
 	// whether it changed
 	edit func([]byte) ([]byte, bool)
-	// held refuses an answer in an encoding that can't be read; without
-	// it, it passes as it is
+	// held is for a caller that may not have what edit leaves out: an
+	// answer that can't be read (its encoding, a message cut short or
+	// longer than eventMost) isn't passed on; without it, it is, as it came
 	held bool
 	// mode is how the body is written, decided by its Content-Type
 	mode   int
 	status int
-	buf    bytes.Buffer
-	event  [][]byte // the event stream's lines read of the event not yet ended
+	// buf is what is held: a JSON answer, or an event stream's event not
+	// yet ended, of which the bytes to seen are looked through and the
+	// line not yet ended begins at line
+	buf        bytes.Buffer
+	seen, line int
+	begun      bool // the stream's first bytes, where a BOM may be, are read
+	newline    bool // the last event ended in a \r that a \n may yet follow
 }
+
+// utf8BOM is what a server may begin its answer with, and a reader of it
+// skips.
+var utf8BOM = []byte("\xef\xbb\xbf")
 
 const (
 	mcpFilterUndecided = iota
@@ -295,33 +309,42 @@ func (f *mcpToolsFilter) WriteHeader(code int) {
 	if f.mode != mcpFilterUndecided {
 		return
 	}
-	ct := strings.ToLower(f.w.Header().Get("Content-Type"))
+	ct := strings.ToLower(strings.TrimSpace(f.w.Header().Get("Content-Type")))
 	enc := strings.ToLower(strings.TrimSpace(f.w.Header().Get("Content-Encoding")))
 	readable := enc == "" || enc == "identity"
+	f.status = code
 	switch {
 	case !readable && !f.held:
 		f.mode = mcpFilterPass
-	case !readable && (strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/event-stream")):
+	case !readable && code != http.StatusAccepted && code != http.StatusNoContent:
 		// an answer that can't be read can't be told to list only the
 		// tools the key may use
-		f.mode = mcpFilterRefused
-		f.w.Header().Del("Content-Encoding")
-		f.w.Header().Del("Content-Length")
-		f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		f.w.WriteHeader(http.StatusBadGateway)
-		io.WriteString(f.w, "the MCP server answered in an encoding ("+enc+") magpie can't read, so it can't hold the answer to the tools this gateway key may use\n")
-		return
-	case strings.HasPrefix(ct, "application/json"):
-		f.mode, f.status = mcpFilterJSON, code
-		f.w.Header().Del("Content-Length")
+		f.refuse("answered in an encoding (" + enc + ") magpie can't read")
 		return
 	case strings.HasPrefix(ct, "text/event-stream"):
 		f.mode = mcpFilterEvents
 		f.w.Header().Del("Content-Length")
+	case strings.HasPrefix(ct, "application/json"), f.held:
+		// a held caller's answer of any other type is read too: a server
+		// that names no type, or text/plain, lists its tools all the same
+		f.mode = mcpFilterJSON
+		f.w.Header().Del("Content-Length")
+		return
 	default:
 		f.mode = mcpFilterPass
 	}
 	f.w.WriteHeader(code)
+}
+
+// refuse answers in place of what the server did, which says why it can't
+// be held to the tools the caller may use.
+func (f *mcpToolsFilter) refuse(why string) {
+	f.mode, f.buf = mcpFilterRefused, bytes.Buffer{}
+	f.w.Header().Del("Content-Encoding")
+	f.w.Header().Del("Content-Length")
+	f.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	f.w.WriteHeader(http.StatusBadGateway)
+	io.WriteString(f.w, "the MCP server "+why+", so it can't hold the answer to the tools this gateway key may use\n")
 }
 
 func (f *mcpToolsFilter) Write(b []byte) (int, error) {
@@ -329,12 +352,17 @@ func (f *mcpToolsFilter) Write(b []byte) (int, error) {
 		f.WriteHeader(http.StatusOK)
 	}
 	switch f.mode {
-	case mcpFilterJSON:
-		return f.buf.Write(b)
-	case mcpFilterEvents:
+	case mcpFilterJSON, mcpFilterEvents:
 		f.buf.Write(b)
-		if err := f.lines(); err != nil {
-			return 0, err
+		if f.mode == mcpFilterEvents {
+			if err := f.events(); err != nil {
+				return 0, err
+			}
+		}
+		if f.buf.Len() > eventMost {
+			if err := f.tooLong(); err != nil {
+				return 0, err
+			}
 		}
 		return len(b), nil
 	case mcpFilterRefused:
@@ -343,56 +371,128 @@ func (f *mcpToolsFilter) Write(b []byte) (int, error) {
 	return f.w.Write(b)
 }
 
-// lines writes each event of the stream that has ended.
-func (f *mcpToolsFilter) lines() error {
-	for {
-		i := bytes.IndexByte(f.buf.Bytes(), '\n')
-		if i < 0 {
+var errMCPTooLong = errors.New("a message of the MCP server is longer than magpie holds")
+
+// tooLong gives up on a message longer than eventMost: a held caller isn't
+// given it, another gets it and what follows as they come.
+func (f *mcpToolsFilter) tooLong() error {
+	switch {
+	case !f.held:
+		if f.mode == mcpFilterJSON {
+			f.w.WriteHeader(f.status)
+		}
+		held := f.buf.Bytes()
+		f.mode, f.buf = mcpFilterPass, bytes.Buffer{}
+		_, err := f.w.Write(held)
+		return err
+	case f.mode == mcpFilterJSON:
+		f.refuse("answered with a message longer than magpie holds")
+	default:
+		f.mode, f.buf = mcpFilterRefused, bytes.Buffer{}
+	}
+	log.Printf("mcp: %v", errMCPTooLong)
+	return errMCPTooLong
+}
+
+// events writes each event of the stream that has ended. A line ends in
+// \n, \r\n or \r, and an event at an empty one, as an event stream's
+// readers have it.
+func (f *mcpToolsFilter) events() error {
+	if !f.begun {
+		if b := f.buf.Bytes(); len(b) < len(utf8BOM) && bytes.HasPrefix(utf8BOM, b) {
 			return nil
 		}
-		line := bytes.Clone(f.buf.Next(i + 1))
-		if len(bytes.TrimRight(line, "\r\n")) > 0 {
-			f.event = append(f.event, line)
+		f.begun = true
+		if bytes.HasPrefix(f.buf.Bytes(), utf8BOM) {
+			f.buf.Next(len(utf8BOM))
+		}
+	}
+	for {
+		b := f.buf.Bytes()
+		if f.newline && len(b) > 0 {
+			f.newline = false
+			if b[0] == '\n' {
+				if _, err := f.w.Write(f.buf.Next(1)); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		n := bytes.IndexAny(b[f.seen:], "\r\n")
+		if n < 0 {
+			f.seen = len(b)
+			return nil
+		}
+		at := f.seen + n
+		empty, end := at == f.line, at+1
+		if b[at] == '\r' {
+			switch {
+			case end < len(b) && b[end] == '\n':
+				end++
+			case end == len(b) && !empty:
+				f.seen = at // its \n may come yet
+				return nil
+			case end == len(b):
+				f.newline = true
+			}
+		}
+		if f.seen, f.line = end, end; !empty {
 			continue
 		}
-		if err := f.endEvent(line); err != nil {
+		f.seen, f.line = 0, 0
+		if err := f.event(f.buf.Next(end)); err != nil {
 			return err
 		}
 	}
 }
 
-// endEvent writes the event read, its data's tools edited, then end.
-func (f *mcpToolsFilter) endEvent(end []byte) error {
-	var data [][]byte
-	for _, l := range f.event {
-		if v, ok := bytes.CutPrefix(bytes.TrimRight(l, "\r\n"), []byte("data:")); ok {
-			data = append(data, bytes.TrimPrefix(v, []byte(" ")))
-		}
-	}
-	var out bytes.Buffer
-	cut := false
-	if len(data) > 0 {
-		if kept, changed := f.edit(bytes.Join(data, []byte("\n"))); changed {
-			cut = true
-			for _, l := range f.event {
-				if !bytes.HasPrefix(l, []byte("data:")) {
-					out.Write(l)
-				}
+// event writes ev, an event with the empty line that ends it, its data's
+// tools edited.
+func (f *mcpToolsFilter) event(ev []byte) error {
+	var data, rest, end []byte
+	some := false
+	for b := ev; len(b) > 0; {
+		n := len(b)
+		if i := bytes.IndexAny(b, "\r\n"); i >= 0 {
+			if n = i + 1; b[i] == '\r' && n < len(b) && b[n] == '\n' {
+				n++
 			}
-			out.WriteString("data: ")
-			out.Write(kept)
-			out.WriteString("\n")
+		}
+		line := bytes.TrimRight(b[:n], "\r\n")
+		if len(line) == 0 {
+			end = b[:n]
+		}
+		b = b[n:]
+		v, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok {
+			if len(line) > 0 {
+				rest = append(append(rest, line...), '\n')
+			}
+			continue
+		}
+		if some {
+			data = append(data, '\n')
+		}
+		data, some = append(data, bytes.TrimPrefix(v, []byte(" "))...), true
+	}
+	if some {
+		kept, changed := f.edit(data)
+		switch {
+		case changed:
+			ev = slices.Concat(rest, []byte("data: "), kept, []byte("\n"), end)
+		case f.held && cutMessage(data):
+			return nil
 		}
 	}
-	if !cut {
-		for _, l := range f.event {
-			out.Write(l)
-		}
-	}
-	out.Write(end)
-	f.event = nil
-	_, err := f.w.Write(out.Bytes())
+	_, err := f.w.Write(ev)
 	return err
+}
+
+// cutMessage is whether b is JSON that doesn't parse: a message cut short,
+// whose tools can't be told.
+func cutMessage(b []byte) bool {
+	b = bytes.TrimSpace(bytes.TrimPrefix(b, utf8BOM))
+	return len(b) > 0 && (b[0] == '{' || b[0] == '[') && !json.Valid(b)
 }
 
 func (f *mcpToolsFilter) Flush() {
@@ -405,18 +505,21 @@ func (f *mcpToolsFilter) Flush() {
 }
 
 // finish writes what is held: a JSON answer, edited, or the end of a stream
-// that stopped mid-event.
+// that stopped mid-event, edited as a whole event is.
 func (f *mcpToolsFilter) finish() {
 	switch f.mode {
 	case mcpFilterJSON:
-		out, _ := f.edit(f.buf.Bytes())
+		out, changed := f.edit(f.buf.Bytes())
+		if f.held && !changed && cutMessage(out) {
+			f.refuse("answered with a message magpie can't read whole")
+			return
+		}
 		f.w.WriteHeader(f.status)
 		f.w.Write(out)
 	case mcpFilterEvents:
-		for _, l := range f.event {
-			f.w.Write(l)
+		if f.buf.Len() > 0 {
+			f.event(f.buf.Bytes())
 		}
-		f.w.Write(f.buf.Bytes())
 	}
 }
 
