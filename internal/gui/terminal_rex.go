@@ -186,7 +186,7 @@ const rexSessionLabel = "magpie"
 // (rexSelect).
 func openInRex(bin, command, label string) error {
 	label = rexLabel(label)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), rexOpenWait)
 	defer cancel()
 	id, err := rexOwnSession(ctx, bin)
 	if err != nil {
@@ -231,11 +231,16 @@ func openInRex(bin, command, label string) error {
 	return nil
 }
 
-// rexSelectWait bounds rexSelect. A client that doesn't answer an action
+// rexOpenWait bounds a whole openInRex. A var so a test waits longer.
+var rexOpenWait = 20 * time.Second
+
+// rexSelectCtx bounds rexSelect. A client that doesn't answer an action
 // keeps `rex do` waiting 10s ("did not answer within 10s", tried on rex
 // 0.0.1793420730 with a CLI client), and the GUI waits for the open; the
-// window is already forward by then. A var so a test waits less.
-var rexSelectWait = 3 * time.Second
+// window is already forward by then. A var so a test ends the wait itself.
+var rexSelectCtx = func(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, 3*time.Second)
+}
 
 // rexSelect asks the Rex app to show window (a tab) of session, with
 // `rex -C <app client> do session.select session_id=… window_id=…`, the
@@ -247,7 +252,7 @@ var rexSelectWait = 3 * time.Second
 // either way, so a missing client, a refusal or a slow answer is let go.
 // It runs after rexShow, so the window comes forward without waiting.
 func rexSelect(ctx context.Context, bin, session, window string) {
-	ctx, cancel := context.WithTimeout(ctx, rexSelectWait)
+	ctx, cancel := rexSelectCtx(ctx)
 	defer cancel()
 	out, err := rexRun(ctx, bin, "client", "list", "--json")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -486,10 +487,18 @@ func TestOpenInRexSelectsTheTab(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Rex runs on macOS, Linux and FreeBSD")
 	}
-	wasShow, wasWait := rexShow, rexSelectWait
-	t.Cleanup(func() { rexShow, rexSelectWait = wasShow, wasWait })
+	wasShow, wasOpen, wasCtx := rexShow, rexOpenWait, rexSelectCtx
+	t.Cleanup(func() { rexShow, rexOpenWait, rexSelectCtx = wasShow, wasOpen, wasCtx })
+	bound, cancel := rexSelectCtx(context.Background())
+	if d, ok := bound.Deadline(); !ok || time.Until(d) > 3*time.Second {
+		t.Errorf("the app is waited for until %v, want 3s at most", d)
+	}
+	cancel()
 	rexShow = func() {}
-	rexSelectWait = 300 * time.Millisecond
+	// Each call starts a shell, and on a busy machine a few of them took
+	// longer than any wait short enough for a test (#5565, #4763). So no
+	// clock here: the app that never answers is let go once it is asked.
+	rexOpenWait = 5 * time.Minute
 
 	const (
 		none    = `{"sessions":[{"session_id":"session:w","label":"work"}]}`
@@ -514,7 +523,7 @@ func TestOpenInRexSelectsTheTab(t *testing.T) {
 		{"client list fails", mine, clients(appW), map[string]string{"clients.fail": ""}, nil},
 		{"remote control off", mine, clients(appW), map[string]string{"do.exit": "1"},
 			[]string{"-C", "client:appW", "do", "session.select", "session_id=session:m", "window_id=window:run1"}},
-		{"the app never answers", none, clients(appW), map[string]string{"do.hang": ""},
+		{"the app never answers", none, clients(appW), map[string]string{"do.hang": "1"},
 			[]string{"-C", "client:appW", "do", "session.select", "session_id=session:new1", "window_id=window:new1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -527,12 +536,29 @@ func TestOpenInRexSelectsTheTab(t *testing.T) {
 				}
 			}
 			bin := fakeRexBin(t, dir)
-			start := time.Now()
+			var letGo atomic.Int64 // when, in Unix ns
+			rexSelectCtx = func(ctx context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(ctx)
+				if tc.files["do.hang"] != "" {
+					go func() {
+						for ctx.Err() == nil {
+							if b, _ := os.ReadFile(filepath.Join(dir, "log")); strings.Contains(string(b), "\nsession.select\n") && strings.HasSuffix(string(b), "---\n") {
+								letGo.Store(time.Now().UnixNano())
+								cancel()
+							}
+							time.Sleep(5 * time.Millisecond)
+						}
+					}()
+				}
+				return ctx, cancel
+			}
 			if err := openInRex(bin, "claude", "Claude Code"); err != nil {
 				t.Fatalf("openInRex: %v, want the open to stand", err)
 			}
-			if d := time.Since(start); d > 10*time.Second {
-				t.Fatalf("openInRex took %v", d)
+			if at := letGo.Load(); at != 0 {
+				if d := time.Since(time.Unix(0, at)); d > 20*time.Second {
+					t.Fatalf("openInRex took %v more once the app was let go", d)
+				}
 			}
 			b, _ := os.ReadFile(filepath.Join(dir, "log"))
 			var calls [][]string
