@@ -61,8 +61,9 @@ async function open(browser, lang, st, view) {
 // each Qoder tile in the add sheet, as [section, name]
 async function qoderTiles(page) {
   const sheet = page.locator("#addSheet");
-  // with no provider yet the sheet is open already
-  await page.locator(".row.provider, #addSheet .tile").first().waitFor();
+  // with no provider yet the sheet is open already; the grey rows drawn
+  // while the list loads (.pv-sk-row) are neither
+  await page.locator(".row.provider:not(.pv-sk-row), #addSheet .tile").first().waitFor();
   if (!(await sheet.locator(".tile").count())) await openAdd(page);
   await sheet.locator(".tile").first().waitFor();
   return sheet.evaluate((s) => {
@@ -102,7 +103,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // signed in to the built-in Qoder CN too: its provider is still
         // listed and works, the sheet the plugin's tiles alone
         ({ page, errors } = await open(browser, lang, { installed: true, signedIn: true }, "providers"));
-        assert.equal(await page.locator(".row.provider", { hasText: "Qoder CN" }).count(), 1);
+        const cn = page.locator(".row.provider", { hasText: "Qoder CN" });
+        await cn.first().waitFor();
+        assert.equal(await cn.count(), 1);
         assert.deepEqual(await qoderTiles(page), [[w.plugins, "Qoder"], [w.plugins, "Qoder CN"]]);
         assert.deepEqual(errors, []);
       });
