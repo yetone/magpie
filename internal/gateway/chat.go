@@ -1785,7 +1785,8 @@ type chatDecoder struct {
 	toolWhole jsonWhole // where the open call's arguments stand in their JSON
 	toolDone  bool      // they are whole JSON: a call that starts now comes after it
 	held      []*heldCall
-	choice    string // index of the first choice seen; an empty string means none yet
+	heldAt    map[int]*heldCall // the last call held at each index
+	choice    string            // index of the first choice seen; an empty string means none yet
 	prompt    promptCount
 	// Gemini's OpenAI-compatible API, asked for thoughts, may give them
 	// in the text as a leading <thought>…</thought>, and MiniMax's Chat
@@ -2220,19 +2221,18 @@ type heldCall struct {
 func (d *chatDecoder) toolCall(idx int, tc cToolCall, emit func(Event)) {
 	args := tc.Function.Arguments
 	newID := func(id string) bool { return tc.ID != "" && tc.ID != id }
-	for _, h := range slices.Backward(d.held) {
-		if h.index == idx {
-			unnamed := h.name == ""
-			if newID(h.id) && !(unnamed && h.id == "") {
-				break
-			}
+	// looked up, not looked for: a fragment that begins a call read every
+	// call held before it, and a reply may begin a million
+	if h := d.heldAt[idx]; h != nil {
+		unnamed := h.name == ""
+		if !newID(h.id) || unnamed && h.id == "" {
 			h.args.WriteString(args)
 			if unnamed {
 				h.id = cmp.Or(h.id, tc.ID)
 				h.sig = cmp.Or(h.sig, googleSignature(tc.ExtraContent))
 				h.name = tc.Function.Name
 				if h.name != "" && len(d.held) == 1 && (d.tool < 0 || d.toolDone) {
-					d.held = nil
+					d.held, d.heldAt = nil, nil
 					d.open(h, emit)
 				}
 			}
@@ -2259,7 +2259,10 @@ func (d *chatDecoder) toolCall(idx int, tc cToolCall, emit func(Event)) {
 	h := &heldCall{index: idx, id: tc.ID, sig: googleSignature(tc.ExtraContent), name: tc.Function.Name}
 	h.args.WriteString(args)
 	if h.name == "" || len(d.held) > 0 || d.tool >= 0 && !d.toolDone {
-		d.held = append(d.held, h)
+		if d.heldAt == nil {
+			d.heldAt = map[int]*heldCall{}
+		}
+		d.held, d.heldAt[idx] = append(d.held, h), h
 		return
 	}
 	d.open(h, emit)
@@ -2297,7 +2300,8 @@ func (d *chatDecoder) giveHeld(emit func(Event)) {
 			emit(Event{Kind: KToolArgs, Text: h.args.String()})
 		}
 	}
-	d.held, d.tool, d.toolID, d.toolName, d.toolWhole, d.toolDone = nil, -1, "", "", jsonWhole{}, false
+	d.held, d.heldAt = nil, nil
+	d.tool, d.toolID, d.toolName, d.toolWhole, d.toolDone = -1, "", "", jsonWhole{}, false
 }
 
 // chatChoiceIndex accepts numeric indexes and numeric strings without

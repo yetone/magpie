@@ -117,7 +117,7 @@ func chatCallStarts() []chatDecoder {
 		h.args.WriteString(args)
 		return h
 	}
-	return []chatDecoder{
+	starts := []chatDecoder{
 		{started: true, tool: -1},
 		{started: true, tool: 0, toolID: "call_1", toolName: "Read", choice: "0"},
 		{started: true, tool: 0, toolID: "call_1", toolName: "Read", toolDone: true},
@@ -128,14 +128,23 @@ func chatCallStarts() []chatDecoder {
 		{started: true, tool: 0, toolID: "call_1", toolName: "Read", toolDone: true, held: []*heldCall{held(0, "call_9", `{`), held(7, "call_3", "")}},
 		{tool: 0},
 	}
+	for i := range starts {
+		for _, h := range starts[i].held {
+			if starts[i].heldAt == nil {
+				starts[i].heldAt = map[int]*heldCall{}
+			}
+			starts[i].heldAt[h.index] = h
+		}
+	}
+	return starts
 }
 
 // chatDecoderState is a decoder's state as a test compares it: a held
 // call's builder by what it holds.
 func chatDecoderState(d chatDecoder) string {
 	held := d.held
-	d.held = nil
-	d.leads = growing{} // lead's own room, which prints as its address
+	d.held, d.heldAt = nil, nil // heldAt is the same calls, by their index
+	d.leads = growing{}         // lead's own room, which prints as its address
 	s := fmt.Sprintf("%#v", d)
 	for _, h := range held {
 		s += fmt.Sprintf(" held{%d %q %q %q %q}", h.index, h.id, h.sent(), h.name, h.args.String())
