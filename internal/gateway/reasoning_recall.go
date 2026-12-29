@@ -364,6 +364,7 @@ func sameBytes(a, b []byte) bool {
 }
 
 func recallInto(rr *reasoningRecall, scope string, body []byte) []byte {
+	var said copies
 	return editMessages(body, []string{"tool_calls"}, func(m map[string]json.RawMessage) bool {
 		var role string
 		decodeJSON(m["role"], &role)
@@ -390,7 +391,7 @@ func recallInto(rr *reasoningRecall, scope string, body []byte) []byte {
 		var got []*recallEntry
 		for _, c := range calls {
 			e, ok := rr.recall(scope, c.ID, c.Function.Name)
-			if ok && !containsEntry(got, e) {
+			if ok && !containsEntry(got, e) && said.take(e, len(e.think)+len(e.sig)) {
 				got = append(got, e)
 			}
 		}

@@ -144,19 +144,20 @@ func (c *reasonCarrier) carry(ev Event) {
 // API's build leaves them out), and a call and its result have the call's
 // own id. Messages are copied before they change.
 func unreasonCalls(r *Request) {
+	var kept keptReads
 	for i, m := range r.Messages {
 		var parts, lead []Part
 		for j, p := range m.Parts {
 			var items []json.RawMessage
 			switch p.Kind {
 			case ToolCall:
-				id, its := unreasonedID(p.ID)
+				id, its := kept.reasoning(p.ID)
 				if id == p.ID {
 					continue
 				}
 				p.ID, items = id, its
 			case ToolResult:
-				id, _ := unreasonedID(p.CallID)
+				id := reasonlessID(p.CallID)
 				if id == p.CallID {
 					continue
 				}

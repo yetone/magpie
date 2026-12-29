@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -1944,8 +1945,11 @@ const nameLead = "_x_"
 // starts with a letter or an underscore, so one that starts with a digit or
 // a dash (MCP tools named for their server's id) turned the whole request
 // away as "Request contains an invalid argument" (fwxkogaia on X). The
-// decoder takes nameLead off again.
+// decoder takes nameLead off again. A name longer than any is cut
+// (budget.Name): one said once, on a call, is written on each result that
+// says none.
 func geminiFuncName(n string) string {
+	n = budget.Name(n)
 	if n != "" && (n[0] >= '0' && n[0] <= '9' || n[0] == '-' || n[0] == '.' || n[0] == ':') {
 		return nameLead + n
 	}

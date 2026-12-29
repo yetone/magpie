@@ -45,9 +45,12 @@ func reasonlessID(id string) string {
 // of its sealed reasoning, and its thought signature, a kept one's key
 // whether or not magpie still has the signature. Any other id comes back
 // as it is.
-func ownCallID(id string) string {
+func ownCallID(id string) string { return ownCallIDBy(id, nil) }
+
+// ownCallIDBy is ownCallID with a kept signature read through k.
+func ownCallIDBy(id string, k *keptReads) string {
 	id = reasonlessID(id)
-	if own, sig := unsignedID(id); sig != "" {
+	if own, sig := unsignedBy(id, k); sig != "" {
 		return own
 	}
 	if at := len(id) - reasonKeyLen - len(sigKeptTail); at >= 1 && id[at:at+len(sigKeptTail)] == sigKeptTail {
@@ -63,7 +66,8 @@ func ownCallIDsOut(p provider.Provider, proto provider.Protocol, body []byte) []
 	if p.IsRemoteMagpie() || !markedBody(body) {
 		return body
 	}
-	return mapCallIDs(proto, body, ownCallID, nil)
+	var kept keptReads
+	return mapCallIDs(proto, body, func(id string) string { return ownCallIDBy(id, &kept) }, nil)
 }
 
 // mapCallIDs is a body of proto with every call's id and every result's as

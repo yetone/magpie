@@ -78,7 +78,10 @@ func signedID(id, sig string) string {
 // unsignedID splits an id signedID made into the call's own id and its
 // signature; any other id, or one whose signature was cut short, comes
 // back as it is, with no signature.
-func unsignedID(id string) (string, string) {
+func unsignedID(id string) (string, string) { return unsignedBy(id, nil) }
+
+// unsignedBy is unsignedID with a kept signature read through k.
+func unsignedBy(id string, k *keptReads) (string, string) {
 	for at := 1; at < len(id); {
 		i := strings.Index(id[at:], sigMark)
 		if i < 0 {
@@ -111,7 +114,7 @@ func unsignedID(id string) (string, string) {
 			return id, ""
 		}
 		if kept {
-			if sig := keptSignature(enc); sig != "" {
+			if sig := k.signature(enc); sig != "" {
 				return id[:i], sig
 			}
 			return id, ""
@@ -132,13 +135,14 @@ func unsignedID(id string) (string, string) {
 // call keeps its own id and has the signature as its Signature, a result
 // answers that id. Messages are copied before they change.
 func unsignCalls(r *Request) {
+	var kept keptReads
 	for i, m := range r.Messages {
 		var parts []Part
 		for j, p := range m.Parts {
 			switch p.Kind {
 			case ToolCall:
-				id, sig := unsignedID(p.ID)
-				if sig == "" {
+				id, sig, signed := kept.call(p.ID)
+				if !signed {
 					continue
 				}
 				p.ID = id
@@ -146,7 +150,7 @@ func unsignCalls(r *Request) {
 					p.Signature = sig
 				}
 			case ToolResult:
-				id, sig := unsignedID(p.CallID)
+				id, sig := unsignedBy(p.CallID, &kept)
 				if sig == "" {
 					continue
 				}
@@ -217,12 +221,12 @@ func sigCarrier(data string) bool {
 
 // carriedSignature is the signature a reasoning_details entry's data
 // refers to (textSigDetail): "" for data magpie didn't write, or a
-// signature it no longer has.
-func carriedSignature(data string) string {
+// signature it no longer has or has written enough of (keptReads.call).
+func carriedSignature(data string, kept *keptReads) string {
 	if !sigCarrier(data) {
 		return ""
 	}
-	if own, sig := unsignedID("x" + data); own == "x" {
+	if own, sig, _ := kept.call("x" + data); own == "x" {
 		return sig
 	}
 	return ""
@@ -230,7 +234,7 @@ func carriedSignature(data string) string {
 
 // textSignature is the text signature a message's reasoning_details
 // carries (textSigDetail), the last if more than one.
-func textSignature(details json.RawMessage) string {
+func textSignature(details json.RawMessage, kept *keptReads) string {
 	if len(details) == 0 || !bytes.Contains(details, []byte(sigMark)) {
 		return ""
 	}
@@ -246,7 +250,7 @@ func textSignature(details json.RawMessage) string {
 		if d.Type != "reasoning.encrypted" {
 			continue
 		}
-		if s := carriedSignature(d.Data); s != "" {
+		if s := carriedSignature(d.Data, kept); s != "" {
 			sig = s
 		}
 	}
@@ -303,6 +307,7 @@ func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 	if !signed && !(gemini && bodyHas(body, `"tool_calls"`)) {
 		return body
 	}
+	var kept keptReads
 	return editMessages(body, []string{"tool_calls", "tool_call_id", "reasoning_details"}, func(m map[string]json.RawMessage) bool {
 		changed := false
 		if raw, ok := m["reasoning_details"]; ok {
@@ -318,7 +323,7 @@ func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 		if raw, ok := m["tool_call_id"]; ok {
 			var id string
 			if json.Unmarshal(raw, &id) == nil {
-				if own, sig := unsignedID(id); sig != "" {
+				if own, sig := unsignedBy(id, &kept); sig != "" {
 					m["tool_call_id"], _ = marshalPlain(own)
 					changed = true
 				}
@@ -333,8 +338,8 @@ func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 		for i, c := range calls {
 			var id string
 			json.Unmarshal(c["id"], &id)
-			own, sig := unsignedID(id)
-			if sig != "" {
+			own, sig, signed := kept.call(id)
+			if signed {
 				c["id"], _ = marshalPlain(own)
 				changed = true
 			}

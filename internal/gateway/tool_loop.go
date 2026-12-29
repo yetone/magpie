@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -288,6 +289,8 @@ var customToolName = lazyre.New(`^[a-zA-Z0-9_-]+$`)
 // output in the log or in a reply the agent can send on its next turn.
 func toolRefusal(calls, said []Part) string {
 	const prefix = "unsupported custom tool call: "
+	type call struct{ id, name string }
+	var made map[call]bool
 	for _, p := range said {
 		if p.Kind != ToolResult || p.CallID == "" || len(p.Images) != 0 || len(p.Audio) != 0 {
 			continue
@@ -296,12 +299,16 @@ func toolRefusal(calls, said []Part) string {
 		if !ok || name == "" || len(name) > 64 || !customToolName.MatchString(name) {
 			continue
 		}
+		if made == nil {
+			made = make(map[call]bool, len(calls))
+			for _, c := range calls {
+				made[call{c.ID, c.Name}] = true
+			}
+		}
 		// A function call to exec_command can carry the refusal
 		// of exec too, as in the original #7099 regression test.
-		for _, c := range calls {
-			if c.ID == p.CallID && (name == c.Name || name == "exec" && c.Name == "exec_command") {
-				return prefix + name
-			}
+		if made[call{p.CallID, name}] || name == "exec" && made[call{p.CallID, "exec_command"}] {
+			return prefix + name
 		}
 	}
 	return ""
@@ -488,48 +495,40 @@ func exchangeOf(asked, said []Part) (exchange, bool) {
 	// each call with its results, in the order they came; then the
 	// results of no call here, grouped by the id they answer
 	keys := make([]uint64, 0, len(calls)+1)
-	answered := make([]bool, len(said))
+	// each id's first result, and each result's next one of its id, as
+	// places in said counted from 1: a look through every result for each
+	// call took 12 s of a core for forty thousand of each
+	results := map[string]int{}
+	next := make([]int, len(said))
+	for j := len(said) - 1; j >= 0; j-- {
+		if p := &said[j]; p.Kind == ToolResult {
+			next[j], results[p.CallID] = results[p.CallID], j+1
+		}
+	}
+	sum := func(id string) {
+		first := results[id]
+		for j := first; j != 0; j = next[j-1] {
+			if j != first {
+				h.WriteByte(1)
+			}
+			writeResultSum(&h, said[j-1])
+		}
+		delete(results, id)
+	}
 	for _, c := range calls {
 		h.Reset()
 		h.WriteString(c.Name)
 		h.WriteByte(0)
 		h.WriteString(steadyArgs(c.Args))
 		h.WriteByte(0)
-		first := true
-		for j, p := range said {
-			if p.Kind != ToolResult || p.CallID != c.ID || answered[j] {
-				continue
-			}
-			answered[j] = true
-			if !first {
-				h.WriteByte(1)
-			}
-			first = false
-			writeResultSum(&h, p)
-		}
+		sum(c.ID)
 		keys = append(keys, h.Sum64())
 	}
-	var orphans []string // the ids of results of no call, as they came
-	for j, p := range said {
-		if p.Kind == ToolResult && !answered[j] && !slices.Contains(orphans, p.CallID) {
-			orphans = append(orphans, p.CallID)
-		}
-	}
-	for _, id := range orphans {
+	for id := range results { // of no call here
 		h.Reset()
 		h.WriteByte(0)
 		h.WriteByte(0)
-		first := true
-		for j, p := range said {
-			if p.Kind != ToolResult || answered[j] || p.CallID != id {
-				continue
-			}
-			if !first {
-				h.WriteByte(1)
-			}
-			first = false
-			writeResultSum(&h, p)
-		}
+		sum(id)
 		keys = append(keys, h.Sum64())
 	}
 	slices.Sort(keys)
@@ -641,15 +640,22 @@ func steadyResult(s string) string {
 	return s
 }
 
+// callsNamed is how many of a turn's calls the notice names.
+const callsNamed = 10
+
 // called is a turn's calls as the notice names them, each cut short.
 func (l toolLoop) called() string {
-	names := make([]string, 0, len(l.calls))
-	for _, c := range l.calls {
+	names := make([]string, 0, min(len(l.calls), callsNamed+1))
+	for i, c := range l.calls {
+		if i == callsNamed {
+			names = append(names, "…")
+			break
+		}
 		args := steadyArgs(c.Args)
 		if r := []rune(args); len(r) > 120 {
 			args = string(r[:120]) + "…"
 		}
-		names = append(names, c.Name+" "+args)
+		names = append(names, budget.Name(c.Name)+" "+args)
 	}
 	return strings.Join(names, "; ")
 }

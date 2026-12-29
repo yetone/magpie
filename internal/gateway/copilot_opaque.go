@@ -195,6 +195,8 @@ func withCopilotOpaque(p provider.Provider, to provider.Protocol, body []byte) [
 		return body
 	}
 	user, model := p.Account.User, modelOf(body)
+	kept := map[string]string{} // what each call id has, read once
+	var said copies
 	return editMessages(body, []string{"tool_calls"}, func(m map[string]json.RawMessage) bool {
 		var role string
 		decodeJSON(m["role"], &role)
@@ -211,7 +213,12 @@ func withCopilotOpaque(p provider.Provider, to provider.Protocol, body []byte) [
 			return false
 		}
 		for _, c := range calls {
-			if o := keptOpaque(user, model, c.ID); o != "" {
+			o, ok := kept[c.ID]
+			if !ok {
+				o = keptOpaque(user, model, c.ID)
+				kept[c.ID] = o
+			}
+			if o != "" && said.take(c.ID, len(o)) {
 				m["reasoning_opaque"], _ = marshalPlain(o)
 				return true
 			}

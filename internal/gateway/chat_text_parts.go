@@ -145,14 +145,10 @@ func toolImagesFollowToolMessages(body []byte) []byte {
 				j++
 				continue
 			}
-			of := "tool call " + call.Str
-			if name := names[call.Str]; name != "" {
-				of = name + " (" + of + ")"
-			}
 			from, err := marshalPlain(struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
-			}{"text", "[From the result of " + of + ":]"})
+			}{"text", toolImagesHead(names[call.Str], call.Str)})
 			if err != nil {
 				j++
 				continue

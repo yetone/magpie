@@ -902,6 +902,7 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 	for i, k := range keys {
 		of[k] = results[i]
 	}
+	var said copies
 	return walkImages(proto, body, func(im imageAt) (json.RawMessage, error) {
 		if im.Src == "" {
 			if im.Current() {
@@ -915,6 +916,9 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 				return nil, r.err
 			}
 			return textBlock(proto, "[Image omitted: this model accepts text only, and the image couldn't be described.]"), nil
+		}
+		if !said.take(keyOf[im.Src], len(r.text)) {
+			return textBlock(proto, "\n[An image described above, shown again.]\n"), nil
 		}
 		// on its own lines: a translation may join it to the text around it
 		return textBlock(proto, "\n[Image, as "+r.by+" describes it for this model, which can't see images:]\n"+r.text+"\n[End of the image's description]\n"), nil

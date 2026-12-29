@@ -265,7 +265,7 @@ func TestGeminiTextSignatureThroughChat(t *testing.T) {
 			!strings.HasPrefix(data, sigMark+sigKept) || strings.Contains(data, gSigText) {
 			t.Fatalf("whole=%v: entry %v", whole, d)
 		}
-		if got := carriedSignature(data); got != gSigText {
+		if got := carriedSignature(data, new(keptReads)); got != gSigText {
 			t.Fatalf("whole=%v: the entry refers to %q", whole, got)
 		}
 		raw, _ := json.Marshal(details)

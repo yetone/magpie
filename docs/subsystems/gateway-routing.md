@@ -1544,6 +1544,24 @@ the size of every buffer on the way, so it doesn't cover that;
   Content-Length said waits for it ahead of those holding none
   (`TestBodyRoomGrowthWaits`). A reader of a client's body that doesn't go
   through `requestBody` asks `tooManyValues` itself.
+  What a request says once and names by a few bytes in each of its items is
+  written out for the upstream a bounded number of times, too: a call's
+  function name in the user turn its result's pictures go in, the kept
+  signature or sealed reasoning an id refers to, remembered reasoning,
+  Copilot's opaque, a picture's description. A name is cut at 512 bytes
+  there, a sealed item goes once, and the repeats of the others stop at
+  1 MiB a request (`copiesMost`,
+  [`said_once.go`](../../internal/gateway/said_once.go);
+  `TestSaidOnceIsNotSentForEach`, `TestSaidOnceOfEachCallIsSent`,
+  `TestRecalledReasoningIsNotSentForEach`,
+  `TestCopilotOpaqueIsNotSentForEach`,
+  `TestPictureDescriptionIsNotSentForEach`). A 1.1 MB request, one call
+  named with a megabyte and 300 results with a small picture each, was
+  written to the provider as 316 MB. Results are matched to their calls in
+  one pass, in the tool loop guard too (`TestManyCallsOfOneFunction`,
+  `TestLoopGuardReadsResultsOnce`, `TestKeptSignatureIsReadOnce`), and the
+  guard's answer names ten of a turn's calls at most
+  (`TestLoopGuardNamesFewCalls`).
   An upload that exhausts its allowance is answered 408 with its received
   byte count and advice to check the link or proxy, compact the conversation
   or reduce inline images. The message gives the allowance (two minutes,

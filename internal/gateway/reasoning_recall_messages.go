@@ -57,6 +57,7 @@ func recallThinkingInto(rr *reasoningRecall, scope, from string, body []byte) []
 		return body
 	}
 	changed := false
+	var said copies
 	for i, raw := range msgs {
 		var m map[string]json.RawMessage
 		var role string
@@ -88,7 +89,7 @@ func recallThinkingInto(rr *reasoningRecall, scope, from string, body []byte) []
 				own = true
 			case "tool_use":
 				e, ok := rr.recall(scope, t.ID, t.Name)
-				if ok && e.input(t.ID) == callInput(t.Input) && !containsEntry(got, e) {
+				if ok && e.input(t.ID) == callInput(t.Input) && !containsEntry(got, e) && said.take(e, len(e.think)+len(e.sig)) {
 					got = append(got, e)
 				}
 			}

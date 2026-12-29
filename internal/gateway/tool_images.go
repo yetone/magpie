@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -122,8 +123,11 @@ func toolImagesNote(n int) string {
 	return "[The tool returned an image; it follows in the next message.]"
 }
 
-// toolImagesHead heads a tool's images where they are moved to.
+// toolImagesHead heads a tool's images where they are moved to. The name
+// is said once in the request, on the call, and here at every result with
+// an image, so one longer than a name is cut (budget.Name).
 func toolImagesHead(name, id string) string {
+	name = budget.Name(name)
 	of := "tool call " + id
 	switch {
 	case id == "" && name == "":
