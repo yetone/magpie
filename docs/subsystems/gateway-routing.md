@@ -5234,8 +5234,11 @@ added to the pages to say which API found them, so the text a vendor sees
 reads as before. `MixSearchAPIs` marks the vendors named (two or more, set
 up, each once) and clears every other; none clears all. `SetSearchAPI`
 keeps the mark, and backup and sync carry it with the rest of the entry. A
-mixed search spends every mixed API's quota, takes as long as the slowest,
-and gives the model up to twice the pages (20 at most). On the CLI, `magpie search mix
+mixed search spends every mixed API's quota, waits for the slowest, though
+no more than `searchMixWait` (10 s) from the first pages found (one still
+out then is given up on, its row in the request log says no answer in time,
+and it isn't tried again), and gives the model up to twice the pages (20 at
+most). On the CLI, `magpie search mix
 <api>,<api>` and `magpie search mix off` set it, and `magpie search` lists
 a mixed one as mix. In Settings › Models › Web search, Advanced (shown
 with two or more search APIs on, open while some are mixed) has "Ask the
@@ -5245,7 +5248,8 @@ heyiwei5 on X). A mix of only some of them has neither choice on, and its
 line names them.
 
 Covered by `TestSearchAPIsMixedAskedTogether`, `TestSearchAPIsMixedOneDown`,
-`TestSearchAPIsMixedAllDownAsksTheRest`, `TestSearchAPIsMixedCapped`,
+`TestSearchAPIsMixedOneHangs`, `TestSearchAPIsMixedAllDownAsksTheRest`,
+`TestSearchAPIsMixedCapped`,
 `TestMixSearchAPIs`, `TestSearchCLIMix`, `TestSearchAPIsMixedFromSettings`
 and `search-mix.test.cjs`.
 

@@ -25,18 +25,21 @@ type mixAPIs struct {
 	asked    []string
 	pages    map[string][]string // vendor: the URLs of the pages it finds
 	down     map[string]bool
+	hangs    map[string]bool          // it never answers
+	after    map[string]time.Duration // it answers this much later
 	together []string
 	arrived  int
 	all      chan struct{}
 }
 
 func newMixAPIs(t *testing.T) *mixAPIs {
-	f := &mixAPIs{pages: map[string][]string{}, down: map[string]bool{}, all: make(chan struct{})}
+	f := &mixAPIs{pages: map[string][]string{}, down: map[string]bool{}, hangs: map[string]bool{}, after: map[string]time.Duration{}, all: make(chan struct{})}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		vendor, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		f.mu.Lock()
 		f.asked = append(f.asked, vendor)
 		pages, down := f.pages[vendor], f.down[vendor]
+		hangs, after := f.hangs[vendor], f.after[vendor]
 		wait := slices.Contains(f.together, vendor)
 		if wait {
 			if f.arrived++; f.arrived == len(f.together) {
@@ -54,6 +57,12 @@ func newMixAPIs(t *testing.T) *mixAPIs {
 				return
 			}
 		}
+		if hangs {
+			io.Copy(io.Discard, r.Body) // its client leaving is told once its body is read
+			<-r.Context().Done()
+			return
+		}
+		time.Sleep(after)
 		if down {
 			http.Error(w, `{"error":"down"}`, http.StatusInternalServerError)
 			return
@@ -143,6 +152,49 @@ func TestSearchAPIsMixedOneDown(t *testing.T) {
 	_, hits, err := New().apiSearch(context.Background(), "latest go")
 	if err != nil || !slices.Equal(mixHitURLs(hits), []string{"https://b.example/1"}) {
 		t.Fatalf("%v %v", mixHitURLs(hits), err)
+	}
+}
+
+// One mixed API that never answers doesn't hold the pages another found: it
+// is waited for searchMixWait from the first pages found, asked once, not
+// the three times 30 s an API asked alone is given. One slower than the
+// other but within the wait is still mixed in, in the APIs' order, and while
+// none has found anything the wait doesn't begin.
+func TestSearchAPIsMixedOneHangs(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		wait      time.Duration
+		hangs     bool
+		after     time.Duration
+		exa, want []string
+	}{
+		{name: "hangs", wait: 20 * time.Millisecond, hangs: true, exa: []string{"https://b.example/1"}, want: []string{"https://b.example/1"}},
+		{name: "slower", wait: 20 * time.Second, after: 100 * time.Millisecond, exa: []string{"https://b.example/1"}, want: []string{"https://a.example/1", "https://b.example/1"}},
+		{name: "slower, nothing found yet", wait: time.Millisecond, after: 100 * time.Millisecond, want: []string{"https://a.example/1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			was := searchMixWait
+			t.Cleanup(func() { searchMixWait = was })
+			searchMixWait = c.wait
+			f := newMixAPIs(t)
+			f.pages["tavily"], f.pages["exa"] = []string{"https://a.example/1"}, c.exa
+			f.hangs["tavily"], f.after["tavily"] = c.hangs, c.after
+			f.set(t, "tavily", "exa")
+			mixSet(t, "tavily", "exa")
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			_, hits, err := New().apiSearch(ctx, "latest go")
+			if ctx.Err() != nil {
+				t.Fatal("the search waited for the API that hangs")
+			}
+			if err != nil || !slices.Equal(mixHitURLs(hits), c.want) {
+				t.Fatalf("%v %v, want %v", mixHitURLs(hits), err, c.want)
+			}
+			if asked := f.askedOf(); len(asked) != 2 {
+				t.Errorf("asked %v, want each once", asked)
+			}
+		})
 	}
 }
 

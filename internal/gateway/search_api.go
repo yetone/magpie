@@ -181,13 +181,25 @@ func searchMixMost(ctx context.Context) int {
 	return min(2*searchCount(ctx), searchHitsMost)
 }
 
+// searchMixWait is how long a mixed search waits for its other search APIs
+// once one has found pages. One that never answers is given three times
+// 30 s when it is asked alone (searchTransientRetries), and held the pages
+// already found for all of it.
+var searchMixWait = 10 * time.Second
+
 // askSearchAPIsTogether asks each search API at once, each with its own
 // keys and timeouts as when it is asked alone (askSearchAPIKeys), and
 // merges what they found (mixedPages). One that fails or finds nothing
-// leaves the others' pages; the error says what each of those said.
+// leaves the others' pages, as does one still out searchMixWait after the
+// first pages found, which is given up on; the error says what each of
+// those said.
 func (s *Server) askSearchAPIsTogether(ctx context.Context, apis []provider.SearchAPI, query string) ([]foundPage, error) {
 	found := make([][]foundPage, len(apis))
 	errs := make([]error, len(apis))
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	var first sync.Once
+	var wait *time.Timer // set in first, read once every ask has returned
 	var wg sync.WaitGroup
 	for i, a := range apis {
 		wg.Add(1)
@@ -200,11 +212,16 @@ func (s *Server) askSearchAPIsTogether(ctx context.Context, apis []provider.Sear
 				errs[i] = fmt.Errorf("%s: %w", a.Name(), err)
 			case len(pages) == 0:
 				errs[i] = fmt.Errorf("%s found nothing", a.Name())
+			default:
+				first.Do(func() { wait = time.AfterFunc(searchMixWait, giveUp) })
 			}
 			found[i] = pages
 		}()
 	}
 	wg.Wait()
+	if wait != nil {
+		wait.Stop()
+	}
 	return mixedPages(found, searchMixMost(ctx)), errors.Join(errs...)
 }
 
