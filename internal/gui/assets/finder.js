@@ -95,18 +95,18 @@ const piecesIn = (ps, text) => {
 // themselves (every one in a place's text) or, by its name, a setting a
 // concept in them is about; "words" the words alone; "near" a concept's
 // settings or most of the words' pieces, by name. test(text, name) is
-// whether a place matches; any(text) whether some of what is asked is there
+// whether a place matches (names: by its name too); any(text) whether some of what is asked is there
 function findQuery(q, mode = "") {
   const words = q.split(/\s+/).filter(Boolean);
   const to = mode === "words" ? [] : conceptsOf(q).flatMap((c) => c.to);
   const about = (name) => to.some((x) => name.includes(x));
-  if (mode !== "near") return { key: mode + q, test: (text, name = text) => words.every((w) => text.includes(w)) || about(name), any: (text) => words.some((w) => text.includes(w)) || about(text) };
+  if (mode !== "near") return { key: mode + q, names: to.length > 0, test: (text, name = text) => words.every((w) => text.includes(w)) || about(name), any: (text) => words.some((w) => text.includes(w)) || about(text) };
   const ps = words.flatMap(pieces);
   const loose = (name) => {
     const n = piecesIn(ps, name);
     return n > 0 && n * 2 >= ps.length;
   };
-  return { key: "~" + q, near: true, test: (text, name = text) => about(name) || loose(name), any: (text) => about(text) || piecesIn(ps, text) > 0 };
+  return { key: "~" + q, near: true, names: true, test: (text, name = text) => about(name) || loose(name), any: (text) => about(text) || piecesIn(ps, text) > 0 };
 }
 window.findQuery = findQuery;
 
@@ -126,42 +126,89 @@ function rowShows(n, page) {
   const ps = n.agents && (providers || providersEarly?.got)?.providers;
   return !(ps && !ps.some((x) => n.agents.includes(x.account?.agent)));
 }
-// what one search has read: each part's rows with their words, and the other
-// pages' places. A search asks up to four times what is found, and nothing
-// it reads changes before it draws (setFind)
+// what one search has read: the rows found, and the other pages' places. A
+// search asks up to four times what is found, and nothing it reads changes
+// before it draws (setFind)
 let kept = null;
-// each part's rows, their words and their names' words
+// each part's rows, their words and their names' words, kept from search to
+// search: one letter searches several times (what it draws, and each script
+// that comes in, searches again). An observer of the whole view says which
+// part was touched since, and only that one is read again
+const partRows = new Map();
+const readAgain = (recs) => {
+  const v = $("#view-settings");
+  for (const r of recs) {
+    let n = r.target;
+    while (n && n !== v && !n.id?.startsWith("setPage-")) n = n.parentNode;
+    if (!n || n === v) return partRows.clear();
+    partRows.delete(n.id.slice(8));
+  }
+};
+let watched = null;
+const rowsWatch = new MutationObserver((recs) => {
+  if (setQuery) return readAgain(recs);
+  rowsWatch.disconnect(); // the search is over
+  watched = null;
+  partRows.clear();
+});
+function rowsFresh() {
+  const v = $("#view-settings");
+  if (watched === v) return readAgain(rowsWatch.takeRecords());
+  rowsWatch.disconnect();
+  partRows.clear();
+  rowsWatch.observe(watched = v, { subtree: true, childList: true, characterData: true, attributes: true });
+}
 function setRead() {
   const out = [];
   for (const id of SET_TABS) {
-    const page = $("#setPage-" + id), tab = $("#setTab-" + id);
-    const part = setText(tab) + (id === "otel" ? " otel" : ""); // not "usage" for Allowances
-    let head = "";
-    const rows = [];
-    for (const n of page.querySelectorAll(".row-head, .row")) {
-      if (n.matches(".row-head")) {
-        head = setText(n);
-        continue;
-      }
-      if (n.parentElement.closest(".row")) continue; // a row in a row goes with it
-      const at = part + " " + head + " ";
-      rows.push([n, at + setText(n), at + nameText(n)]);
-    }
-    out.push([id, page, tab, rows]);
+    let part = partRows.get(id);
+    if (!part) partRows.set(id, part = partRead(id));
+    out.push(part);
   }
   return out;
 }
-// the rows the query finds, and whether each matched at all
-const setRows = (fq) => (kept ? kept.rows ||= setRead() : setRead()).map(([id, page, tab, rows]) => [id, page, tab, rows.map(([n, text, name]) => {
-  const hit = fq.test(text, name);
-  return [n, hit, hit && rowShows(n, page)];
-})]);
-const setCount = (fq) => setRows(fq).reduce((s, [, , , rows]) => s + rows.filter((r) => r[2]).length, 0)
+function partRead(id) {
+  const page = $("#setPage-" + id), tab = $("#setTab-" + id);
+  const part = setText(tab) + (id === "otel" ? " otel" : ""); // not "usage" for Allowances
+  let head = "";
+  const rows = [];
+  for (const n of page.querySelectorAll(".row-head, .row")) {
+    if (n.matches(".row-head")) {
+      head = setText(n);
+      continue;
+    }
+    if (n.parentElement.closest(".row")) continue; // a row in a row goes with it
+    const at = part + " " + head + " ";
+    let name; // read when a query goes by names
+    rows.push([n, at + setText(n), () => name ??= at + nameText(n)]);
+  }
+  return { id, page, tab, rows, hits: new Map(), drawn: null };
+}
+// the rows the query finds: a row's words answer once while its part is
+// kept, whether it shows is asked each search
+const setRows = (fq) => once("rows", fq, () => setRead().map((part) => {
+  let hits = part.hits.get(fq.key);
+  if (!hits) {
+    if (part.hits.size > 3) part.hits.clear(); // other words' answers
+    part.hits.set(fq.key, hits = part.rows.map(([, text, name]) => fq.test(text, fq.names ? name() : "")));
+  }
+  return [part, part.rows.map(([n], i) => hits[i] && rowShows(n, part.page))];
+}));
+// what one search asked already
+const once = (what, fq, f) => {
+  if (!kept) return f();
+  const key = what + " " + (fq?.key || "");
+  if (!kept.has(key)) kept.set(key, f());
+  return kept.get(key);
+};
+const setCount = (fq) => setRows(fq).reduce((s, [, shown]) => s + shown.filter(Boolean).length, 0)
   + (window.setFeatsFind?.(fq, true) || 0) + elseFind(fq, true);
+let featsAsked = false; // setfeats.js, once for the searches made meanwhile
 window.setFind = function () {
   if (!provLinksDrawn && setQuery) provLinksDraw();
-  kept = {};
-  try { find(); } finally { kept = null; }
+  rowsFresh();
+  kept = new Map();
+  try { find(); } finally { kept = null; rowsWatch.takeRecords(); } // its own marks are no news
 };
 function find() {
   const v = $("#view-settings");
@@ -170,18 +217,19 @@ function find() {
   // their pieces, or a typo's word, when nothing has them. The line says
   // so when no setting has the words themselves.
   let fq = findQuery(setQuery), near = false;
-  if (!setCount(fq)) fq = findQuery(setQuery, "near");
-  if (!setCount(findQuery(setQuery, "words"))) near = setCount(fq) > 0;
+  const all = setCount(fq), bare = fq.names ? setCount(findQuery(setQuery, "words")) : all;
+  if (!all) fq = findQuery(setQuery, "near");
+  if (!bare) near = setCount(fq) > 0;
   let any = false;
-  for (const [, page, tab, rows] of setRows(fq)) {
-    let hits = 0;
-    const lit = new Set();
-    for (const [n, hit, shows] of rows) {
-      n.classList.toggle("set-miss", !shows);
-      if (!shows) continue;
-      hits++;
-      lit.add(n.closest(".list") || n.parentElement);
-    }
+  for (const [part, shown] of setRows(fq)) {
+    any ||= shown.includes(true);
+    // drawn so by the search before, and not touched since
+    if (part.drawn?.every((x, i) => x === shown[i])) continue;
+    const { page, tab, rows } = part, lit = new Set();
+    rows.forEach(([n], i) => {
+      n.classList.toggle("set-miss", !shown[i]);
+      if (shown[i]) lit.add(n.closest(".list") || n.parentElement);
+    });
     // a section's heading and list go when nothing in them is left
     for (const box of page.querySelectorAll(".list")) {
       if (box.parentElement.closest(".row")) continue; // inside a row: it goes with the row
@@ -192,13 +240,16 @@ function find() {
       h.classList.toggle("set-miss", !next || next.classList.contains("set-miss"));
     }
     page.dataset.part = tab.textContent;
-    page.hidden = !hits;
-    any ||= hits > 0;
+    page.hidden = !lit.size;
+    part.drawn = shown;
   }
   window.setFolds?.(v); // a hit under a folded Advanced (provlinks.js)
   // the built-ins that match (setfeats.js)
   if (window.setFeatsFind) any = setFeatsFind(fq) > 0 || any;
-  else import("./setfeats.js").then(() => setQuery && setFind(), () => {});
+  else if (!featsAsked) {
+    featsAsked = true;
+    import("./setfeats.js").then(() => setQuery && setFind(), () => { featsAsked = false; });
+  }
   any = elseFind(fq) > 0 || any;
   const none = $("#setNone"), typed = $("#setQ").value.trim();
   none.hidden = any && !near;
@@ -259,16 +310,23 @@ let groupsAsked = false; // Routing's script, for its groups (places)
 // own is the place's own words, of its parent's (a group's or a provider's
 // name): a field of every group is listed only for words that say the
 // field, not for a group's name alone
-function places() {
+function places(fq) {
   const out = [];
+  // what is asked is in its words, and some of it in its own beside the
+  // name it stands under
+  const fits = (own, of) => {
+    const words = own + " " + (of || "");
+    return fq.test(words, words) && (!of || fq.any(own));
+  };
+  const add = (x) => { if (fits(x.own, x.of)) out.push(x); };
   for (const v of ["agents", "sessions", "library", "artifacts", "providers", "routing", "groups", "gallery", "gateway", "usage", "masking", "plugins"]) {
     if (!pageOn(v)) continue;
-    out.push({ page: v, key: v, name: t(pageName(v)), own: say(pageName(v)) + " " + v, open: () => goTo(v) });
+    add({ page: v, key: v, name: t(pageName(v)), own: say(pageName(v)) + " " + v, open: () => goTo(v) });
   }
   if (pageOn("agents")) {
     for (const a of state.agents || []) {
       const row = `#agents .row.agent[data-id="${CSS.escape(a.id)}"]`, of = (a.name + " " + a.id).toLowerCase();
-      out.push({ page: "agents", key: "a:" + a.id, name: a.name, own: of, open: async (go) => {
+      add({ page: "agents", key: "a:" + a.id, name: a.name, own: of, open: async (go) => {
         if (await goTo("agents")) landAt($(row), go, "agents");
       } });
       // what magpie's own words set on an agent (Codex's sign-in), by its
@@ -280,7 +338,7 @@ function places() {
       if (a.cliMissing || (conn && !a.wired)) continue;
       for (const f of a.fields || []) {
         if (!ownWords(f) || !f.options?.length) continue;
-        out.push({ page: "agents", key: "a:" + a.id + ":" + f.key, name: t(f.label), sub: a.name, own: say(f.label, ...f.options.map((o) => o.label)), of, open: async (go) => {
+        add({ page: "agents", key: "a:" + a.id + ":" + f.key, name: t(f.label), sub: a.name, own: say(f.label, ...f.options.map((o) => o.label)), of, open: async (go) => {
           if (!await goTo("agents")) return;
           if (conn && agentExpanded !== a.id) {
             (await drawn(`${row} > .ag-link`))?.click();
@@ -302,11 +360,11 @@ function places() {
         } });
       }
     }
-    out.push({ page: "agents", key: "profiles", name: t("Profiles"), own: say("Profiles"), open: async (go) => { if (await goTo("agents")) landAt($("#view-agents .profiles"), go, "agents"); } });
+    add({ page: "agents", key: "profiles", name: t("Profiles"), own: say("Profiles"), open: async (go) => { if (await goTo("agents")) landAt($("#view-agents .profiles"), go, "agents"); } });
   }
   const tabs = (v, list, sel) => {
     if (!pageOn(v)) return;
-    for (const [id, name, more] of list) out.push({ page: v, key: v + ":" + id, name: t(name), own: say(name) + " " + (more || ""), open: async (go) => {
+    for (const [id, name, more] of list) add({ page: v, key: v + ":" + id, name: t(name), own: say(name) + " " + (more || ""), open: async (go) => {
       if (!await goTo(v)) return;
       const b = await drawn(sel(id));
       if (!b) return;
@@ -323,6 +381,7 @@ function places() {
   // the agents on other computers (remoteagents.js), not in the panel
   if (mode !== "panel") tabs("agents", [["others", "Other computers"]], (id) => `#view-agents .ra-head .opt[data-seg="${id}"]`);
   if (pageOn("providers")) {
+    const fields = PROV_FIELDS.map(([f, more, when]) => [f, t(f), say(f) + " " + (more || ""), when]).filter((x) => fq.any(x[2]));
     for (const p of providers?.providers || []) {
       const name = p.name || p.id;
       const open = (f) => async (go) => {
@@ -348,10 +407,10 @@ function places() {
         if (view === "providers") landAt(n, go, "providers", !n?.matches(".editor"));
       };
       const of = (name + " " + p.id).toLowerCase();
-      out.push({ page: "providers", key: "p:" + p.id, name, own: of, open: open(null) });
-      for (const [f, more, when] of PROV_FIELDS) {
-        if (when && !when(p)) continue;
-        out.push({ page: "providers", key: "p:" + p.id + ":" + f, name: t(f), sub: name, own: say(f) + " " + (more || ""), of, open: open(f) });
+      add({ page: "providers", key: "p:" + p.id, name, own: of, open: open(null) });
+      for (const [f, shown, own, when] of fields) {
+        if ((when && !when(p)) || !fits(own, of)) continue;
+        out.push({ page: "providers", key: "p:" + p.id + ":" + f, name: shown, sub: name, own, of, open: open(f) });
       }
     }
   }
@@ -362,11 +421,12 @@ function places() {
     routingRead().then(() => setQuery && setFind(), () => { groupsAsked = false; });
   }
   const gs = pageOn("groups") && window.routingFind?.();
+  const theirs = (gs?.fields || []).filter(([, , words]) => fq.any(words));
   for (const g of gs?.groups || []) {
     const of = (g.name + " " + g.id + " " + (g.note || "")).toLowerCase();
-    out.push({ page: "groups", key: "g:" + g.id, name: g.name, sub: g.note, own: of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, "", go); } });
-    for (const [f, name, words] of gs.fields) {
-      out.push({ page: "groups", key: "g:" + g.id + ":" + f, name, sub: g.name, own: words, of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, f, go); } });
+    add({ page: "groups", key: "g:" + g.id, name: g.name, sub: g.note, own: of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, "", go); } });
+    for (const [f, name, words] of theirs) {
+      add({ page: "groups", key: "g:" + g.id + ":" + f, name, sub: g.name, own: words, of, open: (go) => { jumpFrom("groups"); return routingOpenGroup(g.id, f, go); } });
     }
   }
   return out;
@@ -377,7 +437,7 @@ const FIRST = 8;
 let elseMore = new Set(), elseWords = "";
 function elseFind(fq, dry) {
   const q = fq?.key || "";
-  const found = !q ? [] : (kept ? kept.places ||= places() : places()).filter((x) => fq.test(x.own + " " + (x.of || ""), x.own + " " + (x.of || "")) && (!x.of || fq.any(x.own)));
+  const found = !q ? [] : once("found", fq, () => places(fq));
   if (dry) return found.length;
   let box = document.getElementById("setElse");
   if (!box) {

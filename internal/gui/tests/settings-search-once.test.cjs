@@ -1,12 +1,14 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings' search reads each row's words once a letter, not once for each
-// time it asks what is found (up to four times: the words, a concept's
-// settings, the related ones, then the draw). Reading them was most of the
-// first letter's time on a long list. What it shows is the same as when it
-// reads them every time: after every letter the search runs once as it is
-// and once more keeping nothing, on the same page at the same moment, and
-// the whole Settings page is the same after both, with rows renamed, added
-// and taken away between letters. No backend, the API is faked here.
+// Settings' search reads a row's words once, not once for each time it asks
+// what is found (up to four times: the words, a concept's settings, the
+// related ones, then the draw) and not again for each search a letter
+// makes (what it draws and each script that comes in search again): only a
+// part touched since is read again. Reading them was most of the first
+// letter's time on a long list. What it shows is the same as when it reads
+// them every time: after every letter the search runs once as it is and
+// once more keeping nothing, on the same page at the same moment, and the
+// whole Settings page is the same after both, with rows renamed, added and
+// taken away between letters. No backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -52,8 +54,10 @@ function server(lang) {
     let body = await fs.readFile(file);
     if (url.pathname === "/finder.js") {
       const was = String(body);
-      body = was.replace("  kept = {};\n", "  kept = window.readsEach ? null : {};\n");
-      assert.notEqual(body, was, "finder.js keeps what a search reads in `kept`");
+      const each = was.replace("  kept = new Map();\n", "  kept = window.readsEach ? null : new Map();\n");
+      assert.notEqual(each, was, "finder.js keeps what a search asked in `kept`");
+      body = each.replace("part = partRows.get(id);", "part = window.readsEach ? null : partRows.get(id);");
+      assert.notEqual(body, each, "and each part's rows in `partRows`");
     }
     await route.fulfill({ body, contentType });
   };
@@ -141,21 +145,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await found("Zebra stripes"), 0, "it isn't found once it is gone");
         assert(shown.size > 12, `the words show different pages: ${shown.size}`);
 
-        // how many times one search reads a row's words
+        // how many times one search reads a row's words: not again while its
+        // part is as it was, once when something in it was touched
         const reads = await page.evaluate(() => {
           const row = document.querySelector("#themeSegs").closest(".row"), of = row.querySelectorAll;
-          const counts = [false, true].map((on) => {
+          const count = (on) => {
             let n = 0;
             row.querySelectorAll = function (s) { if (s === "[data-en]") n++; return of.call(this, s); };
             window.readsEach = on;
             window.setFind();
             return n;
-          });
+          };
+          window.setFind();
+          const counts = [count(false)];
+          row.querySelector(".name").append(" ");
+          counts.push(count(false), count(true));
           delete row.querySelectorAll;
           return counts;
         });
-        assert.equal(reads[0], 1, "a search reads a row's words once");
-        assert(reads[1] > 1, `and more often when nothing is kept: ${reads[1]}`);
+        assert.equal(reads[0], 0, "a search doesn't read a part again that nothing touched");
+        assert.equal(reads[1], 1, "it reads a row's words once when its part was touched");
+        assert(reads[2] > 1, `and more often when nothing is kept: ${reads[2]}`);
         assert.deepEqual(page.errors, []);
       });
     }
