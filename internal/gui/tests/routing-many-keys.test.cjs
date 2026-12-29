@@ -176,12 +176,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the requests list sits below them, and a wheel over it scrolls it
       // and stops there (overscroll-behavior: contain), as it should
       const overKeys = () => page.evaluate(() => { const r = document.querySelector("#view-routing .rt-accts").getBoundingClientRect(); return [r.left + Math.min(40, r.width / 2), (Math.max(60, r.top) + Math.min(innerHeight - 20, r.bottom)) / 2]; }).then(([x, y]) => page.mouse.move(x, y));
+      // where a row is once the wheel's last turn has scrolled to its end:
+      // read on the way there, the next turn went too far, and the last
+      // key stood near the window's top with 2 to 4 keys in sight (#4082)
+      const atRest = async (top) => {
+        for (let was = await top(), n = 0; ; n++) {
+          await page.waitForTimeout(100);
+          const now = await top();
+          if (now === was || n > 50) return now;
+          was = now;
+        }
+      };
+      const lastKey = () => page.evaluate(() => [...document.querySelectorAll("#view-routing .rt-accts > li")].find((li) => li.title === "solpool2#k299")?.getBoundingClientRect().top);
       for (let k = 0; k < 80; k++) {
         await overKeys();
-        const at = await page.evaluate(() => [...document.querySelectorAll("#view-routing .rt-accts > li")].find((li) => li.title === "solpool2#k299")?.getBoundingClientRect().top);
-        if (at !== undefined && Math.abs(at - 400) < 150) break;
+        const at = await atRest(lastKey);
+        if (Math.abs(at - 400) < 60) break;
         await page.mouse.wheel(0, at === undefined ? 3000 : Math.max(-3000, Math.min(3000, at - 400)));
-        await page.waitForTimeout(at === undefined ? 50 : 300);
       }
       await page.waitForTimeout(300);
       const foot = await rowsNow();
@@ -193,11 +204,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // where it is clicked stays there, the list made again around it
       const fold2 = () => page.evaluate(() => { const f = document.querySelectorAll("#view-routing .rt-fold")[1]; const r = f?.getBoundingClientRect(); return r && { top: r.top, x: r.left + 20, y: (r.top + r.bottom) / 2 }; });
       for (let k = 0; k < 80; k++) {
-        const f = await fold2();
-        if (f && Math.abs(f.top - 300) < 150) break;
+        const top = await atRest(async () => (await fold2())?.top);
+        if (Math.abs(top - 300) < 60) break;
         await overKeys();
-        await page.mouse.wheel(0, !f ? -3000 : Math.max(-3000, Math.min(3000, f.top - 300)));
-        await page.waitForTimeout(!f ? 50 : 300);
+        await page.mouse.wheel(0, top === undefined ? -3000 : Math.max(-3000, Math.min(3000, top - 300)));
       }
       await page.waitForTimeout(300);
       for (const was of ["open", "closed"]) {
