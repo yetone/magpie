@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // logBreaks are the ways the log is there and can't be read whole: each
@@ -24,36 +24,7 @@ var logBreaks = []struct {
 	do   func(t *testing.T) (file string, mend func())
 }{
 	{"usage.jsonl can't be opened", func(t *testing.T) (string, func()) {
-		if runtime.GOOS == "windows" {
-			t.Skip("a file's mode doesn't keep its owner out on Windows")
-		}
-		if os.Geteuid() == 0 {
-			t.Skip("root reads a file whatever its mode")
-		}
-		p := Path()
-		// A Linux before 6.13 stamps a change with its tick, up to 10 ms: a
-		// file shut and opened again within one looks untouched, and what
-		// couldn't be read of it stands for a while (logFaultNow).
-		stamp := func() string {
-			info, err := os.Stat(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return logChangeStamp(info)
-		}
-		chmod := func(mode os.FileMode) {
-			for was := stamp(); ; {
-				if err := os.Chmod(p, mode); err != nil {
-					t.Fatal(err)
-				}
-				if now := stamp(); now == "" || now != was {
-					return
-				}
-			}
-		}
-		chmod(0)
-		t.Cleanup(func() { os.Chmod(p, 0o600) })
-		return "usage.jsonl", func() { chmod(0o600) }
+		return "usage.jsonl", testenv.DenyRead(t, Path())
 	}},
 	{"an archived part breaks off", func(t *testing.T) (string, func()) {
 		_, _, parts := logOnDisk(t)

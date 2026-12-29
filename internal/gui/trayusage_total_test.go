@@ -2,8 +2,6 @@ package gui
 
 import (
 	"context"
-	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +9,7 @@ import (
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -164,19 +163,12 @@ func TestTrayTotalSummedOnceAMinute(t *testing.T) {
 // total has no figure, where it said 0 (#11204); it has one as soon as the
 // log is read, not a minute later.
 func TestTrayTotalOfALogNotRead(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("a file's mode keeps neither its owner on Windows nor root out")
-	}
 	sandboxHome(t)
 	old := trayTotals.got
 	trayTotals.got = nil
 	t.Cleanup(func() { trayTotals.got = old })
 	usage.Append(usage.Record{Time: time.Now(), Agent: "codex", Provider: "a", Model: "m", Input: 950, Status: 200})
-	log := usage.Path()
-	if err := os.Chmod(log, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(log, 0o600) })
+	restore := testenv.DenyRead(t, usage.Path())
 	card := func() provider.SubscriptionQuota {
 		cards := trayUsagePicked("en", []string{"usage:7d"}, nil)
 		if len(cards) != 1 {
@@ -187,9 +179,7 @@ func TestTrayTotalOfALogNotRead(t *testing.T) {
 	if q := card(); q.Balance != "Σ—" || q.Name != "Last 7 days in magpie\n—" {
 		t.Errorf("not read: %q %q", q.Balance, q.Name)
 	}
-	if err := os.Chmod(log, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	if q := card(); q.Balance != "Σ950" {
 		t.Errorf("put right: %q %q", q.Balance, q.Name)
 	}

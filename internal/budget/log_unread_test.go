@@ -3,13 +3,13 @@ package budget
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -20,21 +20,7 @@ var logBreaks = []struct {
 	do   func(t *testing.T) (file string, mend func())
 }{
 	{"usage.jsonl can't be opened", func(t *testing.T) (string, func()) {
-		if runtime.GOOS == "windows" {
-			t.Skip("a file's mode doesn't keep its owner out on Windows")
-		}
-		if os.Geteuid() == 0 {
-			t.Skip("root reads a file whatever its mode")
-		}
-		p := usage.Path()
-		chmod := func(mode os.FileMode) {
-			if err := os.Chmod(p, mode); err != nil {
-				t.Fatal(err)
-			}
-		}
-		chmod(0)
-		t.Cleanup(func() { os.Chmod(p, 0o600) })
-		return "usage.jsonl", func() { chmod(0o600) }
+		return "usage.jsonl", testenv.DenyRead(t, usage.Path())
 	}},
 	{"an archived part isn't readable", func(t *testing.T) (string, func()) {
 		name := "usage-000001.jsonl.gz"
