@@ -19,11 +19,11 @@ func TestManyLoopingToolsWrittenOnce(t *testing.T) {
 		Models: []string{"google/gemini-3.8-flash"}}); err != nil {
 		t.Fatal(err)
 	}
-	const n = 60_000
+	const n = 45_000 // of 11 values each: as many as valuesMost lets in, near enough
 	tool := `{"type":"function","function":{"name":"a","parameters":{"type":"object","required":["a"],"properties":{"a":{"$ref":"#"}}}}}`
 	body := `{"model":"cc/google/gemini-3.8-flash","messages":[{"role":"user","content":"hi"}],"tools":[` +
 		strings.Repeat(tool+",", n-1) + tool + `]}`
-	inOneGo(t, "a request of 60,000 looping tools", func() {
+	inOneGo(t, "a request of 45,000 looping tools", func() {
 		if code, said := post(t, "/v1/chat/completions", body); code != 200 {
 			t.Fatalf("answered %d: %.200s", code, said)
 		}

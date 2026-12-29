@@ -11,10 +11,10 @@ import (
 
 // Each thought of a message was added to a copy of all those before it, as
 // were a reply's words with thoughts between them and what tells a message
-// of nothing but images from another: 150,000 thoughts, a request of 16 MB,
-// had 600 GB copied.
+// of nothing but images from another: 120,000 thoughts, a request of 13 MB,
+// had 380 GB copied.
 func TestManyThoughtsInAMessage(t *testing.T) {
-	const n = 150_000
+	const n = 120_000 // of 4 values each: under valuesMost
 	setup(t, provider.Chat, &fake{t: t, reply: "data: " + `{"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"})
 	var b strings.Builder
 	b.WriteString(`{"model":"fake/m1","max_tokens":64,"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[`)
@@ -22,7 +22,7 @@ func TestManyThoughtsInAMessage(t *testing.T) {
 		fmt.Fprintf(&b, `{"type":"thinking","thinking":"thought %06d of a good many, and none is said twice","signature":"s"},`, i)
 	}
 	b.WriteString(`{"type":"text","text":"done"}]},{"role":"user","content":"go on"}]}`)
-	inOneGo(t, "150,000 thoughts of a message", func() {
+	inOneGo(t, "120,000 thoughts of a message", func() {
 		if code, said := post(t, "/v1/messages", b.String()); code != 200 || !strings.Contains(said, "hello") {
 			t.Fatalf("answered %d %.300s", code, said)
 		}
