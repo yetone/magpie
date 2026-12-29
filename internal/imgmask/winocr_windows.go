@@ -48,11 +48,19 @@ type winDone struct {
 
 func (w *winOCR) Name() string { return w.name }
 
+// turnsCopies: see everyWay.
+func (*winOCR) turnsCopies() {}
+
+// Read reads img as it is, and turned each other way until it reads words:
+// Windows says nothing of how sure it is, and there are three it knows in
+// nearly any text that is upright, so few images are read again.
 func (w *winOCR) Read(img *image.RGBA) ([]Line, error) {
-	done := make(chan winDone, 1)
-	w.work <- winJob{img, done}
-	d := <-done
-	return d.lines, d.err
+	return everyWay(img, func(reading) []Turn { return []Turn{3, 1, 2} }, 3, 2, func(m *image.RGBA) (reading, error) {
+		done := make(chan winDone, 1)
+		w.work <- winJob{m, done}
+		d := <-done
+		return reading{d.lines, float64(wordsKnown(d.lines))}, d.err
+	})
 }
 
 var (

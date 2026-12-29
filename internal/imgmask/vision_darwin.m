@@ -27,7 +27,8 @@ static char *fail(char **err, NSString *msg) {
 
 // magpieVisionRead reads the text in pix (premultiplied RGBA, w by h,
 // stride bytes a row): JSON, a list of lines, each a list of words
-// {t, s (a space before it), x, y, w, h (pixels from the top left)}.
+// {t, s (a space before it), x, y, w, h (pixels from the top left), and
+// l, m (from its line's first character to its last, along its top)}.
 char *magpieVisionRead(const uint8_t *pix, int w, int h, int stride, char **err) {
     @autoreleasepool {
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -64,6 +65,9 @@ char *magpieVisionRead(const uint8_t *pix, int w, int h, int stride, char **err)
             VNRecognizedText *t = [[obs topCandidates:1] firstObject];
             if (!t) continue;
             NSString *s = t.string;
+            // the line's corners are those it has the way it is read, so its
+            // top runs right to left in an image that is upside down
+            double l = (obs.topRight.x - obs.topLeft.x) * w, m = (obs.topLeft.y - obs.topRight.y) * h;
             NSMutableArray *words = [NSMutableArray array];
             __block NSRange cur = NSMakeRange(NSNotFound, 0);
             __block BOOL space = NO, pendingSpace = NO;
@@ -75,7 +79,8 @@ char *magpieVisionRead(const uint8_t *pix, int w, int h, int stride, char **err)
                 // normalized, from the bottom left
                 double x = r.origin.x * w, y = (1.0 - r.origin.y - r.size.height) * h;
                 [words addObject:@{@"t": [s substringWithRange:cur], @"s": @(space),
-                                   @"x": @(x), @"y": @(y), @"w": @(r.size.width * w), @"h": @(r.size.height * h)}];
+                                   @"x": @(x), @"y": @(y), @"w": @(r.size.width * w), @"h": @(r.size.height * h),
+                                   @"l": @(l), @"m": @(m)}];
                 cur = NSMakeRange(NSNotFound, 0);
                 space = NO;
             };

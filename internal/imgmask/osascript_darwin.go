@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -31,7 +30,7 @@ func (jxa) Name() string { return "Vision" }
 
 // jxaScript reads the image at argv[0] (argv[1] by argv[2] pixels) and
 // prints its lines as JSON, each a list of words {t, s (a space before
-// it), x, y, w, h (pixels from the top left)}: as vision_darwin.m does.
+// it), x, y, w, h (pixels from the top left), l, m (its line's way)}: as vision_darwin.m does.
 const jxaScript = `
 ObjC.import('Foundation');
 ObjC.import('Vision');
@@ -63,13 +62,14 @@ function run(argv) {
     if (cand.count === 0) continue;
     const t = cand.objectAtIndex(0);
     const s = t.string.js;
+    const l = (obs.topRight.x - obs.topLeft.x) * W, m = (obs.topLeft.y - obs.topRight.y) * H;
     const words = [];
     let start = -1, space = false, pending = false;
     const flush = (end) => {
       if (start < 0) return;
       const bo = t.boundingBoxForRangeError($.NSMakeRange(start, end - start), null);
       const r = (bo && !bo.isNil()) ? bo.boundingBox : obs.boundingBox;
-      words.push({t: s.slice(start, end), s: space, x: r.origin.x * W, y: (1 - r.origin.y - r.size.height) * H, w: r.size.width * W, h: r.size.height * H});
+      words.push({t: s.slice(start, end), s: space, x: r.origin.x * W, y: (1 - r.origin.y - r.size.height) * H, w: r.size.width * W, h: r.size.height * H, l: l, m: m});
       start = -1; space = false;
     };
     for (let j = 0; j < s.length; ) {
@@ -113,26 +113,9 @@ func (jxa) Read(img *image.RGBA) ([]Line, error) {
 		}
 		return nil, errors.New("osascript: " + msg)
 	}
-	var got [][]struct {
-		T          string
-		S          bool
-		X, Y, W, H float64
-	}
+	var got [][]visionWord
 	if err := json.Unmarshal(out, &got); err != nil {
 		return nil, fmt.Errorf("osascript: %w", err)
 	}
-	var lines []Line
-	for _, l := range got {
-		var line Line
-		for _, w := range l {
-			if w.T == "" {
-				continue
-			}
-			line = append(line, Word{Text: w.T, Space: w.S, Box: image.Rect(int(math.Floor(w.X)), int(math.Floor(w.Y)), int(math.Ceil(w.X+w.W)), int(math.Ceil(w.Y+w.H)))})
-		}
-		if len(line) > 0 {
-			lines = append(lines, line)
-		}
-	}
-	return lines, nil
+	return visionLines(got), nil
 }

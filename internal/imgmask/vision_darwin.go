@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	"math"
 	"unsafe"
 )
 
@@ -26,17 +25,6 @@ func platform() Engine { return vision{} }
 type vision struct{}
 
 func (vision) Name() string { return "Vision" }
-
-// visionWord is a word as magpieVisionRead tells it: its text, a space
-// before it, and its box in pixels from the top left.
-type visionWord struct {
-	T string  `json:"t"`
-	S bool    `json:"s"`
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
-}
 
 func (vision) Read(img *image.RGBA) ([]Line, error) {
 	b := img.Rect
@@ -58,18 +46,5 @@ func (vision) Read(img *image.RGBA) ([]Line, error) {
 	if err := json.Unmarshal([]byte(C.GoString(raw)), &got); err != nil {
 		return nil, err
 	}
-	lines := make([]Line, 0, len(got))
-	for _, l := range got {
-		var line Line
-		for _, w := range l {
-			if w.T == "" {
-				continue
-			}
-			line = append(line, Word{Text: w.T, Space: w.S, Box: image.Rect(int(math.Floor(w.X)), int(math.Floor(w.Y)), int(math.Ceil(w.X+w.W)), int(math.Ceil(w.Y+w.H)))})
-		}
-		if len(line) > 0 {
-			lines = append(lines, line)
-		}
-	}
-	return lines, nil
+	return visionLines(got), nil
 }

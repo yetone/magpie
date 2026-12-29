@@ -26,8 +26,11 @@ type Word struct {
 	// Edges are where its characters (Text's runes) begin and end across
 	// Box: len(Text's runes)+1 x positions, left to right, each between
 	// two characters halfway from where the model read one to where it
-	// read the next
+	// read the next. Those of a turned word are along the way it runs: y
+	// positions down or up, or x positions right to left
 	Edges []int
+	// Turn is the way its characters run
+	Turn Turn
 }
 
 // Reader reads text with a detection and a recognition model. It is safe
@@ -190,16 +193,89 @@ func joined(sp []span, words [][]Word, lines int) [][]Word {
 }
 
 // Read is img's lines, top to bottom, each a list of its words.
+//
+// A line is looked for whichever way it lies, but read left to right: one
+// on its side or upside down was read as a few wrong characters, and what
+// it said was nowhere in the image's text. The model says how sure it is
+// of each character, and that tells the ways apart (0.97 and up for a line
+// read the way it runs, 0.75 and down for one that isn't), so a line that
+// may run another way is read that way too, and the surest reading kept.
 func (r *Reader) Read(img *image.RGBA) ([][]Word, error) {
 	boxes, err := r.find(img)
 	if err != nil {
 		return nil, err
 	}
+	best, err := r.readAs(img, boxes, 0)
+	if err != nil {
+		return nil, err
+	}
+	var again [4][]int // the boxes read again, by the way they are
+	for i, b := range boxes {
+		for _, t := range best[i].ways(b) {
+			again[t] = append(again[t], i)
+		}
+	}
+	for t, is := range again {
+		if len(is) == 0 {
+			continue
+		}
+		turned := make([]image.Rectangle, len(is))
+		for j, i := range is {
+			turned[j] = Turn(t).Up(boxes[i])
+		}
+		got, err := r.readAs(img, turned, Turn(t))
+		if err != nil {
+			return nil, err
+		}
+		for j, i := range is {
+			if got[j].score() > max(best[i].score(), 0) {
+				best[i] = got[j]
+			}
+		}
+	}
+	var lines [][]Word
+	for _, l := range best {
+		if len(l.words) > 0 {
+			lines = append(lines, l.words)
+		}
+	}
+	return lines, nil
+}
+
+// reading is a line as it was read one way: its words, how many characters
+// they are, and how sure the model was of each (0 to 1), added up.
+type reading struct {
+	words []Word
+	n     int
+	sum   float64
+}
+
+// score is how much is sure in l: the more characters, and the surer each,
+// the more; one no surer than not counts against it.
+func (l reading) score() float64 { return l.sum - float64(l.n)/2 }
+
+// ways are the other ways the line in box b, read left to right as l, may
+// run: up or down where b is taller than it is wide, upside down where it
+// is wider and the model wasn't sure of l. One about as wide as it is tall
+// is a character or two.
+func (l reading) ways(b image.Rectangle) []Turn {
+	sure := l.n > 0 && l.sum >= 0.9*float64(l.n)
+	switch w, h := b.Dx(), b.Dy(); {
+	case h >= 3*w || 2*h >= 3*w && !sure: // a 1 or an l is tall too
+		return []Turn{1, 3}
+	case 2*w >= 3*h && !sure:
+		return []Turn{2}
+	}
+	return nil
+}
+
+// readAs is the lines in boxes, as t.Up has them, each read the way t says.
+func (r *Reader) readAs(img *image.RGBA, boxes []image.Rectangle, t Turn) ([]reading, error) {
 	sp, total := spans(boxes)
 	if total > recBudget {
 		return nil, ErrTooMuchText
 	}
-	words := make([][]Word, len(sp))
+	got := make([]reading, len(sp))
 	errs := make([]error, len(sp))
 	// lines are read a few at a time: each one's ops are split over the
 	// cores too, but a short line's barely are
@@ -210,14 +286,32 @@ func (r *Reader) Read(img *image.RGBA) ([][]Word, error) {
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			words[k], errs[k] = r.line(img, s.box)
+			got[k], errs[k] = r.line(img, s.box, t)
 		}()
 	}
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(joined(sp, words, len(boxes)), func(l []Word) bool { return len(l) == 0 }), nil
+	words := make([][]Word, len(sp))
+	out := make([]reading, len(boxes))
+	for k, s := range sp {
+		words[k] = got[k].words
+		out[s.line].n += got[k].n
+		out[s.line].sum += got[k].sum
+	}
+	for i, l := range joined(sp, words, len(boxes)) {
+		if t != 0 {
+			for j := range l {
+				l[j].Box, l[j].Turn = t.Down(l[j].Box), t
+				for k, e := range l[j].Edges {
+					l[j].Edges[k] = t.Edge(e)
+				}
+			}
+		}
+		out[i].words = l
+	}
+	return out, nil
 }
 
 // find is the boxes of img's lines, in img's pixels, sorted top to
@@ -312,25 +406,27 @@ func regions(p []float32, w, h int) []region {
 	return out
 }
 
-// line reads the line in box: its words, each CJK character a word of
-// its own (they are written with no spaces between words).
-func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
+// line reads the line in box, as way.Up has it: its words, there too, each
+// CJK character a word of its own (they are written with no spaces between
+// words).
+func (r *Reader) line(img *image.RGBA, box image.Rectangle, way Turn) (reading, error) {
 	ww := box.Dx()
 	rw := recWidth(box)
 	width := max(recMinW, rw)
 	x := newTensor(1, 3, recH, width)
-	resample(img, box, rw, recH, width, x.F, [3]float32{0.5, 0.5, 0.5}, [3]float32{0.5, 0.5, 0.5})
+	lineIn(img, box, way, rw, width, x.F)
 	p, err := r.rec.run(x)
 	if err != nil {
-		return nil, err
+		return reading{}, err
 	}
 	if len(p.Shape) != 3 || p.Shape[2] != len(r.chars) {
-		return nil, fmt.Errorf("recognition model gave %v for %d characters", p.Shape, len(r.chars))
+		return reading{}, fmt.Errorf("recognition model gave %v for %d characters", p.Shape, len(r.chars))
 	}
 	steps, classes := p.Shape[1], p.Shape[2]
 	// a step's width, in box pixels
 	step := float64(width) / float64(steps) * float64(ww) / float64(rw)
 	var chars []char
+	var sure []float32 // how sure the model was of each, at its surest step
 	prev := 0
 	for t := 0; t < steps; t++ {
 		row := p.F[t*classes : (t+1)*classes]
@@ -342,9 +438,10 @@ func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
 		}
 		switch {
 		case k != 0 && k != prev:
-			chars = append(chars, char{k, t, t})
+			chars, sure = append(chars, char{k, t, t}), append(sure, row[k])
 		case k != 0:
 			chars[len(chars)-1].t1 = t
+			sure[len(sure)-1] = max(sure[len(sure)-1], row[k])
 		}
 		prev = k
 	}
@@ -387,7 +484,11 @@ func (r *Reader) line(img *image.RGBA, box image.Rectangle) ([]Word, error) {
 		}
 	}
 	flush()
-	return words, nil
+	l := reading{words: words, n: len(chars)}
+	for _, v := range sure {
+		l.sum += float64(v)
+	}
+	return l, nil
 }
 
 // char is a character the recognition model read: its class, and the

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -46,7 +47,51 @@ type tesseract struct{ path, langs string }
 
 func (t tesseract) Name() string { return "Tesseract (" + t.langs + ")" }
 
+// turnsCopies: see everyWay.
+func (tesseract) turnsCopies() {}
+
+// Read reads img as it is, and turned where that isn't sure. Tesseract read
+// words 90% surely the way they run, and under 50% upside down; a key alone,
+// in no language, 40% and 5%. It turns text that lies on its side itself, to
+// where it would run down the image, so what runs up it is read upside down;
+// and it reads the other less well than one turned for it (an address lost
+// its first letters), so that is read again too.
 func (t tesseract) Read(img *image.RGBA) ([]Line, error) {
+	const enough, clear = 0.7, 0.2
+	return everyWay(img, func(first reading) []Turn {
+		switch {
+		case !aside(first.lines):
+			return []Turn{2}
+		case 2*first.sure >= enough:
+			return []Turn{1}
+		}
+		return []Turn{3, 1}
+	}, enough, clear, func(m *image.RGBA) (reading, error) {
+		tsv, err := t.tsv(m)
+		if err != nil {
+			return reading{}, err
+		}
+		lines, err := tsvLines(tsv)
+		if err != nil {
+			return reading{}, err
+		}
+		for _, l := range lines {
+			if l.onItsSide() {
+				for i := range l {
+					l[i].Turn = 1
+				}
+			}
+		}
+		sure := tsvSure(tsv)
+		if aside(lines) {
+			sure /= 2
+		}
+		return reading{lines, sure}, nil
+	})
+}
+
+// tsv is what Tesseract reads in img, each word where it stands there.
+func (t tesseract) tsv(img *image.RGBA) ([]byte, error) {
 	var in bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&in, img); err != nil {
 		return nil, err
@@ -65,7 +110,24 @@ func (t tesseract) Read(img *image.RGBA) ([]Line, error) {
 		}
 		return nil, errors.New("tesseract: " + msg)
 	}
-	return tsvLines(out)
+	return out, nil
+}
+
+// tsvSure is how sure Tesseract was of the words in its TSV, 0 to 1: each
+// counts for as much as it is long.
+func tsvSure(tsv []byte) float64 {
+	n, sum := 0, 0.0
+	for row := range bytes.Lines(tsv) {
+		f := bytes.SplitN(bytes.TrimSpace(row), []byte("\t"), 12)
+		if len(f) < 12 || string(f[0]) != "5" {
+			continue
+		}
+		if v, err := strconv.ParseFloat(string(f[10]), 64); err == nil {
+			k := utf8.RuneCount(f[11])
+			n, sum = n+k, sum+float64(k)*min(max(v, 0), 100)/100
+		}
+	}
+	return sum / float64(max(n, 1))
 }
 
 // tsvLines are the lines in Tesseract's TSV: a row a word (level 5), its
