@@ -118,9 +118,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await heads.nth(0).locator("i").textContent(), await say("In order"));
         // a provider with one key routes nothing: its heading says no way
         assert.equal(await heads.nth(2).locator("i").textContent(), "");
-        // each heading has a wire from magpie, and lights while its own answers
+        // each heading has a wire from magpie, and lights while its own
+        // answers: a frame or two after the stage drew it (8 of ~170 runs in
+        // WebKit asked before that)
         assert.equal(await page.locator(".rt-wires path[d]").count(), 3 + 3 + 5);
-        for (let i = 0; i < 3; i++) assert.equal(await heads.nth(i).evaluate((li) => li.classList.contains("on")), true);
+        await page.waitForFunction(() => document.querySelectorAll(".rt-accts > li.rt-sub.on").length === 3);
 
         // the pointer on Kimi Code's row is on Kimi Code's row
         const k = page.locator(".rt-accts > li", { has: page.locator(".who", { hasText: /^Kimi Code \(China\)$/ }) });
