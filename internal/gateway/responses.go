@@ -3476,7 +3476,7 @@ func (e *responsesEncoder) finish() {
 		e.release(phaseFinal)
 	}
 	e.release("")
-	for range res.Usage.searches - e.searches {
+	for range res.Usage.untold(e.searches) {
 		e.item++
 		item := map[string]any{"id": "ws_" + newID(), "type": "web_search_call", "status": "completed"}
 		e.send("response.output_item.added", map[string]any{"output_index": e.item, "item": item})
@@ -3485,6 +3485,19 @@ func (e *responsesEncoder) finish() {
 		e.output = append(e.output, item)
 	}
 	e.send(typ, map[string]any{"response": e.response(status, extra)})
+}
+
+// searchItemsMost is the most web_search_call items a reply is given for
+// searches that only its usage told of. The number is the vendor's word: a
+// reply of a few bytes that counted two billion searches had an item, and
+// three events of a stream, made and kept for each, until magpie had no
+// memory left.
+const searchItemsMost = 200
+
+// untold is how many web_search_call items a Responses reply is still given
+// for the searches u counts, told of them already.
+func (u Usage) untold(told int) int {
+	return min(u.searches-told, searchItemsMost)
 }
 
 // responsesSearchItem keeps a completed search in both Responses reply forms.
@@ -3511,7 +3524,7 @@ func renderResponses(res Result, model string, named map[string]nsTool) []byte {
 			already++
 		}
 	}
-	for range res.Usage.searches - already {
+	for range res.Usage.untold(already) {
 		output = append(output, map[string]any{"id": "ws_" + newID(), "type": "web_search_call", "status": "completed"})
 	}
 	for _, p := range res.Parts {
