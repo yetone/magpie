@@ -115,6 +115,7 @@ func TestSkydiveOffer(t *testing.T) {
 		if w.Code != http.StatusCreated || w.Body.String() != skydiveSays || w.Header().Get("Content-Type") != "application/json; charset=utf-8" {
 			t.Fatalf("%s: %d %q %s", path, w.Code, w.Header().Get("Content-Type"), w.Body)
 		}
+		runsNothing(t, path, w)
 		got := seen()
 		if len(got) != 1 {
 			t.Fatalf("%s: ChatGPT was asked %d times", path, len(got))

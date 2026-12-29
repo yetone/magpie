@@ -488,7 +488,7 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 		if sniffed := http.DetectContentType(img); strings.HasPrefix(sniffed, "image/") {
 			mt = sniffed
 		}
-		if !strings.HasPrefix(mt, "image/") {
+		if mt = typeSaid(mt, img); !strings.HasPrefix(mt, "image/") {
 			mt = "image/png"
 		}
 		pixels = append(pixels, PixelsOf(img))
@@ -864,6 +864,19 @@ func (s *Server) imageMCPAwait(r *http.Request, j *imageJob) map[string]any {
 		"Don't ask for it again: call %s with id %q to wait for it and get it.\n", int(time.Since(j.started)/time.Second), GenerationResultTool, j.id), false), PendingMeta, j.id)
 }
 
+// onlyPixels says a browser that opens a file of this type on its own shows
+// a picture or plays a video and runs nothing in it. The type is a vendor's
+// word where the bytes don't say, so what isn't listed is taken for a page.
+func onlyPixels(mt string) bool {
+	switch mt {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+		"image/bmp", "image/heic", "image/heif", "image/tiff", "image/x-icon",
+		"video/mp4":
+		return true
+	}
+	return false
+}
+
 // imageMCPKeepFile keeps img for an hour, for key, and is its file's name
 // with the token that opens it (?t=, imageFileToken).
 func (s *Server) imageMCPKeepFile(img []byte, mt, key string) string {
@@ -1011,10 +1024,11 @@ func (s *Server) imageMCPFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", f.mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	if strings.HasPrefix(f.mime, "image/svg") {
-		// a vendor's SVG opened on its own runs nothing: script in it
-		// would be on the gateway's own origin, which a local page may
-		// ask without a key (as the GUI's SVG icons are served)
+	if !onlyPixels(f.mime) {
+		// a vendor's SVG, or anything not known to be pixels alone, runs
+		// nothing opened on its own: script in it would be on the
+		// gateway's own origin, which a local page may ask without a key
+		// (as the GUI's SVG icons are served)
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	}
 	// ranges, which a player asks a video in (Safari only plays an MP4

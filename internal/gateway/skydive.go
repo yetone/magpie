@@ -208,6 +208,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("Content-Type", cmp.Or(ans.ctype, "application/json"))
+		notAPage(w.Header())
 		w.WriteHeader(ans.status)
 		w.Write(ans.body)
 		return

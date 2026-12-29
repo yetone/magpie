@@ -3365,7 +3365,14 @@ OpenAI shape can't carry. GET, POST, PUT, PATCH and DELETE
   `Content-Type` (Ark's media paths, a video's bytes, embeddings, passed-on
   errors) gets `notAPage` too; a `video/*` one goes without the sandbox,
   so it plays when opened on its own. A new route that passes a vendor's
-  `Content-Type` on calls one of the two.
+  `Content-Type` on calls one of the two. A picture's type, a vendor's or a
+  caller's, is read as one lower-case type (`typeSaid` in
+  [`draw.go`](../../internal/gateway/draw.go)), and a link magpie-image
+  hands out is sandboxed unless its type is known to be pixels alone
+  (`onlyPixels`): a browser runs the script of an SVG served as
+  `image/SVG+xml` too (`TestDrawnPictureRunsNothing`,
+  `TestKeptFileOfAnotherTypeRunsNothing`, `TestPictureTypeWritesNoHeader`,
+  `TestKeptErrorRunsNothing`).
 - **Redirects.** A redirect on the vendor's own origin (scheme, host and
   port, or http to https on the same host) is followed, signed; any other
   comes back to the caller as it came, `Location` included, and the host

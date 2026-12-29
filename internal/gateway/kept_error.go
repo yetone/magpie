@@ -141,6 +141,7 @@ func writeKeptError(w http.ResponseWriter, proto, upstream provider.Protocol, p 
 		ct = "application/json"
 	}
 	w.Header().Set("Content-Type", ct)
+	notAPage(w.Header()) // "text/html; json" has json in it too
 	w.WriteHeader(status)
 	w.Write(out)
 	return status, true
