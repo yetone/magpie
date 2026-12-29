@@ -43,3 +43,37 @@ func TestUsageDaysCmd(t *testing.T) {
 		}
 	}
 }
+
+// `page-size` sets how big a version of an Artifacts page may be to sync, for
+// the kind of sync that is on, and says it back where it isn't what it is
+// from the start.
+func TestPageSizeCmd(t *testing.T) {
+	webdavHome(t)
+	if err := webdavCmd([]string{"page-size", "128"}); err == nil || !strings.Contains(err.Error(), "is off") {
+		t.Fatalf("with sync off: %v", err)
+	}
+	if err := davsync.Configure(davsync.Config{URL: "https://dav.example.invalid/dav/", Passphrase: "fixture-passphrase", Keys: true, Pages: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		arg  string
+		want int
+		says bool
+	}{{"1024", 1024, true}, {"32", 32, false}, {"128", 128, true}} {
+		out, err := stdoutOf(t, func() error { return webdavCmd([]string{"page-size", c.arg}) })
+		if err != nil || davsync.Status().PageMB != c.want {
+			t.Fatalf("page-size %s: %v, %d MB", c.arg, err, davsync.Status().PageMB)
+		}
+		if strings.Contains(out, "pages of up to "+c.arg+" MB sync") != c.says {
+			t.Fatalf("page-size %s says %q", c.arg, out)
+		}
+	}
+	for _, args := range [][]string{{"page-size"}, {"page-size", "64"}, {"page-size", "-1"}, {"page-size", "all"}, {"page-size", "--help"}, {"page-size", "32", "x"}} {
+		if err := webdavCmd(args); args[len(args)-1] != "--help" && (err == nil || !strings.Contains(err.Error(), "32|128|512|1024")) {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if n := davsync.Status().PageMB; n != 128 {
+			t.Fatalf("%v left %d MB", args, n)
+		}
+	}
+}

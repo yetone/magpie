@@ -290,7 +290,18 @@ clone a working tree or synchronize arbitrary files.
     by the look-through every 12 hours (`sweep`).
   - A version with more than 32 MiB of files that no version before it had
     (`MaxCarried`) stays on its computer; its place in the line is known, and
-    the next version holds what only that one had.
+    the next version holds what only that one had. `Config.PageMB` raises the
+    32 to one of `PageMBChoices` for the pages of this computer
+    (`SetPageMB`: Settings' row, `magpie webdav page-size`), and what was left
+    behind for its size is looked at again. A version that was offered once
+    stays offered when the limit is lowered.
+  - A version over `MaxCarried` goes in parts of `PartSize` (8 MiB), files of
+    their own beside the version's (`<print>.<i>-<n>.magpie-part`), as every
+    server's reads end at 64 MiB. The version's own file goes last, so one
+    that is there is whole. Parts put or taken in one round aren't again in
+    the next: `pagesState.Parts` on the way up, `.incoming` in the artifacts'
+    folder on the way down. Taking one asks nothing of the taker's own limit.
+    Parts without their version's file leave the server after `partsKept`.
   - A file that no list needs is taken off a day after it was first seen so.
     Turned off, a computer's list goes at once, with the files no other list
     needs. On GitHub both are commits: the history keeps what was there.

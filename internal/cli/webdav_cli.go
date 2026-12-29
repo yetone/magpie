@@ -40,6 +40,8 @@ const webdavUsage = `usage:
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie webdav usage-days 90|365|all
                                           how many days of this computer's usage the server keeps, where usage syncs
+  magpie webdav page-size 32|128|512|1024
+                                          how many MB a version of an Artifacts page may have to sync, where artifacts sync
   magpie webdav follow on|off             on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -136,6 +138,7 @@ const s3Usage = `usage:
   magpie s3 undo-sync [anyway]            put back what the last sync brought in, on this computer only
   magpie s3 auto off|3|15|30|60|360|720   how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie s3 usage-days 90|365|all         how many days of this computer's usage the server keeps, where usage syncs
+  magpie s3 page-size 32|128|512|1024     how many MB a version of an Artifacts page may have to sync, where artifacts sync
   magpie s3 follow on|off                 on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -231,6 +234,8 @@ const azureUsage = `usage:
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie azure usage-days 90|365|all
                                           how many days of this computer's usage the server keeps, where usage syncs
+  magpie azure page-size 32|128|512|1024
+                                          how many MB a version of an Artifacts page may have to sync, where artifacts sync
   magpie azure follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie azure restore                    make this computer's setup the server's; what is here is kept first
@@ -284,6 +289,8 @@ const driveUsage = `usage:
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie drive usage-days 90|365|all
                                           how many days of this computer's usage the server keeps, where usage syncs
+  magpie drive page-size 32|128|512|1024
+                                          how many MB a version of an Artifacts page may have to sync, where artifacts sync
   magpie drive follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie drive restore                    make this computer's setup the server's; what is here is kept first
@@ -331,6 +338,8 @@ const githubUsage = `usage:
                                           how often the gateway syncs by itself, in minutes (or 1h|6h|12h)
   magpie github usage-days 90|365|all
                                           how many days of this computer's usage the server keeps, where usage syncs
+  magpie github page-size 32|128|512|1024
+                                          how many MB a version of an Artifacts page may have to sync, where artifacts sync
   magpie github follow on|off             on: this computer takes the repository's setup and sends none of its own
   magpie github restore                   make this computer's setup the repository's; what is here is kept first
   magpie github undo                       put back what the last restore replaced
@@ -499,6 +508,18 @@ func syncRun(k syncKind, args []string) error {
 			return fmt.Errorf("magpie %s usage-days 90|365|all, not %q", k.cmd, args[1])
 		}
 		if err := davsync.SetUsageDays(days); err != nil {
+			return err
+		}
+		return syncShow(k)
+	case "page-size": // how big a version of an Artifacts page may be to sync (Sn0wl3r0ker on X)
+		if len(args) != 2 {
+			return fmt.Errorf("magpie %s page-size 32|128|512|1024", k.cmd)
+		}
+		mb, err := strconv.Atoi(args[1])
+		if err != nil || !slices.Contains(davsync.PageMBChoices, mb) {
+			return fmt.Errorf("magpie %s page-size 32|128|512|1024, not %q", k.cmd, args[1])
+		}
+		if err := davsync.SetPageMB(mb); err != nil {
 			return err
 		}
 		return syncShow(k)
@@ -1222,6 +1243,9 @@ func syncShow(k syncKind) error {
 			kept = "every day"
 		}
 		fmt.Println(muted.Render("  The server keeps " + kept + " of this computer's usage (magpie " + cmd + " usage-days 90|365|all changes it)"))
+	}
+	if v.Pages && v.PageMB != davsync.PageMBChoices[0] {
+		fmt.Println(muted.Render(fmt.Sprintf("  Versions of Artifacts pages of up to %d MB sync (magpie %s page-size 32|128|512|1024 changes it)", v.PageMB, cmd)))
 	}
 	every := fmtSyncAutoEvery(v.Auto)
 	switch {

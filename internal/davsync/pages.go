@@ -7,6 +7,7 @@ package davsync
 //
 //	magpie/artifacts/lists/<computer>.magpie-pages  the computer's list
 //	magpie/artifacts/<c>/<print>.magpie-page        a version, <c> the print's first letter
+//	magpie/artifacts/<c>/<print>.<i>-<n>.magpie-part  part i of the n that hold a big one's files
 //
 // A list has the computer's pages, each as its line of versions, and what it
 // knows of the pages removed and of the addresses given up; what the lists
@@ -14,6 +15,11 @@ package davsync
 // computer writes its own list alone. A version's file is written once and
 // never changed (artifact.VersionFile), whoever puts it, and is there before
 // a list names it.
+//
+// A version with more than artifact.MaxCarried, which goes only where the
+// user raised what a page may have (Config.PageMB), has its files in parts,
+// put one by one, over as many rounds as it takes, and its own file last: so
+// that is there only with every part. They come in the same way.
 //
 // Only what a list says counts. One that isn't there, or can't be read, says
 // nothing: no page goes for it, and no file leaves the server while there is
@@ -33,18 +39,21 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/usage"
 )
 
 const (
 	pagesExt = ".magpie-pages"
 	pageExt  = ".magpie-page"
+	partExt  = ".magpie-part"
 
 	pagesLists sub = "artifacts/lists"
 	// pageLetters are what a print can begin with
@@ -56,20 +65,103 @@ const (
 func pageFolder(print string) sub { return sub("artifacts/" + print[:1]) }
 
 func pageFile(name string) bool {
-	return strings.HasSuffix(name, pagesExt) || strings.HasSuffix(name, pageExt)
+	return strings.HasSuffix(name, pagesExt) || strings.HasSuffix(name, pageExt) || strings.HasSuffix(name, partExt)
+}
+
+// partFile is part i, from 0, of the n of the version print.
+func partFile(print string, i, n int) string {
+	return fmt.Sprintf("%s.%d-%d%s", print, i+1, n, partExt)
+}
+
+// partOf is the version a part file is of, and how many parts it has.
+func partOf(name string) (print string, n int, ok bool) {
+	at, ok := strings.CutSuffix(name, partExt)
+	if !ok {
+		return "", 0, false
+	}
+	print, at, _ = strings.Cut(at, ".")
+	i := 0
+	if _, err := fmt.Sscanf(at, "%d-%d", &i, &n); err != nil || i < 1 || i > n || !artifact.ValidPrint(print) || name != partFile(print, i-1, n) {
+		return "", 0, false
+	}
+	return print, n, true
+}
+
+// PageMBChoices are how big a version of a page may be to go to the server,
+// in MB: the last is as big as a page gets here (artifact.MaxVersion).
+var PageMBChoices = []int{32, 128, 512, 1024}
+
+// pageMB is how big a version of a page may be to go, in MB.
+func (c Config) pageMB() int {
+	if c.PageMB == 0 {
+		return PageMBChoices[0]
+	}
+	return c.PageMB
+}
+
+// pageMost is pageMB in bytes, 0 for what goes in one file.
+func (c Config) pageMost() int64 {
+	if c.PageMB == 0 {
+		return 0
+	}
+	return int64(c.PageMB) << 20
+}
+
+// SetPageMB sets how big a version of a page may be to go to the server, one
+// of PageMBChoices. The next sync puts the ones that were too big till now;
+// one a list named already stays there when it is lowered.
+func SetPageMB(mb int) error {
+	if !slices.Contains(PageMBChoices, mb) {
+		return fmt.Errorf("a page that syncs may have 32, 128, 512 or 1024 MB, not %d", mb)
+	}
+	return locked(func() error {
+		c, ok := Load()
+		if !ok {
+			return ErrOff
+		}
+		if c.pageMB() == mb {
+			return nil
+		}
+		raised := mb > c.pageMB()
+		c.PageMB = mb
+		if mb == PageMBChoices[0] {
+			c.PageMB = 0
+		}
+		b, err := json.MarshalIndent(c, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := edit.WriteAtomic(path("sync.json"), b); err != nil {
+			return err
+		}
+		if err := os.Chmod(path("sync.json"), 0o600); err != nil {
+			return err
+		}
+		if st := loadState(); st.Pages != nil {
+			st.Pages.More = true // the pages are looked at again
+			if say := &st.Pages.Say; raised {
+				say.Left += len(say.TooBig)
+				say.TooBig = nil
+			}
+			saveState(st)
+		}
+		return nil
+	})
 }
 
 // pagesEvery is how often a sync looks at the others' lists; a sync asked
 // for, and one after a page changed here, looks whatever the time. A round
 // begins no other version after pagesRound, and the next sync goes on.
 // pagesSweep is how often the files are looked through, and pagesKept how
-// long one that no list needs stays. pagesRetry is how long a page that
-// couldn't be brought in waits.
+// long one that no list needs stays; partsKept is that of parts without
+// their version's own file, which a computer may still be putting.
+// pagesRetry is how long a page that couldn't be brought in waits.
 var (
 	pagesEvery = 15 * time.Minute
 	pagesRound = time.Minute
 	pagesSweep = 12 * time.Hour
 	pagesKept  = 24 * time.Hour
+	partsKept  = 7 * 24 * time.Hour
 	pagesRetry = time.Hour
 )
 
@@ -91,6 +183,9 @@ type pagesState struct {
 	// one put here or named by this computer's list since, false for one
 	// only read, which its list has yet to keep there
 	Put map[string]bool `json:"put,omitempty"`
+	// Parts are the versions on their way there, by print, each with how
+	// many of its parts are
+	Parts map[string]int `json:"parts,omitempty"`
 	// Tried are the pages that couldn't be brought in, by the last print
 	// of the line
 	Tried map[string]triedPage `json:"tried,omitempty"`
@@ -470,6 +565,17 @@ func (s *pagesSync) plan(ctx context.Context) ([]artifact.PageHere, error) {
 		wanted[l.Prints[len(l.Prints)-1]] = true
 	}
 	maps.DeleteFunc(s.Tried, func(l string, _ triedPage) bool { return !wanted[l] })
+	if !s.unread { // a list not read may want one that is partly here
+		coming := map[string]bool{}
+		for _, l := range p.Take {
+			for _, v := range l.Prints {
+				coming[v] = true
+			}
+		}
+		if err := artifact.DropParts(func(print string) bool { return coming[print] }); err != nil {
+			log.Printf("davsync: %v", err)
+		}
+	}
 	if here, err = s.here(); err != nil {
 		return nil, err
 	}
@@ -478,7 +584,7 @@ func (s *pagesSync) plan(ctx context.Context) ([]artifact.PageHere, error) {
 
 // here is every page of this computer; the ones that can't be read are said.
 func (s *pagesSync) here() ([]artifact.PageHere, error) {
-	here, failed, err := artifact.PagesHere()
+	here, failed, err := artifact.PagesHere(s.c.pageMost())
 	if err != nil {
 		return nil, err
 	}
@@ -568,6 +674,11 @@ func (s *pagesSync) take(ctx context.Context, id string, l artifact.Line) {
 		if err != nil {
 			return v, fmt.Errorf("reading %s: %w", f, err)
 		}
+		if v.Parts > 0 {
+			if err := v.TakeParts(print, func(i int) ([]byte, error) { return s.part(ctx, print, i, v.Parts) }); err != nil {
+				return v, err
+			}
+		}
 		if !s.Put[print] {
 			s.Put[print] = false
 		}
@@ -590,6 +701,24 @@ func (s *pagesSync) take(ctx context.Context, id string, l artifact.Line) {
 	}
 	s.Tried[key] = triedPage{At: time.Now().UTC().Truncate(time.Second), Why: err.Error()}
 	s.failed(meta.Title, err)
+}
+
+// part is part i of the n of the version print, off the server.
+func (s *pagesSync) part(ctx context.Context, print string, i, n int) ([]byte, error) {
+	if s.late() {
+		return nil, errLater
+	}
+	f := partFile(print, i, n)
+	sealed, err := s.fs.in(pageFolder(print)).read(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	b, err := unseal(sealed, s.c.Passphrase)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", f, err)
+	}
+	s.moved++
+	return b, nil
 }
 
 // describe gives the pages here the newest title and the like that a list
@@ -696,6 +825,13 @@ func (s *pagesSync) put(ctx context.Context, here []artifact.PageHere, listed ma
 		}
 		mine.Pages = append(mine.Pages, row)
 	}
+	going := map[string]bool{}
+	for _, h := range here {
+		for _, p := range h.Prints {
+			going[p] = going[p] || !h.Gaps[p]
+		}
+	}
+	maps.DeleteFunc(s.Parts, func(p string, _ int) bool { return !going[p] })
 	var err error
 	if mine.Pages, err = s.awaited(ctx, mine.Pages, here); err != nil {
 		return mine, err
@@ -764,7 +900,7 @@ func (s *pagesSync) awaited(ctx context.Context, pages []listedPage, here []arti
 			if err != nil {
 				return nil, err
 			}
-			if _, ok := names[v+pageExt]; !ok {
+			if !versionsIn(names)[v].whole() {
 				whole = false
 				break
 			}
@@ -816,7 +952,7 @@ func (s *pagesSync) putVersion(ctx context.Context, id, print string) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := names[f]; ok {
+		if versionsIn(names)[print].whole() {
 			s.Put[print] = true
 			return nil
 		}
@@ -828,6 +964,11 @@ func (s *pagesSync) putVersion(ctx context.Context, id, print string) error {
 	if err != nil {
 		return err
 	}
+	if v.Parts > 0 {
+		if err := s.putParts(ctx, id, print, v.Parts); err != nil {
+			return err
+		}
+	}
 	b, err := sealedJSON(v, s.c.Passphrase)
 	if err != nil {
 		return err
@@ -836,7 +977,45 @@ func (s *pagesSync) putVersion(ctx context.Context, id, print string) error {
 		return err
 	}
 	s.Put[print] = true
+	delete(s.Parts, print)
 	s.moved++
+	return nil
+}
+
+// putParts puts the n parts of the version print, but for the ones an
+// earlier round did.
+func (s *pagesSync) putParts(ctx context.Context, id, print string, n int) error {
+	did, names := s.Parts[print], map[string]string{}
+	if did > 0 {
+		var err error
+		if names, err = s.folder(ctx, pageFolder(print)); err != nil {
+			return err
+		}
+	}
+	for i := range n {
+		f := partFile(print, i, n)
+		if _, there := names[f]; there && i < did {
+			continue
+		}
+		if s.late() {
+			return errLater
+		}
+		b, err := artifact.VersionPart(id, print, i)
+		if err != nil {
+			return err
+		}
+		if b, err = sealedBytes(b, s.c.Passphrase); err != nil {
+			return err
+		}
+		if err := s.fs.in(pageFolder(print)).write(ctx, f, b); err != nil {
+			return err
+		}
+		if s.Parts == nil {
+			s.Parts = map[string]int{}
+		}
+		s.Parts[print] = max(s.Parts[print], i+1)
+		s.moved++
+	}
 	return nil
 }
 
@@ -890,25 +1069,29 @@ func (s *pagesSync) sweep(ctx context.Context, mine pageList) error {
 	if err != nil {
 		return err
 	}
-	for p := range files {
-		if need[p] {
+	for p, f := range files {
+		if need[p] || s.Parts[p] > 0 {
 			continue
 		}
 		since, was := s.Unneeded[p]
 		if !was {
 			since = now
 		}
-		if !was || now.Sub(since) < pagesKept {
+		kept := pagesKept
+		if !f.page {
+			kept = partsKept
+		}
+		if !was || now.Sub(since) < kept {
 			found[p] = since
 			continue
 		}
-		if err := s.fs.in(pageFolder(p)).remove(ctx, p+pageExt); err != nil {
+		if err := s.takeOff(ctx, p, f); err != nil {
 			return err
 		}
 		delete(s.Put, p)
 	}
 	for p := range s.needed([]pageList{mine}) {
-		if !files[p] {
+		if !files[p].whole() {
 			delete(s.Put, p)
 			s.More = true
 		}
@@ -917,19 +1100,75 @@ func (s *pagesSync) sweep(ctx context.Context, mine pageList) error {
 	return nil
 }
 
+// versionFiles are what a folder has of a version: its own file, and its
+// parts by how many they are to be.
+type versionFiles struct {
+	page  bool
+	parts map[int][]string
+}
+
+// whole is whether the version can be read: its own file is put last, so
+// parts are missing beside it only once the server lost some.
+func (v versionFiles) whole() bool {
+	if !v.page || len(v.parts) == 0 {
+		return v.page
+	}
+	for n, fs := range v.parts {
+		if len(fs) == n {
+			return true
+		}
+	}
+	return false
+}
+
+// versionsIn are the versions among the files names of a folder, by print.
+func versionsIn(names map[string]string) map[string]versionFiles {
+	out := map[string]versionFiles{}
+	for f := range names {
+		if p, ok := strings.CutSuffix(f, pageExt); ok && artifact.ValidPrint(p) {
+			v := out[p]
+			v.page = true
+			out[p] = v
+		} else if p, n, ok := partOf(f); ok {
+			v := out[p]
+			if v.parts == nil {
+				v.parts = map[int][]string{}
+			}
+			v.parts[n] = append(v.parts[n], f)
+			out[p] = v
+		}
+	}
+	return out
+}
+
+// takeOff takes the files v of the version print off the server, its own
+// first: without its parts it couldn't be read.
+func (s *pagesSync) takeOff(ctx context.Context, print string, v versionFiles) error {
+	fs := s.fs.in(pageFolder(print))
+	if v.page {
+		if err := fs.remove(ctx, print+pageExt); err != nil {
+			return err
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(v.parts)) {
+		for _, f := range slices.Sorted(slices.Values(v.parts[n])) {
+			if err := fs.remove(ctx, f); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // files are the versions on the server.
-func (s *pagesSync) files(ctx context.Context) (map[string]bool, error) {
-	out := map[string]bool{}
+func (s *pagesSync) files(ctx context.Context) (map[string]versionFiles, error) {
+	out := map[string]versionFiles{}
 	for _, c := range pageLetters {
 		names, err := s.folder(ctx, sub("artifacts/"+string(c)))
 		if err != nil {
 			return nil, err
 		}
-		for f := range names {
-			if p, ok := strings.CutSuffix(f, pageExt); ok && artifact.ValidPrint(p) {
-				out[p] = true
-			}
-		}
+		maps.Copy(out, versionsIn(names))
 	}
 	return out, nil
 }
@@ -957,17 +1196,16 @@ func (s *pagesSync) leave(ctx context.Context) error {
 		}
 		if !s.unread {
 			need := s.needed(s.others())
-			files := maps.Clone(s.Put)
-			if len(s.others()) == 0 { // the last: what others left goes too
-				if files, err = s.files(ctx); err != nil {
-					return err
-				}
+			files, err := s.files(ctx)
+			if err != nil {
+				return err
 			}
+			last := len(s.others()) == 0 // what others left goes too
 			for _, p := range slices.Sorted(maps.Keys(files)) {
-				if need[p] {
+				if _, put := s.Put[p]; need[p] || !last && !put && s.Parts[p] == 0 {
 					continue
 				}
-				if err := s.fs.in(pageFolder(p)).remove(ctx, p+pageExt); err != nil {
+				if err := s.takeOff(ctx, p, files[p]); err != nil {
 					return err
 				}
 			}

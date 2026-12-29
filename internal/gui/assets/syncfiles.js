@@ -500,6 +500,16 @@ const usageDaysRow = (v, row) => {
     }), choices.map(([n]) => say(n))), "sync-usage-days-row");
 };
 
+// how big a version of an Artifacts page may be and still go to the server
+const pageSizeRow = (v, row) => {
+  const size = (n) => n < 1024 ? n + " MB" : n / 1024 + " GB", say = (n) => t("Up to {size} of new files", { size: size(n) });
+  const choices = [32, 128, 512, 1024].map((n) => [n, size(n)]);
+  row(t("Largest page to sync"), say(v.artifactMB || 32),
+    segsSay(segs(choices, v.artifactMB || 32, async (n) => {
+      renderSync(await api("davsync/page-size", { mb: n }).catch((x) => ({ ...v, error: x.message })));
+    }), choices.map(([n]) => say(n))), "sync-page-size-row");
+};
+
 // foldTo is taken at the click that puts a form in (e): it folds the form
 // to what came of it, a line each, brought into sight unless the reader
 // has scrolled since. The form is long: the first lines could be left
@@ -998,4 +1008,5 @@ window.askPreviewRows = function (at, v, sub) {
       renderSync(await api("davsync/auto", { minutes: m || -1 }).catch((x) => ({ ...v, error: x.message })));
     }), choices.map(([m]) => autoSay(m))), "sync-auto-row");
   if (v.usage) usageDaysRow(v, row);
+  if (v.artifacts) pageSizeRow(v, row);
 };

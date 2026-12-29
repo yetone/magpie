@@ -568,6 +568,11 @@ func sealedJSON(v any, pass string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return sealedBytes(plain, pass)
+}
+
+// sealedBytes is plain as unseal gives it back.
+func sealedBytes(plain []byte, pass string) ([]byte, error) {
 	var z bytes.Buffer
 	w := gzip.NewWriter(&z)
 	w.Write(plain)

@@ -35,7 +35,7 @@ func computers(t *testing.T) (use func(name string)) {
 // pageAt is the page at id as a list has it.
 func pageAt(t *testing.T, id string) PageHere {
 	t.Helper()
-	all, failed, err := PagesHere()
+	all, failed, err := PagesHere(0)
 	if err != nil || len(failed) > 0 {
 		t.Fatalf("pages here: %v %v", failed, err)
 	}
@@ -68,16 +68,32 @@ func (s shelf) put(t *testing.T, id string) PageHere {
 		if s[print], err = json.Marshal(v); err != nil {
 			t.Fatal(err)
 		}
+		for i := range v.Parts {
+			if s[partOn(print, i)], err = VersionPart(id, print, i); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	return p
 }
+
+func partOn(print string, i int) string { return fmt.Sprintf("%s.%d", print, i) }
 
 func (s shelf) get(_ context.Context, print string) (v CarriedVersion, err error) {
 	b, ok := s[print]
 	if !ok {
 		return v, fmt.Errorf("the server has no file of %s", print)
 	}
-	return v, json.Unmarshal(b, &v)
+	if err := json.Unmarshal(b, &v); err != nil || v.Parts == 0 {
+		return v, err
+	}
+	return v, v.TakeParts(print, func(i int) ([]byte, error) {
+		b, ok := s[partOn(print, i)]
+		if !ok {
+			return nil, fmt.Errorf("the server has no part %d of %s", i+1, print)
+		}
+		return b, nil
+	})
 }
 
 func (s shelf) take(id string, p PageHere) (int, error) {
@@ -661,7 +677,7 @@ func TestPageCarriesOnlyWhatIsNamed(t *testing.T) {
 		{"a version on the server", jsonKeys[record](),
 			[]string{"agent", "asked", "at", "caps", "contract", "files", "label", "left", "n", "of", "page", "parent"}, nil},
 		{"a file of a version on the server", jsonKeys[carriedFile](), []string{"in", "path", "sha", "size"}, nil},
-		{"a version's file on the server", jsonKeys[CarriedVersion](), []string{"files", "record"}, nil},
+		{"a version's file on the server", jsonKeys[CarriedVersion](), []string{"files", "part", "parts", "record"}, []string{"-"}},
 		{"a line on the server", jsonKeys[Line](), []string{"line", "of"}, nil},
 	} {
 		if named := slices.Sorted(slices.Values(slices.Concat(l.goes, l.stays))); !slices.Equal(l.all, named) {
@@ -1173,6 +1189,9 @@ func TestPageStoresAreInItsFolder(t *testing.T) {
 		`return filepath.Join(Dir(), carryName)`, `return filepath.Join(Dir(), runsDir, id)`, `return filepath.Join(Dir(), id)`,
 		`return filepath.Join(Dir(), shareConfigName)`, `return filepath.Join(Dir(), lanIndexName)`, `filepath.Join(Dir(), secretName)`, `filepath.Join(Dir(), ".lock")`,
 		`filepath.Join(Dir(), "_libs")`, `filepath.Join(Dir(), "_libs", name)`,
+		// a version's files on their way here in parts, until it is taken or
+		// given up (DropParts): by their record's hash, no page's yet
+		`filepath.Join(Dir(), incomingDir, print)`, `filepath.Join(Dir(), incomingDir)`,
 		// the gateway's, in the page's folder
 		`filepath.Join(artifact.Dir(), artID, "desktop_install.json")`, `filepath.Join(artifact.Dir(), artID, "os-install")`,
 	}
@@ -1284,7 +1303,7 @@ func TestPagesHereUnread(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all, failed, err := PagesHere()
+	all, failed, err := PagesHere(0)
 	if err != nil || len(all) != 1 || all[0].ID != good.ID {
 		t.Fatalf("%+v %v", all, err)
 	}
@@ -1384,5 +1403,187 @@ func TestOwnTarget(t *testing.T) {
 	}
 	if got := OwnTarget(mustGet(t, reads.ID), 1, from.ID); got != from.ID {
 		t.Errorf("one that didn't move: %s", got)
+	}
+}
+
+// parted has versions with more than 100 bytes of files go in parts of 40,
+// and gives what is here of ones still on their way.
+func parted(t *testing.T) (incoming func() []string) {
+	was, part := MaxCarried, PartSize
+	MaxCarried, PartSize = 100, 40
+	t.Cleanup(func() { MaxCarried, PartSize = was, part })
+	return func() []string {
+		ents, err := os.ReadDir(filepath.Join(Dir(), incomingDir))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range ents {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+}
+
+// bigShelf is the server of a page whose second version has more files than
+// go in one file, let through by a higher limit.
+func bigShelf(t *testing.T) (srv shelf, id string, p PageHere) {
+	t.Helper()
+	srv = shelf{}
+	id = publish(t, Publish{Page: []byte(planPage + "1")}).ID
+	publish(t, Publish{ID: id, Page: []byte(planPage + "2"), Files: map[string][]byte{
+		"x": []byte(strings.Repeat("0123456789", 7)), "y": []byte(strings.Repeat("abcdefg", 9)), "empty": nil, "same": []byte(strings.Repeat("abcdefg", 9)),
+	}})
+	return srv, id, p
+}
+
+// A version bigger than goes in one file goes where the limit was raised, in
+// parts that come together again byte for byte, and one at the limit stays
+// the one file it was.
+func TestPageCarriedInParts(t *testing.T) {
+	use := computers(t)
+	incoming := parted(t)
+	use("a")
+	_, id, _ := bigShelf(t)
+	page := func(most int64) PageHere {
+		t.Helper()
+		ps, failed, err := PagesHere(most)
+		if err != nil || len(failed) > 0 || len(ps) != 1 {
+			t.Fatalf("%v %v %v", ps, failed, err)
+		}
+		return ps[0]
+	}
+	if p := page(0); p.Goes != 1 || !p.Gaps[p.Prints[1]] {
+		t.Fatalf("without a higher limit it is listed as %+v", p)
+	}
+	if p := page(MaxCarried + 20); p.Goes != 1 || !p.Gaps[p.Prints[1]] {
+		t.Fatalf("with a higher one it is bigger than it is listed as %+v", p)
+	}
+	p := page(1 << 20)
+	if p.Goes != 2 || len(p.Gaps) > 0 {
+		t.Fatalf("with one it is listed as %+v", p)
+	}
+	if p := page(0); p.Goes != 1 || !p.Gaps[p.Prints[1]] {
+		t.Fatalf("lowered before it went it is listed as %+v", p)
+	}
+	page(1 << 20)
+	srv := shelf{}
+	for i, print := range p.Prints {
+		v, err := VersionFile(id, print)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (v.Parts > 0) != (i == 1) || (v.Files != nil) != (i == 0) {
+			t.Fatalf("version %d is %d parts and %d files", i+1, v.Parts, len(v.Files))
+		}
+		srv[print], _ = json.Marshal(v)
+		for n := range v.Parts {
+			b, err := VersionPart(id, print, n)
+			if err != nil || len(b) != 40 && n+1 < v.Parts || len(b) == 0 {
+				t.Fatalf("part %d has %d bytes: %v", n+1, len(b), err)
+			}
+			srv[partOn(print, n)] = b
+		}
+		if _, err := VersionPart(id, print, v.Parts); v.Parts > 0 && !errors.Is(err, ErrNotFound) {
+			t.Fatalf("one past the last: %v", err)
+		}
+	}
+	if err := OfferPage(id, 2); err != nil {
+		t.Fatal(err)
+	}
+	// every list has it now: a lower limit takes it back from none
+	if p := page(0); p.Goes != 2 || len(p.Gaps) > 0 {
+		t.Fatalf("lowered after it went it is listed as %+v", p)
+	}
+	want := tree(t, versionDir(id, 2))
+
+	use("b")
+	srv.mustTake(t, id, p, 2)
+	if got := tree(t, versionDir(id, 2)); !maps.Equal(got, want) {
+		t.Errorf("version 2 came as %v, want %v", got, want)
+	}
+	if n := incoming(); len(n) > 0 {
+		t.Errorf("still here of the way: %v", n)
+	}
+}
+
+// A version whose parts stop coming goes on where it stopped, one with a
+// part that isn't what was put is refused and asked for afresh, and one no
+// longer wanted leaves nothing.
+func TestPageTakenInParts(t *testing.T) {
+	use := computers(t)
+	incoming := parted(t)
+	use("a")
+	srv, id, _ := bigShelf(t)
+	if _, _, err := PagesHere(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	ps, _, _ := PagesHere(1 << 20)
+	p := ps[0]
+	big := p.Prints[1]
+	for _, print := range p.Prints {
+		v, err := VersionFile(id, print)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv[print], _ = json.Marshal(v)
+		for n := range v.Parts {
+			srv[partOn(print, n)], _ = VersionPart(id, print, n)
+		}
+	}
+
+	use("b")
+	third := srv[partOn(big, 2)]
+	delete(srv, partOn(big, 2))
+	if n, err := srv.take(id, p); n != 1 || err == nil {
+		t.Fatalf("without a part %d came: %v", n, err)
+	}
+	if got := incoming(); !slices.Equal(got, []string{big}) {
+		t.Fatalf("here of the way: %v", got)
+	}
+	// the ones that came aren't asked for again
+	first := srv[partOn(big, 0)]
+	delete(srv, partOn(big, 0))
+	srv[partOn(big, 2)] = append([]byte("?"), third[1:]...)
+	if n, err := srv.take(id, p); n != 0 || err == nil {
+		t.Fatalf("with a wrong part %d came: %v", n, err)
+	}
+	if got := incoming(); len(got) > 0 {
+		t.Fatalf("a wrong part is kept: %v", got)
+	}
+	srv[partOn(big, 0)], srv[partOn(big, 2)] = first, third[1:]
+	if n, err := srv.take(id, p); n != 0 || err == nil {
+		t.Fatalf("with a short part %d came: %v", n, err)
+	}
+	if err := DropParts(func(p string) bool { return p == big }); err != nil || len(incoming()) != 1 {
+		t.Fatalf("one still wanted went: %v", err)
+	}
+	if err := DropParts(func(string) bool { return false }); err != nil || len(incoming()) > 0 {
+		t.Fatalf("one no longer wanted stays: %v", err)
+	}
+	if got := mustGet(t, id); len(got.Versions) != 1 {
+		t.Fatalf("a version came with wrong parts: %+v", got.Versions)
+	}
+	srv[partOn(big, 2)] = third
+	srv.mustTake(t, id, p, 1)
+	if got := read(t, id, 2, "same"); got != strings.Repeat("abcdefg", 9) {
+		t.Errorf("version 2 has %q", got)
+	}
+
+	// a file that says other parts than its files have
+	for _, bad := range []func(v *CarriedVersion){
+		func(v *CarriedVersion) { v.Parts++ },
+		func(v *CarriedVersion) { v.Part = 0 },
+		func(v *CarriedVersion) { v.Part = mostPart + 1; v.Parts = 1 },
+		func(v *CarriedVersion) { v.Record = append(v.Record[:len(v.Record):len(v.Record)], ' ') },
+	} {
+		v := CarriedVersion{}
+		if err := json.Unmarshal(srv[big], &v); err != nil {
+			t.Fatal(err)
+		}
+		bad(&v)
+		if err := v.TakeParts(big, func(int) ([]byte, error) { t.Error("a part was asked for"); return nil, nil }); err == nil {
+			t.Errorf("%d parts of %d were taken", v.Parts, v.Part)
+		}
 	}
 }

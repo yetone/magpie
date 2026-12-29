@@ -782,12 +782,14 @@ func pageMayWrite(caps Capabilities, files map[string][]byte, from map[string]st
 // by case are one file, as on macOS and Windows, dst may be a file kept from
 // the version before under its other name: a link to that version's own file,
 // which writing over it would change.
-func writeNew(dst string, b []byte) error {
+func writeNew(dst string, b []byte) error { return writeFrom(dst, bytes.NewReader(b)) }
+
+func writeFrom(dst string, r io.Reader) error {
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = out.Write(b)
+	_, err = io.Copy(out, r)
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

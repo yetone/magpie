@@ -35,7 +35,7 @@ func movable(t *testing.T, h http.Handler, hdr ...string) (id string, move func(
 	here, there := artifact.Dir, t.TempDir()
 	page := func() artifact.PageHere {
 		t.Helper()
-		all, _, err := artifact.PagesHere()
+		all, _, err := artifact.PagesHere(0)
 		if err != nil {
 			t.Fatal(err)
 		}

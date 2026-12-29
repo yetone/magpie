@@ -367,6 +367,11 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
 				err = davsync.SetUsageDays(in.Days)
 			}
+		case "page-size": // how big a version of an Artifacts page may be to sync, in MB (Sn0wl3r0ker on X)
+			var in struct{ MB int }
+			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
+				err = davsync.SetPageMB(in.MB)
+			}
 		case "follow-server": // this computer takes the server's setup and sends none (Ramon317317 on X)
 			var in struct{ On bool }
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {

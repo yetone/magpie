@@ -18,11 +18,13 @@ package artifact
 //
 // A version's file on the server is its record and the files no version
 // before it had, so the ones before are needed for it. A version with more
-// than MaxCarried of those is a gap: it stays here, and the next holds what
-// only the gap had.
+// of those than one may have (PagesHere) is a gap: it stays here, and the
+// next holds what only the gap had. One that may have more than MaxCarried
+// has them in parts beside its file (CarriedVersion.Parts).
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base32"
@@ -51,11 +53,22 @@ const (
 	carryName    = ".carry.json"
 	pageSyncName = "sync.json"
 	recordsDir   = "sync"
+	// incomingDir has the parts of versions still on their way here
+	incomingDir = ".incoming"
+	// mostPart is the most a part can have
+	mostPart = 64 << 20
 )
 
 // MaxCarried is the most a version's file holds of files no version before
-// it had; a variable for the tests.
+// it had, and the most a version has of them unless more is let through;
+// a variable for the tests.
 var MaxCarried int64 = 32 << 20
+
+// PartSize is what each part of a version but the last has. It stays what it
+// is: two computers that put the same version put the same parts. A server
+// that takes a file in a request as base64 (GitHub) gets one of ~14 MB. A variable
+// for the tests.
+var PartSize int64 = 8 << 20
 
 var printOK = lazyre.New(`^[a-z2-7]{32}$`)
 
@@ -96,6 +109,12 @@ type carriedFile struct {
 type CarriedVersion struct {
 	Record []byte            `json:"record"`
 	Files  map[string][]byte `json:"files,omitempty"` // by sha256, in hex
+	// Parts is how many parts the files are in instead, one file after
+	// another as the record has them, and Part what each but the last has
+	Parts int   `json:"parts,omitempty"`
+	Part  int64 `json:"part,omitempty"`
+	// Blob is the file here the parts were put together in (TakeParts)
+	Blob string `json:"-"`
 }
 
 // PageMeta is what a page is called and filed under. Rev counts its changes:
@@ -329,6 +348,19 @@ func writeRecord(id, print string, b []byte) error {
 // all are the version's files, the page first.
 func (r *record) all() []carriedFile { return append([]carriedFile{r.Page}, r.Files...) }
 
+// own are the files no version before it had, each once, and what they have
+// together.
+func (r *record) own() (files []carriedFile, size int64) {
+	here := map[string]bool{}
+	for _, f := range r.all() {
+		if f.In == "" && !here[f.SHA] {
+			here[f.SHA] = true
+			files, size = append(files, f), size+f.Size
+		}
+	}
+	return files, size
+}
+
 func (f carriedFile) name() string {
 	if f.Path == "" {
 		return Page
@@ -362,8 +394,10 @@ type PageFailed struct {
 }
 
 // PagesHere are the pages of this computer, the last updated first, each
-// version with a record, and the ones that couldn't be read.
-func PagesHere() ([]PageHere, []PageFailed, error) {
+// version with a record, and the ones that couldn't be read. most is how
+// much a version may have of files no version before it had, 0 for
+// MaxCarried: one with more is a gap.
+func PagesHere(most int64) ([]PageHere, []PageFailed, error) {
 	if err := endMoves(); err != nil {
 		return nil, nil, err
 	}
@@ -381,7 +415,7 @@ func PagesHere() ([]PageHere, []PageFailed, error) {
 		a, err := readMeta(id)
 		var p PageHere
 		if err == nil {
-			p, err = pageHere(id)
+			p, err = pageHere(id, cmp.Or(most, MaxCarried))
 		}
 		switch {
 		case err == nil:
@@ -436,9 +470,9 @@ func PagesStamp() string {
 // ErrPageChanged is a page changed here, or no more here, since it was read.
 var ErrPageChanged = errors.New("the page changed meanwhile")
 
-func pageHere(id string) (p PageHere, err error) {
+func pageHere(id string, most int64) (p PageHere, err error) {
 	for range 3 {
-		if p, err = recordPage(id); !errors.Is(err, ErrPageChanged) {
+		if p, err = recordPage(id, most); !errors.Is(err, ErrPageChanged) {
 			break
 		}
 	}
@@ -456,12 +490,16 @@ func lockedPage(id string) (*Artifact, *pageSync, error) {
 	return a, s, err
 }
 
-func recordPage(id string) (PageHere, error) {
+func recordPage(id string, most int64) (PageHere, error) {
 	a, s, err := lockedPage(id)
 	if err != nil {
 		return PageHere{}, err
 	}
 	was, before := len(s.Rows), *s
+	judged, err := s.judge(id, most)
+	if err != nil {
+		return PageHere{}, err
+	}
 	var records [][]byte
 	var known map[string]string
 	for i := range a.Versions {
@@ -483,7 +521,7 @@ func recordPage(id string) (PageHere, error) {
 		if err != nil {
 			return PageHere{}, err
 		}
-		row := pageRow{Print: printOf(b), Gap: fresh > MaxCarried, N: v.N, At: v.At}
+		row := pageRow{Print: printOf(b), Gap: fresh > most, N: v.N, At: v.At}
 		if !row.Gap {
 			for _, f := range r.all() {
 				if f.In == "" {
@@ -503,7 +541,7 @@ func recordPage(id string) (PageHere, error) {
 		}
 		s.DataStamp, s.Docs = at, docs > 0
 	}
-	if len(records) > 0 || before.Meta != s.Meta || before.DataStamp != s.DataStamp {
+	if len(records) > 0 || judged || before.Meta != s.Meta || before.DataStamp != s.DataStamp {
 		if err := keepRecords(a, was, s, records); err != nil {
 			return PageHere{}, err
 		}
@@ -522,6 +560,34 @@ func recordPage(id string) (PageHere, error) {
 	return p, nil
 }
 
+// judge has the versions the server wasn't offered yet be gaps by most, which
+// may be another one than when they got their records. A version a later one
+// has files of stays no gap. Those offered stay as every list has them.
+func (s *pageSync) judge(id string, most int64) (changed bool, err error) {
+	rows, needed := slices.Clone(s.Rows), map[string]bool{}
+	for i := len(rows) - 1; i >= max(s.Offered, 0); i-- {
+		row := &rows[i]
+		if row.N == 0 || row.Got {
+			continue
+		}
+		_, r, err := readRecord(id, row.Print)
+		if err != nil {
+			return false, err
+		}
+		_, size := r.own()
+		if gap := size > most && !needed[row.Print]; gap != row.Gap {
+			row.Gap, changed = gap, true
+		}
+		for _, f := range r.all() {
+			needed[f.In] = true
+		}
+	}
+	if changed {
+		s.Rows = rows
+	}
+	return changed, nil
+}
+
 // keepRecords writes the page's line s, which has records for its rows from
 // was on, unless a changed since it was read.
 func keepRecords(a *Artifact, was int, s *pageSync, records [][]byte) error {
@@ -534,7 +600,7 @@ func keepRecords(a *Artifact, was int, s *pageSync, records [][]byte) error {
 	if err != nil {
 		return err
 	}
-	if len(line.Rows) != was || line.Rev > s.Rev || len(now.Versions) != len(a.Versions) || metaOf(now) != metaOf(a) {
+	if len(line.Rows) != was || line.Offered != s.Offered || line.Rev > s.Rev || len(now.Versions) != len(a.Versions) || metaOf(now) != metaOf(a) {
 		return ErrPageChanged
 	}
 	for i, b := range records {
@@ -637,37 +703,198 @@ func hashFile(p string) (sum string, size int64, err error) {
 	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
-// VersionFile is the file on the server of the version print of the page at
-// id, which isn't a gap.
-func VersionFile(id, print string) (CarriedVersion, error) {
+// versionAt is the record of the version print of the page at id, which isn't
+// a gap, and the folder it is in here.
+func versionAt(id, print string) (b []byte, r *record, dir string, err error) {
 	a, s, err := lockedPage(id)
 	if err != nil {
-		return CarriedVersion{}, err
+		return nil, nil, "", err
 	}
 	i := slices.IndexFunc(s.Rows, func(r pageRow) bool { return r.Print == print })
 	if i < 0 || s.Rows[i].N == 0 || s.Rows[i].Gap {
-		return CarriedVersion{}, fmt.Errorf("%w: %s has no version %s", ErrNotFound, a.ID, print)
+		return nil, nil, "", fmt.Errorf("%w: %s has no version %s", ErrNotFound, a.ID, print)
 	}
-	b, r, err := readRecord(id, print)
+	b, r, err = readRecord(id, print)
+	return b, r, versionDir(id, s.Rows[i].N), err
+}
+
+func notAsPublished(p string) error { return fmt.Errorf("%s isn't as it was published any more", p) }
+
+// VersionFile is the file on the server of the version print of the page at
+// id, which isn't a gap. One with more than MaxCarried says how many parts
+// hold it (VersionPart).
+func VersionFile(id, print string) (CarriedVersion, error) {
+	b, r, dir, err := versionAt(id, print)
 	if err != nil {
 		return CarriedVersion{}, err
 	}
-	out := CarriedVersion{Record: b, Files: map[string][]byte{}}
-	for _, f := range r.all() {
-		if f.In != "" || out.Files[f.SHA] != nil {
+	out := CarriedVersion{Record: b}
+	own, size := r.own()
+	if size > MaxCarried {
+		out.Parts, out.Part = int((size+PartSize-1)/PartSize), PartSize
+	} else {
+		out.Files = map[string][]byte{}
+	}
+	for _, f := range own {
+		p := filepath.Join(dir, filepath.FromSlash(f.name()))
+		if out.Parts > 0 {
+			if sum, _, err := hashFile(p); err != nil {
+				return CarriedVersion{}, err
+			} else if sum != f.SHA {
+				return CarriedVersion{}, notAsPublished(p)
+			}
 			continue
 		}
-		p := filepath.Join(versionDir(id, s.Rows[i].N), filepath.FromSlash(f.name()))
 		body, err := os.ReadFile(p)
 		if err != nil {
 			return CarriedVersion{}, err
 		}
 		if shaOf(body) != f.SHA {
-			return CarriedVersion{}, fmt.Errorf("%s isn't as it was published any more", p)
+			return CarriedVersion{}, notAsPublished(p)
 		}
 		out.Files[f.SHA] = body
 	}
 	return out, nil
+}
+
+// VersionPart is the part i, from 0, of the version print of the page at id.
+func VersionPart(id, print string, i int) ([]byte, error) {
+	_, r, dir, err := versionAt(id, print)
+	if err != nil {
+		return nil, err
+	}
+	own, size := r.own()
+	from := int64(i) * PartSize
+	if i < 0 || from >= size {
+		return nil, fmt.Errorf("%w: version %s has no part %d", ErrNotFound, print, i)
+	}
+	to := min(from+PartSize, size)
+	part := make([]byte, 0, to-from)
+	var at int64 // where the file begins
+	for _, f := range own {
+		if a, b := max(from, at), min(to, at+f.Size); a < b {
+			p := filepath.Join(dir, filepath.FromSlash(f.name()))
+			if part, err = appendSection(part, p, a-at, b-a); errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, notAsPublished(p)
+			} else if err != nil {
+				return nil, err
+			}
+		}
+		at += f.Size
+	}
+	return part, nil
+}
+
+// appendSection adds the n bytes from off of the file p to b.
+func appendSection(b []byte, p string, off, n int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	had := len(b)
+	b = b[:had+int(n)]
+	if _, err := io.ReadFull(io.NewSectionReader(f, off, n), b[had:]); errors.Is(err, io.EOF) {
+		return nil, io.ErrUnexpectedEOF
+	} else if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// partsSize is what the parts of v, the version print, have together.
+func (v *CarriedVersion) partsSize(print string) (int64, error) {
+	if printOf(v.Record) != print {
+		return 0, errors.New("it isn't what its name says")
+	}
+	r := &record{}
+	if err := json.Unmarshal(v.Record, r); err != nil {
+		return 0, err
+	}
+	for _, f := range r.all() {
+		if err := fileFits(f.name(), f.Size); err != nil || f.Size < 0 {
+			return 0, cmp.Or(err, fmt.Errorf("%s has %d bytes", f.name(), f.Size))
+		}
+	}
+	_, size := r.own()
+	if len(r.Files) > MaxFiles || size > MaxVersion {
+		return 0, versionTooLarge(size)
+	}
+	if v.Part <= 0 || v.Part > mostPart || int64(v.Parts) != (size+v.Part-1)/v.Part {
+		return 0, fmt.Errorf("its %d bytes can't be in %d parts of %d", size, v.Parts, v.Part)
+	}
+	return size, nil
+}
+
+// TakeParts puts the parts of v, the version print, together in a file here,
+// v.Blob: get reads each that isn't here yet. The ones that came stay when it
+// fails, for the next time, until the version is taken (TakePage) or no
+// longer wanted (DropParts).
+func (v *CarriedVersion) TakeParts(print string, get func(i int) ([]byte, error)) error {
+	size, err := v.partsSize(print)
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(Dir(), incomingDir, print)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	have, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	if have != size {
+		// magpie may have ended in the middle of one
+		have -= have % v.Part
+		if have > size {
+			have = 0
+		}
+		if err := f.Truncate(have); err != nil {
+			return err
+		}
+	}
+	for have < size {
+		i := int(have / v.Part)
+		b, err := get(i)
+		if err != nil {
+			return err
+		}
+		if want := min(v.Part, size-have); int64(len(b)) != want {
+			return fmt.Errorf("its part %d has %d bytes, not %d", i+1, len(b), want)
+		}
+		if _, err := f.WriteAt(b, have); err != nil {
+			return err
+		}
+		have += int64(len(b))
+	}
+	v.Blob = p
+	return f.Close()
+}
+
+// DropParts removes what came of the versions that aren't wanted any more.
+func DropParts(wanted func(print string) bool) error {
+	dir := filepath.Join(Dir(), incomingDir)
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	left := 0
+	for _, e := range ents {
+		if wanted(e.Name()) {
+			left++
+		} else if rerr := os.Remove(filepath.Join(dir, e.Name())); err == nil {
+			err = rerr
+		}
+	}
+	if left == 0 && err == nil {
+		err = os.Remove(dir)
+	}
+	return err
 }
 
 func shaOf(b []byte) string {
@@ -723,7 +950,11 @@ func TakePage(ctx context.Context, id string, l Line, gaps map[string]bool, meta
 		if err != nil {
 			return took, err
 		}
-		if a, s, err = takeVersion(id, a, s, l.Prints[:i+1], meta, v); err != nil {
+		a, s, err = takeVersion(id, a, s, l.Prints[:i+1], meta, v)
+		if v.Blob != "" && (err == nil || errors.Is(err, errNotPublished)) {
+			os.Remove(v.Blob)
+		}
+		if err != nil {
 			return took, fmt.Errorf("version %s: %w", l.Prints[i], err)
 		}
 		took++
@@ -780,6 +1011,9 @@ func checkRecord(b []byte, of string, prints []string) (*record, error) {
 	return r, nil
 }
 
+// errNotPublished ends what a file is said to be when it isn't.
+var errNotPublished = errors.New("isn't what was published")
+
 // takeVersion puts v, the last of prints, in the page at id: a with its line
 // s, nil for one that isn't here.
 func takeVersion(id string, a *Artifact, s *pageSync, prints []string, meta PageMeta, v CarriedVersion) (*Artifact, *pageSync, error) {
@@ -823,13 +1057,30 @@ func takeVersion(id string, a *Artifact, s *pageSync, prints []string, meta Page
 		os.RemoveAll(tmp)
 		os.Remove(folder(id)) // only when nothing was put in it
 	}()
+	var blob *os.File
+	inBlob := map[string]int64{} // where each file begins, by sha256
+	if v.Blob != "" {
+		if blob, err = os.Open(v.Blob); err != nil {
+			return nil, nil, err
+		}
+		defer blob.Close()
+		var at int64
+		own, _ := r.own()
+		for _, f := range own {
+			inBlob[f.SHA], at = at, at+f.Size
+		}
+	}
 	ver := Version{N: n, At: r.At.UTC(), Label: oneLine(r.Label, maxLabel), Agent: oneLine(r.Agent, 64), Contract: oneLine(r.Contract, 64), Asked: r.Asked}
 	for _, f := range r.all() {
 		dst := filepath.Join(tmp, filepath.FromSlash(f.name()))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, nil, err
 		}
-		if f.In == "" {
+		if f.In == "" && blob != nil {
+			if err := writeFrom(dst, io.NewSectionReader(blob, inBlob[f.SHA], f.Size)); err != nil {
+				return nil, nil, sameName(f.name(), err)
+			}
+		} else if f.In == "" {
 			body, ok := v.Files[f.SHA]
 			if !ok {
 				return nil, nil, fmt.Errorf("%s isn't in its file", f.name())
@@ -845,7 +1096,7 @@ func takeVersion(id string, a *Artifact, s *pageSync, prints []string, meta Page
 		if sum, size, err := hashFile(dst); err != nil {
 			return nil, nil, err
 		} else if sum != f.SHA || size != f.Size {
-			return nil, nil, fmt.Errorf("%s isn't what was published", f.name())
+			return nil, nil, fmt.Errorf("%s %w", f.name(), errNotPublished)
 		}
 		ver.Size += f.Size
 		if f.Path != "" {
@@ -1096,6 +1347,11 @@ func CarryPages(on bool) (Marks, []Line, error) {
 	c, err := readCarry()
 	if err != nil {
 		return nil, nil, err
+	}
+	if !on {
+		if err := DropParts(func(string) bool { return false }); err != nil {
+			return nil, nil, err
+		}
 	}
 	m := Marks{}
 	for _, p := range c.Marks {

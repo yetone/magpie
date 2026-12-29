@@ -234,7 +234,7 @@ func writePage(t *testing.T, id, words string, files ...string) *artifact.Artifa
 func pagesOf(t *testing.T, c computer) map[string]string {
 	t.Helper()
 	usePages(t, c)
-	all, failed, err := artifact.PagesHere()
+	all, failed, err := artifact.PagesHere(0)
 	if err != nil || len(failed) > 0 {
 		t.Fatalf("pages here: %v %v", failed, err)
 	}
@@ -279,7 +279,7 @@ func (d *pagesDAV) want(c computer, who string, want map[string]string) {
 // lastPrint is the print of the newest version of the page at id here.
 func lastPrint(t *testing.T, id string) string {
 	t.Helper()
-	all, _, err := artifact.PagesHere()
+	all, _, err := artifact.PagesHere(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,6 +674,186 @@ func TestSyncPagesTooBig(t *testing.T) {
 	c := d.computer(d.cfg)
 	d.quiet(c)
 	d.want(c, "c", map[string]string{id: "1 one, 3 three"})
+}
+
+// inParts has versions with more than 4 KB of files go in parts of 2 KB,
+// where the limit was raised.
+func inParts(t *testing.T) {
+	most, part := artifact.MaxCarried, artifact.PartSize
+	artifact.MaxCarried, artifact.PartSize = 4<<10, 2<<10
+	t.Cleanup(func() { artifact.MaxCarried, artifact.PartSize = most, part })
+}
+
+func setPageMB(t *testing.T, c computer, mb int) {
+	t.Helper()
+	usePages(t, c)
+	if err := SetPageMB(mb); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A version too big to go goes once its computer lets bigger ones, in parts
+// with its own file last, and comes to the others whatever they let: a part
+// at a time where a round has room for no more, up and down.
+func TestSyncPagesBigInParts(t *testing.T) {
+	inParts(t)
+	d := newPagesDAV(t)
+	a := d.computer(d.cfg)
+	big := strings.Repeat("0123456789abcdef", 7<<6) // 7 KB: 4 parts with the page's own
+	id := writePage(t, "", "one", "big.txt", big).ID
+	if say := d.sync(a); !slices.Equal(say.TooBig, []string{"Plan"}) || say.Left > 0 || len(d.on(partExt)) > 0 {
+		t.Fatalf("before, a says %+v", say)
+	}
+	// quiet, so that nothing but the raised limit makes a look again
+	d.byItself(a)
+	d.requests()
+	d.byItself(a)
+	if r := d.requests("PROPFIND", "GET", "PUT"); len(r) > 0 {
+		t.Fatalf("before, with nothing changed a asks for %v", r)
+	}
+	setPageMB(t, a, 128)
+	if say := pagesSaid(); len(say.TooBig) > 0 || say.Left != 1 {
+		t.Errorf("with the limit raised a says %+v", say)
+	}
+	shorter(t, &pagesRound, 0)
+	for i := 1; i <= 4; i++ {
+		say := d.byItself(a) // asked for by nobody: the raised limit is enough
+		if left := min(4-i, 1); say.Left != left || len(say.Failed)+len(say.TooBig) > 0 {
+			t.Fatalf("a's round %d says %+v, want %d left", i, say, left)
+		}
+		if p, f := d.on(partExt), d.on(pageExt); len(p) != i || len(f) != max(i-3, 0) {
+			t.Fatalf("after a's round %d the server has %v and %v", i, p, f)
+		}
+	}
+	// (the first is asked for again once its folder is made)
+	puts := slices.Compact(slices.DeleteFunc(d.requests("PUT"), func(r string) bool { return strings.HasSuffix(r, pagesExt) }))
+	if len(puts) != 5 || !strings.HasSuffix(puts[4], pageExt) || slices.ContainsFunc(puts[:4], func(r string) bool { return !strings.HasSuffix(r, partExt) }) {
+		t.Errorf("a put %v", puts)
+	}
+	d.byItself(a)
+	if r := d.requests("PROPFIND", "GET", "PUT"); len(r) > 0 {
+		t.Errorf("with nothing left a asks for %v", r)
+	}
+
+	b := d.computer(d.cfg)
+	for i := 1; i <= 4; i++ {
+		if say := d.byItself(b); (say.Left > 0) != (i < 4) || len(say.Failed) > 0 {
+			t.Fatalf("b's round %d says %+v", i, say)
+		}
+	}
+	d.want(b, "b", map[string]string{id: "1 one"})
+	if s := fileOf(t, id, 1, "big.txt"); s != big {
+		t.Errorf("the big file came with %d bytes, want %d", len(s), len(big))
+	}
+	if gets := slices.DeleteFunc(d.requests("GET"), func(r string) bool { return !strings.HasSuffix(r, partExt) }); len(gets) != 4 {
+		t.Errorf("b read %v", gets)
+	}
+	// lowered again, it stays on the server and here
+	setPageMB(t, a, 32)
+	pagesRound = time.Minute
+	d.settle(a, b)
+	if p, f := d.on(partExt), d.on(pageExt); len(p) != 4 || len(f) != 1 {
+		t.Errorf("with the limit lowered the server has %v and %v", p, f)
+	}
+	usePages(t, a)
+	writePage(t, id, "two", "big.txt", big+"!")
+	if say := d.sync(a); !slices.Equal(say.TooBig, []string{"Plan"}) {
+		t.Errorf("the next too big says %+v", say)
+	}
+}
+
+// The parts of a big version leave the server with it, and the ones a
+// computer began to put stay for it to go on; a part the server lost is put
+// again.
+func TestSyncPagesPartsLeave(t *testing.T) {
+	inParts(t)
+	d := newPagesDAV(t)
+	a := d.computer(d.cfg)
+	setPageMB(t, a, 128)
+	big := strings.Repeat("0123456789abcdef", 7<<6)
+	id := writePage(t, "", "one", "big.txt", big).ID
+	b := d.computer(d.cfg)
+	d.quiet(a, b, a)
+	parts := d.on(partExt)
+	if len(parts) != 4 {
+		t.Fatalf("the server has %v", parts)
+	}
+
+	// lost
+	d.away(parts[2])
+	shorter(t, &pagesEvery, 0)
+	shorter(t, &pagesSweep, 0)
+	// a look through the files only notes what it finds, for the next sync
+	swept := func() {
+		t.Helper()
+		d.quiet(a, b)
+		d.settle(a, b)
+	}
+	swept()
+	if got := d.on(partExt); !slices.Equal(got, parts) {
+		t.Errorf("a part the server lost: %v, want %v", got, parts)
+	}
+	d.want(d.computer(d.cfg), "c", map[string]string{})
+
+	// begun on another computer that went away: kept a while, then gone
+	own, _, _ := strings.Cut(parts[0], ".")
+	other := own[:3] + strings.Repeat("e", len(own)-3) + ".1-3" + partExt
+	d.set(other, []byte("x"))
+	shorter(t, &pagesKept, 0)
+	swept()
+	if !slices.Contains(d.on(partExt), other) {
+		t.Error("the parts another computer may still be putting went")
+	}
+	shorter(t, &partsKept, 0)
+	swept()
+	if got := d.on(partExt); !slices.Equal(got, parts) {
+		t.Errorf("the server has %v, want %v", got, parts)
+	}
+
+	// removed
+	usePages(t, a)
+	if err := artifact.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+	swept()
+	if got := slices.Concat(d.on(partExt), d.on(pageExt)); len(got) > 0 {
+		t.Errorf("of a page that was removed the server has %v", got)
+	}
+
+	// off, with a version on its way
+	usePages(t, a)
+	writePage(t, "", "again", "big.txt", big+"!")
+	shorter(t, &pagesRound, 0)
+	d.byItself(a)
+	if got := d.on(partExt); len(got) != 1 {
+		t.Fatalf("after a round the server has %v", got)
+	}
+	d.settleOne(a)
+	if got := d.on(partExt); len(got) != 4 {
+		t.Fatalf("the version goes on as %v", got)
+	}
+	usePages(t, a)
+	off := d.cfg
+	off.Pages = false
+	if err := Configure(off); err != nil {
+		t.Fatal(err)
+	}
+	pagesRound = time.Minute
+	d.sync(a)
+	if got := slices.Concat(d.on(partExt), d.on(pageExt)); len(got) > 0 {
+		t.Errorf("once a's pages don't sync the server has %v", got)
+	}
+}
+
+// settleOne has c sync by itself until nothing is left to go.
+func (d *pagesDAV) settleOne(c computer) {
+	d.t.Helper()
+	for range 20 {
+		if d.byItself(c).Left == 0 {
+			return
+		}
+	}
+	d.t.Fatal("it never ends")
 }
 
 // A page removed on one computer goes from the others, archived where it has
@@ -1306,7 +1486,7 @@ func TestSyncPagesCalled(t *testing.T) {
 	at := func(c computer, id string) (title, dataAt string, pinned bool) {
 		t.Helper()
 		usePages(t, c)
-		all, _, err := artifact.PagesHere()
+		all, _, err := artifact.PagesHere(0)
 		if err != nil {
 			t.Fatal(err)
 		}
