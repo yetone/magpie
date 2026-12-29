@@ -553,6 +553,10 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-prow .pm-rwho b { font-size: 13px; }
 .pm-prow .pm-rwho > span { font-size: 11.5px; }
 .pm-pname { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* the name is read whole and the host gives way to it, down to its arrow
+   (8 + 3 + 10px): three to a row, 华龙算力 was cut beside a longer host */
+.pm-pname b { flex: none; max-width: 100%; }
+.pm-pname b:not(:last-child) { max-width: calc(100% - 21px); }
 .pm-psite { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--faint); font: inherit; font-size: 11.5px; line-height: 1.3; cursor: pointer; transition: color .15s ease; }
 .pm-psite i { font-style: normal; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .pm-psite svg { flex: none; }

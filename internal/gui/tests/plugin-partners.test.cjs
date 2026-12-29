@@ -373,6 +373,52 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
+  // three to a row, a cell has no room for a name and a long host both: the
+  // host gives way, the name is read whole (华龙算力 showed as 华龙… beside
+  // magpie.hualong…, its name shorter than its host). A name longer than
+  // that is cut only once none of the host is left but the site's arrow to
+  // press. In every language, since the button beside them is as wide as
+  // its word (AIHubMix Cloud has no room at 1200px in Japanese)
+  test(engine + ": a partner's name is whole before its host is", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const site = (id) => "https://usemagpie.ai/go/" + id + "/site";
+    const partners = [
+      { id: "box", name: "box by Simular", plugin: "box-plugin", icon: "generic", website: site("box"), siteHost: "box.simular.ai" },
+      { id: "hub", name: "AIHubMix Cloud", plugin: "hub-plugin", icon: "generic", website: site("hub"), siteHost: "aihubmix.com" },
+      { id: "hualong", name: "华龙算力", plugin: "hualong-plugin", icon: "generic", website: site("hualong"), siteHost: "magpie.hualong-ai.com" },
+      { id: "long", name: "A partner whose own name is longer than any cell of the strip has room for, on a wide window too", plugin: "long-plugin", icon: "generic", website: site("long"), siteHost: "long.example" },
+    ];
+    for (const lang of Object.keys(L)) {
+      const opts = { partners, counted: [], opened: [], added: [], pages: [] };
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 820 } })).newPage();
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server(lang, opts));
+      await page.goto("http://magpie.test/?view=plugins");
+      for (const width of [1200, 980, 420]) {
+        await page.setViewportSize({ width, height: 820 });
+        await page.waitForFunction((n) => { const b = document.querySelector("#view-plugins .pm-partners .pm-plist"); return b && b.children.length === n && b.getBoundingClientRect().width > 300; }, partners.length);
+        const cells = await page.locator("#view-plugins .pm-partners .pm-prow").evaluateAll((rs) => rs.map((r) => {
+          const top = r.querySelector(".pm-pname"), b = top.querySelector("b"), arrow = top.querySelector(".pm-psite svg").getBoundingClientRect();
+          return { name: b.textContent, cut: b.scrollWidth > b.clientWidth, host: top.querySelector(".pm-psite i").getBoundingClientRect().width, over: arrow.right - top.getBoundingClientRect().right, arrow: arrow.width };
+        }));
+        for (const c of cells) {
+          const at = lang + " " + width + ": " + c.name.slice(0, 20);
+          if (c.cut) assert(c.host <= 0.5, at + " is cut beside " + c.host + "px of host");
+          if (c.name === "华龙算力") assert.equal(c.cut, false, at + " is cut");
+          if (c.name.length > 40) assert.equal(c.cut, true, at + " isn't cut");
+          assert(c.arrow >= 9, at + ": the site's arrow " + c.arrow + "px");
+          assert(c.over <= 0.5, at + ": the site " + c.over + "px past its line");
+        }
+      }
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    }
+  });
+
   // a last row they don't fill (yetone: 这里的分割线怎么缺胳膊少腿的: four
   // of them, three to a row): the line over it goes from one side of the
   // strip to the other, and its last cell has a right side, in line with the
