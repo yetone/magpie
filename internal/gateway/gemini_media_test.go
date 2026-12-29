@@ -50,7 +50,7 @@ func TestGeminiRequestHasOnlyImageTypesGeminiReads(t *testing.T) {
 		}
 	}
 	var pngOK bool
-	if p := geminiInline("image/gif", gifData(t)); p.kind == gemMedia && p.name == "image/png" {
+	if p := geminiInline("image/gif", gifData(t), new(geminiFitMost)); p.kind == gemMedia && p.name == "image/png" {
 		raw, _ := base64.StdEncoding.DecodeString(p.text)
 		_, err := png.Decode(bytes.NewReader(raw))
 		pngOK = err == nil
@@ -60,7 +60,7 @@ func TestGeminiRequestHasOnlyImageTypesGeminiReads(t *testing.T) {
 	}
 	// what Gemini reads, and files that aren't images, go as they are
 	for _, mt := range []string{"image/png", "image/jpeg", "image/webp", "image/heic", "application/pdf"} {
-		if p := geminiInline(mt, "AAAA"); p.kind != gemMedia || p.name != mt || p.text != "AAAA" {
+		if p := geminiInline(mt, "AAAA", new(0)); p.kind != gemMedia || p.name != mt || p.text != "AAAA" {
 			t.Errorf("%s changed: %+v", mt, p)
 		}
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"image/gif"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -176,9 +175,9 @@ func jpegBroken(d b64Reader) bool {
 }
 
 // gifBroken is whether a GIF has no trailer (0x3B). Its last byte is the
-// trailer unless something follows it; then it is decoded whole, which
-// fails on one that ends early. One whose header (13 bytes) isn't whole
-// is not judged, as pngBroken's.
+// trailer unless something follows it; then its blocks are walked to it
+// (gifEnds). One whose header (13 bytes) isn't whole is not judged, as
+// pngBroken's.
 func gifBroken(d b64Reader) bool {
 	if d.size < 13 {
 		return false // its header isn't whole: not judged
@@ -187,23 +186,52 @@ func gifBroken(d b64Reader) bool {
 		return false
 	}
 	if d.size > 32<<20 {
-		return false // too big to decode on a request's way: not judged
+		return false // too big to read on a request's way: not judged
 	}
 	raw, ok := d.all()
-	if !ok {
-		return false
+	return ok && !gifEnds(raw)
+}
+
+// gifEnds is whether the blocks of b, a GIF whose header is whole, lead to
+// its trailer. No picture is decoded: the decoder makes room for a frame, up
+// to 65535 pixels each way, before it reads the frame's data, so 32 bytes
+// may ask for 4 GB, and it holds every frame at once.
+func gifEnds(b []byte) bool {
+	i := 13
+	if b[10]&0x80 != 0 { // the global colour table
+		i += 3 << (b[10]&7 + 1)
 	}
-	broken := true
-	func() {
-		defer func() {
-			if recover() != nil {
-				broken = false // the decoder's fault: not judged
+	for i < len(b) {
+		switch b[i] {
+		case 0x3B:
+			return true
+		case 0x21: // an extension: its label, then its sub-blocks
+			i += 2
+		case 0x2C: // a picture: its descriptor, colours, code size, data
+			if i+10 > len(b) {
+				return false
 			}
-		}()
-		_, err := gif.DecodeAll(bytes.NewReader(raw))
-		broken = err != nil
-	}()
-	return broken
+			flags := b[i+9]
+			i += 10
+			if flags&0x80 != 0 {
+				i += 3 << (flags&7 + 1)
+			}
+			i++
+		default:
+			return false // not a block where one must be
+		}
+		for { // the sub-blocks, to the empty one
+			if i >= len(b) {
+				return false
+			}
+			n := int(b[i])
+			i += 1 + n
+			if n == 0 {
+				break
+			}
+		}
+	}
+	return false
 }
 
 // b64Reader reads the bytes at any offset of a file given as base64,

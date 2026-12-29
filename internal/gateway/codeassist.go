@@ -594,6 +594,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 	// parts are what a message says, after the tools' images held back;
 	// both are copied into its turn, and made once for all messages
 	var parts, after []geminiPart
+	room := geminiFitMost // what its images may hold decoded
 	for i := range msgs {
 		m := &msgs[i]
 		role := "user"
@@ -623,7 +624,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 				}
 			case Image, File:
 				if p.Data != "" {
-					parts = append(parts, geminiInline(p.MediaType, p.Data))
+					parts = append(parts, geminiInline(p.MediaType, p.Data, &room))
 				} else if p.URL != "" {
 					parts = append(parts, geminiPart{kind: gemFile, name: p.MediaType, text: p.URL})
 				}
@@ -662,7 +663,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 				var ims []geminiPart
 				for _, im := range p.Images {
 					if im.Data != "" {
-						ims = append(ims, geminiInline(im.MediaType, im.Data))
+						ims = append(ims, geminiInline(im.MediaType, im.Data, &room))
 					} else if im.URL != "" {
 						ims = append(ims, geminiPart{kind: gemFile, name: im.MediaType, text: im.URL})
 					}
@@ -686,7 +687,7 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 				if !(ag && claude) {
 					for _, a := range p.Audio {
 						if a.Data != "" {
-							part := geminiInline(a.MediaType, a.Data)
+							part := geminiInline(a.MediaType, a.Data, &room)
 							part.ofTool = true
 							parts = append(parts, part)
 						}
