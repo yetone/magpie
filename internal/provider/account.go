@@ -2159,25 +2159,33 @@ var (
 	copilotPicks   = map[string][]string{}        // by GitHub token: models it may pick by hand, the likeliest served first
 )
 
+// copilotTermsWait is whether model's terms still wait for the account of
+// token, and whether its models were listed. The account's models are read
+// under the lock too: another request that has a model's terms accepted
+// takes it out of them, and Go ends the whole process when a map is read
+// while it is written to.
+func copilotTermsWait(token, model string) (waits, known bool) {
+	copilotTermsMu.Lock()
+	defer copilotTermsMu.Unlock()
+	models, known := copilotTerms[token]
+	return models[model], known
+}
+
 // copilotAccept enables model for the account when its terms still wait.
 // A failure is left to the request, whose answer then says why.
 func copilotAccept(ctx context.Context, app copilotApp, s copilotSession, model string) {
 	if model == "" || model == CopilotAuto {
 		return
 	}
-	copilotTermsMu.Lock()
-	waiting, known := copilotTerms[app.Token]
-	copilotTermsMu.Unlock()
+	waits, known := copilotTermsWait(app.Token, model)
 	if !known {
 		// not listed since magpie started; the list says which wait
 		if _, err := copilotModels(ctx, app); err != nil {
 			return
 		}
-		copilotTermsMu.Lock()
-		waiting = copilotTerms[app.Token]
-		copilotTermsMu.Unlock()
+		waits, _ = copilotTermsWait(app.Token, model)
 	}
-	if !waiting[model] {
+	if !waits {
 		return
 	}
 	base := s.apiBase(app.Host)
