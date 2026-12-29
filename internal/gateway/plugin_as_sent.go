@@ -220,7 +220,7 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 				out = fill.write(out)
 			}
 			if _, werr := w.Write(out); werr != nil {
-				return res.StatusCode, "", true
+				return res.StatusCode, notTaken(p.Name, werr), true
 			}
 			if sse && f != nil {
 				f.Flush()

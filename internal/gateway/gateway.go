@@ -8767,6 +8767,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			s.trace.update(tr, func(t *Route) { t.Fail = toldFail(other) })
 			failTo(w, kept, from, call.Status, call.Error)
 			break
+		} else if hw.tooLong && !hw.passing {
+			// what was held of it is let go: the agent is told why
+			failTo(w, kept, from, call.Status, call.Error)
 		} else if outgrew {
 			// in the agent's own words for it, for it to compact
 			failTo(w, kept, from, call.Status, hw.failMsg)
@@ -12097,7 +12100,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			}
 			out = through(out)
 			if _, werr := write(out); werr != nil {
-				return res.StatusCode, "", true
+				return res.StatusCode, notTaken(p.Name, werr), true
 			}
 			if f != nil {
 				f.Flush()
@@ -12479,6 +12482,16 @@ func cutMidReply(name string, err error) string {
 		return name + ": " + err.Error()
 	}
 	return name + ": connection lost mid-reply (" + err.Error() + ")"
+}
+
+// notTaken is why a reply being handed on was not taken to its end: nothing
+// for a client that left, and its length for one magpie keeps for a second
+// look (recorder).
+func notTaken(name string, err error) string {
+	if pastHolding(err) {
+		return cutMidReply(name, err)
+	}
+	return ""
 }
 
 // noteSaidStatus carries the status a relayed stream's error frame named

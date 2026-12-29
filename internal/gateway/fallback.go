@@ -4175,6 +4175,9 @@ type holdWriter struct {
 	// before it was complete" and its 429 halfway went to the summary
 	// as the only answer, the next account never asked
 	wantWhole bool
+	// tooLong: a stream held past wholeMost. Nothing of it is kept, and it
+	// has failed
+	tooLong bool
 	// review: held whole for the group's reviewer (review.go) only while
 	// it is an answer: the first tool call lets it go as it comes, as a
 	// reply not held whole would, and a Responses reply cut short goes
@@ -4336,6 +4339,9 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 	if h.slow {
 		return 0, errSlowStart
 	}
+	if h.tooLong {
+		return 0, errWholeTooLong
+	}
 	if h.looped != "" || h.relooped || h.voided || h.stuck != "" {
 		return 0, errLooped
 	}
@@ -4425,6 +4431,16 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 			return n, err
 		}
 		return len(b), nil
+	}
+	if h.stream && int64(h.held.Len()+len(b)) > wholeMost {
+		// a stream that never stops, held for its end or for its first
+		// words: given up on where a reply held whole is, and what was
+		// held let go
+		h.tooLong, h.held, h.scanned, h.unended = true, bytes.Buffer{}, 0, 0
+		if h.failure == 0 {
+			h.failure, h.failMsg = http.StatusBadGateway, errWholeTooLong.Error()
+		}
+		return 0, errWholeTooLong
 	}
 	n, err := h.held.Write(b)
 	if h.stream && h.failure == 0 {

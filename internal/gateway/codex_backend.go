@@ -4662,7 +4662,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		local = localSummary(body, fmt.Sprintf("%s answered %d to the summary request: %s", who, rec.status, msg))
 		rec, res, err = &recorder{header: http.Header{}, status: 200}, compactResult{}, nil
 	}
-	if local == "" && (err != nil && strings.HasSuffix(err.Error(), errEndedShort.Error()) || summaryEndedShort(rec)) {
+	if local == "" && (rec.status >= 400 && bodyHas(rec.body.Bytes(), tooLongToHold) || err != nil && strings.HasSuffix(err.Error(), errEndedShort.Error()) || summaryEndedShort(rec)) {
 		// nobody left, and the last one's stream broke off before its end
 		// (#2274): the words before the cut are no summary, and Codex,
 		// told a 502, asked the same huge summary over, three times, until
@@ -4671,7 +4671,8 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		// 502 saying so (summaryEndedShort), the same cut. The summary is
 		// magpie's own, as when no model can be asked at all; the summary
 		// as text isn't tried, the cut was in what the model wrote, not in
-		// what it was asked
+		// what it was asked. One that went on past what is held (recorder)
+		// is no summary either, nor one the try's hold gave up on (holdWriter)
 		compactLocally()
 	}
 	if rec.status >= 400 {
@@ -5276,13 +5277,34 @@ func compactReply(b []byte) (compactResult, error) {
 	return res, nil
 }
 
-// recorder keeps a reply for a second look.
+// recorder keeps a reply for a second look, wholeMost of it at most: one
+// longer is answered as the 502 it is given up on with, and no more of it is
+// taken. A stream handed on as it comes may be five times that (relayMost).
 type recorder struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
+	over   bool // past wholeMost: status and body are the refusal's
 }
 
-func (r *recorder) Header() http.Header         { return r.header }
-func (r *recorder) WriteHeader(status int)      { r.status = status }
-func (r *recorder) Write(b []byte) (int, error) { return r.body.Write(b) }
+func (r *recorder) Header() http.Header { return r.header }
+
+func (r *recorder) WriteHeader(status int) {
+	if !r.over {
+		r.status = status
+	}
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.over {
+		return 0, errWholeTooLong
+	}
+	if int64(r.body.Len()+len(b)) > wholeMost {
+		// the room the reply took goes back with it
+		r.body = bytes.Buffer{}
+		writeError(r, provider.Responses, http.StatusBadGateway, errWholeTooLong.Error())
+		r.over = true
+		return 0, errWholeTooLong
+	}
+	return r.body.Write(b)
+}
