@@ -38,7 +38,7 @@ func toolPatterns(body []byte, fix func(string) string) []byte {
 	}
 
 	var targets []patternTarget
-	collectPatterns(toolsRes, false, fix, &targets)
+	collectPatterns(newSchemaWork(body), toolsRes, false, fix, &targets)
 	if len(targets) == 0 {
 		return body
 	}
@@ -69,8 +69,11 @@ type patternTarget struct {
 	replacement string
 }
 
-func collectPatterns(node gjson.Result, inSchema bool, fix func(string) string, targets *[]patternTarget) {
-	if !node.Exists() {
+// collectPatterns adds what each pattern of a schema under node is written
+// as instead. Each depth reads all that is beneath it anew, so w bounds it:
+// past that the patterns left go as they came.
+func collectPatterns(w *schemaWork, node gjson.Result, inSchema bool, fix func(string) string, targets *[]patternTarget) {
+	if !node.Exists() || !w.take(node.Raw) {
 		return
 	}
 	if node.IsObject() {
@@ -93,25 +96,25 @@ func collectPatterns(node gjson.Result, inSchema bool, fix func(string) string, 
 				case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 					if value.IsObject() {
 						value.ForEach(func(_, schema gjson.Result) bool {
-							collectPatterns(schema, true, fix, targets)
+							collectPatterns(w, schema, true, fix, targets)
 							return true
 						})
 					}
 				case "items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-					collectPatterns(value, true, fix, targets)
+					collectPatterns(w, value, true, fix, targets)
 				}
 			} else {
 				if k == "input_schema" || k == "parameters" {
-					collectPatterns(value, true, fix, targets)
+					collectPatterns(w, value, true, fix, targets)
 				} else if k == "function" {
-					collectPatterns(value, false, fix, targets)
+					collectPatterns(w, value, false, fix, targets)
 				}
 			}
 			return true
 		})
 	} else if node.IsArray() {
 		node.ForEach(func(_, item gjson.Result) bool {
-			collectPatterns(item, inSchema, fix, targets)
+			collectPatterns(w, item, inSchema, fix, targets)
 			return true
 		})
 	}

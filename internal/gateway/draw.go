@@ -1305,8 +1305,12 @@ func readDrawing(r *http.Request) (drawing, error) {
 
 // imageSources are the images a JSON field gives: a URL, {"image_url": …},
 // or a list of either.
-func imageSources(raw json.RawMessage) []string {
-	if len(raw) == 0 || string(raw) == "null" {
+func imageSources(raw json.RawMessage) []string { return imageSourcesIn(raw, imagesDeep) }
+
+// imageSourcesIn is imageSources for a value in others of its kind, deep
+// more of which are looked into: each is read anew for what is in it.
+func imageSourcesIn(raw json.RawMessage, deep int) []string {
+	if deep < 0 || len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
 	var one string
@@ -1321,13 +1325,13 @@ func imageSources(raw json.RawMessage) []string {
 		if obj.URL != "" {
 			return []string{obj.URL}
 		}
-		return imageSources(obj.ImageURL)
+		return imageSourcesIn(obj.ImageURL, deep-1)
 	}
 	var list []json.RawMessage
 	if json.Unmarshal(raw, &list) == nil {
 		var out []string
 		for _, e := range list {
-			out = append(out, imageSources(e)...)
+			out = append(out, imageSourcesIn(e, deep-1)...)
 		}
 		return out
 	}

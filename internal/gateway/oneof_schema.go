@@ -28,7 +28,7 @@ func toolOneOfAsAnyOf(p provider.Provider, to provider.Protocol, body []byte) []
 		return body
 	}
 	var at []int
-	collectOneOf(body, tools, false, &at)
+	collectOneOf(newSchemaWork(body), body, tools, false, &at)
 	if len(at) == 0 {
 		return body
 	}
@@ -40,12 +40,17 @@ func toolOneOfAsAnyOf(p provider.Provider, to provider.Protocol, body []byte) []
 }
 
 // collectOneOf adds where each oneOf key of a schema under node starts in
-// body: a key, not a property of that name.
-func collectOneOf(body []byte, node gjson.Result, inSchema bool, at *[]int) {
+// body: a key, not a property of that name. Each depth reads all that is
+// beneath it anew, so w bounds it: past that the oneOfs left go as they
+// came.
+func collectOneOf(w *schemaWork, body []byte, node gjson.Result, inSchema bool, at *[]int) {
+	if !w.take(node.Raw) {
+		return
+	}
 	switch {
 	case node.IsArray():
 		node.ForEach(func(_, v gjson.Result) bool {
-			collectOneOf(body, v, inSchema, at)
+			collectOneOf(w, body, v, inSchema, at)
 			return true
 		})
 	case node.IsObject():
@@ -54,25 +59,25 @@ func collectOneOf(body []byte, node gjson.Result, inSchema bool, at *[]int) {
 			if !inSchema {
 				switch k {
 				case "parameters", "input_schema":
-					collectOneOf(body, v, true, at)
+					collectOneOf(w, body, v, true, at)
 				case "function":
-					collectOneOf(body, v, false, at)
+					collectOneOf(w, body, v, false, at)
 				}
 				return true
 			}
 			switch k {
 			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
 				v.ForEach(func(_, s gjson.Result) bool {
-					collectOneOf(body, s, true, at)
+					collectOneOf(w, body, s, true, at)
 					return true
 				})
 			case "oneOf":
 				if i := keyBefore(body, v.Index, `"oneOf"`); i >= 0 {
 					*at = append(*at, i)
 				}
-				collectOneOf(body, v, true, at)
+				collectOneOf(w, body, v, true, at)
 			case "items", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else", "allOf", "anyOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
-				collectOneOf(body, v, true, at)
+				collectOneOf(w, body, v, true, at)
 			}
 			return true
 		})
