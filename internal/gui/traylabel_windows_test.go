@@ -18,6 +18,7 @@ func trayLinesSkip() string { return "" }
 var (
 	procGetMenuStringW   = windows.NewLazySystemDLL("user32.dll").NewProc("GetMenuStringW")
 	procGetMenuItemCount = windows.NewLazySystemDLL("user32.dll").NewProc("GetMenuItemCount")
+	procGetMenuState     = windows.NewLazySystemDLL("user32.dll").NewProc("GetMenuState")
 )
 
 // trayLines are the lines of the popup Wails' Windows tray shows on a
@@ -35,7 +36,11 @@ func trayLines(tray *application.SystemTray) (lines []string, err error) {
 			buf := make([]uint16, 256)
 			c, _, _ := procGetMenuStringW.Call(hm, uintptr(i), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0x400 /* MF_BYPOSITION */)
 			if c > 0 { // a separator has no text
-				lines = append(lines, windows.UTF16ToString(buf[:c]))
+				line := windows.UTF16ToString(buf[:c])
+				if st, _, _ := procGetMenuState.Call(hm, uintptr(i), 0x400); st&0x8 /* MF_CHECKED */ != 0 {
+					line = trayTicked + line
+				}
+				lines = append(lines, line)
 			}
 		}
 	})

@@ -37,6 +37,9 @@ import (
 // Menu.Update rebuilt the tray's own NSMenu, so it was never wrong there.
 const testTrayLabelsEnv = "MAGPIE_TEST_TRAY_LABELS"
 
+// trayTicked begins a ticked line trayLines reads.
+const trayTicked = "✓ "
+
 func TestTrayMenuFollowsPauseAndResume(t *testing.T) {
 	if why := trayLinesSkip(); why != "" {
 		t.Skip(why)
@@ -86,7 +89,7 @@ func init() {
 		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
 	})
 	menu := app.NewMenu()
-	items := layTrayMenu(menu, trayMenuLabels(lang, version, "", pausedNow()))
+	items := layTrayMenu(menu, trayMenuLabels(lang, version, "", pausedNow()), false)
 	tray := app.SystemTray.New()
 	tray.SetMenu(menu)
 	// Run's relabel, as onPaused calls it
@@ -94,9 +97,13 @@ func init() {
 		application.InvokeSync(func() { labelTray(items, trayMenuLabels(lang, version, "", pausedNow())) })
 	}
 
+	ticked := false // lightweight mode's line
 	expect := func(when string, paused bool) {
 		l := trayMenuLabels(lang, version, "", paused)
-		want := []string{l.open, l.pause, l.version, l.restart, l.quit}
+		want := []string{l.open, l.light, l.pause, l.version, l.restart, l.quit}
+		if ticked {
+			want[1] = trayTicked + l.light
+		}
 		var got []string
 		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			var err error
@@ -138,6 +145,16 @@ func init() {
 					fail("resume %d: the gateway doesn't answer", i)
 				}
 				expect(fmt.Sprintf("after resume %d", i), false)
+			}
+			// lightweight mode's tick, as onLight sets it, twice over, and
+			// kept by a relabel after it
+			for i := 1; i <= 2; i++ {
+				for _, ticked = range []bool{true, false} {
+					application.InvokeSync(func() { items.light.SetChecked(ticked) })
+					expect(fmt.Sprintf("lightweight mode %v, %d", ticked, i), false)
+					onPaused()
+					expect(fmt.Sprintf("lightweight mode %v, %d, relabelled", ticked, i), false)
+				}
 			}
 			gatewayMu.Lock()
 			stopServedLocked()

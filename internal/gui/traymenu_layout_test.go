@@ -14,7 +14,7 @@ import (
 func TestTrayMenuQuitStandsApart(t *testing.T) {
 	menu := application.NewMenu()
 	l := trayMenuLabels("zh", "0.1.500", "0.1.501", false)
-	it := layTrayMenu(menu, l)
+	it := layTrayMenu(menu, l, true)
 	var lines []string
 	for i := 0; menu.ItemAt(i) != nil; i++ {
 		if m := menu.ItemAt(i); m.IsSeparator() {
@@ -23,7 +23,7 @@ func TestTrayMenuQuitStandsApart(t *testing.T) {
 			lines = append(lines, m.Label())
 		}
 	}
-	want := []string{l.open, "---", l.pause, "---", l.version, l.restart, "---", l.quit}
+	want := []string{l.open, l.light, "---", l.pause, "---", l.version, l.restart, "---", l.quit}
 	if len(lines) != len(want) {
 		t.Fatalf("tray menu = %q, want %q", lines, want)
 	}
@@ -34,6 +34,12 @@ func TestTrayMenuQuitStandsApart(t *testing.T) {
 	}
 	if it.quit != menu.ItemAt(len(want)-1) || it.restart != menu.ItemAt(len(want)-3) {
 		t.Error("layTrayMenu's items aren't the lines it laid out")
+	}
+	if it.light != menu.ItemAt(1) || !it.light.IsCheckbox() || !it.light.Checked() {
+		t.Error("lightweight mode isn't a ticked line under open")
+	}
+	if layTrayMenu(application.NewMenu(), l, false).light.Checked() {
+		t.Error("lightweight mode is ticked while it is off")
 	}
 	if it.version.Enabled() {
 		t.Error("the version line can be clicked")

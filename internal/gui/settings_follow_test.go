@@ -22,12 +22,12 @@ func toldOf(t *testing.T) (told func() []string) {
 	sandboxHome(t)
 	ch := make(chan string, 100)
 	say := func(what string) func() { return func() { ch <- what } }
-	fonts, dock, busy, usage, alerts, lang, key := onFonts, onDock, onTrayBusy, onTrayUsage, onAlerts, onLang, onPanelShortcut
-	onFonts, onTrayBusy, onTrayUsage, onAlerts, onLang = say("fonts"), say("bird"), say("usage"), say("alerts"), say("lang")
+	fonts, dock, busy, usage, alerts, lang, light, key := onFonts, onDock, onTrayBusy, onTrayUsage, onAlerts, onLang, onLight, onPanelShortcut
+	onFonts, onTrayBusy, onTrayUsage, onAlerts, onLang, onLight = say("fonts"), say("bird"), say("usage"), say("alerts"), say("lang"), say("light")
 	onDock = func(s settings.Settings) { ch <- "dock" }
 	onPanelShortcut = func(s string) error { ch <- "key " + s; return nil }
 	t.Cleanup(func() {
-		onFonts, onDock, onTrayBusy, onTrayUsage, onAlerts, onLang, onPanelShortcut = fonts, dock, busy, usage, alerts, lang, key
+		onFonts, onDock, onTrayBusy, onTrayUsage, onAlerts, onLang, onLight, onPanelShortcut = fonts, dock, busy, usage, alerts, lang, light, key
 		settingsFollowed.last = nil
 	})
 	settingsFollowed.last = nil
@@ -79,6 +79,7 @@ func TestSettingsChangedOutsideReachTheApp(t *testing.T) {
 		{"trayNoLogos", true, []string{"usage"}},
 		{"usageAlert", 80, []string{"alerts"}},
 		{"lang", "zh", []string{"usage", "lang"}},
+		{"lightweight", true, []string{"light"}},
 		{"theme", "dark", nil}, // the page reads it itself
 	} {
 		setOutside(t, c.key, c.v)
@@ -212,5 +213,43 @@ func TestSettingsLookedAtUntilHandover(t *testing.T) {
 	setOutside(t, "trayNoActivity", false)
 	if got := told(); len(got) != 0 {
 		t.Fatalf("told %q after the handover began", got)
+	}
+}
+
+// The tray menu's Lightweight mode saves the setting alone, and what follows
+// it is told once. Settings that can't be read are left as they are.
+func TestTrayLightweightSaves(t *testing.T) {
+	told := toldOf(t)
+	if err := settings.Save(settings.Settings{Lang: "zh", TrayNoActivity: true}); err != nil {
+		t.Fatal(err)
+	}
+	settingsFollowed.look()
+	for _, on := range []bool{true, false} {
+		if err := setLightweight(on); err != nil {
+			t.Fatal(err)
+		}
+		if s := settings.Load(); s.LightweightOn() != on || s.Lang != "zh" || !s.TrayNoActivity {
+			t.Fatalf("set to %v: lightweight %v, lang %q, tray activity off %v", on, s.LightweightOn(), s.Lang, s.TrayNoActivity)
+		}
+		if got := told(); !slices.Equal(got, []string{"light"}) {
+			t.Errorf("set to %v: told %q", on, got)
+		}
+		settingsFollowed.look()
+		if got := told(); len(got) != 0 {
+			t.Errorf("set to %v: told again by the next look: %q", on, got)
+		}
+	}
+	broken := []byte(`{"lang": "zh", `)
+	if err := os.WriteFile(settings.Path(), broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setLightweight(true); err == nil {
+		t.Error("saved over settings that can't be read")
+	}
+	if b, _ := os.ReadFile(settings.Path()); string(b) != string(broken) {
+		t.Errorf("the settings that can't be read were written over: %q", b)
+	}
+	if got := told(); len(got) != 0 {
+		t.Errorf("nothing saved, but told %q", got)
 	}
 }

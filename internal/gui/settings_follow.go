@@ -135,6 +135,10 @@ func settingsChanged(now, was *settings.Settings) {
 	if onLang != nil && now.Lang != was.Lang {
 		onLang()
 	}
+	// the tray menu's tick follows the Settings page and `magpie settings`
+	if onLight != nil && now.LightweightOn() != was.LightweightOn() {
+		onLight()
+	}
 	// when and how often allowances are read holds the background refresh
 	if now.QuotaReads != was.QuotaReads || now.ClaudeReads != was.ClaudeReads || now.QuotaEvery != was.QuotaEvery {
 		wakeQuotaEvery()

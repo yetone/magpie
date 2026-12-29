@@ -52,6 +52,9 @@ func trayLines(*application.SystemTray) ([]string, error) {
 			continue
 		}
 		label, _ := props["label"].Value().(string)
+		if on, _ := props["toggle-state"].Value().(int32); on == 1 {
+			label = trayTicked + label
+		}
 		lines = append(lines, label)
 	}
 	return lines, nil
