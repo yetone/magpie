@@ -395,9 +395,11 @@ func freeResult(res Result, tools map[string]*freePaths) Result {
 // items and argument deltas, and Messages' tool_use input. A streamed
 // call to a tool with free objects is told with its argument pieces
 // emptied, and its whole arguments, read back, in its last piece: Chat's
-// at the chunk that ends its choice, Responses' and Messages' in the
-// last delta, held until the event that ends the call. Every other event
-// passes as it came; a reply that isn't a stream is held whole.
+// in the chunk that makes them a whole JSON object, before anything of the
+// next call (#11799), or, when they never are one, at the chunk that ends
+// its choice; Responses' and Messages' in the last delta, held until the
+// event that ends the call. Every other event passes as it came; a reply
+// that isn't a stream is held whole.
 type freeTidy struct {
 	proto provider.Protocol
 	sse   bool
@@ -405,10 +407,38 @@ type freeTidy struct {
 	buf   []byte
 	block []byte // a stream's event so far, to its blank line
 
-	names map[string]string           // a streamed call's tool, by its key
-	text  map[string]*strings.Builder // its arguments so far
-	held  map[string][]string         // Chat's held calls by their choice, in the order they opened
-	pend  map[string]*freeHeld        // Responses' and Messages' last delta, held
+	names map[string]string    // a streamed call's tool, by its key
+	text  map[string]*freeText // its arguments so far
+	held  map[string][]string  // Chat's calls by their choice, in the order they were held; one let go stays
+	pend  map[string]*freeHeld // Responses' and Messages' last delta, held
+}
+
+// freeText is a held call's arguments so far, and where in the JSON they
+// are, so that their end is seen as it comes.
+type freeText struct {
+	strings.Builder
+	depth    int
+	str, esc bool // in a string, after its backslash
+	whole    bool // the object they began with has ended
+}
+
+func (f *freeText) WriteString(s string) {
+	f.Builder.WriteString(s)
+	for i := 0; i < len(s) && !f.whole; i++ {
+		switch c := s[i]; {
+		case f.esc:
+			f.esc = false
+		case f.str:
+			f.esc, f.str = c == '\\', c != '"'
+		case c == '"':
+			f.str = true
+		case c == '{' || c == '[':
+			f.depth++
+		case c == '}' || c == ']':
+			f.depth--
+			f.whole = f.depth == 0
+		}
+	}
 }
 
 // freeHeld is a delta event held back, its data decoded.
@@ -464,9 +494,11 @@ func (t *freeTidy) flush() []byte {
 func (t *freeTidy) drain() []byte {
 	var out []byte
 	if t.proto == provider.Chat && len(t.held) > 0 {
-		chunk := map[string]any{"object": "chat.completion.chunk", "choices": t.allHeld()}
-		if nb, err := marshalPlain(chunk); err == nil {
-			out = append(append(append(out, "data: "...), nb...), "\n\n"...)
+		if held := t.allHeld(); len(held) > 0 {
+			chunk := map[string]any{"object": "chat.completion.chunk", "choices": held}
+			if nb, err := marshalPlain(chunk); err == nil {
+				out = append(append(append(out, "data: "...), nb...), "\n\n"...)
+			}
 		}
 	}
 	keys := make([]string, 0, len(t.pend))
@@ -544,13 +576,13 @@ func (h *freeHeld) bytes() []byte {
 // hold holds the call at key, and says whether it wasn't held yet.
 func (t *freeTidy) hold(key, name string) bool {
 	if t.names == nil {
-		t.names, t.text = map[string]string{}, map[string]*strings.Builder{}
+		t.names, t.text = map[string]string{}, map[string]*freeText{}
 	}
 	if _, has := t.names[key]; has {
 		return false
 	}
 	t.names[key] = name
-	t.text[key] = &strings.Builder{}
+	t.text[key] = &freeText{}
 	return true
 }
 
@@ -564,20 +596,28 @@ func (t *freeTidy) forget(key string) {
 func (t *freeTidy) allHeld() []any {
 	var out []any
 	for _, c := range slices.Sorted(maps.Keys(t.held)) {
-		n, _ := strconv.Atoi(c)
-		out = append(out, map[string]any{"index": n, "delta": map[string]any{"tool_calls": t.chatHeld(c)}})
+		if calls := t.chatHeld(c); len(calls) > 0 {
+			n, _ := strconv.Atoi(c)
+			out = append(out, map[string]any{"index": n, "delta": map[string]any{"tool_calls": calls}})
+		}
 	}
 	return out
 }
 
-// chatHeld is the tool_calls deltas of choice c's held calls, their whole
-// arguments read back, and forgets them.
+// chatHeld is the tool_calls deltas of choice c's calls that are still
+// held, their arguments read back, and forgets them.
 func (t *freeTidy) chatHeld(c string) []any {
 	var out []any
 	for _, idx := range t.held[c] {
 		key := c + "/" + idx
-		args := freeArgs(t.text[key].String(), t.tools[t.names[key]])
-		out = append(out, map[string]any{"index": json.RawMessage(idx), "function": map[string]any{"arguments": args}})
+		said := t.text[key]
+		if said == nil { // let go as soon as it was whole
+			continue
+		}
+		if said.Len() > 0 {
+			args := freeArgs(said.String(), t.tools[t.names[key]])
+			out = append(out, map[string]any{"index": json.RawMessage(idx), "function": map[string]any{"arguments": args}})
+		}
 		t.forget(key)
 	}
 	delete(t.held, c)
@@ -617,8 +657,13 @@ func (t *freeTidy) chat(ev map[string]any) bool {
 					continue
 				}
 				if s, ok := fn["arguments"].(string); ok && s != "" {
-					t.text[key].WriteString(s)
+					said := t.text[key]
+					said.WriteString(s)
 					fn["arguments"] = ""
+					if said.whole {
+						fn["arguments"] = freeArgs(said.String(), t.tools[t.names[key]])
+						t.forget(key)
+					}
 					changed = true
 				}
 			}
