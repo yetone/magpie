@@ -6027,7 +6027,8 @@ input.words.gateway-port { flex: none; width: 110px; font-variant-numeric: tabul
 input.words.search-key, input.words.search-url { flex: 1 1 120px; width: auto; min-width: 0; }
 input.words.remote-url { width: 280px; }
 input.words.remote-key { width: 160px; }
-/* a search API that signs in as a plugin's provider, in the key's place */
+/* a search API that signs in as a plugin's provider, or takes no key, in the
+   key's place */
 .search-signs { flex: 1 1 120px; min-width: 0; font-size: 12px; color: var(--fg-2); overflow-wrap: anywhere; }
 /* a search API's base URL (#1580): on a line of its own under the key */
 .prefs .row.search-add .val.rule-add { flex-wrap: wrap; row-gap: 6px; }

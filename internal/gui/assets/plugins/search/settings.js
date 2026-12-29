@@ -72,7 +72,9 @@ function renderSearch(s, keep) {
   // reader has seen its host (openKeysPage)
   get.onclick = () => vendor().keysURL && openKeysPage(vendor().keysURL);
   // a plugin's API that signs in as the plugin's provider takes no key: its
-  // accounts are the provider's, on Providers
+  // accounts are the provider's, on Providers. One that says it takes none
+  // (noKey: its plugin's page has what it needs) says so there, and is just
+  // added: no field for an address either, unless it asks for one
   const signs = el("span", "search-signs");
   const draw = () => {
     const v = vendor();
@@ -89,10 +91,11 @@ function renderSearch(s, keep) {
       : saved()?.keyList?.length ? t("Another key for {name}, or empty to keep its keys", { name: v.name || "" })
       : v.keyOptional ? t("API key, or empty for its free search")
       : t("API key, or several split by commas");
-    get.hidden = !v.keysURL || !!v.auth;
-    key.hidden = !!v.auth;
-    signs.hidden = !v.auth;
-    signs.textContent = v.auth ? t("Signs in with {name}", { name: v.auth.name }) : "";
+    get.hidden = !v.keysURL || !!v.auth || !!v.noKey;
+    key.hidden = !!v.auth || !!v.noKey;
+    url.hidden = !!v.noKey && !v.needURL;
+    signs.hidden = !v.auth && !v.noKey;
+    signs.textContent = v.auth ? t("Signs in with {name}", { name: v.auth.name }) : v.noKey ? t("no key") : "";
   };
   pick.onclick = (e) => {
     e.stopPropagation();
@@ -102,7 +105,8 @@ function renderSearch(s, keep) {
   };
   const add = el("button", "text", t("Add"));
   add.onclick = () => {
-    d.key = key.value.trim(); d.url = url.value.trim();
+    // a field that isn't shown holds what was typed for the API picked before
+    d.key = key.hidden ? "" : key.value.trim(); d.url = url.hidden ? "" : url.value.trim();
     // one added before keeps its key when none is typed
     // You.com is asked at its free search with none (#1626)
     if (vendor().needURL ? !d.url : !d.key && !saved()?.key && !vendor().keyOptional && !vendor().auth) return (vendor().needURL ? url : key).focus();
@@ -189,8 +193,10 @@ function renderSearch(s, keep) {
     r.classList.add("search-api");
     if (a.gone || (auth && !a.off && !(auth.signedIn && auth.on))) r.querySelector(".sub").classList.add("err");
     // with-keys, not :has(), which Safari before 15.4 can't parse; one
-    // whose plugin is gone has a keys row only for keys it kept
-    if (!auth && (a.keyList?.length || (!a.gone && !vendors.find((v) => v.id === a.vendor)?.needURL))) { unit.classList.add("with-keys"); searchKeysRow(s, { ...a, name: nameOf(a) }, row, set); }
+    // whose plugin is gone, or takes no key, has a keys row only for keys
+    // it kept
+    const of = vendors.find((v) => v.id === a.vendor);
+    if (!auth && (a.keyList?.length || (!a.gone && !of?.needURL && !of?.noKey))) { unit.classList.add("with-keys"); searchKeysRow(s, { ...a, name: nameOf(a) }, row, set); }
     into = box;
     searchTestFill(a.vendor);
   });

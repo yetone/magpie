@@ -32,18 +32,22 @@ func TestPluginSearch(t *testing.T) {
 	for _, d := range loaded[0].Searches {
 		ids = append(ids, d.ID)
 	}
-	if strings.Join(ids, " ") != "fake own" {
+	if strings.Join(ids, " ") != "fake own paged" {
 		t.Fatalf("searches = %+v", loaded[0].Searches)
 	}
 	if d := loaded[0].Searches[0]; d.Name != "Fake Search" || d.KeysURL != "https://example.com/keys" || d.KeyOptional || d.NeedURL || !d.Reads {
 		t.Errorf("fake = %+v", d)
 	}
-	if d := loaded[0].Searches[1]; !d.NeedURL || d.Reads {
+	if d := loaded[0].Searches[1]; !d.NeedURL || d.Reads || !d.KeyOptional || d.NoKey {
 		t.Errorf("own = %+v", d)
+	}
+	// key: false, and it alone, says it takes no key
+	if d := loaded[0].Searches[2]; !d.NoKey || d.KeyOptional || d.NeedURL {
+		t.Errorf("paged = %+v", d)
 	}
 
 	ns, err := NotedSearches()
-	if err != nil || len(ns) != 2 || ns[0].VendorID() != ShortName(Name(abs))+":fake" || ns[0].Spec != abs {
+	if err != nil || len(ns) != 3 || ns[0].VendorID() != ShortName(Name(abs))+":fake" || ns[0].Spec != abs {
 		t.Fatalf("noted = %+v, %v", ns, err)
 	}
 

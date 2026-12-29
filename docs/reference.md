@@ -1945,6 +1945,13 @@ treated as a built-in's 401/402/403/429 is; any other throw is a failure
 and the next search API is asked. It has the time a search API has
 (a quarter of a search's limit); `ctx.abort` fires then.
 
+A search API whose plugin has what it needs, such as keys typed on the
+plugin's own page, says `key: false`. It is added with nothing typed:
+Settings says *no key* in the field's place, and shows none for an address
+unless `url` is true.
+A key it was given before is still passed to `execute`, and listed in its row
+to be removed.
+
 A search API can use a sign-in instead of a key: `auth` names a provider
 this plugin's `auth` hook signs in to (one with models, or an auth hook
 with none). It is added with no key, and its row in Settings says whose

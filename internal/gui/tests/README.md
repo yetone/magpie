@@ -3373,6 +3373,16 @@ and each added one's row says how many of the provider's accounts are on, or,
 as an error, that none is signed in or none is on. All five languages, 980px
 and 420px, Chromium and WebKit, the API faked.
 
+`search-no-key.test.cjs` checks a plugin's search API that takes no key
+(`key: false`, as one whose keys are typed on the plugin's own page): the add
+row says "no key" in the key field's place, with no Get a key or base URL, the
+picker where it was, Add posts it with no key, one typed for the API picked
+before it not sent along, and its row lists no keys, unless it kept some from
+before. One that asks for an address still
+does, and one that answers with no key can still be given one. All five
+languages, 980px and 420px, Chromium and WebKit, the API faked;
+`MAGPIE_ASSETS` selects older assets to see it fail.
+
 `searcher-pick.test.cjs` checks the Web search section's "Searches for other
 models" row (01huadalang on Discord: pick which provider searches for a model
 that can't). With none named it shows Automatic and magpie's own pick; its

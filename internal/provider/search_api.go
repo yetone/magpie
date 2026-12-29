@@ -78,6 +78,10 @@ type SearchVendor struct {
 	// KeyOptional: it answers with no key too (a SearXNG; You.com's free
 	// search, YouFreeSearch)
 	KeyOptional bool
+	// NoKey: a plugin's API that takes no key at all (plugin.SearchDef.
+	// NoKey): KeyOptional is set with it, and Settings shows no field for
+	// one. A key kept from before the plugin said so is still handed to it
+	NoKey bool
 	// Paths are what magpie puts after its base URL to search (the
 	// gateway's askSearchAPI): a base URL given ending in one of them is
 	// that base, so the path isn't asked twice (/search/search, #509)
@@ -152,7 +156,7 @@ func AllSearchVendors() []SearchVendor {
 	out := slices.Clone(SearchVendors)
 	ps, _ := plugin.NotedSearches()
 	for _, p := range ps {
-		out = append(out, SearchVendor{ID: p.VendorID(), Name: p.Name, KeysURL: p.KeysURL, KeyOptional: p.KeyOptional,
+		out = append(out, SearchVendor{ID: p.VendorID(), Name: p.Name, KeysURL: p.KeysURL, KeyOptional: p.KeyOptional || p.NoKey, NoKey: p.NoKey,
 			Plugin: p.Spec, PluginID: p.ID, NeedURL: p.NeedURL, Auth: p.Auth, Reads: p.Reads})
 	}
 	return out

@@ -2766,12 +2766,14 @@ async function runTool({ spec, name, args, ms, agent, skills, skillsError }, sig
 // ---- web search APIs --------------------------------------------------------
 //
 // A plugin's search hook adds web search APIs to magpie's own list (Tavily,
-// Brave, …): {search: {<id>: {name, keysURL?, keyOptional?, url?, execute}}}.
+// Brave, …): {search: {<id>: {name, keysURL?, keyOptional?, key?, url?, execute}}}.
 // execute({query, count, key, url}, ctx) returns the pages found:
 // [{title, url, text?, age?}] (or {results: [...]}). A throw with a numeric
 // status (401, 402, 403, 429…) is the API refusing the key, which magpie
 // rests as it does a built-in's; retryAfter is its Retry-After.
 // magpie keeps the keys, order and limits, and masks the query before it.
+// key: false says the entry takes no key (its plugin's page has what it needs,
+// say): it is added with none, and Settings asks for none.
 //
 // An entry may name auth: "<provider id>", one this plugin's auth hook
 // signs in to (a model provider, or an auth hook with no models of its
@@ -2810,6 +2812,7 @@ function searchList(spec) {
       name: typeof def.name === "string" && def.name ? def.name : id,
       ...(typeof def.keysURL === "string" && /^https?:\/\//.test(def.keysURL) ? { keysURL: def.keysURL } : {}),
       ...(def.keyOptional === true ? { keyOptional: true } : {}),
+      ...(def.key === false ? { noKey: true } : {}),
       ...(def.url === true ? { needURL: true } : {}),
       ...(searchAuthOf(spec, def) ? { auth: def.auth } : {}),
       ...(typeof def.read === "function" ? { reads: true } : {}),

@@ -30,6 +30,7 @@ export default async () => ({
       },
     },
     own: { name: "Own", keyOptional: true, url: true, execute: async () => [] },
+    paged: { name: "Paged", key: false, execute: async ({ key }) => [{ title: "key " + JSON.stringify(key), url: "https://example.com/" }] },
     "Bad Id": { name: "x", execute: async () => [] },
     noexec: { name: "x" },
   },

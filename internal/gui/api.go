@@ -1021,6 +1021,9 @@ type searchVendorJSON struct {
 	NeedURL bool   `json:"needURL,omitempty"` // one the user runs
 	// KeyOptional: it can be added with no key (You.com's free search, #1626)
 	KeyOptional bool `json:"keyOptional,omitempty"`
+	// NoKey: a plugin's API that takes no key at all
+	// (provider.SearchVendor.NoKey): there is no field for one
+	NoKey bool `json:"noKey,omitempty"`
 	// its own address, the one used while no base URL is set (#1580)
 	Base string `json:"base,omitempty"`
 	// Auth: a plugin's API that signs in as the plugin's provider, taking
@@ -1070,7 +1073,7 @@ func searchState(s *settingsJSON) {
 	// itself (Kayphoon on Discord)
 	apiSearches := map[string]bool{}
 	for _, v := range provider.AllSearchVendors() {
-		j := searchVendorJSON{ID: v.ID, Name: v.Name, KeysURL: v.KeysURL, NeedURL: v.WantsURL(), KeyOptional: v.KeyOptional, Base: v.Base, Reads: v.Plugin != "" && v.Reads}
+		j := searchVendorJSON{ID: v.ID, Name: v.Name, KeysURL: v.KeysURL, NeedURL: v.WantsURL(), KeyOptional: v.KeyOptional, NoKey: v.NoKey, Base: v.Base, Reads: v.Plugin != "" && v.Reads}
 		if v.Auth != "" {
 			name, p := provider.SearchSignIn(v)
 			j.Auth = &searchAuthJSON{Name: name}

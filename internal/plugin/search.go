@@ -19,7 +19,7 @@ import (
 )
 
 // SearchDef is a web search API a plugin gives: its search hook
-// ({search: {<id>: {name, keysURL, keyOptional, url, execute, read?}}}). magpie
+// ({search: {<id>: {name, keysURL, keyOptional, key, url, execute, read?}}}). magpie
 // lists it beside Tavily, Brave and the rest, keeps its keys and order, and
 // asks it through the gateway's search path (internal/gateway/search_api.go).
 type SearchDef struct {
@@ -27,6 +27,10 @@ type SearchDef struct {
 	Name        string `json:"name"`
 	KeysURL     string `json:"keysURL,omitempty"`
 	KeyOptional bool   `json:"keyOptional,omitempty"`
+	// NoKey: it takes no key at all (key: false), as one whose keys are
+	// typed on the plugin's own page: it is added with none and asked for
+	// none
+	NoKey bool `json:"noKey,omitempty"`
 	// NeedURL: the user gives an address (a SearXNG's), passed to the
 	// plugin as url
 	NeedURL bool `json:"needURL,omitempty"`
