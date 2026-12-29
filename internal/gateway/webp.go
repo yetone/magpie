@@ -108,6 +108,7 @@ func encodeWebP(raw []byte) (string, []byte) {
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > heicMaxPixels {
 		return "", nil
 	}
+	defer picturesHeld(cfg, "webp", raw)()
 	img, err := webp.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return "", nil

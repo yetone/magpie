@@ -143,7 +143,7 @@ func anys(parts []map[string]any) []any {
 func TestCodexScreenshotSizedAsCodex(t *testing.T) {
 	big := shotURL(t, shotImage(3456, 2234), "png")
 	body := responsesWith(map[string]any{"type": "input_image", "image_url": big})
-	out := codexImagesFit(codexAccount(), provider.Responses, body)
+	out := codexImagesFit(t.Context(), codexAccount(), provider.Responses, body)
 
 	url := gjson.GetBytes(out, "input.0.content.1.image_url").String()
 	if !strings.HasPrefix(url, "data:image/png;base64,") {
@@ -173,7 +173,7 @@ func TestCodexImagesSizedInEveryPlace(t *testing.T) {
 	)
 	body = []byte(strings.Replace(string(body), `{"text":"the page","type":"input_text"}`,
 		`{"text":"the page","type":"input_text"},{"type":"input_image","image_url":"`+photo+`"}`, 1))
-	out := codexImagesFit(codexAccount(), provider.Responses, body)
+	out := codexImagesFit(t.Context(), codexAccount(), provider.Responses, body)
 
 	for path, want := range map[string][3]any{
 		"input.0.content.1.image_url": {"jpeg", 1600, 1600},
@@ -206,7 +206,7 @@ func TestCodexImagesThatFitGoAsTheyCame(t *testing.T) {
 		map[string]any{"type": "input_image", "image_url": "data:image/png;base64,bm90IGFuIGltYWdl"},
 		map[string]any{"type": "input_image", "image_url": "https://example.invalid/a.png"},
 	)
-	if out := codexImagesFit(codexAccount(), provider.Responses, body); !bytes.Equal(out, body) {
+	if out := codexImagesFit(t.Context(), codexAccount(), provider.Responses, body); !bytes.Equal(out, body) {
 		t.Errorf("changed")
 	}
 }
@@ -223,7 +223,7 @@ func TestCodexImagesOnlyForChatGPT(t *testing.T) {
 		{provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude"}}, provider.Responses},
 		{codexAccount(), provider.Chat},
 	} {
-		if out := codexImagesFit(c.p, c.to, body); !bytes.Equal(out, body) {
+		if out := codexImagesFit(t.Context(), c.p, c.to, body); !bytes.Equal(out, body) {
 			t.Errorf("%s %v: changed", c.p.ID, c.to)
 		}
 	}
@@ -323,11 +323,11 @@ func wideShots(t *testing.T, n int) []string {
 func TestCodexScreenshotsAreNotFittedAgainEachTurn(t *testing.T) {
 	made := freshFitted(t, fittedBudget)
 	shots := wideShots(t, 101)
-	first := codexImagesFit(codexAccount(), provider.Responses, computerUseRequest(shots[:100]))
+	first := codexImagesFit(t.Context(), codexAccount(), provider.Responses, computerUseRequest(shots[:100]))
 	if n := made(); n != 100 {
 		t.Fatalf("the first turn made %d images, want 100", n)
 	}
-	next := codexImagesFit(codexAccount(), provider.Responses, computerUseRequest(shots))
+	next := codexImagesFit(t.Context(), codexAccount(), provider.Responses, computerUseRequest(shots))
 	if n := made() - 100; n != 1 {
 		t.Errorf("the next turn made %d images again, want only its new one", n)
 	}
@@ -376,7 +376,7 @@ func TestCodexFittedImagesPastTheBudget(t *testing.T) {
 	body := computerUseRequest(shots)
 	was := int64(0)
 	for turn := 1; turn <= 3; turn++ {
-		codexImagesFit(codexAccount(), provider.Responses, body)
+		codexImagesFit(t.Context(), codexAccount(), provider.Responses, body)
 		n := made() - was
 		was += n
 		if turn == 1 && n != 30 || turn > 1 && n != 20 {
@@ -501,7 +501,7 @@ func TestCodexFourHeadersInOneRequestCantHoldTheHeap(t *testing.T) {
 	}
 	body := computerUseRequest(urls)
 	held := allocDuring(func() {
-		codexImagesFit(codexAccount(), provider.Responses, body)
+		codexImagesFit(t.Context(), codexAccount(), provider.Responses, body)
 	})
 	if held > allowed {
 		t.Errorf("%d bytes of upload, sent as 4 images in one request, held %d MB, past %d MB",
@@ -602,7 +602,7 @@ func TestCodexFittingHoldsTheBudget(t *testing.T) {
 func TestCodexFittingLeavesATurnThatFitsAsItWas(t *testing.T) {
 	made := freshFitted(t, fittedBudget)
 	shots := wideShots(t, 8)
-	if out := codexImagesFit(codexAccount(), provider.Responses, computerUseRequest(shots)); len(out) == 0 {
+	if out := codexImagesFit(t.Context(), codexAccount(), provider.Responses, computerUseRequest(shots)); len(out) == 0 {
 		t.Fatal("no reply body")
 	}
 	if n := made(); n != 8 {
@@ -614,13 +614,13 @@ func TestCodexFittingLeavesATurnThatFitsAsItWas(t *testing.T) {
 func TestCodexFittedImagesLetGoWhenIdle(t *testing.T) {
 	made := freshFitted(t, fittedBudget)
 	shots := wideShots(t, 2)
-	codexImagesFit(codexAccount(), provider.Responses, computerUseRequest(shots[:1]))
+	codexImagesFit(t.Context(), codexAccount(), provider.Responses, computerUseRequest(shots[:1]))
 	fitted.Lock()
 	for el := fitted.order.Front(); el != nil; el = el.Next() {
 		el.Value.(*fitItem).used = time.Now().Add(-fittedIdle - time.Minute)
 	}
 	fitted.Unlock()
-	codexImagesFit(codexAccount(), provider.Responses, computerUseRequest(shots[1:]))
+	codexImagesFit(t.Context(), codexAccount(), provider.Responses, computerUseRequest(shots[1:]))
 	fitted.Lock()
 	n, held := len(fitted.m), fitted.bytes
 	fitted.Unlock()
@@ -769,12 +769,12 @@ func BenchmarkCodexImagesFitWarmLarge(b *testing.B) {
 	sb.WriteString(`]}`)
 	body := []byte(sb.String())
 	p := codexAccount()
-	_ = codexImagesFit(p, provider.Responses, body)
+	_ = codexImagesFit(b.Context(), p, provider.Responses, body)
 	b.Run("fit", func(b *testing.B) {
 		b.SetBytes(int64(len(body)))
 		b.ReportAllocs()
 		for range b.N {
-			if out := codexImagesFit(p, provider.Responses, body); len(out) == 0 {
+			if out := codexImagesFit(b.Context(), p, provider.Responses, body); len(out) == 0 {
 				b.Fatal("empty body")
 			}
 		}

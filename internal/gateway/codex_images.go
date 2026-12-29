@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/pixroom"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -40,7 +42,7 @@ import (
 // and 2500 patches of 32 px; "original" 6000 px and 10000 patches. Codex
 // refuses "low" itself, and it is left as sent. WebP, which Go's standard
 // library doesn't decode, is left as sent too.
-func codexImagesFit(p provider.Provider, to provider.Protocol, body []byte) []byte {
+func codexImagesFit(ctx context.Context, p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if p.Account == nil || p.Account.Agent != "codex" || to != provider.Responses || !bodyHas(body, `input_image`) {
 		return body
 	}
@@ -48,7 +50,7 @@ func codexImagesFit(p provider.Provider, to provider.Protocol, body []byte) []by
 	if len(jobs) == 0 {
 		return body
 	}
-	fitAll(jobs)
+	fitAll(ctx, jobs)
 	slices.SortFunc(jobs, func(a, b fitJob) int { return a.at - b.at })
 	// the rest of the request goes byte for byte as it came, for the
 	// prompt cache
@@ -197,8 +199,9 @@ const fitWorkers = 4
 const fitBudget = 512 << 20
 
 // fitAll fits each job's image: as it was kept (fitted), or else made
-// again, the images not kept made side by side.
-func fitAll(jobs []fitJob) {
+// again, the images not kept made side by side. Once ctx ends no more is
+// begun, and none of them is kept or changed: the request isn't sent.
+func fitAll(ctx context.Context, jobs []fitJob) {
 	fitted.letGo()
 	var todo []int
 	for i := range jobs {
@@ -233,7 +236,10 @@ func fitAll(jobs []fitJob) {
 		holds[n] = fitHolds(jobs[i].url)
 	}
 	for _, b := range fitInHand(holds, fitBudget) {
-		fitBatch(jobs, order[b[0]:b[1]], made)
+		fitBatch(ctx, jobs, order[b[0]:b[1]], made)
+	}
+	if ctx.Err() != nil {
+		return // an image not made would be kept as one that goes as it came
 	}
 	for _, i := range order {
 		fitted.put(jobs[i].key, *made[jobs[i].key])
@@ -268,8 +274,9 @@ func fitInHand(holds []int, budget int) [][2]int {
 	return out
 }
 
-// fitBatch makes the images of a batch, fitWorkers of them at once.
-func fitBatch(jobs []fitJob, batch []int, made map[[32]byte]*fitEntry) {
+// fitBatch makes the images of a batch, fitWorkers of them at once, and
+// begins no more once ctx ends.
+func fitBatch(ctx context.Context, jobs []fitJob, batch []int, made map[[32]byte]*fitEntry) {
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(fitWorkers, runtime.GOMAXPROCS(0), len(batch)) {
@@ -277,6 +284,9 @@ func fitBatch(jobs []fitJob, batch []int, made map[[32]byte]*fitEntry) {
 		go func() {
 			defer wg.Done()
 			for i := range next {
+				if ctx.Err() != nil {
+					continue
+				}
 				func() {
 					// the image goes as it came, and the worker on to the next
 					defer contained("an image made to fit Codex")
@@ -539,6 +549,7 @@ func codexImageRefit(b64 string, l imageLimits) fitEntry {
 	if w == cfg.Width && h == cfg.Height && format != "gif" {
 		return fitEntry{}
 	}
+	defer picturesHeld(cfg, format, raw)()
 	refits.Add(1)
 	var src image.Image
 	switch format {
@@ -571,22 +582,54 @@ func codexImageRefit(b64 string, l imageLimits) fitEntry {
 	return fitEntry{mime: mime, data: out.Bytes()}
 }
 
+// picturesRoom is the memory the images decoded at once share, whatever
+// they are decoded for and however many requests they came in. Masking has
+// a room of its own (imgmask): it holds an image until its text is read.
+var picturesRoom = pixroom.New(512 << 20)
+
+// picturesHeld takes the part of picturesRoom an image is decoded and made
+// again in: its file raw, its pixels, and 16 MB for the smaller one made of
+// it. Whoever decodes one gives it back once it is written, and takes no
+// other's meanwhile.
+func picturesHeld(cfg image.Config, format string, raw []byte) (free func()) {
+	free, err := picturesRoom.Take(context.Background(), pixroom.Holds(cfg, format, raw)+16<<20)
+	if err != nil { // a Background never ends
+		return func() {}
+	}
+	return free
+}
+
 // triangleResize scales src to w by h with a triangle (linear) filter
 // widened by the scale when shrinking, as the image crate's
-// FilterType::Triangle does, one axis and then the other.
+// FilterType::Triangle does, one axis and then the other. It holds no
+// second copy of src: a row is read, and scaled across, when the first row
+// written that needs it is, and only the rows the next still needs are
+// kept.
 func triangleResize(src image.Image, w, h int) *image.RGBA {
 	b := src.Bounds()
-	rgba, ok := src.(*image.RGBA)
-	if !ok || rgba.Rect.Min != (image.Point{}) {
-		rgba = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(rgba, rgba.Rect, src, b.Min, draw.Src)
-	}
 	sw, sh := b.Dx(), b.Dy()
-	// across: sw×sh → w×sh
-	mid := make([]float32, w*sh*4)
-	for x, k := range triangleWeights(sw, w) {
-		for y := 0; y < sh; y++ {
-			row := rgba.Pix[y*rgba.Stride:]
+	whole, _ := src.(*image.RGBA)
+	if whole != nil && whole.Rect.Min != (image.Point{}) {
+		whole = nil
+	}
+	one := image.NewRGBA(image.Rect(0, 0, sw, 1))
+	across, down := triangleWeights(sw, w), triangleWeights(sh, h)
+	keep := 1
+	for _, k := range down {
+		keep = max(keep, len(k.w))
+	}
+	// row y of src scaled to w is mid's y%keep
+	mid := make([]float32, w*keep*4)
+	scaled := 0
+	scaleRow := func(y int) {
+		row := one.Pix
+		if whole != nil {
+			row = whole.Pix[y*whole.Stride:]
+		} else {
+			draw.Draw(one, one.Rect, src, image.Pt(b.Min.X, b.Min.Y+y), draw.Src)
+		}
+		to := mid[y%keep*w*4:]
+		for x, k := range across {
 			var r, g, bl, a float32
 			for i, wt := range k.w {
 				p := row[(k.from+i)*4:]
@@ -595,17 +638,19 @@ func triangleResize(src image.Image, w, h int) *image.RGBA {
 				bl += wt * float32(p[2])
 				a += wt * float32(p[3])
 			}
-			o := (y*w + x) * 4
-			mid[o], mid[o+1], mid[o+2], mid[o+3] = r, g, bl, a
+			o := x * 4
+			to[o], to[o+1], to[o+2], to[o+3] = r, g, bl, a
 		}
 	}
-	// down: w×sh → w×h
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y, k := range triangleWeights(sh, h) {
+	for y, k := range down {
+		for ; scaled < k.from+len(k.w); scaled++ {
+			scaleRow(scaled)
+		}
 		for x := 0; x < w; x++ {
 			var c [4]float32
 			for i, wt := range k.w {
-				o := ((k.from+i)*w + x) * 4
+				o := ((k.from+i)%keep*w + x) * 4
 				c[0] += wt * mid[o]
 				c[1] += wt * mid[o+1]
 				c[2] += wt * mid[o+2]

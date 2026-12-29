@@ -85,6 +85,7 @@ func claudeImageRefit(data string) fitEntry {
 	if !ok || len(raw)+holds > codexImageMaxBytes {
 		return fitEntry{}
 	}
+	defer picturesHeld(cfg, format, raw)()
 	var src image.Image
 	switch format {
 	case "png":

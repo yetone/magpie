@@ -45,7 +45,8 @@ func geminiInline(mediaType, data string, room *int) geminiPart {
 		return geminiPart{kind: gemMedia, name: cmp.Or(mt, mediaType), text: data}
 	}
 	if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
-		if img := decodeWithin(raw, room); img != nil {
+		if img, free := decodeWithin(raw, room); img != nil {
+			defer free()
 			var out bytes.Buffer
 			if png.Encode(&out, img) == nil {
 				return geminiPart{kind: gemMedia, name: "image/png", text: base64.StdEncoding.EncodeToString(out.Bytes())}
@@ -64,22 +65,26 @@ const geminiFitMost = 512 << 20
 
 // decodeWithin is the image in raw, or nil: one that can't be read, holds
 // more than codexImageMaxBytes decoded, or more than room has left, which
-// it takes its own from.
-func decodeWithin(raw []byte, room *int) image.Image {
+// it takes its own from. free gives back its part of picturesRoom, once
+// nothing reads the image any more.
+func decodeWithin(raw []byte, room *int) (img image.Image, free func()) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	holds, ok := imageHolds(cfg, format)
 	if !ok || holds > codexImageMaxBytes || holds > *room {
-		return nil
+		return nil, nil
 	}
 	*room -= holds
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil
-	}
-	return img
+	free = picturesHeld(cfg, format, raw)
+	defer func() {
+		if img == nil { // it couldn't be read, or its decoder panicked
+			free()
+		}
+	}()
+	img, _, _ = image.Decode(bytes.NewReader(raw))
+	return img, free
 }
 
 // firstChunk is the start of base64 data, a multiple of four characters

@@ -199,6 +199,7 @@ func cloudflareRef(pic picture) (picture, error) {
 	if holds, ok := imageHolds(cfg, format); !ok || len(pic.Data)+holds > codexImageMaxBytes {
 		return pic, errors.New("too large an image")
 	}
+	defer picturesHeld(cfg, format, pic.Data)()
 	src, err := decodeImage(pic.Data, format)
 	if err != nil {
 		return pic, errors.New("not an image magpie can read")

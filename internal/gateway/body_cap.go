@@ -359,7 +359,7 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 
 // capSent is how many bytes forwardOnce sent for body.
 func (s *Server) capSent(p provider.Provider, to provider.Protocol, path string, body []byte) int {
-	was, _ := s.capFit(p, to, path, imagesShrunk(p, to, codexImagesFit(p, to, body)))
+	was, _ := s.capFit(p, to, path, imagesShrunk(context.Background(), p, to, codexImagesFit(context.Background(), p, to, body)))
 	return len(was)
 }
 

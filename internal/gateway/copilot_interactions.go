@@ -77,7 +77,7 @@ func (s *Server) copilotInteractions(w http.ResponseWriter, r *http.Request, p p
 		return 0, "", false
 	}
 	// the image size the user set, as every other route to the account
-	body = imagesShrunk(p, provider.Gemini, body)
+	body = imagesShrunk(r.Context(), p, provider.Gemini, body)
 	ix, err := geminiIxBody(body, upstream)
 	if err != nil {
 		// what an Interactions body can't say goes on Chat

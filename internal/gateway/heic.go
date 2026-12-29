@@ -234,6 +234,7 @@ func encodeHEIC(raw []byte) (string, []byte) {
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > heicMaxPixels {
 		return "", nil
 	}
+	defer picturesHeld(cfg, "heic", raw)()
 	img, err := heic.Decode(bytes.NewReader(raw), heic.Options{AutoRotate: true, FrameSizeLimit: heicMaxPixels})
 	if err != nil {
 		return "", nil

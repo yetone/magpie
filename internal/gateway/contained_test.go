@@ -98,7 +98,7 @@ func TestImageRefitPanicLeavesThatImage(t *testing.T) {
 	}
 	made := map[[32]byte]*fitEntry{{1}: {}, {2}: {}}
 	over := make(chan struct{})
-	go func() { fitBatch(jobs, []int{0, 1}, made); close(over) }()
+	go func() { fitBatch(t.Context(), jobs, []int{0, 1}, made); close(over) }()
 	select {
 	case <-over:
 	case <-time.After(20 * time.Second):

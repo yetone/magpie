@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/gif"
@@ -38,7 +39,7 @@ const shrinkLeast = 64 << 10
 
 // imagesShrunk is body with every inline image of its history fitted to
 // p.ImageSide (shrinkRefit), the rest of it byte for byte as it came.
-func imagesShrunk(p provider.Provider, to provider.Protocol, body []byte) []byte {
+func imagesShrunk(ctx context.Context, p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if p.ImageSide <= 0 || !bodyHas(body, "base64") && !bodyHas(body, "nline") {
 		return body
 	}
@@ -64,7 +65,7 @@ func imagesShrunk(p provider.Provider, to provider.Protocol, body []byte) []byte
 	if len(jobs) == 0 {
 		return body
 	}
-	fitAll(jobs)
+	fitAll(ctx, jobs)
 	type edit struct {
 		at, end int
 		with    string
@@ -189,6 +190,7 @@ func shrinkRefit(b64 string, l imageLimits) fitEntry {
 	if max(w, h) <= l.side && len(raw) <= shrinkLeast {
 		return fitEntry{}
 	}
+	defer picturesHeld(cfg, format, raw)()
 	src, err := decodeImage(raw, format)
 	if err != nil {
 		return fitEntry{}

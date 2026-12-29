@@ -228,10 +228,10 @@ func TestImagesShrunkLeavesTheRest(t *testing.T) {
 	}
 	for proto, body := range bodies {
 		t.Run(string(proto), func(t *testing.T) {
-			if got := imagesShrunk(provider.Provider{ID: "x"}, proto, []byte(body)); string(got) != body {
+			if got := imagesShrunk(t.Context(), provider.Provider{ID: "x"}, proto, []byte(body)); string(got) != body {
 				t.Fatal("with no image size the body was changed")
 			}
-			got := string(imagesShrunk(provider.Provider{ID: "x", ImageSide: 768}, proto, []byte(body)))
+			got := string(imagesShrunk(t.Context(), provider.Provider{ID: "x", ImageSide: 768}, proto, []byte(body)))
 			if got == body {
 				t.Fatal("the photo was sent whole")
 			}

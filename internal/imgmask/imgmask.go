@@ -43,6 +43,7 @@ import (
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/webp"
 
+	"github.com/yetone/magpie/internal/pixroom"
 	"github.com/yetone/magpie/internal/redact"
 )
 
@@ -128,66 +129,19 @@ func System() string {
 // busy holds the images read at once.
 var busy = make(chan struct{}, 2)
 
-// The images decoded at once hold 512 MB at most between them, in pixelUnit
-// pieces: an image takes its pieces (holds) before it is decoded and gives
-// them back once it is masked. A PNG of one colour is a few KB however
-// many pixels it says it has, and a request's images are masked side by
-// side: 100 of 4096×4096, 290 KB together, were all decoded and held until
-// their turn to be read came, 1.6 GB.
-const pixelUnit = 8 << 20
-
-var (
-	pixelRoom = make(chan struct{}, 512<<20/pixelUnit)
-	pixelTurn = make(chan struct{}, 1) // held by the one taking its pieces, so two never wait for each other's
-)
-
-// roomFor takes room for n bytes, all there is for an image larger than
-// that, waiting for it while ctx lives; free gives it back.
-func roomFor(ctx context.Context, n int) (free func(), err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	select {
-	case pixelTurn <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	defer func() { <-pixelTurn }()
-	had := 0
-	free = sync.OnceFunc(func() {
-		for range had {
-			<-pixelRoom
-		}
-	})
-	for range min(max((n+pixelUnit-1)/pixelUnit, 1), cap(pixelRoom)) {
-		select {
-		case pixelRoom <- struct{}{}:
-			had++
-		case <-ctx.Done():
-			free()
-			return nil, ctx.Err()
-		}
-	}
-	return free, nil
-}
+// pixels is the memory the images decoded at once share: an image takes its
+// part (holds) before it is decoded and gives it back once it is masked. A
+// PNG of one colour is a few KB however many pixels it says it has, and a
+// request's images are masked side by side: 100 of 4096×4096, 290 KB
+// together, were all decoded and held until their turn to be read came,
+// 1.6 GB.
+var pixels = pixroom.New(512 << 20)
 
 // holds is about what the image b, of header cfg, takes while it is
 // masked: its pixels as its decoder keeps them, and once more as the
 // readers take them (rgba) or as they are painted over (cover).
 func holds(cfg image.Config, format string, b []byte) int {
-	each := 4
-	switch _, indexed := cfg.ColorModel.(color.Palette); {
-	case indexed || cfg.ColorModel == color.GrayModel:
-		each = 1
-	case cfg.ColorModel == color.Gray16Model:
-		each = 2
-	case cfg.ColorModel == color.RGBA64Model || cfg.ColorModel == color.NRGBA64Model:
-		each = 8
-	}
-	if each += max(each, 4); format == "jpeg" && bytes.Contains(b, []byte{0xff, 0xc2}) {
-		each += 12 // a progressive one's coefficients, kept to its last scan
-	}
-	return cfg.Width*cfg.Height*each + len(b)
+	return pixroom.Holds(cfg, format, b) + cfg.Width*cfg.Height*max(pixroom.PixelBytes(cfg), 4)
 }
 
 // Mask is the image of media type typ in base64 data with the values o
@@ -268,7 +222,7 @@ func decodeHeld(ctx context.Context, data string) (d decoded, err error) {
 	if err != nil {
 		return decoded{}, err
 	}
-	free, err := roomFor(ctx, holds(p.cfg, p.format, p.b))
+	free, err := pixels.Take(ctx, holds(p.cfg, p.format, p.b))
 	if err != nil {
 		return decoded{}, err
 	}
