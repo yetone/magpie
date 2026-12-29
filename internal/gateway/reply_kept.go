@@ -67,7 +67,7 @@ func (k *replyKept) add(ev Event) {
 	case KText, KThink, KToolArgs:
 		k.words.Add(int64(n))
 	case KUsage, KAlive:
-		return // counts, and nothing said: neither is kept
+		return // counts, kept once each (keepEnd), and nothing said
 	default:
 		n += blockKept
 		for _, h := range ev.Hits {

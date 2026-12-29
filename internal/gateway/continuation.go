@@ -574,7 +574,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	empties := 0      // the times such a reply was asked again here
 	var has replyKept // what is kept of the reply, over all its tries
 	said, stop := false, ""
-	var kept []Event       // the reply's end, while nothing is said in it
+	var kept []Event       // the reply's end and counts, while nothing is said in it (keepEnd)
 	var before, this Usage // what the tries before this one billed, and this try
 	tried := false         // a try began: the next one's prompt is the reply's (restart)
 	// spoke: the reply has said something, a text or a call; relooped: this
@@ -662,7 +662,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			case saysSomething(ev):
 				said = true
 			case ev.Kind == KStop, ev.Kind == KUsage:
-				kept = append(kept, ev)
+				kept = keepEnd(kept, ev)
 				return
 			}
 		}
@@ -1016,6 +1016,33 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		return sw.answered, nameOnce(p, cmp.Or(sw.answeredSaid, failed))
 	}
 	return 200, failed
+}
+
+// keepEnd is kept with ev, a KStop or a KUsage of a reply that has said
+// nothing yet. Each kind is kept once, a later one put onto the one there as
+// a collector puts it: a vendor that says its counts with every event of a
+// long think, or without end, takes no more room for it.
+func keepEnd(kept []Event, ev Event) []Event {
+	for i, was := range kept {
+		if was.Kind != ev.Kind {
+			continue
+		}
+		use := was.Usage
+		use.add(ev.Usage)
+		use.restart = was.Usage.restart || ev.Usage.restart
+		ev.Usage = use
+		ev.Model = cmp.Or(ev.Model, was.Model)
+		ev.RequestID = cmp.Or(ev.RequestID, was.RequestID)
+		if len(ev.SafeguardResults) == 0 {
+			ev.SafeguardResults = was.SafeguardResults
+		}
+		if len(ev.StopDetails) == 0 {
+			ev.StopDetails = was.StopDetails
+		}
+		kept[i] = ev
+		return kept
+	}
+	return append(kept, ev)
 }
 
 // saidOver reports whether an upstream event, of type t (typeIn), is its
