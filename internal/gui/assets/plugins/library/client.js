@@ -12256,7 +12256,7 @@ magpie.plugin("library", (ctx) => {
     who.append(el("div", "sub", n === 1 ? t("1 skill") : t("{n} skills", { n })));
     const pic = g.repo ? mark(g.skills.find((s) => s.icon)?.icon, GLYPH.skill, title) : glyph(g.mine ? GLYPH.skill : GLYPH.folder);
     head.append(pic, who);
-    if (all.length) head.append(projectGroupChips(p, g.skills, all, "projgroup\n" + p.dir + "\n" + g.key));
+    if (all.length) head.append(projectGroupPick(p, g.skills, all, title), projectGroupChips(p, g.skills, all, "projgroup\n" + p.dir + "\n" + g.key));
     const chev = el("span", "chev");
     chev.append(svg(CHEV_R, 11, 1.7));
     head.append(chev);
@@ -12273,7 +12273,7 @@ magpie.plugin("library", (ctx) => {
     chev.append(svg(CHEV_R, 10, 1.7));
     const n = part.skills.length;
     head.append(chev, el("span", "name" + (part.mono && part.key ? " mono" : ""), part.label), el("span", "sub", String(n)), el("span", "grow"));
-    if (all.length) head.append(projectGroupChips(p, part.skills, all, "projgroup\n" + p.dir + "\n" + fk));
+    if (all.length) head.append(projectGroupPick(p, part.skills, all, part.label), projectGroupChips(p, part.skills, all, "projgroup\n" + p.dir + "\n" + fk));
     head.title = folded ? t("Show its skills") : t("Hide its skills");
     head.onclick = () => { folds[fk] = !folded; saveFolds(); render(); };
     return head;
@@ -12311,12 +12311,108 @@ magpie.plugin("library", (ctx) => {
     return row;
   }
 
+  // A skill the Library itself gives an agent (not a project), whether a
+  // project may take it away from it, and whether it may be changed here:
+  // isGlobal / canOff / isAlways / canChange of a project's chips.
+  const projectSkillGlobal = (s, a) => (s.agents || []).includes(a.id) && !s.hidden;
+  const projectSkillCanOff = (s, a) => !!a.projectSkillOff && !routedOff(a, s);
+  const projectSkillAlways = (s, a) => projectSkillGlobal(s, a) && !projectSkillCanOff(s, a);
+  const projectSkillHereBlocked = (p, s, a) => !projectSkillGlobal(s, a) && !!projectSkillBlocked(p, a);
+  const projectSkillCanChange = (p, s, a) => !projectSkillAlways(s, a) && !projectSkillHereBlocked(p, s, a);
+
+  // Give the agents in turnOn every skill of listed in the project, and take
+  // them from those in turnOff: each skill keeps the agents it had beside
+  // them, and one the agent has from the Library itself only moves in or out
+  // of the project's exclusions (skillsOff). Skills ending with the same
+  // agents go in one write, so 5 skills × 3 agents is one request (#1734).
+  async function projectGroupTurn(p, listed, all, turnOn, turnOff) {
+    if (!turnOn.length && !turnOff.length) return;
+    const latest = lib.projects.find((x) => x.dir === p.dir) || p;
+    const ownGroups = new Map();
+    const offGroups = new Map();
+    const same = (x, y) => x.length === y.length && x.every((id) => y.includes(id));
+    const shown = projectShown.get(latest.dir);
+    for (const s0 of listed) {
+      const s = skillNamed(s0.name) || s0;
+      const curOwn = latest.skills?.[s.name] || [];
+      const curOff = latest.skillsOff?.[s.name] || [];
+      const nextOwn = new Set(curOwn);
+      const nextOff = new Set(curOff);
+      for (const id of turnOn) {
+        const a = all.find((x) => x.id === id);
+        if (!a || !projectSkillCanChange(latest, s, a)) continue;
+        if (projectSkillGlobal(s, a)) nextOff.delete(id);
+        else nextOwn.add(id);
+      }
+      for (const id of turnOff) {
+        const a = all.find((x) => x.id === id);
+        if (!a || !projectSkillCanChange(latest, s, a)) continue;
+        if (projectSkillGlobal(s, a)) nextOff.add(id);
+        else nextOwn.delete(id);
+      }
+      const ownArr = [...nextOwn].sort();
+      const offArr = [...nextOff].sort();
+      if (!same(ownArr, curOwn)) {
+        if (shown) shown.set(s.name, (s.agents || []).join("\n"));
+        const k = ownArr.join("\0");
+        if (!ownGroups.has(k)) ownGroups.set(k, { names: [], agents: ownArr });
+        ownGroups.get(k).names.push(s.name);
+      }
+      if (!same(offArr, curOff)) {
+        if (shown) shown.set(s.name, (s.agents || []).join("\n"));
+        const k = offArr.join("\0");
+        if (!offGroups.has(k)) offGroups.set(k, { names: [], agents: offArr });
+        offGroups.get(k).names.push(s.name);
+      }
+    }
+    const who = (ids) => ids.map(nameOf).join(", ");
+    const msg = turnOn.length
+      ? t("{n} skills are on for {agents}", { n: listed.length, agents: who(turnOn) })
+      : t("{n} skills are off for {agents}", { n: listed.length, agents: who(turnOff) });
+    let said = false;
+    for (const g of ownGroups.values()) {
+      await change("projects/skills", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
+      said = true;
+    }
+    for (const g of offGroups.values()) {
+      await change("projects/skill-off", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
+      said = true;
+    }
+  }
+
+  // Pick some of a group's skills and some agents, and give them in one
+  // write (#1734): the menu on a project group's heading. A skill ticked is
+  // on in the project for each agent ticked, as a group's chip click puts
+  // it, keeping the agents it had; the heading item ticks the whole group.
+  // Closed without Install, nothing is written.
+  function projectGroupPick(p, listed, all, title) {
+    const b = button("", "lib-icon lib-projgroupick", () => {
+      const opts = [
+        { v: "\x00s", group: listed.map((s) => "s:" + s.name), name: title, literalName: true, note: "" },
+        ...listed.map((s0) => { const s = skillNamed(s0.name) || s0; return { v: "s:" + s.name, name: s.name, literalName: true, note: "" }; }),
+        { v: "\x00a", group: all.map((a) => "a:" + a.id), name: t("All agents"), literalName: true, note: "" },
+        ...all.map((a) => ({ v: "a:" + a.id, name: a.name, literalName: true, note: "" })),
+        { v: "\x02", go: true, always: true, name: t("Install"), literalName: true, note: "" },
+      ];
+      openProtoMenu(b, opts, [], async (picked) => {
+        const ours = listed.filter((s) => picked.includes("s:" + s.name));
+        const ids = all.filter((a) => picked.includes("a:" + a.id)).map((a) => a.id);
+        if (!ours.length || !ids.length) return;
+        await projectGroupTurn(p, ours, all, ids, []);
+      }, "Pick the skills and the agents that get them", "", "right", false, listed.length + all.length > 10 ? "Find a skill or an agent" : "");
+    });
+    b.append(svg(DOTS, 14, 2));
+    b.title = t("Pick some of its skills and the agents that get them");
+    b.setAttribute("aria-label", b.title);
+    return b;
+  }
+
   function projectGroupChips(p, listed, all, key) {
-    const isGlobal = (s, a) => (s.agents || []).includes(a.id) && !s.hidden;
-    const canOff = (s, a) => !!a.projectSkillOff && !routedOff(a, s);
-    const isAlways = (s, a) => isGlobal(s, a) && !canOff(s, a);
-    const isBlocked = (s, a) => !isGlobal(s, a) && !!projectSkillBlocked(p, a);
-    const canChange = (s, a) => !isAlways(s, a) && !isBlocked(s, a);
+    const isGlobal = projectSkillGlobal;
+    const canOff = projectSkillCanOff;
+    const isAlways = projectSkillAlways;
+    const isBlocked = (s, a) => projectSkillHereBlocked(p, s, a);
+    const canChange = (s, a) => projectSkillCanChange(p, s, a);
     const hasIn = (s, a) => isGlobal(s, a)
       ? !(p.skillsOff?.[s.name] || []).includes(a.id)
       : (p.skills?.[s.name] || []).includes(a.id);
@@ -12325,60 +12421,9 @@ magpie.plugin("library", (ctx) => {
     const full = all.filter((a) => reach(a) && count(a) === reach(a)).map((a) => a.id);
 
     const onChange = async (next) => {
-      const latest = lib.projects.find((x) => x.dir === p.dir) || p;
       const turnOn = next.filter((id) => !full.includes(id));
       const turnOff = full.filter((id) => !next.includes(id));
-      if (!turnOn.length && !turnOff.length) return;
-      const ownGroups = new Map();
-      const offGroups = new Map();
-      const same = (x, y) => x.length === y.length && x.every((id) => y.includes(id));
-      const shown = projectShown.get(latest.dir);
-      for (const s0 of listed) {
-        const s = skillNamed(s0.name) || s0;
-        const curOwn = latest.skills?.[s.name] || [];
-        const curOff = latest.skillsOff?.[s.name] || [];
-        const nextOwn = new Set(curOwn);
-        const nextOff = new Set(curOff);
-        for (const id of turnOn) {
-          const a = all.find((x) => x.id === id);
-          if (!a || !canChange(s, a)) continue;
-          if (isGlobal(s, a)) nextOff.delete(id);
-          else nextOwn.add(id);
-        }
-        for (const id of turnOff) {
-          const a = all.find((x) => x.id === id);
-          if (!a || !canChange(s, a)) continue;
-          if (isGlobal(s, a)) nextOff.add(id);
-          else nextOwn.delete(id);
-        }
-        const ownArr = [...nextOwn].sort();
-        const offArr = [...nextOff].sort();
-        if (!same(ownArr, curOwn)) {
-          if (shown) shown.set(s.name, (s.agents || []).join("\n"));
-          const k = ownArr.join("\0");
-          if (!ownGroups.has(k)) ownGroups.set(k, { names: [], agents: ownArr });
-          ownGroups.get(k).names.push(s.name);
-        }
-        if (!same(offArr, curOff)) {
-          if (shown) shown.set(s.name, (s.agents || []).join("\n"));
-          const k = offArr.join("\0");
-          if (!offGroups.has(k)) offGroups.set(k, { names: [], agents: offArr });
-          offGroups.get(k).names.push(s.name);
-        }
-      }
-      const who = (ids) => ids.map(nameOf).join(", ");
-      const msg = turnOn.length
-        ? t("{n} skills are on for {agents}", { n: listed.length, agents: who(turnOn) })
-        : t("{n} skills are off for {agents}", { n: listed.length, agents: who(turnOff) });
-      let said = false;
-      for (const g of ownGroups.values()) {
-        await change("projects/skills", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
-        said = true;
-      }
-      for (const g of offGroups.values()) {
-        await change("projects/skill-off", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
-        said = true;
-      }
+      await projectGroupTurn(p, listed, all, turnOn, turnOff);
     };
     onChange.key = key || "projgroup\n" + p.dir;
     onChange.rows = true;
