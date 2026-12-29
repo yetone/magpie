@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/tidwall/gjson"
@@ -31,7 +32,8 @@ const (
 )
 
 // heldMost is how many events may wait behind a message whose phase isn't
-// known yet; past it they go on, and the message without a phase.
+// known yet; past it, or past eventMost bytes of them, they go on, and the
+// message without a phase.
 const heldMost = 512
 
 // unphased reports whether an output item is an assistant message with no
@@ -113,8 +115,10 @@ type phaseTidy struct {
 	held [][]byte // events waiting on the first's message's phase
 	// heldAt is where the held message is in the reply
 	heldAt place
-	// added is every item added so far that isn't reasoning, in order
-	added []place
+	// heldSize is the bytes of held
+	heldSize int
+	// added is every item added so far that isn't reasoning
+	added addedItems
 }
 
 // place is where an output item is in a reply: its output_index (-1
@@ -132,41 +136,78 @@ func placeOf(data []byte) place {
 	return at
 }
 
-// before reports whether the item at a comes before the item at b in the
-// reply: by output_index where both have one, else by which was added
-// first. ok is false when neither says.
-func (t *phaseTidy) before(a, b place) (yes, ok bool) {
-	if a.index >= 0 && b.index >= 0 {
-		return a.index < b.index, true
-	}
-	ai, bi := -1, -1
-	for i, at := range t.added {
-		if a.id != "" && at.id == a.id && ai < 0 {
-			ai = i
-		}
-		if b.id != "" && at.id == b.id && bi < 0 {
-			bi = i
-		}
-	}
-	if ai < 0 || bi < 0 {
-		return false, false
-	}
-	return ai < bi, true
+// addedItems is what is asked of a reply's items in the order they were
+// added, answered without going through them: a reply may have a hundred
+// thousand, and each message done asks.
+type addedItems struct {
+	n int
+	// first is the place in the order each id was first added at
+	first map[string]int
+	// top is the item furthest on by output_index, and next the furthest of
+	// those with another id than it has
+	top, next place
+	// newest is the last of first, and bare the last of it among the items
+	// whose event gave no output_index
+	newest, bare int
 }
 
-// addedAfter reports whether an item that isn't reasoning, after the
-// message at msg in the reply, was added already: the message is then
-// commentary, whatever comes after its done.
-func (t *phaseTidy) addedAfter(msg place) bool {
-	for _, at := range t.added {
-		if msg.id != "" && at.id == msg.id {
-			continue
+// add is at, added after all the others.
+func (a *addedItems) add(at place) {
+	if a.first == nil {
+		a.first = map[string]int{}
+		a.top.index, a.next.index, a.newest, a.bare = -1, -1, -1, -1
+	}
+	if at.id != "" {
+		n, had := a.first[at.id]
+		if !had {
+			// a copy of its own: the event's would keep the event
+			n, at.id = a.n, strings.Clone(at.id)
+			a.first[at.id], a.newest = n, n
 		}
-		if yes, ok := t.before(msg, at); ok && yes {
-			return true
+		if at.index < 0 {
+			a.bare = max(a.bare, n)
 		}
 	}
-	return false
+	a.n++
+	switch {
+	case at.index < 0:
+	case a.top.index < 0 || at.id == a.top.id:
+		a.top = place{index: max(a.top.index, at.index), id: strings.Clone(at.id)}
+	case at.index > a.top.index:
+		a.top, a.next = place{index: at.index, id: strings.Clone(at.id)}, a.top
+	case at.index > a.next.index:
+		a.next = place{index: at.index, id: strings.Clone(at.id)}
+	}
+}
+
+// before reports whether the item at x comes before the item at y in the
+// reply: by output_index where both have one, else by which was added
+// first. ok is false when neither says.
+func (a *addedItems) before(x, y place) (yes, ok bool) {
+	if x.index >= 0 && y.index >= 0 {
+		return x.index < y.index, true
+	}
+	xn, had := a.first[x.id]
+	yn, has := a.first[y.id]
+	return xn < yn, had && has
+}
+
+// after reports whether an item that isn't reasoning, after the message at
+// msg in the reply, was added already: the message is then commentary,
+// whatever comes after its done.
+func (a *addedItems) after(msg place) bool {
+	if a.n == 0 {
+		return false
+	}
+	at, had := a.first[msg.id]
+	if msg.index < 0 {
+		return had && at < a.newest
+	}
+	far := a.top
+	if msg.id != "" && far.id == msg.id {
+		far = a.next
+	}
+	return msg.index < far.index || had && at < a.bare
 }
 
 func (t *phaseTidy) write(b []byte) []byte {
@@ -574,10 +615,10 @@ func (t *phaseTidy) event(ev []byte) []byte {
 			}
 			// another message, added before the held one was done
 			at := placeOf(data)
-			if yes, ok := t.before(t.heldAt, at); ok && yes {
+			if yes, ok := t.added.before(t.heldAt, at); ok && yes {
 				return append(t.release(phaseCommentary), t.event(ev)...)
 			}
-			if yes, ok := t.before(at, t.heldAt); ok && yes {
+			if yes, ok := t.added.before(at, t.heldAt); ok && yes {
 				if nb, ok := phasedEvent(data, phaseCommentary); ok {
 					ev = withData(ev, nb)
 				}
@@ -592,18 +633,18 @@ func (t *phaseTidy) event(ev []byte) []byte {
 	switch typ {
 	case "response.output_item.added":
 		if topGet(data, "item").Get("type").String() != "reasoning" {
-			t.added = append(t.added, placeOf(data))
+			t.added.add(placeOf(data))
 		}
 	case "response.output_item.done":
 		if unphasedDone(data) {
 			at := placeOf(data)
-			if t.addedAfter(at) {
+			if t.added.after(at) {
 				if nb, ok := phasedEvent(data, phaseCommentary); ok {
 					return withData(ev, nb)
 				}
 				return ev
 			}
-			t.held, t.heldAt = [][]byte{append([]byte(nil), ev...)}, at
+			t.held, t.heldAt, t.heldSize = [][]byte{append([]byte(nil), ev...)}, at, len(ev)
 			return nil
 		}
 	case "response.completed":
@@ -623,7 +664,8 @@ func unphasedDone(data []byte) bool {
 
 func (t *phaseTidy) hold(ev []byte) []byte {
 	t.held = append(t.held, append([]byte(nil), ev...))
-	if len(t.held) > heldMost {
+	t.heldSize += len(ev)
+	if len(t.held) > heldMost || t.heldSize > eventMost {
 		return t.release("")
 	}
 	return nil
