@@ -276,7 +276,11 @@ func TestPhase5DesktopShellTokenTierGatesAndNativeHost(t *testing.T) {
 	rrOS := postLocalJSON(t, srv.Handler(), "/a/"+a.ID+"/_api/desktop", map[string]any{
 		"t": stok, "module": "os", "method": "platform", "args": []any{},
 	})
-	if rrOS.Code != http.StatusOK || !strings.Contains(rrOS.Body.String(), runtime.GOOS) {
+	plat := runtime.GOOS
+	if plat == "windows" {
+		plat = "win32" // as Node names it
+	}
+	if rrOS.Code != http.StatusOK || !strings.Contains(rrOS.Body.String(), `"`+plat+`"`) {
 		t.Fatalf("os.platform failed: %d %s", rrOS.Code, rrOS.Body.String())
 	}
 	rrWrite := postLocalJSON(t, srv.Handler(), "/a/"+a.ID+"/_api/desktop", map[string]any{
