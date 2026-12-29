@@ -236,6 +236,9 @@ type crTidy struct {
 	buf   []byte
 	calls map[string]*crDropper // a streamed call's cut escape, by its index or item id
 	texts map[string]*crBytes   // a custom tool's input, by its item id
+	// cuts is how many of those calls wait for the piece that says what
+	// their cut escape is: every line asks, so it is counted, not looked for
+	cuts int
 	// looked is how many bytes were searched for a line's end or the
 	// escape, what a test bounds by the stream's length (#5282)
 	looked int
@@ -265,7 +268,7 @@ func (t *crTidy) write(b []byte) []byte {
 
 func (t *crTidy) flush() []byte {
 	b := t.buf
-	t.buf, t.calls, t.texts = nil, nil, nil
+	t.buf, t.calls, t.texts, t.cuts = nil, nil, nil, 0
 	if !t.sse {
 		if nb, ok := t.event(b); ok {
 			return nb
@@ -278,18 +281,36 @@ func (t *crTidy) flush() []byte {
 // cut is whether a call's text waits for the piece that says what its cut
 // escape is: the lines of that call must be read even when they carry no
 // escape of their own.
-func (t *crTidy) cut() bool {
-	for _, d := range t.calls {
-		if d.pend != "" {
-			return true
+func (t *crTidy) cut() bool { return t.cuts > 0 }
+
+// counted is write, a call's, with cuts kept: pend is what the call holds.
+func (t *crTidy) counted(pend *string, write func(string) string) func(string) string {
+	return func(s string) string {
+		if *pend != "" {
+			t.cuts--
 		}
-	}
-	for _, d := range t.texts {
-		if d.pend != "" {
-			return true
+		out := write(s)
+		if *pend != "" {
+			t.cuts++
 		}
+		return out
 	}
-	return false
+}
+
+// ended lets go of the call at key: what it held is never said.
+func (t *crTidy) ended(key string) {
+	if d := t.calls[key]; d != nil && d.pend != "" {
+		t.cuts--
+	}
+	delete(t.calls, key)
+}
+
+// endedText is ended for a custom tool's input.
+func (t *crTidy) endedText(key string) {
+	if d := t.texts[key]; d != nil && d.pend != "" {
+		t.cuts--
+	}
+	delete(t.texts, key)
 }
 
 // lines is a region's lines, each said once. copy says whether the region
@@ -381,8 +402,9 @@ func (t *crTidy) event(data []byte) ([]byte, bool) {
 	return nb, true
 }
 
-// stream is the state of the streamed call at key, made on first sight.
-func (t *crTidy) stream(key string) *crDropper {
+// stream takes a piece of the streamed call at key, its state made on
+// first sight.
+func (t *crTidy) stream(key string) func(string) string {
 	if t.calls == nil {
 		t.calls = map[string]*crDropper{}
 	}
@@ -391,11 +413,11 @@ func (t *crTidy) stream(key string) *crDropper {
 		d = &crDropper{}
 		t.calls[key] = d
 	}
-	return d
+	return t.counted(&d.pend, d.write)
 }
 
 // rawText is the same for a custom tool's input text.
-func (t *crTidy) rawText(key string) *crBytes {
+func (t *crTidy) rawText(key string) func(string) string {
 	if t.texts == nil {
 		t.texts = map[string]*crBytes{}
 	}
@@ -404,7 +426,7 @@ func (t *crTidy) rawText(key string) *crBytes {
 		d = &crBytes{}
 		t.texts[key] = d
 	}
-	return d
+	return t.counted(&d.pend, d.write)
 }
 
 func (t *crTidy) responses(ev map[string]any) bool {
@@ -428,20 +450,20 @@ func (t *crTidy) responses(ev map[string]any) bool {
 	// fragments travel here, a text or reasoning delta never
 	switch ev["type"] {
 	case "response.function_call_arguments.delta":
-		if set(ev, "delta", t.stream(callKeyOf(ev)).write) {
+		if set(ev, "delta", t.stream(callKeyOf(ev))) {
 			changed = true
 		}
 	case "response.custom_tool_call_input.delta":
-		if set(ev, "delta", t.rawText(callKeyOf(ev)).write) {
+		if set(ev, "delta", t.rawText(callKeyOf(ev))) {
 			changed = true
 		}
 	case "response.function_call_arguments.done":
-		delete(t.calls, callKeyOf(ev))
+		t.ended(callKeyOf(ev))
 		if set(ev, "arguments", dropCR) {
 			changed = true
 		}
 	case "response.custom_tool_call_input.done":
-		delete(t.texts, callKeyOf(ev))
+		t.endedText(callKeyOf(ev))
 		if set(ev, "input", dropRawCR) {
 			changed = true
 		}
@@ -481,7 +503,7 @@ func (t *crTidy) chat(ev map[string]any) bool {
 				if tm["index"] == nil {
 					idx = strconv.Itoa(j)
 				}
-				if set(fn, "arguments", t.stream(jsonText(cm["index"])+"/"+idx).write) {
+				if set(fn, "arguments", t.stream(jsonText(cm["index"])+"/"+idx)) {
 					changed = true
 				}
 			}
@@ -526,7 +548,7 @@ func (t *crTidy) anthropic(ev map[string]any) bool {
 	// a stream's input, in pieces by the block's index
 	if ev["type"] == "content_block_delta" {
 		if d, _ := ev["delta"].(map[string]any); d != nil && d["type"] == "input_json_delta" {
-			if set(d, "partial_json", t.stream(jsonText(ev["index"])).write) {
+			if set(d, "partial_json", t.stream(jsonText(ev["index"]))) {
 				changed = true
 			}
 		}
@@ -535,7 +557,7 @@ func (t *crTidy) anthropic(ev map[string]any) bool {
 	// A \r it held was alone, and its going is the cure; a bare \ the
 	// client never saw said, which only malformed arguments reach.
 	if ev["type"] == "content_block_stop" {
-		delete(t.calls, jsonText(ev["index"]))
+		t.ended(jsonText(ev["index"]))
 	}
 	return changed
 }
