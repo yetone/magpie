@@ -992,8 +992,15 @@ func (s *server) film(raw json.RawMessage, used *string, c caller) (string, erro
 	if err != nil {
 		return "", err
 	}
+	own, err := gateway.VideoVendorParams(raw)
+	if err != nil {
+		return "", err
+	}
 	project := s.project(c)
 	req := map[string]any{"prompt": a.Prompt}
+	for k, v := range own {
+		req[k] = v
+	}
 	if strings.TrimSpace(a.Model) != "" {
 		m, err := s.mediaModel(videoTool, a.Model)
 		if err != nil {

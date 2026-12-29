@@ -547,6 +547,31 @@ func TestGenerateVideoRefusesWhatIsNotAVideo(t *testing.T) {
 	}
 }
 
+// zhenghaojia1 on X: their relay's model takes aspect_ratio and no size; the
+// tool dropped the first without a word. Fields of the vendor's own go to
+// /v1/videos as they are, and no size goes unless one is given.
+func TestGenerateVideoSendsTheVendorsOwnFields(t *testing.T) {
+	g := &vgw{}
+	c := startVideo(t, g, t.TempDir())
+	for _, c2 := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"prompt": "x"}, `{"prompt":"x"}`},
+		{map[string]any{"prompt": "x", "size": nil, "vendor_params": map[string]any{"aspect_ratio": "9:16", "cfg": 7}}, `{"aspect_ratio":"9:16","cfg":7,"prompt":"x"}`},
+		{map[string]any{"prompt": "x", "aspect_ratio": "9:16", "wait_for_previous": true}, `{"aspect_ratio":"9:16","prompt":"x"}`},
+	} {
+		n := len(g.body)
+		if r := film(c, c2.args); r["isError"] == true || len(g.body) <= n || g.body[n] != c2.want {
+			t.Errorf("%v: asked %v, want %s (%v)", c2.args, g.body[n:], c2.want, r["isError"])
+		}
+	}
+	n := len(g.body)
+	if r := film(c, map[string]any{"prompt": "x", "vendor_params": map[string]any{"size": "1280x720"}}); r["isError"] != true || !strings.Contains(text(r), "vendor_params can't hold size") || len(g.body) != n {
+		t.Errorf("a size in vendor_params: %v", r)
+	}
+}
+
 func TestGenerateVideoChecksItsArguments(t *testing.T) {
 	c := startVideo(t, &vgw{}, t.TempDir())
 	for name, args := range map[string]map[string]any{

@@ -870,6 +870,12 @@ func grokVideoBody(model string, f filming) ([]byte, error) {
 	if res := videoResolution(model, f.Size); res != "" {
 		req["resolution"] = res
 	}
+	// the API's own names for them, as the caller gave them
+	for _, k := range []string{"aspect_ratio", "resolution"} {
+		if s, ok := f.Extra[k].(string); ok && strings.TrimSpace(s) != "" {
+			req[k] = strings.TrimSpace(s)
+		}
+	}
 	if f.Start != nil {
 		req["image"] = map[string]string{"url": f.Start.dataURL()}
 	}

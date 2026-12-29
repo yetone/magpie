@@ -6115,6 +6115,17 @@ it is, a file path only for a `local` caller. A call names at most 16
 (`mcpImageSrcs`, `TestImageMCPReferencesAreBounded`): a name is a few bytes
 and its file tens of MB.
 
+`generate_video` takes fields of the model vendor's own in `vendor_params`,
+an object or its JSON as text, and the well-known ones (`videoVendorFields`:
+`aspect_ratio`, `resolution`, `seed`…) beside its other arguments too, where
+agents write them. Both servers put them in the `/v1/videos` request
+(`VideoVendorParams`), whose `filming.Extra` each vendor's body reads
+(zhenghaojia1 on X: a relay's model takes `aspect_ratio` and no `size`, and
+the tool dropped it without a word; `TestImageMCPVideoVendorParams`,
+`TestGenerateVideoSendsTheVendorsOwnFields`). A null one isn't sent. A field
+the videos API reads itself is refused in `vendor_params`, and any other
+unknown argument is left out, as agents add words of their own.
+
 Both say in `initialize`'s `instructions` what they are for. Codex 0.180
 defers an MCP server's tools and tells the model only the server's name and
 that text's first line, cut at 250 characters; the stdio server had none, so
