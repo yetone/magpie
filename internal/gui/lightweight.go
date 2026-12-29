@@ -446,14 +446,22 @@ func (h *host) reopenMain() {
 // Show has returned, and not at all if the flag is gone by then.
 const spaceSettle = 500 * time.Millisecond
 
+// isFullscreen is whether w is full screen; a variable for the tests, as a
+// locked Mac lets no window go there.
+var isFullscreen = (*application.WebviewWindow).IsFullscreen
+
 // showHere shows w and makes it key on the Space the user is on, wherever it
 // was last; on the main thread. It moves only while being shown: left on,
 // activating magpie in any way (the Dock, Command-Tab) would pull the open
 // window off its own Space onto the user's (#1252). Without focus, it is
 // shown and left behind the app the user is in (a restart by itself),
 // asking nothing of the user (showQuietly).
+//
+// A full-screen window is never moved: it is a Space of its own, which
+// would be left behind blank as the window came onto the user's (zzstar101
+// on X). Shown where it is, it takes the user there, as the Dock icon does.
 func showHere(w *application.WebviewWindow, focus bool) {
-	setMovesToActiveSpace(w, true)
+	setMovesToActiveSpace(w, !isFullscreen(w))
 	if focus {
 		showWebview(w)
 		w.Focus()

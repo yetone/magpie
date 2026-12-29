@@ -19,6 +19,10 @@ static int movesToActiveSpace(void *win) {
 	return (((NSWindow *)win).collectionBehavior & NSWindowCollectionBehaviorMoveToActiveSpace) != 0;
 }
 
+static int onActiveSpace(void *win) {
+	return ((NSWindow *)win).isOnActiveSpace;
+}
+
 // On every Space and over a full-screen app's.
 static int joinsFullScreenSpaces(void *win) {
 	NSWindowCollectionBehavior b = ((NSWindow *)win).collectionBehavior;
@@ -182,6 +186,13 @@ func setMovesToActiveSpace(w *application.WebviewWindow, on bool) {
 func movesToActiveSpace(w *application.WebviewWindow) bool {
 	p := w.NativeWindow()
 	return p != nil && C.movesToActiveSpace(p) != 0
+}
+
+// onActiveSpace says whether w is on the Space the user is on; on the main
+// thread.
+func onActiveSpace(w *application.WebviewWindow) bool {
+	p := w.NativeWindow()
+	return p != nil && C.onActiveSpace(p) != 0
 }
 
 // joinsFullScreenSpaces says whether w is on every Space, a full-screen
