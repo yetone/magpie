@@ -548,6 +548,19 @@ func SubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	}
 	c := &subscriptionUsageCache
 	c.Lock()
+	if leftUnread(ctx) {
+		// no read is started for it, nor waited for: the cards as they
+		// stand, or since magpie started those kept on disk
+		data := c.data
+		if data != nil && c.pending != nil {
+			data = forPage(ctx, data)
+		}
+		c.Unlock()
+		if data == nil {
+			data = keptCards()
+		}
+		return withDailyCredits(withHeardClaudeCards(visibleQuotas(data)), time.Now())
+	}
 	have, fresh := c.data != nil, time.Since(c.at) < time.Minute
 	held := servedKept(ctx) // or kept only (KeptOnly)
 	if held && have {

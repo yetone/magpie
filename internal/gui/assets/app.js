@@ -15687,7 +15687,13 @@ let quotaHist = []; // each account's windows over time, for the curves (#651)
 // that read last comes back at once, however soon again (?open=1, usage.go).
 const QUOTAS_OPEN_GAP = 30e3;
 let quotasAskedAt = -Infinity;
+// usageOff: the Usage page's Refresh every is Off (renderUsageEvery keeps
+// it), so allowances are read when the reader presses a refresh and at no
+// other time: what the page shows by itself is what was read last
+// (?kept=1, usage.go), in the window and the tray panel (VIDDsys39 on X).
+const usageOff = () => { try { return localStorage.getItem("magpie.usageEvery") === "0"; } catch { return false; } };
 function quotasOpened() {
+  if (usageOff()) return loadQuotas();
   const bg = mode === "panel" && state?.settings?.quotaEvery && state.settings.quotaReads !== "asked";
   return loadQuotas(bg ? "open" : performance.now() - quotasAskedAt >= QUOTAS_OPEN_GAP);
 }
@@ -15715,7 +15721,7 @@ function loadQuotas(asked, again) {
       // the curves come on their own: the allowances now never wait for
       // them (a remote magpie's history can take seconds; #3192)
       loadQuotaHist();
-      return api("usage/quotas" + (asked ? "?asked=1" + (asked === "all" ? "&all=1" : asked === "open" ? "&open=1" : "") : ""), undefined, (h) => { reading = h.get("X-Magpie-Reading") === "1"; });
+      return api("usage/quotas" + (asked ? "?asked=1" + ({ all: "&all=1", open: "&open=1" }[asked] || "") : usageOff() ? "?kept=1" : ""), undefined, (h) => { reading = h.get("X-Magpie-Reading") === "1"; });
     })
     .then((q) => {
       // an answer that isn't a list of cards is a read that failed: what

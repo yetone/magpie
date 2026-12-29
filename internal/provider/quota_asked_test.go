@@ -54,6 +54,31 @@ func setQuotaReads(t *testing.T, v string) {
 	}
 }
 
+// usageRestarted leaves nothing read in memory, as when magpie starts
+// again: what is kept on disk stays.
+func usageRestarted() {
+	loginUsageCache.Lock()
+	loginUsageCache.m, loginUsageCache.pending = nil, nil
+	loginUsageCache.Unlock()
+	subscriptionUsageCache.Lock()
+	subscriptionUsageCache.data, subscriptionUsageCache.at, subscriptionUsageCache.asked = nil, time.Time{}, false
+	subscriptionUsageCache.Unlock()
+	planQuotaCache.Lock()
+	planQuotaCache.data, planQuotaCache.at = nil, time.Time{}
+	planQuotaCache.Unlock()
+	keyBalanceCache.Lock()
+	keyBalanceCache.data, keyBalanceCache.at = nil, time.Time{}
+	keyBalanceCache.Unlock()
+	usedCache.Lock()
+	usedCache.m, usedCache.at, usedCache.loading = map[string]map[string]Allowance{}, map[string]time.Time{}, map[string]chan struct{}{}
+	usedCache.stale, usedCache.renewed, usedCache.seen = nil, nil, nil
+	usedCache.Unlock()
+	staleReads.Lock()
+	staleReads.m = nil
+	staleReads.Unlock()
+	ForgetKeptCardsForTest()
+}
+
 // #1518 (RooobinYe): with Settings → Usage → Allowance reads at "When I
 // ask", nothing magpie does by itself asks a vendor for an allowance —
 // the switch to an account with room (CodexUsedUp), routing
@@ -78,28 +103,7 @@ func TestAllowancesReadOnlyWhenAsked(t *testing.T) {
 	old := CodexBase
 	CodexBase = fake.URL + "/backend-api/codex"
 	t.Cleanup(func() { CodexBase = old })
-	restart := func() {
-		loginUsageCache.Lock()
-		loginUsageCache.m, loginUsageCache.pending = nil, nil
-		loginUsageCache.Unlock()
-		subscriptionUsageCache.Lock()
-		subscriptionUsageCache.data, subscriptionUsageCache.at, subscriptionUsageCache.asked = nil, time.Time{}, false
-		subscriptionUsageCache.Unlock()
-		planQuotaCache.Lock()
-		planQuotaCache.data, planQuotaCache.at = nil, time.Time{}
-		planQuotaCache.Unlock()
-		keyBalanceCache.Lock()
-		keyBalanceCache.data, keyBalanceCache.at = nil, time.Time{}
-		keyBalanceCache.Unlock()
-		usedCache.Lock()
-		usedCache.m, usedCache.at, usedCache.loading = map[string]map[string]Allowance{}, map[string]time.Time{}, map[string]chan struct{}{}
-		usedCache.stale, usedCache.renewed, usedCache.seen = nil, nil, nil
-		usedCache.Unlock()
-		staleReads.Lock()
-		staleReads.m = nil
-		staleReads.Unlock()
-		ForgetKeptCardsForTest()
-	}
+	restart := usageRestarted
 	restart()
 	t.Cleanup(restart)
 	bg := context.Background()

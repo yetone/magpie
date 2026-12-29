@@ -420,9 +420,14 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// &open=1 is the tray panel's Allowances opened: with the background
 	// refresh on (provider.QuotaEvery), what it read last comes back at
 	// once, and no vendor is asked (Axel Burks on Discord).
+	// ?kept=1 is the Usage page with its Refresh every at Off: what was
+	// read last, and nothing is read for it (provider.LeftUnread).
 	mux.HandleFunc("GET /api/usage/quotas", func(rw http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		if q := r.URL.Query(); q.Get("open") != "" && provider.QuotaEvery() > 0 {
+		kept := r.URL.Query().Get("kept") != ""
+		if q := r.URL.Query(); kept {
+			ctx = provider.LeftUnread(ctx)
+		} else if q.Get("open") != "" && provider.QuotaEvery() > 0 {
 			ctx = provider.KeptOnly(ctx)
 		} else if q.Get("asked") != "" {
 			if q.Get("all") != "" {
@@ -434,7 +439,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		// its cards are looked at now, and it asks again while a read is
 		// under way (X-Magpie-Reading)
-		provider.UsageSeen()
+		if !kept {
+			provider.UsageSeen()
+		}
 		ctx, cancel := context.WithTimeout(provider.InParts(ctx), 12*time.Second)
 		defer cancel()
 		// a WorkBuddy (China) account's card says how its daily check-in

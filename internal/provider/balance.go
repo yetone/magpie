@@ -2664,7 +2664,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		}
 	}
 	out = slices.DeleteFunc(out, func(q SubscriptionQuota) bool { return q.Provider == "" })
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && !leftUnread(ctx) { // that one read nothing
 		// each balance kept, and drawn over time with its runs-out, on
 		// the cards themselves (an estimate is neither: noteBalanceHistory)
 		noteBalanceHistory(out, time.Now())

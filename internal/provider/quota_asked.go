@@ -36,6 +36,22 @@ func wasAsked(ctx context.Context) bool {
 	return b
 }
 
+type leftUnreadKey struct{}
+
+// LeftUnread is ctx for showing what was read last and reading nothing,
+// whatever the settings say: the Usage page with its Refresh every at Off
+// (VIDDsys39 on X: with it off, opening the page still read every account).
+// KeptOnly differs: it reads when there is nothing kept yet. This one shows
+// the cards kept on disk then, or "not read yet".
+func LeftUnread(ctx context.Context) context.Context {
+	return context.WithValue(ctx, leftUnreadKey{}, true)
+}
+
+func leftUnread(ctx context.Context) bool {
+	b, _ := ctx.Value(leftUnreadKey{}).(bool)
+	return b
+}
+
 // errNotAsked is what a read held back says: "not read yet", so keepLast
 // gives the reading kept from the last time instead.
 var errNotAsked = errors.New("not read yet: magpie reads allowances only when you ask (Settings › Usage)")
@@ -50,8 +66,11 @@ func readsAsked() bool { return settings.Ref().QuotaReads == "asked" }
 func ClaudeReadsAsked() bool { return settings.Ref().ClaudeReads == "asked" }
 
 // heldRead is whether a read made with ctx is held back: the user has
-// allowances read only when asked, and ctx is not one they asked for.
-func heldRead(ctx context.Context) bool { return !wasAsked(ctx) && readsAsked() }
+// allowances read only when asked, and ctx is not one they asked for; or
+// ctx only shows what was read last (LeftUnread).
+func heldRead(ctx context.Context) bool {
+	return leftUnread(ctx) || !wasAsked(ctx) && readsAsked()
+}
 
 // holdUnasked is ctx, its requests held (netproxy.Hold) when it is a read
 // held back: whatever a vendor's read goes through, nothing of it leaves.

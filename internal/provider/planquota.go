@@ -1246,7 +1246,7 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 			out = append(out, readNow(q))
 		}
 	}
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && !leftUnread(ctx) { // that one read nothing
 		noteQuotaHistory(out, time.Now())
 		c.Lock()
 		c.data = cacheCards(c.data, out, seq, again)
