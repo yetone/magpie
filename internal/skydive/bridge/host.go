@@ -143,7 +143,7 @@ func (b *Bridge) take(s *sctp.Stream) {
 // listenTo gives the client's messages on ch to o.Message until it closes
 // the channel.
 func (b *Bridge) listenTo(ch *channel) {
-	buf := make([]byte, 64<<10)
+	buf, opened := make([]byte, 64<<10), false
 	for {
 		n, kind, err := ch.client.ReadSCTP(buf)
 		if errors.Is(err, io.ErrShortBuffer) && len(buf) < takes {
@@ -156,9 +156,10 @@ func (b *Bridge) listenTo(ch *channel) {
 		p := buf[:n]
 		switch kind {
 		case sctp.PayloadTypeWebRTCDCEP:
-			if len(p) < 12 || p[0] != 3 || len(p) < 12+int(binary.BigEndian.Uint16(p[8:])) {
+			if opened || len(p) < 12 || p[0] != dcepOpen || len(p) < 12+int(binary.BigEndian.Uint16(p[8:])) {
 				continue
 			}
+			opened = true
 			ch.opened(p)
 			if _, err := ch.client.WriteSCTP([]byte{dcepAck}, sctp.PayloadTypeWebRTCDCEP); err != nil {
 				return
@@ -171,10 +172,7 @@ func (b *Bridge) listenTo(ch *channel) {
 				continue
 			}
 			_, back := b.o.Message(Message{Up: true, Channel: ch.name(), Text: kind == sctp.PayloadTypeWebRTCString, Data: append([]byte(nil), p...)})
-			if len(back) == 0 {
-				continue
-			}
-			if _, err := ch.client.WriteSCTP(back, kind); err != nil {
+			if len(back) > 0 && !b.answer(ch.client, back, kind) {
 				return
 			}
 		}

@@ -87,6 +87,10 @@ func describe(sdp string) (party, error) {
 	var init []byte
 	taken, data := 0, false
 	for _, s := range parts[1:] {
+		f := strings.Fields(s.media)
+		if len(f) < 4 { // what, its port, over what, and as what
+			return p, misshapen("one of its sections doesn't say what it is")
+		}
 		if s.refused() {
 			continue
 		}
@@ -99,7 +103,6 @@ func describe(sdp string) (party, error) {
 			q.print != "" && (q.print != p.print || q.hash != p.hash) {
 			return p, misshapen("its sections don't share one transport")
 		}
-		f := strings.Fields(s.media)
 		if f[0] == "m=application" {
 			if data || !strings.Contains(s.media, "webrtc-datachannel") {
 				return p, misshapen("its data channel isn't one magpie knows")
