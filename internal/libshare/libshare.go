@@ -366,7 +366,8 @@ func Publish(ctx context.Context, kind, name string, meta Meta) (Mine, error) {
 		m.ID, m.URL, m.Token = old.ID, old.URL, old.Token
 	}
 	if !ValidID(m.ID) || !strings.HasPrefix(m.URL, "https://") && !strings.HasPrefix(m.URL, site) || m.Token == "" || m.Version < 1 {
-		return Mine{}, fmt.Errorf("usemagpie.ai's answer doesn't read: %+v", got)
+		// without the token: whoever has it may change or delete the item
+		return Mine{}, fmt.Errorf("usemagpie.ai's answer doesn't read: id %q, link %q, version %d", m.ID, m.URL, m.Version)
 	}
 	err = change(func(r *record) {
 		if r.Mine == nil {

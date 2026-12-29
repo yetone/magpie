@@ -146,6 +146,26 @@ func fresh(t *testing.T) {
 	t.Cleanup(func() { os.Remove(path()) })
 }
 
+// An answer to a share that doesn't read is said without the token in it:
+// whoever has the token may change the item or take it down.
+func TestUnreadShareSaysNoToken(t *testing.T) {
+	fresh(t)
+	const secret = "tok-of-this-share"
+	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"id":"abcdefghijkl","url":"http://elsewhere.test/r/abcdefghijkl","token":%q,"version":1}`, secret)
+	}))
+	defer odd.Close()
+	t.Setenv("MAGPIE_SHARE_SITE", odd.URL)
+	addRule(t, library.Rule{Name: "testing", Body: "Run the tests first.", Agents: []string{"claude"}})
+	_, err := Publish(context.Background(), Rules, "testing", Meta{Title: "Tests first", Public: true})
+	if err == nil || !strings.Contains(err.Error(), "elsewhere.test") {
+		t.Fatalf("an answer with another site's link: %v", err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("the error says the share's token: %v", err)
+	}
+}
+
 func TestPublishRuleThenUpdate(t *testing.T) {
 	fresh(t)
 	s := newSite(t)

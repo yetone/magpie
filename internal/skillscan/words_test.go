@@ -82,7 +82,7 @@ func TestWordsChangeNoFinding(t *testing.T) {
 			for _, name := range []string{"SKILL.md", "run.sh", "run.js", "run.py", "run.ps1", "package.json", "conf.yaml", "a.css"} {
 				for _, plugin := range []bool{false, true} {
 					k := at + " as " + name + " " + strconv.FormatBool(plugin)
-					out[k] = fileOf(name, []byte(s), plugin)
+					out[k] = fileOf(name, []byte(s), plugin, nil)
 					n += len(out[k])
 				}
 			}

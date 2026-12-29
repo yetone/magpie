@@ -31,10 +31,16 @@ type folderRead struct {
 	// there is left out
 	had    string
 	unread []skillscan.Finding
+	// data are the files left out as an image or a font is: one that
+	// another file runs is said not to be read (report)
+	data []dataFile
 	// room is what the checks of one repository's folders share, nil for a
 	// check on its own
 	room *scanRoom
 }
+
+// dataFile is a file of the folder at path, called rel in what is found.
+type dataFile struct{ path, rel string }
 
 // scanRoomMost is what the checks of all that one repository lists read
 // together, scanFileCost what each file they come by costs of it beside its
@@ -81,6 +87,13 @@ func newRead(s *skillscan.Scanner) *folderRead {
 // report says what wasn't read, after what was found in the rest, and is
 // what was found.
 func (r *folderRead) report() *skillscan.Report {
+	for _, f := range r.data {
+		if r.s.Runs(f.rel) {
+			n, sum := r.sizeOf(f.path)
+			r.miss(f.rel, skillscan.Warn, size(n), sum)
+		}
+	}
+	r.data = nil
 	r.s.Put(r.unread...)
 	r.unread = nil
 	return r.s.Report()
@@ -170,6 +183,7 @@ func (r *folderRead) file(p, rel string) {
 	}
 	head, _ := headOf(p, 8<<10)
 	if skillscan.IsData(rel, head) {
+		r.data = append(r.data, dataFile{p, rel})
 		return
 	}
 	if skillscan.IsProgram(head) {

@@ -111,7 +111,8 @@ type Scanner struct {
 	more   int
 	plugin bool
 	off    bool
-	all    bool // NewAll: nothing left out
+	all    bool            // NewAll: nothing left out
+	runs   map[string]bool // the names of the files the ones read run (Runs)
 }
 
 // On is whether the check runs: the user can turn it off (gandli on X;
@@ -151,7 +152,7 @@ func (s *Scanner) Add(rel string, b []byte) {
 	if _, ok := s.order[rel]; !ok {
 		s.order[rel] = len(s.order) + 1
 	}
-	s.Put(fileOf(rel, b, s.plugin)...)
+	s.Put(fileOf(rel, b, s.plugin, s.noteRuns)...)
 }
 
 // Put adds findings read elsewhere, as a server's settings are (Server),
@@ -218,9 +219,10 @@ func (s *Scanner) Report() *Report {
 }
 
 // File is what one file holds: rel is its place in the skill's folder.
-func File(rel string, b []byte) []Finding { return fileOf(rel, b, false) }
+func File(rel string, b []byte) []Finding { return fileOf(rel, b, false, nil) }
 
-func fileOf(rel string, b []byte, plugin bool) []Finding {
+// fileOf is what one file holds. saw, when given, is called with its words.
+func fileOf(rel string, b []byte, plugin bool, saw func(string)) []Finding {
 	ext := strings.ToLower(path.Ext(rel))
 	md := ext == ".md" || ext == ".markdown" || ext == ".mdx"
 	if sourceMap(rel, b) || plugin && md && packageDoc(rel) {
@@ -234,6 +236,9 @@ func fileOf(rel string, b []byte, plugin bool) []Finding {
 	var out []Finding
 	told := map[Finding]bool{}
 	for _, text := range textsOf(rel, b) { // none for data: an image, a font
+		if saw != nil {
+			saw(text)
+		}
 		for _, f := range textFindings(rel, ext, text, md, plugin) {
 			if !told[f] {
 				told[f] = true

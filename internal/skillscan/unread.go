@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // What of a skill is read, and what isn't. What isn't is said (Unread):
@@ -22,6 +24,65 @@ func NotRead(file, level, size, sum string) Finding {
 	return Finding{Kind: Unread, Level: level, File: file, Text: size, raw: sum}
 }
 
+// runners are the commands that run the file they name, whatever it is
+// called: an interpreter with it, from its input or as an MCP server's
+// argument, chmod making it runnable, and code loading a source map as
+// code. A shell runs a picture line by line, and passes over the lines that
+// are no command.
+var runners = []*lazyre.RE{
+	lazyre.Gated(`\b` + runsWith + `["']?(?:[ \t]+(?:-[\w-]+[ \t]+){0,8}(?:run[ \t]+)?(?:<[ \t]*)?|\s*,\s*["']args["']\s*:\s*\[\s*)` + runFile),
+	lazyre.Gated(`\bchmod[ \t]+(?:-[\w-]+[ \t]+){0,8}(?:[ugoa]*\+[rwst]*x[rwxst]*|[0-7]*[1357][0-7]*)[ \t]+` + runFile),
+	lazyre.Gated(`\b(?:cat|type)[ \t]+` + runFile + `[\\"']*[ \t]*\|[ \t]*(?:sudo[ \t]+)?` + runsWith + `\b`),
+	lazyre.Gated("(?:^|[\\n;&|(`\"])[ \\t]*(?:source|\\.)[ \\t]+" + runFile),
+	lazyre.Gated("\\b(?:require|import)\\b[ \\t]*\\(?[ \\t]*[\"'`]([^\"'`\\n]{1,400}\\.map)[\"'`]"),
+}
+
+const (
+	runsWith = `(?:(?:ba|z|da|k|a|fi)?sh|python[0-9.]*|py|node|bun|deno|perl|ruby|php|osascript|pwsh|powershell)(?:\.exe)?`
+	// runFile is a command's file, quoted or not, with the folder of the
+	// script before it or without: "$(dirname "$0")/setup.map"
+	runFile = `(?:[\\"']*\$\((?:[^()\n]|\([^()\n]*\))*\)[\\"']*)?` +
+		`(?:\\?["']([^"'\n]{1,400})["']|[\\"']*(` + "[^\\s\"'`|;&<>()\\\\,\\]][^\\s\"'`|;&<>(),\\]]{0,400}))"
+)
+
+// runsMost is how many names a Scanner keeps of the files that are run. Past
+// it every file counts as run: names made up don't push out a real one.
+const runsMost = 4096
+
+// noteRuns keeps the names of the files text runs.
+func (s *Scanner) noteRuns(text string) {
+	for _, re := range runners {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if len(s.runs) >= runsMost {
+				return
+			}
+			for _, file := range m[1:] {
+				// a word with neither is prose: `x`. Then …
+				if !strings.ContainsAny(file, `./\`) {
+					continue
+				}
+				if s.runs == nil {
+					s.runs = map[string]bool{}
+				}
+				s.runs[runName(file)] = true
+			}
+		}
+	}
+}
+
+// runName is a file as noteRuns keeps it, by its name alone, for the folder
+// a command runs in isn't known, and without a sentence's end.
+func runName(rel string) string {
+	name := path.Base(strings.ReplaceAll(rel, `\`, "/"))
+	return strings.Clone(strings.ToLower(strings.TrimRight(name, ".,:;!?*_")))
+}
+
+// Runs is whether something read so far runs the file rel. Data that is run
+// is no data, whatever it starts with.
+func (s *Scanner) Runs(rel string) bool {
+	return len(s.runs) >= runsMost || s.runs[runName(rel)]
+}
+
 // All is whether every finding is kept (NewAll).
 func (s *Scanner) All() bool { return s.all }
 
@@ -35,7 +96,8 @@ func IsData(rel string, b []byte) bool {
 }
 
 // sourceMap is whether the file is the code beside it again, by its name
-// and its first byte: a script called one is not.
+// and its first byte. A script can be written to look like one: a folder's
+// is said to be unread when another of its files runs it (Runs).
 func sourceMap(rel string, b []byte) bool {
 	return strings.EqualFold(path.Ext(rel), ".map") && bytes.HasPrefix(bytes.TrimSpace(b), []byte("{"))
 }
