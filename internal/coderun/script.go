@@ -24,6 +24,7 @@ import (
 
 	"github.com/MoeForge/moejs"
 
+	"github.com/yetone/magpie/internal/jsonlay"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -509,8 +510,10 @@ func returned(vm *moejs.Runtime, str moejs.Value, logs string, logged int, v moe
 	if b := []byte(shown); json.Valid(b) {
 		var x any
 		json.Unmarshal(b, &x)
-		if pretty, err := json.MarshalIndent(x, "", " "); err == nil && len(pretty) <= most {
-			shown = string(pretty)
+		if line, err := json.Marshal(x); err == nil {
+			if pretty := jsonlay.Indent(line, " ", most); pretty != nil {
+				shown = string(pretty)
+			}
 		}
 	}
 	return out(logs, logged, shown, false, most)
