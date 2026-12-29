@@ -26,6 +26,8 @@ type chatgptPool struct {
 	hides  []string                    // the slugs every list has besides, marked hidden (codexHiddenEntry)
 	serves map[string]map[string]bool  // account → models it answers beyond its list
 	refuse func(model string) []string // the refusal: status, body
+	own    map[string][]string         // account → its own list, when it isn't its plan's
+	spent  map[string]bool             // accounts at their usage limit
 }
 
 func (f *chatgptPool) tried() string {
@@ -81,6 +83,12 @@ func modelNotFound(model string) []string {
 // gpt-6-luna to every plan.
 func codexPool(t *testing.T, accounts ...string) *chatgptPool {
 	t.Helper()
+	return codexPoolOwn(t, nil, accounts...)
+}
+
+// codexPoolOwn is codexPool with a list of its own for the accounts in own.
+func codexPoolOwn(t *testing.T, own map[string][]string, accounts ...string) *chatgptPool {
+	t.Helper()
 	fresh(t)
 	home := os.Getenv("HOME")
 	lacking.Lock()
@@ -90,7 +98,7 @@ func codexPool(t *testing.T, accounts ...string) *chatgptPool {
 		b, _ := json.Marshal(m)
 		return "h." + base64.RawURLEncoding.EncodeToString(b) + ".s"
 	}
-	f := &chatgptPool{lists: map[string][]string{}, serves: map[string]map[string]bool{}, refuse: notWithChatGPT}
+	f := &chatgptPool{lists: map[string][]string{}, own: own, serves: map[string]map[string]bool{}, refuse: notWithChatGPT}
 	plans := map[string]string{}
 	var logins []map[string]any
 	for i, a := range accounts {
@@ -117,6 +125,9 @@ func codexPool(t *testing.T, accounts ...string) *chatgptPool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		listed := f.lists[plans[acct]]
+		if own, ok := f.own[acct]; ok {
+			listed = own
+		}
 		if strings.HasSuffix(r.URL.Path, "/models") {
 			var ms []map[string]any
 			for i, id := range listed {
@@ -137,6 +148,12 @@ func codexPool(t *testing.T, accounts ...string) *chatgptPool {
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &q)
 		f.sent = append(f.sent, acct+":"+q.Model)
+		if f.spent[acct] {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(429)
+			io.WriteString(w, `{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"`+plans[acct]+`","resets_in_seconds":7200}}`)
+			return
+		}
 		if !slices.Contains(listed, q.Model) && !f.serves[acct][q.Model] {
 			no := f.refuse(q.Model)
 			code, _ := strconv.Atoi(no[0])

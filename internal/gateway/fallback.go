@@ -140,6 +140,9 @@ type candidate struct {
 	// given a request for want of a slot (laneMate) nor kept on by a
 	// conversation (affine)
 	reserve int
+	// samePlan is a ChatGPT account whose own list lacks the model while one
+	// on its plan has it (samePlanAside): tried after those that list it
+	samePlan bool
 	// off is an account or key the user turned off, sent a request pinned
 	// to it (pinOff): its failure rests nothing, as a test sent to it
 	// writes nothing, and routing goes on leaving it out
@@ -439,6 +442,7 @@ func perKeyOf(p provider.Provider, model string, from provider.Protocol) (out, a
 func perKeyBarred(p *provider.Provider, model string, from provider.Protocol) (out, aside, left, barred []candidate) {
 	out, aside, left, barred = perKeyEvery(p, model, from)
 	out, aside = keepAtOnce(p.AtOnce(), out, aside)
+	aside, left = samePlanAside(p.AtOnce(), model, out, aside, left, barred)
 	return out, aside, left, barred
 }
 
@@ -1094,7 +1098,21 @@ func innerPatience(m provider.Member) int {
 // one asked for (root), adding to pl's order as it goes: those set aside and
 // those unlisted it gathers for planGroup to put last.
 func planLevel(root, g provider.Group, ms []provider.Member, depth int, from provider.Protocol, pl *planned, asides *[]candidate, wAsides *[]Weighed, hold []provider.Group) []candidate {
-	keys := func(m *provider.Member) []candidate {
+	rowsOf := func(m *provider.Member, cs []candidate) []Weighed {
+		ws := asideOf(cs, &m.Provider, false, from)
+		for i := range ws {
+			ws[i].Via = m.Groups()
+		}
+		return ws
+	}
+	setAside := func(m *provider.Member, cs []candidate) {
+		*asides = append(*asides, cs...)
+		*wAsides = append(*wAsides, rowsOf(m, cs)...)
+	}
+	// a model's keys or accounts, and its accounts of the same plan
+	// (samePlanAside): right after those where they go in an order of their
+	// own, after every model of the group where each is weighed by itself
+	keys := func(m *provider.Member) (pool, alike []candidate) {
 		cs, aside, left, barred := perKeyBarred(&m.Provider, m.Model, from)
 		caps := memberCaps(root, *m)
 		rerouted := m.ReroutedAt(&root)
@@ -1144,11 +1162,8 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 		}
 		pl.held = append(pl.held, creditsHeld(barred)...)
 		pl.capped = append(pl.capped, capHeldOnly(barred)...)
-		*asides = append(*asides, aside...)
-		for _, w := range asideOf(aside, &m.Provider, false, from) {
-			w.Via = m.Groups()
-			*wAsides = append(*wAsides, w)
-		}
+		aside, alike = samePlanOut(aside)
+		setAside(m, aside)
 		for i := range left {
 			w := weighedAt(&left[i], &m.Provider, &weighing{}, false, from)
 			w.Unlisted, w.Via = true, m.Groups()
@@ -1156,7 +1171,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 			pl.unlisted = append(pl.unlisted, left[i:i+1]...)
 			pl.unlistedW = append(pl.unlistedW, w)
 		}
-		return cs
+		return cs, alike
 	}
 	if routingOf(g.Routing) != provider.Ordered {
 		// what the group weighs: each of its models' keys or accounts,
@@ -1203,7 +1218,8 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				// in the group does: weighed as one by the first it
 				// would try, and tried whole in its own order (kchen0x
 				// on X: Antigravity in order inside a Smart group)
-				cs, wg := weighAs(&m.Provider, keys(m), m.Model, from, pl.dry)
+				pool, alike := keys(m)
+				cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.dry)
 				var order []Weighed
 				for k := range cs {
 					w := weighedAt(&cs[k], &m.Provider, &wg, false, from)
@@ -1211,13 +1227,15 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 					w.Via = m.Groups()
 					order = append(order, w)
 				}
+				cs, order = append(cs, alike...), append(order, rowsOf(m, alike)...)
 				if len(cs) > 0 {
 					add(unit{cs: cs, order: order, member: m.Path[depth]}, firstAwake(cs))
 				}
 				i++
 				continue
 			}
-			ks := keys(m)
+			ks, alike := keys(m)
+			setAside(m, alike)
 			for k := range ks {
 				add(unit{m: m}, ks[k:k+1])
 			}
@@ -1312,14 +1330,16 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 			i = j
 			continue
 		}
-		cs, wg := weighAs(&m.Provider, keys(m), m.Model, from, pl.dry)
+		pool, alike := keys(m)
+		cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.dry)
 		for k := range cs {
 			w := weighedAt(&cs[k], &m.Provider, &wg, false, from)
 			w.Turn = k == 0 && goesRound(m.Provider.Routing) && len(cs) > 1
 			w.Via = m.Groups()
 			pl.order = append(pl.order, w)
 		}
-		out = append(out, cs...)
+		pl.order = append(pl.order, rowsOf(m, alike)...)
+		out = append(append(out, cs...), alike...)
 		i++
 	}
 	return out
@@ -1945,7 +1965,7 @@ func asideOf(cs []candidate, q *provider.Provider, fallback bool, from provider.
 	var out []Weighed
 	for i := range cs {
 		w := weighedAt(&cs[i], q, &weighing{}, fallback, from)
-		w.Aside = true
+		w.Aside = !cs[i].samePlan
 		out = append(out, w)
 	}
 	return out

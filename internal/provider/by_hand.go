@@ -86,3 +86,18 @@ func (p *Provider) RefusedAlike(q *Provider, model string) bool {
 	own := p.OwnModelID(model)
 	return !a.Lists(own) && !b.Lists(own) && !q.accountAdds(b.User, model)
 }
+
+// ListedAlike says model, which p's account's own list lacks, is likely
+// p's all the same: q, another ChatGPT account on p's plan, has it on its
+// list. ChatGPT gives models by plan, and an account's list can go without
+// one its plan has (Kautism on Discord: of two Plus accounts, the one with
+// its allowance left had GPT-6.3 Astra off its list). Not for an account on
+// another plan or on one magpie doesn't know.
+func (p *Provider) ListedAlike(q *Provider, model string) bool {
+	a, b := p.Account, q.Account
+	if a == nil || b == nil || !a.listedOnly || !b.listedOnly || p.ID != q.ID || a.Plan == "" || !strings.EqualFold(a.Plan, b.Plan) {
+		return false
+	}
+	own := p.OwnModelID(model)
+	return !a.Lists(own) && b.Lists(own)
+}
