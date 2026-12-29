@@ -239,8 +239,9 @@ func noteLeftOut(dir string, left []LeftOut) {
 // skillFolders are the folders of a repository a fetch of only its
 // skills keeps: each with a SKILL.md, under the folder asked for.
 type skillFolders struct {
-	dirs  []string // "." for a skill at the repository's root
-	named bool     // narrowed to the skills of the name asked for
+	dirs  []string        // "." for a skill at the repository's root
+	at    map[string]bool // the same, to look one up
+	named bool            // narrowed to the skills of the name asked for
 }
 
 // skillFoldersOf is the skill folders of a repository whose SKILL.md
@@ -263,29 +264,29 @@ func skillFoldersOf(mds []string, under, name string) skillFolders {
 	if len(named) > 0 {
 		s.dirs, s.named = named, true
 	}
+	s.at = make(map[string]bool, len(s.dirs))
+	for _, d := range s.dirs {
+		s.at[d] = true
+	}
 	return s
 }
 
 // has is whether the file at p is in one of the skills.
-func (s skillFolders) has(p string) bool {
-	for _, d := range s.dirs {
-		if d == "." || strings.HasPrefix(p, d+"/") {
-			return true
-		}
-	}
-	return false
-}
+func (s skillFolders) has(p string) bool { return s.of(p) != "" }
 
 // of is the skill the file at p is in: the deepest folder with a
-// SKILL.md over it.
+// SKILL.md over it. The folders p is in are looked up, not every skill
+// compared with p: a repository of 30,000 skills has 100,000 files.
 func (s skillFolders) of(p string) string {
-	in := ""
-	for _, d := range s.dirs {
-		if (d == "." || strings.HasPrefix(p, d+"/")) && (in == "" || in == "." || len(d) > len(in)) {
-			in = d
+	for i := strings.LastIndexByte(p, '/'); i >= 0; i = strings.LastIndexByte(p[:i], '/') {
+		if s.at[p[:i]] {
+			return p[:i]
 		}
 	}
-	return in
+	if s.at["."] {
+		return "."
+	}
+	return ""
 }
 
 // inRepoDir is whether a repository's path p is under the folder dir, or
