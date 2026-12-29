@@ -65,6 +65,17 @@ func mostHeld(f func()) uint64 {
 	return most - min(before, most)
 }
 
+// onceSide is the side of the pictures that come at once: 196 MB decoded
+// each. The race detector takes minutes over those (CI's race job ended at
+// its 8 on them), and what they hold is told by the run without it: there
+// they are only larger than any that is let through as it is.
+func onceSide() int {
+	if raceOn {
+		return 2200
+	}
+	return 7168
+}
+
 // The pictures of requests that come at once are decoded within one bound,
 // not one a request: 16 requests with a picture of 7168×7168 each, 196 MB
 // decoded, held 8.5 GB between them on their way to a ChatGPT account.
@@ -73,7 +84,7 @@ func TestPicturesOfRequestsAtOnceAreHeldInBounds(t *testing.T) {
 	namesUpstream(t)
 	freshFitted(t, 64<<20)
 	const n = 16
-	all := flatPictures(t, n, 7168)
+	all := flatPictures(t, n, onceSide())
 	h := New().Handler()
 	var codes [n]int
 	held := mostHeld(func() {
@@ -101,7 +112,7 @@ func TestPicturesOfRequestsAtOnceAreHeldInBounds(t *testing.T) {
 // Whatever a picture is decoded for, as many at once hold no more.
 func TestEveryPictureDecodedIsHeldInBounds(t *testing.T) {
 	const n = 12
-	all := flatPictures(t, n, 7168)
+	all := flatPictures(t, n, onceSide())
 	raw := func(b64 string) []byte {
 		b, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
