@@ -72,5 +72,6 @@ func namedFile(s string, a, b int) bool {
 	return fileExt[ext] || nameExt()[ext]
 }
 
-// passwordAt says s[a:b], after a word for a password, isn't a file's name.
-func passwordAt(s string, a, b int) bool { return !namedFile(s, a, b) }
+// passwordAt says s[a:b], after a word for a password, isn't a file's name
+// or a calendar date/timestamp (#11458, #11792).
+func passwordAt(s string, a, b int) bool { return !namedFile(s, a, b) && !passwordDate(s, a, b) }

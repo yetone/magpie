@@ -38,6 +38,9 @@ var (
 	dateDMY   = lazyre.New(`^(\d{1,2})` + dateSep + `(\d{1,2})` + dateSep + `(\d{4})$`)
 	dateNameF = lazyre.New(`^([A-Za-z]+)\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?,?[ \t]+(\d{4})$`)
 	dateNameB = lazyre.New(`^(\d{1,2})(?:st|nd|rd|th)?(?:[ \t]+|-)([A-Za-z]+)\.?,?(?:[ \t]+|-)(\d{4})$`)
+	// yearCJK is the year of 2026年 and 2026 年12月28日; yearMonth 2026-12
+	yearCJK   = lazyre.New(`^(?:19|20)\d{2}[ \t]*[年년]`)
+	yearMonth = lazyre.New(`^(?:19|20)\d{2}[-/.](?:0?[1-9]|1[0-2])$`)
 )
 
 var monthNames = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
@@ -94,6 +97,60 @@ func parseDateWord(w string) (y, m, d int, ok bool) {
 		return 0, 0, 0, false
 	}
 	return y, m, d, realDate(y, m, d)
+}
+
+// passwordDate says s[a:b], found after a Chinese, Japanese or Korean word
+// for a password, is the date a note goes on with: 密码 2026-12-28 创建. It
+// was masked, and that date with it in every request after (#11792). The
+// rule's value ends at the year of 2026年12月28日 and at the hour of a
+// timestamp. Digits with nothing between them stay a password, 20261228 too.
+func passwordDate(s string, a, b int) bool {
+	v := s[a:b]
+	if len(v) == 4 {
+		return yearCJK.MatchString(s[a:])
+	}
+	if len(v) < 6 || v[0] < '0' || v[0] > '9' {
+		return false
+	}
+	if i := strings.IndexAny(v, "Tt"); i >= 0 && timestampValue(v) {
+		hour, _, _ := strings.Cut(v[i+1:], ":")
+		h, err := strconv.Atoi(strings.TrimRight(hour, "Zz"))
+		if err != nil || h > 23 {
+			return false
+		}
+		v = v[:i]
+	}
+	if passwordStated(s, a, b) {
+		return false
+	}
+	if yearMonth.MatchString(v) {
+		return true
+	}
+	if g := dateDMY.FindStringSubmatch(v); g != nil {
+		p, _ := strconv.Atoi(g[1])
+		q, _ := strconv.Atoi(g[2])
+		y, _ := strconv.Atoi(g[3])
+		return realDate(y, p, q) || realDate(y, q, p)
+	}
+	_, _, _, ok := parseDateWord(v)
+	return ok
+}
+
+// passwordStated says s[a:b] is all its line gives after a colon or an is:
+// 密码：1990-05-12 and nothing more. A birthday is somebody's password, and
+// one shown is worse than a date masked.
+func passwordStated(s string, a, b int) bool {
+	const marks = " \t*`\"'“”「」"
+	before, after := strings.TrimRight(s[:a], marks), strings.TrimLeft(s[b:], marks)
+	if after != "" && !strings.HasPrefix(after, "\n") && !strings.HasPrefix(after, "\r") && !strings.HasPrefix(after, `\n`) {
+		return false
+	}
+	for _, is := range []string{"：", ":", "=", "是", "为", "為", "は", "는", "은"} {
+		if strings.HasSuffix(before, is) {
+			return true
+		}
+	}
+	return false
 }
 
 // dateForms is a pattern for the date y-m-d in each form a date word

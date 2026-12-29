@@ -85,6 +85,74 @@ func TestFileNamedForAPasswordIsNoPassword(t *testing.T) {
 	)
 }
 
+// TestDateAfterPasswordIsNoPassword is #11792: a calendar date or timestamp
+// right after a CJK word for password isn't masked or spread via knownSpans.
+func TestDateAfterPasswordIsNoPassword(t *testing.T) {
+	t.Cleanup(Forget)
+	Forget()
+	texts := []string{
+		"密码 2026年12月28日 创建",
+		"비밀번호 2026년 12월 28일 변경",
+		"密码 2026-12-28 创建时为默认配置",
+		"密码：2026-12-28 更新记录",
+		"**密码** 2026-12-28 创建",
+		"密码 2026/12/28 过期",
+		"密码 2026.12.28 变更",
+		"密码 28/12/2026 过期",
+		"密码 05/12/2026 过期",
+		"密码 2026-12-28 14:30:00 重置",
+		"密码 2026-12-28T14:30:00+08:00 重置",
+		"パスワード 2026-12-28 変更",
+		"비밀번호 2026-12-28 변경",
+		"密码 2026 年更新过",
+		"密码 2026-12 更新",
+	}
+	for _, shape := range []bool{false, true} {
+		unmasked(t, Options{Secrets: true, Personal: true, Shape: shape}, texts...)
+		unmasked(t, Options{Secrets: true, Personal: true, Shape: shape}, `{"start_date":"2026-12-28","at":"2026-12-28 14:30:00"}`)
+	}
+	// A date already in the known table as a rule-found PASSWORD does not spread.
+	p := tag("PASSWORD", "2026-12-28")
+	mu.Lock()
+	addKnown(p, "2026-12-28")
+	mu.Unlock()
+	unmasked(t, Options{Secrets: true, Personal: true, Shape: true}, `{"start_date":"2026-12-28"}`, "2026-12-28 09:00:00")
+
+	// A date may also have been found under a different, explicit label.
+	for _, by := range []knower{knownByYours, knownByPlugin} {
+		const day = "2026-12-28"
+		const cat = "plugin:test:date"
+		o := Options{Secrets: true, Personal: true, Shape: true,
+			Kinds: map[string]bool{cat: true}, PluginKinds: []PluginKind{{Kind: "USER_DATE", Cat: cat}}}
+		Forget()
+		p := tag("PASSWORD", day)
+		mu.Lock()
+		addKnown(p, day)
+		addKnownSourceLocked(day, knownSource{kind: "PASSWORD", by: knownByRule})
+		addKnownSourceLocked(day, knownSource{kind: "USER_DATE", by: by, cat: cat, score: 1})
+		mu.Unlock()
+		if got := knownSpans(day, o); len(got) != 1 || got[0].origin != by {
+			t.Errorf("date from %v: got %v, want the explicit rule", by, got)
+		}
+	}
+
+	// Real passwords, numeric PINs and 8-digit passwords stay masked.
+	stillMasked(t, Options{Secrets: true, Personal: true, Shape: true},
+		[2]string{"密码：2026-02-30T14", "2026-02-30T14"},
+		[2]string{"密码：2026-12-28T99", "2026-12-28T99"},
+		[2]string{"密码：hunter2x", "hunter2x"},
+		[2]string{"密码：20261228", "20261228"},
+		[2]string{"密码：Abc2026-12-28!", "Abc2026-12-28"},
+		[2]string{"密码：135790", "135790"},
+		[2]string{"密码：2026，请尽快修改", "2026"},
+		[2]string{"密码 2026-13 更新", "2026-13"},
+		// all its line says is that this is the password
+		[2]string{"密码：1990-05-12", "1990-05-12"},
+		[2]string{"用户名：li\n密码是 1990/05/12\n主机：db", "1990/05/12"},
+		[2]string{"**密码：** `1990.05.12`", "1990.05.12"},
+	)
+}
+
 // TestSentenceAfterAuthorizationIsNoCredential is #11458's message file: a
 // sentence in Chinese has no spaces, so it was read as the header's one
 // word, a credential, and went whole.
