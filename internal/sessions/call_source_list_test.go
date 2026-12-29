@@ -6,10 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/dirent"
 )
 
 // sortedCallSources is CallSources as ListCallSources gives them.
@@ -229,6 +232,32 @@ func TestListCallSourcesKept(t *testing.T) {
 	}
 }
 
+// The list is one hold: one probe vouches for every agent's folder, where
+// each folder waited for its own (#11900); and what was written before the
+// ask is in it.
+func TestListCallSourcesProbesOnce(t *testing.T) {
+	d := setupCalls(t)
+	rollout := func(n int) string {
+		return filepath.Join(d.codex, "sessions", "2026", "12", "01", fmt.Sprintf("rollout-2026-12-01T01-02-03-0190bbbb-1111-7222-8333-44445555666%d.jsonl", n))
+	}
+	meta := `{"timestamp":"2026-12-01T01:02:03Z","type":"session_meta","payload":{"id":"0190bbbb-1111-7222-8333-444455556666","cwd":"/work/a"}}`
+	writeLines(t, rollout(0), meta)
+	writeLines(t, filepath.Join(d.claude, "projects", "-work-a", "5b0c9b6e-2f0f-4b53-a3f1-0f3a7d1b1c11.jsonl"), `{"type":"user"}`)
+	ListCallSources() // begins the watches
+	for n := 1; n < 4; n++ {
+		writeLines(t, rollout(n), meta)
+		before := dirent.Mark()
+		list := ListCallSources()
+		probes := dirent.Mark() - before
+		if len(list.Sources) != n+2 {
+			t.Fatalf("%d sources with %d files written before the ask", len(list.Sources), n+2)
+		}
+		if probes > 1 || probes == 0 && runtime.GOOS == "darwin" {
+			t.Fatalf("%d probes for one list, want 1", probes)
+		}
+	}
+}
+
 // Pages ask at once, and read the list they were given while another is made
 // of it: -race fails when a list given is written to.
 func TestListCallSourcesTogether(t *testing.T) {
@@ -266,5 +295,29 @@ func TestListCallSourcesTogether(t *testing.T) {
 	}
 	if l := ListCallSources(); len(l.Sources) != 1 || l.Sources[0].Size != info.Size() {
 		t.Fatalf("%d sources after the last line", len(l.Sources))
+	}
+}
+
+// What each Requests, heatmap or effort ask pays while an agent works: the
+// list again after one session file was written to, 800 files in two agents'
+// folders.
+func BenchmarkListCallSourcesAppend(b *testing.B) {
+	d := setupCalls(b)
+	put := func(p string) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("{\"type\":\"user\"}\n"), 0o600)
+	}
+	for i := 0; i < 400; i++ {
+		put(filepath.Join(d.claude, "projects", fmt.Sprintf("-w-%d", i%40), fmt.Sprintf("5b0c9b6e-2f0f-4b53-a3f1-%012d.jsonl", i)))
+		put(filepath.Join(d.codex, "sessions", "2026", "12", fmt.Sprintf("%02d", 1+i%28), fmt.Sprintf("rollout-2026-12-01T01-02-03-0190bbbb-1111-7222-8333-%012d.jsonl", i)))
+	}
+	hot := filepath.Join(d.claude, "projects", "-w-0", "5b0c9b6e-2f0f-4b53-a3f1-000000000000.jsonl")
+	ListCallSources()
+	b.ResetTimer()
+	for b.Loop() {
+		f, _ := os.OpenFile(hot, os.O_APPEND|os.O_WRONLY, 0o600)
+		f.WriteString("{\"type\":\"user\"}\n")
+		f.Close()
+		ListCallSources()
 	}
 }

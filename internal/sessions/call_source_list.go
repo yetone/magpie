@@ -37,8 +37,12 @@ var callSourceSeed = maphash.MakeSeed()
 
 // ListCallSources is CallSources, sorted, and CodexIdentities, from one walk
 // of the Codex folders: the walk lstat()s each rollout, and twice over 12k
-// rollouts was ~150ms of each of the Requests page's rebuilds.
+// rollouts was ~150ms of each of the Requests page's rebuilds. It is a hold
+// of its own (OneListing): each agent's folder watched outside one waits on
+// a probe of its own, one after another, and every Requests, heatmap and
+// effort ask paid for them all (#11900).
 func ListCallSources() *CallSourceList {
+	defer OneListing()()
 	codex := codexFiles()
 	// The identities first: reading them notes the changed rollouts whose
 	// NTFS ModTime stayed frozen, which Latest is then set for.

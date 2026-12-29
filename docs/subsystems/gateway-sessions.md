@@ -3456,6 +3456,8 @@ in [reference.md](../reference.md); the code is
   compared with each new walk, so the same files give the same list, and
   one that grew makes one source new. The list is shared and only read
   (`TestCallSourceListFollowsItsFiles`).
+  The walk is one `OneListing` hold, so one probe vouches for every
+  agent's folder instead of one each (`TestListCallSourcesProbesOnce`).
 - **Turns.** Reads take turns, one at a time beside 16 waiting
   (`FeedReadContext`, `takeTurn`); one more is a 503 with `Retry-After: 1`,
   and one whose reader goes while it waits reads nothing and is answered
