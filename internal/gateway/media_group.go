@@ -246,7 +246,8 @@ func bareRef(ref string) bool {
 // id: its fetched list says so (catalog.LiveServing; Videomakers for
 // videos), its chat list has an id that says so (another magpie's list,
 // which keeps them as it lists them), or, for embeddings and rerank, its
-// preset names it (PlanRetrieval).
+// plugin lists it (PluginRetrievalModels) or its preset names it
+// (PlanRetrieval).
 func servesKind(kind string) func(p provider.Provider, model string) bool {
 	is := func(m catalog.Model, model string) bool { return m.ID == model }
 	if kind == KindDecision {
@@ -276,21 +277,35 @@ func servesKind(kind string) func(p provider.Provider, model string) bool {
 		if kind == catalog.ServesTranscription && !p.ListsOff() && p.TranscribesCodex() && p.OwnModelID(model) == provider.CodexTranscriber {
 			return true
 		}
+		// an embedding or rerank model only its plugin's own list has,
+		// where the chat list leaves it out (#10417)
+		if slices.ContainsFunc(p.PluginRetrievalModels(kind), func(m catalog.Model) bool { return is(m, model) }) {
+			return true
+		}
 		return slices.ContainsFunc(p.PlanRetrieval(kind), func(m catalog.Model) bool { return is(m, model) })
 	}
 }
 
 // RetrievalModels are the embedding or rerank models, kind's, p serves
 // on /v1/embeddings or /v1/rerank by their own ids: those its fetched
-// list says are of that API (catalog.LiveServing), then those its preset
-// names (PlanRetrieval), each id once. They need no pick: the routes take
+// list says are of that API (catalog.LiveServing), those its plugin
+// lists (PluginRetrievalModels), then those its preset names
+// (PlanRetrieval), each id once. They need no pick: the routes take
 // them as listed.
 func RetrievalModels(p provider.Provider, kind string) []catalog.Model {
 	ms := slices.Clone(catalog.LiveServing(p.ID, kind))
-	for _, m := range p.PlanRetrieval(kind) {
+	add := func(m catalog.Model) {
 		if !slices.ContainsFunc(ms, func(x catalog.Model) bool { return x.ID == m.ID }) {
 			ms = append(ms, m)
 		}
+	}
+	// a plugin's chat list leaves out the models that serve only another
+	// API (pluginTalks, #3279), so its own list is read here too (#10417)
+	for _, m := range p.PluginRetrievalModels(kind) {
+		add(m)
+	}
+	for _, m := range p.PlanRetrieval(kind) {
+		add(m)
 	}
 	return ms
 }

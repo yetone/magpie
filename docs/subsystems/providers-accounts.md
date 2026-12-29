@@ -359,7 +359,8 @@ ask (hanzai on Discord), and `GET /v1/models/{id}` finds an image, video
 or retrieval model by its id (`otherKindModel`); both through the same
 held-key filters (`TestGatewayKeyListsImageModelsWhenSet`). Embedding and rerank entries are
 `retrievalObjects`: every on provider's `RetrievalModels` (its fetched
-list's `Serves` models and its preset's), as `provider/model`, with
+list's `Serves` models, its plugin's own list's (`PluginRetrievalModels`,
+#10417), and its preset's), as `provider/model`, with
 `supported_endpoint_types` `embeddings` or `jina-rerank`, less disabled
 models and those a held key can't reach; speech and transcription
 entries are the same for each provider's `AudioModels` of that kind

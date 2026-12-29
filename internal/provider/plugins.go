@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -643,6 +644,31 @@ func PluginServing(p Provider, model string) (kind string, found bool) {
 		}
 	}
 	return kind, true
+}
+
+// PluginRetrievalModels are the embedding or rerank models, kind's, that
+// p's plugin lists, by the ids p lists them by: a plugin's chat list
+// leaves them out, as they give no text (pluginTalks, #3279), so they are
+// read from its own list, as AudioModelsWithAvailable reads the speech
+// ones (#10417). Each is judged as ServesOf judges it: by what its
+// plugin says, then by its id.
+func (p *Provider) PluginRetrievalModels(kind string) []catalog.Model {
+	if !p.IsPlugin() {
+		return nil
+	}
+	ms := p.Account.plugin.Models
+	if cur, ok := PluginOf(p.ID); ok {
+		ms = cur.Models
+	}
+	var out []catalog.Model
+	for _, m := range ms {
+		id := p.ListedModelID(m.ID)
+		if p.ServesOf(id) != kind {
+			continue
+		}
+		out = append(out, catalog.Model{ID: id, Name: cmp.Or(m.Name, id), Serves: kind})
+	}
+	return out
 }
 
 // pluginPrice is m's price as its plugin gives it (m.Cost), if it gives
