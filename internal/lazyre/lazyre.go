@@ -13,6 +13,7 @@ package lazyre
 import (
 	"regexp"
 	"sync"
+	"sync/atomic"
 )
 
 // RE is a regexp compiled on first use. Safe for concurrent use.
@@ -20,8 +21,9 @@ type RE struct {
 	src   string
 	once  sync.Once
 	re    *regexp.Regexp
-	gated bool  // made by Gated
-	gate  *gate // set with re; nil when any text may match
+	gated bool                    // made by Gated
+	gate  *gate                   // set with re; nil when any text may match
+	kept  atomic.Pointer[answers] // of the last long texts (again)
 }
 
 var (
@@ -75,8 +77,6 @@ func (r *RE) Regexp() *regexp.Regexp {
 }
 
 func (r *RE) String() string                   { return r.src }
-func (r *RE) MatchString(s string) bool        { return r.may(s) && r.Regexp().MatchString(s) }
-func (r *RE) Match(b []byte) bool              { return r.Regexp().Match(b) }
 func (r *RE) NumSubexp() int                   { return r.Regexp().NumSubexp() }
 func (r *RE) SubexpNames() []string            { return r.Regexp().SubexpNames() }
 func (r *RE) SubexpIndex(name string) int      { return r.Regexp().SubexpIndex(name) }
