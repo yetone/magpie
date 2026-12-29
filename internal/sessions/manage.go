@@ -140,6 +140,7 @@ var ErrActive = errors.New("the session was written to in the last minute; it ma
 
 // Agents are the agents with sessions on this computer, by how many.
 func Agents() []AgentCount {
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()
@@ -237,6 +238,7 @@ func forgottenOffCounts(counts []AgentCount, all []file, groups fileGroups, list
 // with no limit; one nothing was said in is listed too, to be cleared away.
 func ListAgent(agent string) []Managed {
 	alias := provider.UsageAlias()
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()
@@ -255,6 +257,7 @@ func ListAgent(agent string) []Managed {
 // agents' files are looked at, and of those only the ones whose session id
 // is inside the file are read when they changed.
 func NativeIDs(agents map[string]bool) map[string]map[string]bool {
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()
@@ -358,6 +361,7 @@ func Manage(ask ManageAsk) ManageView {
 	hiddenMu.Lock()
 	list := readHidden()
 	hiddenMu.Unlock()
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()
@@ -574,6 +578,7 @@ func DeleteSeen(agent, id string, seen func(key string) bool) (Trashed, error) {
 	if !safeID.MatchString(id) {
 		return Trashed{}, errors.New("no such session")
 	}
+	readHermesAhead()
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	mu.Lock()

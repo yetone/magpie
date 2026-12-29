@@ -73,12 +73,12 @@ func TestHermesUnreadFingerprintsParseAgain(t *testing.T) {
 	}
 	h := newHermesDB(db)
 	h.revision = hermesRevision(path)
-	if p := hermesPrintsFor(path, h); p["s"] == "" {
+	if p := h.list(path).prints; p["s"] == "" {
 		t.Fatalf("fingerprints of a readable store: %v", p)
 	}
 	db.Close()
 	h.revision = "moved"
-	if p := hermesPrintsFor(path, h); p != nil {
+	if p := h.list(path).prints; p != nil {
 		t.Fatalf("a closed store's fingerprints read as %v", p)
 	}
 	// the same size and time as what was parsed: only the fingerprint can

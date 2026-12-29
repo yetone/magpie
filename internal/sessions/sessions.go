@@ -2366,7 +2366,7 @@ func Reset() {
 	grokKinds.reset()
 	kiroCrewDialogue.reset()
 	wslReset()
-	forgetHermesPrints()
+	forgetHermes()
 	dimForget()
 	forgetAgySummaries()
 	forgetThere()
@@ -2419,6 +2419,7 @@ func listSessions(limit int) []Session {
 // listing is the listing at limit, kept or made now, and keptList.made
 // for it: none when the kept one is made, the number the caller had.
 func listing(limit, made int) ([]Session, int, bool) {
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	if limit <= 0 {
@@ -3683,6 +3684,7 @@ func Titles(keys []string) map[string]string {
 			}
 		}
 	}
+	readHermesAhead()
 	mu.Lock()
 	defer mu.Unlock()
 	loadCache()
@@ -3785,6 +3787,7 @@ func Get(key string) (Session, bool) {
 // get is Get, and whether key has files at all: ok is false for a session
 // nothing was said in, which found still says is there.
 func get(key string) (s Session, ok, found bool) {
+	readHermesAhead()
 	mu.Lock()
 	defer mu.Unlock()
 	loadCache()

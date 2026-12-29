@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/dirent"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Hermes stores canonical, non-overlapping input/cache buckets. Reasoning is
@@ -110,40 +111,135 @@ func hermesRevision(path string) string {
 	return strings.Join(parts, ":")
 }
 
-// hermesPrinted is each store's sessions' fingerprints, as of the store's
-// revision they were read at.
-var hermesPrinted = struct {
-	sync.Mutex
-	stores map[string]hermesPrintSet
-}{stores: map[string]hermesPrintSet{}}
-
-type hermesPrintSet struct {
-	revision string
+// hermesListing is what a listing takes from a store: its sessions, each
+// with when it was last at work, and their fingerprints (nil when they
+// could not be read: then no session's parse is reused).
+type hermesListing struct {
+	revision string    // the store's, before it was read
+	began    time.Time // when the read began
+	stood    time.Time // when the store was last seen as read here
+	rows     []hermesSeen
 	prints   map[string]string
 }
 
-// hermesPrintsFor is the fingerprint of each session in the store at path,
-// read again only when the store's revision moved. nil when they could not
-// be read: then no session's parse is reused.
-func hermesPrintsFor(path string, h *hermesDB) map[string]string {
-	hermesPrinted.Lock()
-	defer hermesPrinted.Unlock()
-	if set, ok := hermesPrinted.stores[path]; ok && h.revision != "" && set.revision == h.revision {
-		return set.prints
-	}
-	prints := h.fingerprints()
-	if prints != nil && h.revision != "" {
-		hermesPrinted.stores[path] = hermesPrintSet{h.revision, prints}
-	} else {
-		delete(hermesPrinted.stores, path)
-	}
-	return prints
+type hermesSeen struct {
+	sid string
+	mod time.Time
 }
 
-func forgetHermesPrints() {
-	hermesPrinted.Lock()
-	hermesPrinted.stores = map[string]hermesPrintSet{}
-	hermesPrinted.Unlock()
+// hermesHeld is each store as last read.
+var hermesHeld = struct {
+	sync.Mutex
+	stores map[string]hermesListing
+}{stores: map[string]hermesListing{}}
+
+// hermesHeldOf is the store at path as last read, and whether it stands so
+// still at revision.
+func hermesHeldOf(path, revision string) (l hermesListing, stands bool) {
+	hermesHeld.Lock()
+	defer hermesHeld.Unlock()
+	l, ok := hermesHeld.stores[path]
+	if !ok || l.revision != revision {
+		return l, false
+	}
+	l.stood = time.Now()
+	hermesHeld.stores[path] = l
+	return l, true
+}
+
+func forgetHermes() {
+	hermesHeld.Lock()
+	hermesHeld.stores = map[string]hermesListing{}
+	hermesHeld.Unlock()
+}
+
+// hermesFresh is how long ago a store may last have stood as it was read
+// and still be listed so with mu held, though Hermes has written since: the
+// lister's own call to readHermesAhead read it, or found it so.
+const hermesFresh = 30 * time.Second
+
+// hermesReading has one caller of readHermesAhead read a store at a time.
+var hermesReading sync.Mutex
+
+// hermesReadHook, when a test sets it, runs as a store is read.
+var hermesReadHook func()
+
+// readHermesAhead reads each store Hermes wrote since it was last read.
+// Every caller of allFiles calls it first, before it takes mu or storeMu:
+// a store is read whole (fingerprints), which takes seconds on one of
+// hundreds of MB, and read with mu held it kept every other session read
+// waiting, the Usage page's requests among them (#11900). It reads on a
+// handle of its own: dbs are mu's.
+func readHermesAhead() { readHermesSince(time.Now()) }
+
+// readHermesSince is readHermesAhead for a caller that came at asked.
+func readHermesSince(asked time.Time) {
+	if !Reads("hermes") {
+		return
+	}
+	for _, dir := range HermesDirs() {
+		path := filepath.Join(dir, "state.db")
+		current := func() bool {
+			rev := hermesRevision(path)
+			if rev == "" { // no store, or one hermesFiles reads itself
+				return true
+			}
+			// a read begun since this call came is as new as it needs,
+			// though Hermes has written again: callers in line share it
+			l, stands := hermesHeldOf(path, rev)
+			return stands || l.began.After(asked)
+		}
+		if current() {
+			continue
+		}
+		func() {
+			hermesReading.Lock()
+			defer hermesReading.Unlock()
+			if current() { // read by another caller in the meantime
+				return
+			}
+			db, err := provider.OpenReadOnly(path)
+			if err != nil {
+				return
+			}
+			defer db.Close()
+			store := newHermesDB(db)
+			store.revision = hermesRevision(path)
+			if store.sessions["id"] {
+				store.list(path)
+			}
+		}()
+	}
+}
+
+// listing is the store at path as last read, or read now when it changed
+// since and no readHermesAhead has just read it.
+func (h *hermesDB) listing(path string) hermesListing {
+	if h.revision != "" {
+		if l, stands := hermesHeldOf(path, h.revision); stands || time.Since(l.stood) < hermesFresh {
+			return l
+		}
+	}
+	return h.list(path)
+}
+
+// list reads the store at path, and holds what it read unless some of it
+// could not be.
+func (h *hermesDB) list(path string) hermesListing {
+	if hermesReadHook != nil {
+		hermesReadHook()
+	}
+	l := hermesListing{revision: h.revision, began: time.Now(), prints: h.fingerprints()}
+	rows, ok := h.rows()
+	l.rows, l.stood = rows, time.Now()
+	hermesHeld.Lock()
+	defer hermesHeld.Unlock()
+	if ok && l.prints != nil && l.revision != "" {
+		hermesHeld.stores[path] = l
+	} else {
+		delete(hermesHeld.stores, path)
+	}
+	return l
 }
 
 // fingerprints is, for each session, what parseHermes reads of it in a few
@@ -294,6 +390,54 @@ func hermesSelect(cols map[string]bool, names []string, fallback string) string 
 	return strings.Join(parts, ", ")
 }
 
+// rows is each session in the store with when it was last at work, and
+// whether all of them were read.
+func (h *hermesDB) rows() ([]hermesSeen, bool) {
+	messageLast, usageLast, joins := "0", "0", ""
+	if h.messages["session_id"] && h.messages["timestamp"] {
+		messageLast = "COALESCE(m.last, 0)"
+		joins += " LEFT JOIN (SELECT session_id, MAX(timestamp) AS last FROM messages GROUP BY session_id) m ON m.session_id = sessions.id"
+	}
+	if h.usage["session_id"] && h.usage["last_seen"] {
+		usageLast = "COALESCE(u.last, 0)"
+		joins += " LEFT JOIN (SELECT session_id, MAX(last_seen) AS last FROM session_model_usage GROUP BY session_id) u ON u.session_id = sessions.id"
+	}
+	query := "SELECT sessions.id, " + hermesSelect(
+		h.sessions,
+		[]string{"started_at", "ended_at", "last_activity_at"},
+		"0",
+	) + ", " + messageLast + ", " + usageLast + " FROM sessions" + joins
+	rows, err := h.db.Query(query)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	// an id stored once as TEXT and once as BLOB is two rows under a
+	// TEXT primary key and one string here: it is one session, as
+	// late as the later of them (#2932)
+	var out []hermesSeen
+	at := map[string]int{}
+	for rows.Next() {
+		var sid string
+		var start, end, last, messageAt, usageAt float64
+		if rows.Scan(&sid, &start, &end, &last, &messageAt, &usageAt) != nil || sid == "" {
+			continue
+		}
+		mod := hermesTime(max(start, end, last, messageAt, usageAt))
+		if i, ok := at[sid]; ok {
+			if mod.After(out[i].mod) {
+				out[i].mod = mod
+			}
+			continue
+		}
+		at[sid] = len(out)
+		out = append(out, hermesSeen{sid, mod})
+	}
+	return out, rows.Err() == nil
+}
+
+// hermesFiles is each session in Hermes' stores, with mu held. Its caller
+// calls readHermesAhead before it takes mu.
 func hermesFiles() []file {
 	if !Reads("hermes") {
 		return nil
@@ -310,62 +454,22 @@ func hermesFiles() []file {
 		if !store.sessions["id"] {
 			continue
 		}
-		prints := hermesPrintsFor(path, store)
+		l := store.listing(path)
 		storeID := hermesStoreID(path)
-		messageLast, usageLast, joins := "0", "0", ""
-		if store.messages["session_id"] && store.messages["timestamp"] {
-			messageLast = "COALESCE(m.last, 0)"
-			joins += " LEFT JOIN (SELECT session_id, MAX(timestamp) AS last FROM messages GROUP BY session_id) m ON m.session_id = sessions.id"
-		}
-		if store.usage["session_id"] && store.usage["last_seen"] {
-			usageLast = "COALESCE(u.last, 0)"
-			joins += " LEFT JOIN (SELECT session_id, MAX(last_seen) AS last FROM session_model_usage GROUP BY session_id) u ON u.session_id = sessions.id"
-		}
-		query := "SELECT sessions.id, " + hermesSelect(
-			store.sessions,
-			[]string{"started_at", "ended_at", "last_activity_at"},
-			"0",
-		) + ", " + messageLast + ", " + usageLast + " FROM sessions" + joins
-		rows, err := db.Query(query)
-		if err != nil {
-			continue
-		}
-		// an id stored once as TEXT and once as BLOB is two rows under a
-		// TEXT primary key and one string here: it is one session, as
-		// late as the later of them (#2932)
-		at := map[string]int{}
-		for rows.Next() {
-			var sid string
-			var start, end, last, messageAt, usageAt float64
-			if rows.Scan(&sid, &start, &end, &last, &messageAt, &usageAt) != nil || sid == "" {
-				continue
-			}
-			mod := hermesTime(max(start, end, last, messageAt, usageAt))
-			if i, ok := at[sid]; ok {
-				if mod.After(out[i].mod.Time()) {
-					out[i].mod = modOf(mod)
-				}
-				continue
-			}
-			at[sid] = len(out)
-			id := storeID + "-" + sid
+		for _, r := range l.rows {
 			out = append(out, file{
 				agent:    "hermes",
-				key:      "hermes:" + id,
-				path:     path + "#" + url.QueryEscape(sid),
+				key:      "hermes:" + storeID + "-" + r.sid,
+				path:     path + "#" + url.QueryEscape(r.sid),
 				main:     true,
-				mod:      modOf(mod),
+				mod:      modOf(r.mod),
 				readOnly: true,
 				more: &fileMore{
-					sid:    sid,
+					sid:    r.sid,
 					hermes: store,
-					rev:    prints[sid], // "" when unknown: parsed again
+					rev:    l.prints[r.sid], // "" when unknown: parsed again
 				},
 			})
-		}
-		rows.Close()
-		if rows.Err() != nil {
-			continue
 		}
 	}
 	return out

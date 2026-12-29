@@ -42,6 +42,7 @@ func WorkOf(agent, id string, via int) Work {
 // go by, "" when the agent keeps no such session here.
 func toolsOf(agent, id string) (key string, w Work) {
 	w.Tools = []ToolCount{}
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()

@@ -63,6 +63,7 @@ func (ss *saidSession) as(was *saidSession) bool {
 // saidSessions are every session whose conversation can be read, of the
 // agents magpie may read, as the Sessions page lists them.
 func saidSessions() []saidSession {
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()

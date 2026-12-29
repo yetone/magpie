@@ -257,6 +257,7 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 	now = now.In(Local())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, Local())
 
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()

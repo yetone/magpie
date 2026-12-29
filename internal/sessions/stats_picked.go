@@ -27,6 +27,7 @@ func statsPicked(days int, now time.Time, has func(agent, id string) bool, alias
 	now = now.In(Local())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, Local())
 
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()

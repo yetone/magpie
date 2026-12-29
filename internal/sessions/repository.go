@@ -177,6 +177,7 @@ func EachFolder(since time.Time, agents map[string]bool, each func(agent, id, fo
 			as["codex"], as["agy"] = append(as["codex"], a), append(as["agy"], a)
 		}
 	}
+	readHermesAhead()
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	mu.Lock()
