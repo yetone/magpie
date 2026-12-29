@@ -521,14 +521,12 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 /* +n: the agents not chosen on the Agents page, after the hand, not in it */
 .lib-agents > .lib-ag.more { justify-content: center; padding: 0 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .lib-row > .lib-agents .lib-ag.more { width: auto; min-width: 24px; padding: 0 5px; margin-left: 3px; justify-content: center; }
-@media not all and (max-width: 560px) {
-  .lib-list > .lib-server > .lib-agents {
-    --lib-stack: clamp(-19px, var(--lib-mcp-gap, -7px), -7px);
-    --lib-fan: clamp(var(--lib-stack), var(--lib-mcp-gap, 3px), 3px);
-  }
-  .lib-list > .lib-server > .lib-agents > .lib-ag.all {
-    margin-right: calc(6px + (var(--lib-mcp-count, 0) - var(--lib-agent-count)) * (24px + var(--lib-fan)));
-  }
+.lib-list:not(.lib-tight) > .lib-server > .lib-agents {
+  --lib-stack: clamp(-19px, var(--lib-mcp-gap, -7px), -7px);
+  --lib-fan: clamp(var(--lib-stack), var(--lib-mcp-gap, 3px), 3px);
+}
+.lib-list:not(.lib-tight) > .lib-server > .lib-agents > .lib-ag.all {
+  margin-right: calc(6px + (var(--lib-mcp-count, 0) - var(--lib-agent-count)) * (24px + var(--lib-fan)));
 }
 
 /* agents that have one of their own, not in the library */
@@ -1305,7 +1303,7 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 /* where a row's name starts: its picture (26px) and the row's gap, 12px in the window */
 .lib-list .lib-row { --lib-indent: 37px; }
 body.window .lib-list .lib-row { --lib-indent: 38px; }
-@media not all and (max-width: 560px) { .lib-row.lib-asking > .who { flex-basis: 0; } }
+@media not all and (max-width: 560px) { .lib-list:not(.lib-tight) > .lib-row.lib-asking > .who { flex-basis: 0; } }
 /* a server's tools, opened from its status, are a line of their own the
    same way (KwenSiu on X: in the name's column the card took about half
    the row, with nothing under the chips beside it). The line above keeps
@@ -1314,8 +1312,8 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
    under them. */
 .lib-list .lib-row:has(> .lib-tools:not([hidden])) { flex-wrap: wrap; }
 @media not all and (max-width: 560px) {
-  .lib-list .lib-row:has(> .lib-tools:not([hidden])) { row-gap: 6px; }
-  .lib-list .lib-row:has(> .lib-tools:not([hidden])) > .who { flex-basis: 0; }
+  .lib-list:not(.lib-tight) .lib-row:has(> .lib-tools:not([hidden])) { row-gap: 6px; }
+  .lib-list:not(.lib-tight) .lib-row:has(> .lib-tools:not([hidden])) > .who { flex-basis: 0; }
 }
 .lib-row > .lib-tools { order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); }
 .lib-browserask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); min-width: 0; font-size: 12px; color: var(--fg-2); cursor: default; }
@@ -1592,9 +1590,9 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-mcpcallsrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 560px) {
   .lib-calls .lib-spark, .lib-mcpcallsrow > .lib-spark { display: none; }
-  .lib-list .row.lib-server > .lib-calls { order: 0; }
 }
-/* On a narrow window a server's switch ends its first line on every row
+/* In a list with no room for one line (.lib-tight, fitServers in client.js;
+   on a narrow window always) a server's switch ends its first line on every row
    and its address is cut for it: a long address took the line whole, and
    Test and the switch wrapped under it, at another place on each row. The
    name isn't cut, it goes onto a second line. Test, the calls and the
@@ -1603,21 +1601,21 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
    padded in as far as its name, the picture out in that room, so whatever
    wraps starts there. Not while picking: a box stands before the picture
    then, and no switch is there. */
-@media (max-width: 560px) {
-  /* 14px: a window's row (app.css); the panel has no Library */
-  .lib-list > .lib-server:has(> .lib-switch) { padding-left: calc(14px + var(--lib-indent)); row-gap: 5px; }
-  .lib-list > .lib-server:has(> .lib-switch) > :is(.lib-glyph, .lib-logo) { margin-left: calc(-1 * var(--lib-indent)); order: -3; }
-  /* the first line full: the name's column, the row's gap, the switch (32px) */
-  .lib-list > .lib-server:has(> .lib-switch) > .who { flex: 1 1 calc(100% - var(--lib-indent) - 6px); min-width: 0; max-width: none; order: -3; }
-  /* Korean's keep-all has WebKit pass over the hyphen and break a word */
-  .lib-list > .lib-server > .lib-srvwho > .name { white-space: normal; text-overflow: clip; word-break: normal; overflow-wrap: anywhere; }
-  .lib-list > .lib-server > .lib-switch { order: -2; margin-left: 0; }
-  /* closer by their own padding: a count kept Japanese's agents off the line */
-  .lib-list > .lib-server:has(> .lib-switch) > .lib-test { order: -1; margin: 0 -8px; }
-  .lib-list > .lib-server:has(> .lib-switch) > .lib-calls { margin-right: -8px; }
-  .lib-list > .lib-server:has(> .lib-switch) > .lib-agents { margin-left: auto; }
-  .lib-list > .lib-server:has(> .lib-switch) > :is(.lib-tools, .lib-browserask) { flex-basis: 100%; margin-left: 0; }
-}
+/* 14px: a window's row (app.css); the panel has no Library */
+.lib-tight > .row.lib-server { flex-wrap: wrap; }
+.lib-tight > .row.lib-server > .lib-calls { order: 0; }
+.lib-tight > .lib-server:has(> .lib-switch) { padding-left: calc(14px + var(--lib-indent)); row-gap: 5px; }
+.lib-tight > .lib-server:has(> .lib-switch) > :is(.lib-glyph, .lib-logo) { margin-left: calc(-1 * var(--lib-indent)); order: -3; }
+/* the first line full: the name's column, the row's gap, the switch (32px) */
+.lib-tight > .lib-server:has(> .lib-switch) > .who { flex: 1 1 calc(100% - var(--lib-indent) - 6px); min-width: 0; max-width: none; order: -3; }
+/* Korean's keep-all has WebKit pass over the hyphen and break a word */
+.lib-tight > .lib-server > .lib-srvwho > .name { white-space: normal; text-overflow: clip; word-break: normal; overflow-wrap: anywhere; }
+.lib-tight > .lib-server > .lib-switch { order: -2; margin-left: 0; }
+/* closer by their own padding: a count kept Japanese's agents off the line */
+.lib-tight > .lib-server:has(> .lib-switch) > .lib-test { order: -1; margin: 0 -8px; }
+.lib-tight > .lib-server:has(> .lib-switch) > .lib-calls { margin-right: -8px; }
+.lib-tight > .lib-server:has(> .lib-switch) > .lib-agents { margin-left: auto; }
+.lib-tight > .lib-server:has(> .lib-switch) > :is(.lib-tools, .lib-browserask) { flex-basis: 100%; margin-left: 0; }
 
 /* the view: as a System Settings pane, figures over a chart over inset
    groups, every number in tabular figures */

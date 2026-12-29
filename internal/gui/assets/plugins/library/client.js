@@ -525,6 +525,34 @@ magpie.plugin("library", (ctx) => {
     const columns = box.parentElement.parentElement?._mcpAgentCount;
     if (columns) setGap("--lib-mcp-gap", columns);
   }
+  // A server's row is two lines when the list has no room for one: the
+  // name would keep under 200px beside the calls, Test, the agents and the
+  // switch, and those ran out of the row (LockUrLep on X). Judged by the
+  // list, not the window: the sidebar and the number of agents take room
+  // the window's width doesn't tell. A step wider to go back, more than a
+  // scrollbar, which shorter rows can take away.
+  const narrowWindow = matchMedia("(max-width: 560px)");
+  function fitServers(list) {
+    const w = list.clientWidth, n = list._mcpAgentCount || 0;
+    if (!w) return;
+    const hand = Math.min(n * 27, Math.max(0.48 * (w - 24) - 60, n * 5 + 19));
+    const tight = list.classList.contains("lib-tight");
+    list.classList.toggle("lib-tight", narrowWindow.matches || (!picking && n > 0 && w < 590 + hand + (tight ? 20 : 0)));
+  }
+  const fitWant = new Set();
+  let fitFrame = 0;
+  const fitSizes = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.isConnected) fitWant.add(target); else fitSizes.unobserve(target);
+    }
+    // as the hands: never in the delivery itself (#8833)
+    if (fitWant.size && !fitFrame) fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0;
+      for (const list of fitWant) if (list.isConnected) fitServers(list);
+      fitWant.clear();
+    });
+  });
+  ctx.onDispose(() => { cancelAnimationFrame(fitFrame); fitWant.clear(); fitSizes.disconnect(); });
   function handRoom(row, box, n) {
     box._n = n;
     row._hand = box;
@@ -5221,6 +5249,8 @@ magpie.plugin("library", (ctx) => {
           }, 0);
           section.style.setProperty("--lib-mcp-count", section._mcpAgentCount);
           section.replaceChildren(...rows);
+          queueMicrotask(() => fitServers(section)); // before it is drawn, once it is in the page
+          fitSizes.observe(section);
         }
         syncFold();
       };
