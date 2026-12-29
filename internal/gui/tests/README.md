@@ -4358,7 +4358,9 @@ words loses more than 0.5px of its ink to a box around it
 (`ink-clip.cjs`). Boxes cut to N lines with line-clamp are left out
 (#9891). Its last test reads every style sheet for a one-line rule
 (`text-overflow: ellipsis` or `white-space: nowrap`) with a bare
-`overflow: hidden` and no height of its own. `LANGS` and `BROWSER` narrow
+`overflow: hidden` and no height of its own; `go test ./internal/gui` has
+the same check (`TestLabelsClipAtTheirSidesOnly`), which CI runs, as it
+doesn't run this file. `LANGS` and `BROWSER` narrow
 the run, `MAGPIE_ASSETS` points the style sheet test at older assets, and
 `INK_LOG=1` prints every measurement. The API is faked.
 

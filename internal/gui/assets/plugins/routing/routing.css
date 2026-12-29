@@ -180,7 +180,7 @@
    Read after the seat was drawn, they come in rather than appear */
 .rt-accts li.rt-far:not(.rt-farhead) { cursor: default; }
 .rt-accts li.rt-far:not(.rt-farhead) .n { margin-left: auto; white-space: nowrap; }
-.rt-accts li.rt-far b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-accts li.rt-far b { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .rt-accts li.rt-far.in { animation: rtfarin .2s cubic-bezier(.23, 1, .32, 1); }
 @keyframes rtfarin { from { opacity: 0; transform: translateY(-3px); } }
 @keyframes rtfarfade { from { opacity: 0; } }
@@ -1324,7 +1324,7 @@ body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 
    row and asked under Advanced for the member picked there */
 .rt-gedit .fbrow .rt-mcap { font-variant-numeric: tabular-nums; }
 .rt-gedit .rt-gcaps input.rt-cap-in { width: 12ch; flex: none; height: 28px; font-size: 12.5px; padding: 0 8px; }
-.rt-gcaps-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.rt-gcaps-n { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 /* a member's own Test (#4540): a dot after the word says what its model
    answered, as a model chip's does on the Providers page (green, a red
    cross, amber queued), and its title gives the time or the error. The word
