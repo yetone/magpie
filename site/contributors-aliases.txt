@@ -48,3 +48,4 @@ discord:1364810835544772658 HeavenZhi HeavenZhi  # said in #general, 12-15 (1582
 discord:729569795707502594 cxzlw cxzlw  # said in #feedback, 12-18 (1583471110891110420); the profile's Social accounts list discord.com/users/729569795707502594 and x.com/enocxzlw; the message's author is that id (its avatar URL), display name cxzlw
 discord:766845460551565354 LingyeSoul 泠夜Soul  # said in #feedback, 12-18 (1583494846784610307); the message's author is that id (its avatar URL), Discord name 泠夜Soul; joins once the profile's Social accounts list discord.com/users/766845460551565354 (none listed today)
 discord:225734414343208961 issenn issenn issennknight  # said in #general, 12-28, from that account; joins once the profile's Social accounts list its discord.com/users link
+Hexguu hexgu                     # said on X, 12-29 (2137823373644505163); the profile names the X account
