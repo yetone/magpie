@@ -427,6 +427,8 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-problems-sep { color: var(--muted); }
 .lib-problems-err { display: block; color: var(--fg-2); font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); margin-top: 1px; }
 .lib-problems-fix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.lib-problems-way { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 9px 0 0 15px; color: var(--fg-2); }
+.lib-problems-way .label { font-size: 12px; font-weight: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
 .lib-problems-away { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 15px; }
 
 /* agents a server or skill is given to: an icon each, lit when it has it */

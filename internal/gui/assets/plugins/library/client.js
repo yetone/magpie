@@ -1411,6 +1411,17 @@ magpie.plugin("library", (ctx) => {
         owns.get(p.agent).push(p.what.slice("skill:".length));
       } else rest.push(p);
     }
+    // agents whose own go by the very same names are one row, settled
+    // together: an app that puts its skill into every agent it finds had
+    // the same line sixteen times, down the whole page (normalcoder_ on X).
+    // Claude Desktop's own are only ever kept, so it has its own row
+    const rows = new Map();
+    for (const [id, names] of owns) {
+      const key = id === "claude-desktop" ? id : [...names].sort().join("\n") + "\n";
+      if (rows.has(key)) rows.get(key).ids.push(id);
+      else rows.set(key, { ids: [id], names });
+    }
+    const taken = [...rows.keys()].filter((k) => k !== "claude-desktop").length;
     const card = el("div", "lib-problems");
     card.setAttribute("role", "status");
     const ttl = el("div", "lib-problems-head");
@@ -1426,7 +1437,7 @@ magpie.plugin("library", (ctx) => {
       hide.append(svg("M4.5 4.5l7 7M11.5 4.5l-7 7", 11, 1.6));
       hide.title = t("Hide until something new can't be written");
       ttl.append(again, hide);
-    } else if (owns.size > 1) {
+    } else if (taken > 1) {
       // every agent's settled the same way at once, one write for them all
       // (zysicyj on X: ten agents of forty each, a click each); Claude
       // Desktop's own are only ever kept. Two buttons, as on each agent's
@@ -1451,8 +1462,14 @@ magpie.plugin("library", (ctx) => {
     }
     // an agent's own skills in the library's way are settled right here:
     // the library's in their place (the agent's kept aside), or the agent's
-    for (const [id, names] of owns) {
+    for (const { ids, names } of rows.values()) {
       const li = el("li", "lib-problems-own");
+      if (ids.length > 1) {
+        ownRow(li, ids, names);
+        ul.append(li);
+        continue;
+      }
+      const id = ids[0];
       const who = nameOf(id), name = names.join(", ");
       const one = names.length === 1;
       li.append(el("b", "", who), el("span", "lib-problems-sep", " · "), el("span", "", one ? t("Skill {name}", { name }) : t("Skills {names}", { names: name })));
@@ -1476,6 +1493,9 @@ magpie.plugin("library", (ctx) => {
       ul.append(li);
     }
     if (ul.childElementCount) card.append(ul);
+    // and how it goes from now on, set right here: under Advanced alone it
+    // was never found, and the card came back with every such skill
+    if (taken && (lib.skillOwnWay || "ask") === "ask") card.append(ownWayBar("lib-problems-way", "lib-problems-waypick"));
     const tabNames = { instructions: t("Instructions"), mcp: t("MCP servers"), skills: t("Skills"), hooks: t("Hooks"), env: t("Environment variables"), subagents: t("Subagents"), commands: t("Slash commands"), rules: t("Rules"), plugins: t("Claude plugins") };
     const others = Object.keys(away).filter((k) => k in tabNames && shownTabs().some(([id]) => id === k));
     if (others.length) {
@@ -1488,6 +1508,19 @@ magpie.plugin("library", (ctx) => {
       card.append(more);
     }
     return card;
+  }
+  // several agents' own by the same names in one line, whose head says
+  // already that they are the agents' own
+  function ownRow(li, ids, names) {
+    const own = Object.fromEntries(ids.map((id) => [id, names])), name = names.join(", ");
+    li.append(el("b", "", names.length === 1 ? t("Skill {name}", { name }) : t("Skills {names}", { names: name })), el("span", "lib-problems-sep", " · "), el("span", "", ids.map(nameOf).join(", ")));
+    const use = button(t("Use the library's"), "action", () => change("skills/use-library-all", { own }, t("Every agent listed has the library's skills now; their own are kept with the backups"), ids));
+    use.title = t("Use the library's: its own is moved to magpie's backups, where you can get it back, and the library's goes in its place.");
+    const keep = button(t("Keep their own"), "action", () => change("skills/keep-own-all", { own }, t("Every agent listed keeps its own skills"), ids));
+    keep.title = t("For every agent listed");
+    const fix = el("div", "lib-problems-fix");
+    fix.append(use, keep);
+    li.append(fix);
   }
   // a write that failed, as against an agent's own skill in the library's
   // way, which is the agent's to settle
@@ -13032,11 +13065,11 @@ magpie.plugin("library", (ctx) => {
       : way === "library" ? t("Agents get the library's skills in place of their own; theirs are kept with the backups")
       : t("The Library asks about each agent's own skill by a library skill's name");
   }
-  function ownWayBar() {
-    const bar = el("div", "lib-skillhow lib-ownway");
+  function ownWayBar(cls = "lib-skillhow lib-ownway", pick = "lib-ownwaypick") {
+    const bar = el("div", cls);
     const way = lib.skillOwnWay || "ask";
     const ways = ownWays();
-    const b = menuButton(ways.find(([v]) => v === way)[1], "lib-ownwaypick", () => openProtoMenu(b,
+    const b = menuButton(ways.find(([v]) => v === way)[1], pick, () => openProtoMenu(b,
       ways.map(([v, name]) => ({ v, name, literalName: true, note: "" })), way, (v) => {
         if (v === way) return;
         // the library's put over agents' own asks first, saying whose

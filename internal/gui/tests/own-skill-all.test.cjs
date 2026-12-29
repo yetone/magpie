@@ -20,7 +20,10 @@ const assets = path.resolve(__dirname, "../assets");
 const HOME = "C:\\Users\\zysicyj";
 const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}\\.${id}\\skills` });
 const names = Array.from({ length: 6 }, (_, i) => "skill-" + i);
-const ownOf = (id, name) => names.map((n) => ({ agent: id, what: "skill:" + n, error: `${name} already has a skill of its own called ${n}`, own: true }));
+const ownOf = (id, name) => has[id].map((n) => ({ agent: id, what: "skill:" + n, error: `${name} already has a skill of its own called ${n}`, own: true }));
+// each agent has one the others don't: agents with the very same names are
+// one row (own-skill-together.test.cjs)
+const has = { claude: names, codex: names.slice(1), gemini: names.slice(2), "claude-desktop": names };
 const own = [...ownOf("claude", "Claude Code"), ...ownOf("codex", "Codex"), ...ownOf("gemini", "Gemini CLI"), ...ownOf("claude-desktop", "Claude Desktop")];
 const lib = (problems) => ({
   dir: `${HOME}\\.magpie\\library`, backups: `${HOME}\\.magpie\\backups`, home: HOME,
@@ -67,7 +70,7 @@ const words = {
   ja: { head: "一覧のすべてのエージェントに", use: "すべてライブラリのものを使う", keep: "各エージェントのものを残す", used: "一覧のすべてのエージェントがライブラリのスキルを使うようになりました。独自のものはバックアップに保存されています", kept: "一覧のすべてのエージェントが独自のスキルを残しました" },
   de: { head: "Für jeden aufgeführten Agent", use: "Für alle den der Bibliothek verwenden", keep: "Die eigenen jedes Agents behalten", used: "Jeder aufgeführte Agent hat jetzt die Skills der Bibliothek; seine eigenen liegen bei den Sicherungen", kept: "Jeder aufgeführte Agent behält seine eigenen Skills" },
 };
-const allOwn = { claude: names, codex: names, gemini: names, "claude-desktop": names };
+const allOwn = has;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": every agent's own skills settled at once", async (t) => {
