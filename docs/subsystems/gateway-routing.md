@@ -4622,7 +4622,8 @@ magpie searches for a model (`searchReply`) in at most `searchRounds` (6)
 rounds of calls. A search asked for after them is answered "No more
 searches: answer with what was found." (`searchLimitNote`), and a reply that
 still asks ends the stream. `agy-cli` and `agy-tui` (`oneCallARound`) hold
-their model's turn live and hand a reply's parallel calls on one a round, so
+their model's turn live and hand a reply's parallel calls on one a round
+(`agy-tui` hands a whole batch on where agy's transcript shows it complete), so
 a batch of six searches took all six rounds, where another model's six rounds
 hold six batches. A research turn that planned a second batch was answered
 the note on its seventh search and ended on its eighth, with the rest of the
