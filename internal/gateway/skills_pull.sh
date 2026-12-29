@@ -29,7 +29,10 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/magpie-skills.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM HUP
-code=$(curl -sS -H "Authorization: Bearer $key" -A magpie-skills-pull -D "$tmp/head" -o "$tmp/skills.tar.gz" -w '%{http_code}' "$base/v1/magpie/skills.tar.gz") || {
+# the key goes to curl on its stdin: every user of the computer can list a
+# command line. A " and a \ in it are escaped as curl's config has them.
+code=$(printf '%s' "$key" | sed 's/[\\"]/\\&/g; s/^/header = "Authorization: Bearer /; s/$/"/' |
+	curl -sS -K - -A magpie-skills-pull -D "$tmp/head" -o "$tmp/skills.tar.gz" -w '%{http_code}' "$base/v1/magpie/skills.tar.gz") || {
 	echo "magpie: couldn't reach $base; nothing was changed" >&2
 	exit 1
 }
