@@ -178,8 +178,9 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	info := plugin.GatewayContext{Valid: jsonValid(body), Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context()), Key: hookKey(r)}
 	info.Cwd, info.Query = hookSaid(from, body)
 	// the plugin host, started for it if need be: a wait magpie knows of
-	// before a route is begun (unrouted.go)
-	waited := noteWait(r.Context(), "plugin hooks")
+	// before a route is begun (unrouted.go), for as long as the user lets
+	// the hooks take
+	waited := noteHooks(r.Context(), plugin.GatewayMost())
 	run := plugin.GatewayBegin(r.Context(), body, info)
 	waited()
 	if run == nil {

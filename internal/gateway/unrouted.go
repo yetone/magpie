@@ -315,6 +315,9 @@ type unroutedHold struct {
 	// each kind of known wait it was in, in the order first met, for the
 	// report of where it was held (heldReport)
 	kinds []*waitKind
+	// how long plugins' request hooks may take of it, by the time the user
+	// gave them (noteHooks): that time counts toward unroutedMost no more
+	hookMost time.Duration
 
 	// the same for the maskings under way (noteMasking), whose time
 	// counts toward unroutedMost no more: how many, since when, the time
@@ -412,31 +415,34 @@ func (u *unroutedHold) masked() {
 }
 
 // unmaskedLocked is how long the request has been held other than
-// masking and the upload time earned by received bytes; wmu is held.
+// masking, the upload time earned by received bytes and the time its
+// plugins' request hooks were given; wmu is held.
 func (u *unroutedHold) unmaskedLocked(now time.Time) time.Duration {
 	d := now.Sub(u.f.start) - u.mexcused - u.mstood
 	if u.mwaits > 0 {
 		d -= now.Sub(u.msince)
 	}
 	for _, k := range u.kinds {
-		if k.kind == "body" {
-			spent := k.spent
-			if k.n > 0 {
-				spent += now.Sub(k.since)
-			}
+		spent := k.spent
+		if k.n > 0 {
+			spent += now.Sub(k.since)
+		}
+		switch k.kind {
+		case hooksWait:
+			d -= min(spent, u.hookMost)
+		case "body":
 			// Clamp before multiplying: compressed wire bytes need not
 			// be bounded by the decoded size cap, and may overflow time.
 			read := min(u.bodyRead.Load(), int64(unroutedUploadGrace/time.Second)*unroutedUploadRate)
 			earned := time.Duration(read) * time.Second / unroutedUploadRate
 			d -= min(spent, earned)
-			break
 		}
 	}
 	return d
 }
 
 // checkMost is most's timer: a request held unroutedMost other than
-// masking and earned upload time is answered for; one masking now is
+// masking, earned upload time and its hooks' own is answered for; one masking now is
 // looked at again when that ends, and one with time left, when that is up,
 // but no sooner than unroutedRecheck. While an upload earns at least as
 // fast as it is read, its held time stands still, so what is left of it
@@ -500,6 +506,24 @@ func noteWait(ctx context.Context, kind string) (done func()) {
 		return func() {}
 	}
 	return u.wait(kind)
+}
+
+// hooksWait is the kind of the wait for plugins' request hooks.
+const hooksWait = "plugin hooks"
+
+// noteHooks is noteWait for plugins' request hooks, which may take most:
+// the user gives a hook up to five minutes (gatewayTimeoutMs), and a
+// request waiting for one within that isn't held too long. What it waits
+// past most counts toward unroutedMost as before.
+func noteHooks(ctx context.Context, most time.Duration) (done func()) {
+	u := unroutedOf(ctx)
+	if u == nil {
+		return func() {}
+	}
+	u.wmu.Lock()
+	u.hookMost += most
+	u.wmu.Unlock()
+	return u.wait(hooksWait)
 }
 
 // waitKind is the time a request spent in one kind of known wait: how

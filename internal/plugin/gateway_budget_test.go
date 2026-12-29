@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -154,15 +156,16 @@ func TestGatewayHookChainStillTenSeconds(t *testing.T) {
 	}
 }
 
-// TestGatewayHookTimeoutClamps: a timeout over 30000 is taken as 30000,
-// not as the default second (the reporter's 130000 fell back to 1000).
+// TestGatewayHookTimeoutClamps: a timeout over the most a hook may have is
+// taken as that, not as the default second (the reporter's 130000 fell back
+// to 1000 when 30000 was the most).
 func TestGatewayHookTimeoutClamps(t *testing.T) {
 	sandbox(t)
 	spec := gatewayFixture(t, `export async function onRequest(body) {
   await new Promise(resolve => setTimeout(resolve, 1500));
   return {...body, note: "recalled"};
 }`)
-	if err := SetOptions(spec, map[string]any{"gatewayTimeoutMs": 130000}); err != nil {
+	if err := SetOptions(spec, map[string]any{"gatewayTimeoutMs": 1300000}); err != nil {
 		t.Fatal(err)
 	}
 	if out := gatewayRequest(t.Context(), []byte(`{"note":"original"}`), GatewayContext{}); !strings.Contains(string(out), `"recalled"`) {
@@ -218,12 +221,15 @@ func TestGatewayBudgetMirrorsHost(t *testing.T) {
 	for v, want := range map[any]time.Duration{
 		nil: time.Second, "15000": time.Second, 15000.5: time.Second, true: time.Second,
 		float64(15000): 15 * time.Second, 15000: 15 * time.Second, float64(99): 100 * time.Millisecond,
-		float64(-5): 100 * time.Millisecond, float64(130000): 30 * time.Second, json.Number("2000"): 2 * time.Second,
+		float64(-5): 100 * time.Millisecond, float64(45000): 45 * time.Second,
+		float64(300000): 5 * time.Minute, float64(1300000): 5 * time.Minute, json.Number("2000"): 2 * time.Second,
 	} {
 		if got := gatewayTimeout(map[string]any{"gatewayTimeoutMs": v}, nil); got != want {
 			t.Errorf("gatewayTimeout(%v) = %v, want %v", v, got, want)
 		}
-		// with none saved, the package's own value is taken the same way
+		// with none saved, the package's own value is taken the same way, up
+		// to 30 s
+		want = min(want, 30*time.Second)
 		if got := gatewayTimeout(nil, map[string]any{"gatewayTimeoutMs": v}); got != want {
 			t.Errorf("gatewayTimeout(nil, declared %v) = %v, want %v", v, got, want)
 		}
@@ -243,6 +249,7 @@ func TestGatewayBudgetMirrorsHost(t *testing.T) {
 	}{
 		{nil, 2 * s}, {[]time.Duration{s}, 2 * s}, {[]time.Duration{5 * s, 5 * s, 5 * s}, 10 * s},
 		{[]time.Duration{10 * s}, 10 * s}, {[]time.Duration{15 * s, s}, 15 * s}, {[]time.Duration{30 * s, 30 * s}, 30 * s},
+		{[]time.Duration{300 * s, s}, 300 * s},
 	} {
 		if got := gatewayBudget(tc.each); got != tc.want {
 			t.Errorf("gatewayBudget(%v) = %v, want %v", tc.each, got, tc.want)
@@ -264,6 +271,59 @@ func TestGatewayBudgetMirrorsHost(t *testing.T) {
 	}
 	if got := gatewayWait(); got != 16*s {
 		t.Fatalf("RPC bound for 15000: %v, want 16s", got)
+	}
+	if err := SetOptions(spec, map[string]any{"gatewayTimeoutMs": 300000}); err != nil {
+		t.Fatal(err)
+	}
+	if got := gatewayWait(); got != 301*s {
+		t.Fatalf("RPC bound for 300000: %v, want 5m1s", got)
+	}
+}
+
+// TestGatewayHookLongWait: a hook the user gives minutes has them, five at
+// most (Yink88564391 on X), while a package that declares minutes has 30 s
+// until the user saves a value. host.js's own functions are run here beside
+// Go's, since a real wait past the old 30 s would hold the package's tests
+// for as long.
+func TestGatewayHookLongWait(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	src := string(hostJS)
+	from := strings.Index(src, "const GATEWAY_HOOK_LEAST")
+	to := strings.Index(src, "// declaredOptions is")
+	budget := regexp.MustCompile(`(?m)^const gatewayBudget = .*$`).FindString(src)
+	if from < 0 || to < from || budget == "" {
+		t.Fatal("host.js's gatewayTimeout or gatewayBudget isn't where this test looks")
+	}
+	const ms = "gatewayTimeoutMs"
+	for _, tc := range []struct {
+		name           string
+		saved, declare map[string]any
+		want           time.Duration
+	}{
+		{"none", map[string]any{}, map[string]any{}, time.Second},
+		{"saved 2 min", map[string]any{ms: 120000}, map[string]any{ms: 5000}, 2 * time.Minute},
+		{"saved 5 min", map[string]any{ms: 300000}, map[string]any{}, 5 * time.Minute},
+		{"saved 1 h", map[string]any{ms: 3600000}, map[string]any{}, 5 * time.Minute},
+		{"declared 20 s", map[string]any{}, map[string]any{ms: 20000}, 20 * time.Second},
+		{"declared 2 min", map[string]any{}, map[string]any{ms: 120000}, 30 * time.Second},
+	} {
+		if got := gatewayTimeout(tc.saved, tc.declare); got != tc.want {
+			t.Errorf("%s: gateway.go has %v, want %v", tc.name, got, tc.want)
+		}
+		chain := max(2*time.Second, tc.want)
+		if got := gatewayBudget([]time.Duration{gatewayTimeout(tc.saved, tc.declare)}); got != chain {
+			t.Errorf("%s: gateway.go's chain has %v, want %v", tc.name, got, chain)
+		}
+		hook := string(mustJSON(t, map[string]any{"options": tc.saved, "declared": tc.declare}))
+		out, err := exec.CommandContext(t.Context(), node, "-e", "const gatewayHooks = ["+hook+"]\n"+src[from:to]+budget+
+			"\nconsole.log(gatewayTimeout(gatewayHooks[0]), gatewayBudget())").CombinedOutput()
+		want := strconv.FormatInt(tc.want.Milliseconds(), 10) + " " + strconv.FormatInt(chain.Milliseconds(), 10)
+		if err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%s: host.js has %s (%v), want %s", tc.name, out, err, want)
+		}
 	}
 }
 

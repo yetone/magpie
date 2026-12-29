@@ -6,15 +6,22 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"weak"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // unroutedLimits sets when a request held before routing shows, and when
@@ -628,6 +635,89 @@ func TestUnroutedMostLeavesOutMasking(t *testing.T) {
 		t.Fatal("a request held after masking was never answered")
 	}
 	heldSaved(t, s)
+}
+
+// Yink88564391 on X: a plugin's request hook may be given five minutes,
+// so its time isn't time the request is held too long, up to what the
+// hooks were given; what it waits past that is, as any other wait.
+func TestUnroutedMostLeavesOutHooksTime(t *testing.T) {
+	now := time.Now()
+	hold := func(k waitKind, most time.Duration) time.Duration {
+		u := &unroutedHold{f: &inflight{start: now.Add(-10 * time.Minute)}, kinds: []*waitKind{&k}, hookMost: most}
+		return u.unmaskedLocked(now)
+	}
+	five := 5 * time.Minute
+	for _, tc := range []struct {
+		name string
+		k    waitKind
+		most time.Duration
+		want time.Duration
+	}{
+		{"waiting for one now", waitKind{kind: hooksWait, n: 1, since: now.Add(-4 * time.Minute)}, five, 6 * time.Minute},
+		{"past its time", waitKind{kind: hooksWait, n: 1, since: now.Add(-9 * time.Minute)}, five, five},
+		{"ended", waitKind{kind: hooksWait, spent: 3 * time.Minute}, five, 7 * time.Minute},
+		{"another wait", waitKind{kind: "vision", spent: 3 * time.Minute}, five, 10 * time.Minute},
+	} {
+		if got := hold(tc.k, tc.most); got != tc.want {
+			t.Errorf("%s: held %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The same with a real hook: one that takes longer than unroutedMost,
+// within the time the user gave it, still changes the request, which is
+// answered.
+func TestUnroutedSlowHookNotCutOff(t *testing.T) {
+	unroutedLimits(t, 20*time.Millisecond, notCutOffLimit)
+	t.Setenv("MAGPIE_BUN", testenv.Bun(t))
+	fresh(t)
+	t.Cleanup(plugin.Settle)
+	var saw atomic.Value
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		saw.Store(string(b))
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "probe", Name: "Probe", Chat: up.URL + "/v1", Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("probe", up.URL+"/v1", []catalog.Model{{ID: "m"}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "slow-hook")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"package.json": `{"name":"slow-hook","version":"0.0.1","magpie":{"hooks":"./slow.hooks.mjs"}}`,
+		"slow.hooks.mjs": `export async function onRequest(body){await new Promise(r=>setTimeout(r,3000));` +
+			`body.messages.push({role:"user",content:"from the hook"});return body}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := plugin.Add(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.SetOptions(dir, map[string]any{"gatewayTimeoutMs": 60000}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New().Handler())
+	t.Cleanup(srv.Close)
+	select {
+	case r := <-posted(srv, strings.NewReader(`{"model":"probe/m","messages":[{"role":"user","content":"hello"}]}`)):
+		if r.err != nil || r.code != http.StatusOK {
+			t.Fatalf("answered %d %q %v", r.code, r.body, r.err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("never answered")
+	}
+	if b, _ := saw.Load().(string); !strings.Contains(b, "from the hook") {
+		t.Fatalf("the vendor got the request without the hook's change: %s", b)
+	}
 }
 
 // A request another magpie passed on is shown, while it waits to be

@@ -1512,12 +1512,15 @@ the size of every buffer on the way, so it doesn't cover that;
   [`redact_phase_test.go`](../../internal/gateway/redact_phase_test.go),
   `routing-masking.test.cjs`. It is answered 504 after
   `unroutedUnknown` (30s) held in no wait magpie knows of, or after
-  `unroutedMost` (2m) excluding masking and earned upload time
+  `unroutedMost` (2m) excluding masking, earned upload time and the time
+  plugins' request hooks were given (`noteHooks`, `plugin.GatewayMost`:
+  up to five minutes by the user's `gatewayTimeoutMs`;
+  `TestUnroutedMostLeavesOutHooksTime`, `TestUnroutedSlowHookNotCutOff`)
   (sharwowwow on X: two minutes of spinning before a 504). An upload
   earns one second per 32 KiB actually read from the wire, capped at the
   time spent in body reads and eight additional minutes
   (`unmaskedLocked`, `unroutedUploadRate`, `unroutedUploadGrace`). Thus a
-  non-masking hold ends within ten minutes even for compressed input
+  hold with no masking and no hook ends within ten minutes even for compressed input
   with negligible decoded output. Wire bytes are clamped before duration
   arithmetic so large encoded streams cannot overflow the allowance. A
   large conversation on a slow link can finish past two minutes (#4775);

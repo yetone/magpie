@@ -347,18 +347,20 @@ var changes atomic.Uint64
 func lookAgain() { changes.Add(1) }
 
 // gatewayTimeout is a hook's own timeout, as host.js's gatewayTimeout
-// reckons it: the user's gatewayTimeoutMs, or with none the package's own
-// magpie.options one (declared), a whole number clamped to 100–30000 ms, or
-// one second when neither is one.
+// reckons it: the user's gatewayTimeoutMs, a whole number clamped to 100 ms
+// to five minutes, or with none the package's own magpie.options one
+// (declared), clamped to 100 ms to 30 s, or one second when neither is one.
 func gatewayTimeout(opts, declared map[string]any) time.Duration {
+	most := 300000.0
 	ms, ok := wholeMs(opts["gatewayTimeoutMs"])
 	if !ok {
+		most = 30000
 		ms, ok = wholeMs(declared["gatewayTimeoutMs"])
 	}
 	if !ok {
 		return time.Second
 	}
-	return time.Duration(min(30000, max(100, ms))) * time.Millisecond
+	return time.Duration(min(most, max(100, ms))) * time.Millisecond
 }
 
 // wholeMs is v as a whole number, as JavaScript's Number.isInteger takes it.
@@ -407,6 +409,10 @@ const gatewayStart = 11 * time.Second
 func gatewayWait() time.Duration {
 	return max(gatewayStart, gatewayLook().budget+time.Second)
 }
+
+// GatewayMost is the longest GatewayBegin takes with the hooks there are:
+// the host's start, then the hooks' RPC.
+func GatewayMost() time.Duration { return gatewayStart + gatewayWait() }
 
 var hasGateway atomic.Pointer[gatewaySeen]
 

@@ -2238,16 +2238,18 @@ function bounded(promise, signal) {
 const gatewayRuns = new Map()
 const GATEWAY_RUN_LIMIT = 128
 const GATEWAY_RUN_TTL = 15 * 60 * 1000
-// A hook's own timeout: gatewayTimeoutMs, an integer clamped to 100–30000
-// ms (a slow deep recall may take 20s, #5890), or 1000 when it isn't one.
-// The user's saved value wins; with none, the package's own
-// magpie.options.gatewayTimeoutMs, which its options editor shows and its
-// code assumes (Hindsight's 5000 was cut at 1000, plugins#2864).
+// A hook's own timeout: gatewayTimeoutMs, an integer of at least 100 ms
+// (a slow deep recall may take 20s, #5890), or 1000 when it isn't one.
+// The user's saved value wins, up to five minutes; with none, the package's
+// own magpie.options.gatewayTimeoutMs, which its options editor shows and
+// its code assumes (Hindsight's 5000 was cut at 1000, plugins#2864), up to
+// 30s: a package doesn't get to hold every request for minutes by itself.
 // Keep gatewayTimeout in gateway.go the same.
-const GATEWAY_HOOK_LEAST = 100, GATEWAY_HOOK_MOST = 30000
+const GATEWAY_HOOK_LEAST = 100, GATEWAY_HOOK_MOST = 5 * 60 * 1000, GATEWAY_HOOK_DECLARED_MOST = 30000
 const gatewayTimeout = (h) => {
-  const ms = Number.isInteger(h.options.gatewayTimeoutMs) ? h.options.gatewayTimeoutMs : h.declared?.gatewayTimeoutMs
-  return Number.isInteger(ms) ? Math.min(GATEWAY_HOOK_MOST, Math.max(GATEWAY_HOOK_LEAST, ms)) : 1000
+  const own = Number.isInteger(h.options.gatewayTimeoutMs)
+  const ms = own ? h.options.gatewayTimeoutMs : h.declared?.gatewayTimeoutMs
+  return Number.isInteger(ms) ? Math.min(own ? GATEWAY_HOOK_MOST : GATEWAY_HOOK_DECLARED_MOST, Math.max(GATEWAY_HOOK_LEAST, ms)) : 1000
 }
 // declaredOptions is a package's magpie.options: what it suggests before
 // the user saves any. A lone hook file has none.
@@ -2257,7 +2259,7 @@ function declaredOptions(target) {
 }
 // The chain's budget: the hooks' timeouts summed within 2–10s, as before,
 // or the longest one's own timeout when that is longer, so a hook given
-// more than 10s gets it (at most 30s). gatewayBudget in gateway.go mirrors it.
+// more than 10s gets it. gatewayBudget in gateway.go mirrors it.
 const gatewayBudget = () => Math.max(Math.min(10000, Math.max(2000, gatewayHooks.reduce((n, h) => n + gatewayTimeout(h), 0))), ...gatewayHooks.map(gatewayTimeout))
 
 function closeGateway(run) {
@@ -2273,7 +2275,8 @@ async function gatewayBegin(p, signal) {
   if (gatewayRuns.size >= GATEWAY_RUN_LIMIT) return null
   const run = { id: randomUUID(), token: randomUUID(), plugins: [], controller: new AbortController(), closed: false, finished: false }
   gatewayRuns.set(run.id, run)
-  run.timer = setTimeout(() => closeGateway(run), GATEWAY_RUN_TTL)
+  // the reply has the whole TTL, however long the hooks take before it
+  run.timer = setTimeout(() => closeGateway(run), gatewayBudget() + GATEWAY_RUN_TTL)
   run.timer.unref()
   let body = p.body
   // whether a hook's body was taken: one that returns undefined, throws, times
