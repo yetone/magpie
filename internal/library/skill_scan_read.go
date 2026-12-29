@@ -31,7 +31,48 @@ type folderRead struct {
 	// there is left out
 	had    string
 	unread []skillscan.Finding
+	// room is what the checks of one repository's folders share, nil for a
+	// check on its own
+	room *scanRoom
 }
+
+// scanRoomMost is what the checks of all that one repository lists read
+// together, scanFileCost what each file they come by costs of it beside its
+// bytes: a list can name folders that are one in another, hundreds deep,
+// and each of them has the files of the last. Past
+// scanListMost findings in one list, each check lists its first few and
+// counts the others.
+const (
+	scanRoomMost, scanFileCost = 128 << 20, 512
+	scanListMost, scanListFew  = 20000, 3
+)
+
+// scanRoom is the reading the checks of one repository's folders have left
+// among them. One it has none for warns of what it didn't read, however
+// little of it an agent would follow: its files are past the room for what
+// others of the list hold, not for their own.
+type scanRoom struct{ left int }
+
+func newScanRoom() *scanRoom { return &scanRoom{left: scanRoomMost} }
+
+func (m *scanRoom) take(n int) bool {
+	m.left -= n
+	return m.left >= 0
+}
+
+// read is one check, as its author gives the files (scanFetched).
+func (m *scanRoom) read(check func(*folderRead) *skillscan.Report) *skillscan.Report {
+	r := newRead(skillscan.New())
+	r.fetched, r.room = true, m
+	return check(r)
+}
+
+// more counts one file more that r comes by, and says whether there was
+// room for it.
+func (r *folderRead) more() bool { return r.room == nil || r.room.take(scanFileCost) }
+
+// crowded is whether others of the list took the room of what r reads.
+func (r *folderRead) crowded() bool { return r.room != nil && r.room.left <= 0 }
 
 func newRead(s *skillscan.Scanner) *folderRead {
 	return &folderRead{s: s, left: scanBytesMax}
@@ -77,6 +118,10 @@ func (r *folderRead) folder(root, prefix string) {
 			past = rel
 			return filepath.SkipAll
 		}
+		if !r.more() {
+			past = rel
+			return filepath.SkipAll
+		}
 		list = append(list, rel)
 		return nil
 	})
@@ -102,7 +147,7 @@ func (r *folderRead) folder(root, prefix string) {
 	if past != "" {
 		n, sum := r.sizeOf(filepath.Join(root, filepath.FromSlash(past)))
 		level := skillscan.Warn
-		if r.code {
+		if r.code && !r.crowded() {
 			level = skillscan.Note
 		}
 		r.miss(prefix+past, level, size(n), sum)
@@ -136,16 +181,19 @@ func (r *folderRead) file(p, rel string) {
 		all = fi.Size()
 	}
 	level := skillscan.Warn
-	if r.code || !skillscan.Follows(rel) {
+	if (r.code || !skillscan.Follows(rel)) && !r.crowded() {
 		level = skillscan.Note
 	}
-	if r.files >= scanFilesMax || r.left <= 0 {
+	if r.files >= scanFilesMax || r.left <= 0 || r.crowded() {
 		_, sum := r.sizeOf(p)
 		r.miss(rel, level, size(all), sum)
 		return
 	}
 	b := readHead(p, min(skillFileMax, r.left))
 	r.left -= len(b)
+	if r.room != nil {
+		r.room.take(len(b))
+	}
 	r.files++
 	r.s.Add(rel, b)
 	if int64(len(b)) < all {
@@ -165,6 +213,9 @@ func (r *folderRead) sizeOf(p string) (int64, string) {
 	filepath.WalkDir(p, func(f string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
+		}
+		if !r.more() && f != p {
+			return filepath.SkipAll
 		}
 		if fi, err := d.Info(); err == nil && d.Type().IsRegular() {
 			total += fi.Size()

@@ -2,7 +2,9 @@ package library
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,7 +49,7 @@ var pluginCommandName = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
 
 // pluginCommands are the slash commands of the plugin in dir, whose
 // commands are named under ns.
-func pluginCommands(dir, ns string, man map[string]any, leave func(what, why string)) []PluginCommand {
+func (r *repoRead) pluginCommands(dir, ns string, man map[string]any, leave func(what, why string)) []PluginCommand {
 	if !pluginCommandName.MatchString(ns) {
 		if _, err := os.Stat(filepath.Join(dir, "commands")); err == nil || man["commands"] != nil {
 			leave("slash commands", fmt.Sprintf("the plugin's name %q can't be a folder of Claude Code's commands", ns))
@@ -55,13 +57,17 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 		return nil
 	}
 	var out []PluginCommand
+	had, kept := map[string]bool{}, 0
 	add := func(name string, c PluginCommand) {
 		switch {
 		case !pluginCommandName.MatchString(name):
 			leave("slash command "+name, "the name can't be a file of Claude Code's commands")
-		case slices.ContainsFunc(out, func(x PluginCommand) bool { return x.Name == ns+":"+name }):
+		case had[name]:
 			leave("slash command "+name, "another of the plugin's commands has that name")
+		case kept+len(c.Content) > commandsMost:
+			leave("slash command "+name, fmt.Sprintf("the commands its manifest writes are over %d MB together", commandsMost>>20))
 		default:
+			had[name], kept = true, kept+len(c.Content)
 			c.Name = ns + ":" + name
 			out = append(out, c)
 		}
@@ -76,6 +82,7 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 			leave("commands "+rel, "the path leaves the plugin's folder")
 			return
 		}
+		r.take(repoLook)
 		fi, err := os.Stat(p)
 		switch {
 		case err != nil:
@@ -89,7 +96,7 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 				leave("commands "+rel, "a command is a .md file")
 			}
 		default:
-			es, _ := os.ReadDir(p)
+			es, _ := r.dir(p)
 			for _, e := range es {
 				if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".md") {
 					file(filepath.Join(p, e.Name()))
@@ -122,9 +129,12 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 					leave("slash command "+name, "its source leaves the plugin's folder")
 					continue
 				}
-				raw, err := os.ReadFile(p)
-				if err != nil {
+				raw, err := r.file(p, maxSubagentFile)
+				if errors.Is(err, fs.ErrNotExist) {
 					leave("slash command "+name, "its source isn't in the plugin's folder")
+					continue
+				} else if err != nil {
+					leave("slash command "+name, err.Error())
 					continue
 				}
 				if !hasCommandFields(e) {
@@ -132,6 +142,8 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 					add(name, PluginCommand{File: filepath.ToSlash(rel)})
 					continue
 				}
+				front, _, _ := frontText(raw)
+				r.take(int64(8 * len(front)))
 				body = string(raw)
 			}
 			add(name, PluginCommand{Content: string(commandWithFields(body, e))})
@@ -141,7 +153,7 @@ func pluginCommands(dir, ns string, man map[string]any, leave func(what, why str
 		if len(paths) == 0 {
 			leave("commands", "it names no file or folder")
 		}
-		for _, rel := range paths {
+		for _, rel := range once(paths) {
 			fromPath(rel, true)
 		}
 	}

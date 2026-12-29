@@ -235,27 +235,27 @@ type meta struct {
 }
 
 func readMeta(dir string) (meta, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	b, err := readFront(filepath.Join(dir, "SKILL.md"))
 	if err != nil {
 		return meta{}, false
 	}
 	return parseMeta(b), true
 }
 
-// parseMeta reads a SKILL.md's front matter.
+// parseMeta reads a SKILL.md's front matter. One over frontMost isn't
+// parsed: a few MB of it take magpie hundreds of MB.
 func parseMeta(b []byte) meta {
 	var m meta
-	s := strings.ReplaceAll(string(b), "\r\n", "\n")
-	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
-		if front, _, ok := strings.Cut(rest, "\n---"); ok {
-			// a front matter that isn't YAML says nothing of itself
-			// (#7988); a value of the wrong type leaves the rest read, as
-			// before (Manual: a disable-model-invocation that isn't a bool)
-			var te *yaml.TypeError
-			if err := yaml.Unmarshal([]byte(front), &m); err != nil && !errors.As(err, &te) {
-				m = meta{FrontmatterError: err.Error()}
-			}
+	if front, _, closed := frontText(b); closed {
+		// a front matter that isn't YAML says nothing of itself
+		// (#7988); a value of the wrong type leaves the rest read, as
+		// before (Manual: a disable-model-invocation that isn't a bool)
+		var te *yaml.TypeError
+		if err := yaml.Unmarshal([]byte(front), &m); err != nil && !errors.As(err, &te) {
+			m = meta{FrontmatterError: err.Error()}
 		}
+	} else if frontOver(b) {
+		m = meta{FrontmatterError: fmt.Sprintf("it goes on past %d KB", frontMost>>10)}
 	}
 	m.Name, m.Description = strings.TrimSpace(m.Name), strings.Join(strings.Fields(m.Description), " ")
 	return m
@@ -1651,11 +1651,12 @@ func untar(r io.Reader, dst string) (err error) {
 // .claude/skills (#1964, UFO404). A skill the repository holds twice, in a
 // hidden folder or a plugin's, is listed once (unhiddenFirst).
 func candidates(root, sub, top string) []Candidate {
+	rd := newRepoRead()
 	base := filepath.Join(root, filepath.FromSlash(sub))
 	var out []Candidate
 	var walk func(dir string, depth int)
 	walk = func(dir string, depth int) {
-		if m, ok := readMeta(dir); ok {
+		if m, ok := rd.meta(dir); ok {
 			rel, _ := filepath.Rel(root, dir)
 			folder := filepath.Base(dir)
 			if rel == "." {
@@ -1666,7 +1667,7 @@ func candidates(root, sub, top string) []Candidate {
 				c.DisplayName = folder
 			}
 			out = append(out, c)
-			if skillsBeside(dir) < 2 {
+			if rd.skillsBeside(dir) < 2 {
 				return
 			}
 		}
@@ -1693,8 +1694,8 @@ func candidates(root, sub, top string) []Candidate {
 	}
 	walk(base, 4)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return unhiddenFirst(out, func(c Candidate) string { return c.Path }, func(a, b Candidate) bool {
-		return a.Name == b.Name || lastPart(a.Path) == lastPart(b.Path)
+	return unhiddenFirst(out, func(c Candidate) string { return c.Path }, func(c Candidate) []string {
+		return []string{"name " + c.Name, "folder " + lastPart(c.Path)}
 	})
 }
 
@@ -1704,7 +1705,7 @@ func candidates(root, sub, top string) []Candidate {
 // and so are the skills under it. A lone SKILL.md inside another skill
 // (dbs-save/inner in dontbesilent2025/dbskill) is none of its own, as
 // before.
-func skillsBeside(dir string) int {
+func (r *repoRead) skillsBeside(dir string) int {
 	es, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
@@ -1714,7 +1715,7 @@ func skillsBeside(dir string) int {
 		if !e.IsDir() || e.Name() == "node_modules" || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if _, ok := readMeta(filepath.Join(dir, e.Name())); ok {
+		if _, ok := r.meta(filepath.Join(dir, e.Name())); ok {
 			if n++; n > 1 {
 				return n
 			}
@@ -1735,28 +1736,28 @@ func inHidden(path string) bool {
 // own skills, and a repository that is also a plugin often holds another
 // under its plugin's folder: tw93/waza has skills/check and
 // plugins/waza/skills/check, and every skill was listed twice (碳碳双键 on
-// Discord).
-func unhiddenFirst[T any](list []T, path func(T) string, same func(a, b T) bool) []T {
-	depth := func(c T) int { return strings.Count(path(c), "/") }
-	before := func(o T, j int, c T, i int) bool {
-		if ho, hc := inHidden(path(o)), inHidden(path(c)); ho != hc {
-			return !ho
+// Discord). Two are the same skill when they share one of their keys: a
+// skill stays when it is the first of all that share any of its own.
+func unhiddenFirst[T any](list []T, path func(T) string, keys func(T) []string) []T {
+	type place struct {
+		hidden   bool
+		depth, i int
+	}
+	at := make([]place, len(list))
+	first := make(map[string]place, len(list))
+	for i, c := range list {
+		at[i] = place{inHidden(path(c)), strings.Count(path(c), "/"), i}
+		for _, k := range keys(c) {
+			had, ok := first[k]
+			// a later one goes before only when it is better placed
+			if !ok || had.hidden && !at[i].hidden || had.hidden == at[i].hidden && at[i].depth < had.depth {
+				first[k] = at[i]
+			}
 		}
-		if do, dc := depth(o), depth(c); do != dc {
-			return do < dc
-		}
-		return j < i
 	}
 	out := make([]T, 0, len(list))
 	for i, c := range list {
-		dup := false
-		for j, o := range list {
-			if j != i && same(o, c) && before(o, j, c, i) {
-				dup = true
-				break
-			}
-		}
-		if !dup {
+		if !slices.ContainsFunc(keys(c), func(k string) bool { return first[k].i != i }) {
 			out = append(out, c)
 		}
 	}

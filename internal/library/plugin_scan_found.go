@@ -87,7 +87,7 @@ func claudeEntries() func(id string) string {
 				if isDir(d) {
 					d = filepath.Join(d, ".claude-plugin", "marketplace.json")
 				}
-				mk, _ := readJSONFile(d)
+				mk, _ := newRepoRead().market(d)
 				list, _ = mk["plugins"].([]any)
 			}
 			entries[market] = list

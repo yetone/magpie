@@ -114,12 +114,14 @@ func partCommand(m map[string]any) string {
 // but for its hooks, which are read with the others'. man is Claude Code's
 // own manifest, servers the MCP servers of the plugin called name, as the
 // Library has them.
-func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(string) string, name string) []ClaudePart {
+func (r *repoRead) claudeOwn(dir string, man map[string]any, servers []*Server, sub func(string) string, name string) []ClaudePart {
 	ex, _ := man["experimental"].(map[string]any)
 	either := func(k string) []any { return append(manifestList(ex[k]), manifestList(man[k])...) }
 	var out []ClaudePart
+	had := map[ClaudePart]bool{}
 	add := func(kind, name, runs string) {
-		if p := (ClaudePart{Kind: kind, Name: name, Runs: runs}); !slices.Contains(out, p) {
+		if p := (ClaudePart{Kind: kind, Name: name, Runs: runs}); !had[p] {
+			had[p] = true
 			out = append(out, p)
 		}
 	}
@@ -128,7 +130,7 @@ func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(strin
 	// Claude Code may still read it.
 	docs := func(kind string, vs []any) []any {
 		var ds []any
-		for _, v := range vs {
+		for _, v := range onceNamed(vs) {
 			rel, ok := v.(string)
 			if !ok {
 				ds = append(ds, v)
@@ -139,11 +141,7 @@ func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(strin
 				continue
 			}
 			var d any
-			b, err := os.ReadFile(f)
-			if err == nil {
-				err = json.Unmarshal(stripBOM(b), &d)
-			}
-			if err == nil {
+			if err := r.decode(f, &d); err == nil {
 				ds = append(ds, d)
 			} else if !errors.Is(err, fs.ErrNotExist) {
 				add(kind, rel, "")
@@ -205,6 +203,12 @@ func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(strin
 		}
 		mcps = append(mcps, v)
 	}
+	first := make(map[string]*Server, len(servers))
+	for _, s := range servers {
+		if first[s.Name] == nil {
+			first[s.Name] = s
+		}
+	}
 	inLibrary := func(n string, m map[string]any) bool {
 		ss, _ := serversOf(map[string]any{"mcpServers": map[string]any{n: m}}, sub)
 		if len(ss) != 1 {
@@ -214,8 +218,8 @@ func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(strin
 		if ss[0].Transport != "stdio" && plStr(m["type"]) == "" && plStr(m["command"]) != "" {
 			return false // no type is a command to Claude Code, its url or not
 		}
-		i := slices.IndexFunc(servers, func(s *Server) bool { return s.Name == ss[0].Name })
-		return i >= 0 && reflect.DeepEqual(servers[i], ss[0])
+		s := first[ss[0].Name]
+		return s != nil && reflect.DeepEqual(s, ss[0])
 	}
 	named(docs("MCP server", mcps), "mcpServers", func(n string, m map[string]any) {
 		if !inLibrary(n, m) {
@@ -252,11 +256,11 @@ func claudeOwn(dir string, man map[string]any, servers []*Server, sub func(strin
 				rels = append(rels, s)
 			}
 		}
-		for _, rel := range rels {
+		for _, rel := range once(rels) {
 			if d, ok := inside(dir, rel); ok {
-				for _, f := range partFiles(d, exts, deep) {
-					if r, err := filepath.Rel(dir, f); err == nil {
-						add(kind, filepath.ToSlash(r), "")
+				for _, f := range r.partFiles(d, exts, deep) {
+					if rel, err := filepath.Rel(dir, f); err == nil {
+						add(kind, filepath.ToSlash(rel), "")
 					}
 				}
 			}
@@ -279,7 +283,8 @@ func mcpBundle(s string) bool {
 // partFiles are the files at p, itself or those in it, deep folders down,
 // with one of exts when there are any. A link to a folder is named itself:
 // it can lead out of the plugin, or round in a circle.
-func partFiles(p string, exts []string, deep int) []string {
+func (r *repoRead) partFiles(p string, exts []string, deep int) []string {
+	r.take(repoEntry)
 	fi, err := os.Lstat(p)
 	if err != nil {
 		return nil
@@ -301,13 +306,13 @@ func partFiles(p string, exts []string, deep int) []string {
 	if deep == 0 {
 		return nil
 	}
-	es, err := os.ReadDir(p)
+	es, err := r.dir(p)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range es {
-		out = append(out, partFiles(filepath.Join(p, e.Name()), exts, deep-1)...)
+		out = append(out, r.partFiles(filepath.Join(p, e.Name()), exts, deep-1)...)
 	}
 	return out
 }

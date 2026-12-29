@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -315,11 +314,7 @@ func (p *Project) piViews() []ProjectPiView {
 // piManifest says whether a folder is a Pi package: a package.json with a
 // `pi` object (skills, extensions, prompts, themes).
 func piManifest(dir string) bool {
-	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	if err != nil {
-		return false
-	}
-	return gjson.GetBytes(b, "pi").IsObject()
+	return (*repoRead)(nil).piPackage(dir) != nil
 }
 
 // projectPiWanted are the packages the project has: those it was given by

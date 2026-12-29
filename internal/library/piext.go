@@ -243,7 +243,7 @@ func (p piPlace) extensions(s piConf) []PiExt {
 		}
 		var files []string
 		if fi.IsDir() {
-			files = p.under(at, piDirEntries)
+			files = p.under(at, (*repoRead)(nil).piDirEntries)
 		} else {
 			files = []string{at}
 		}
@@ -259,7 +259,7 @@ func (p piPlace) extensions(s piConf) []PiExt {
 	dir := filepath.Join(p.dir, "extensions")
 	// a folder that is itself one extension (a package.json or an index
 	// there): its files, as one
-	if files := p.under(dir, piResolveEntries); files != nil {
+	if files := p.under(dir, (*repoRead)(nil).piResolveEntries); files != nil {
 		x := PiExt{ID: "extensions", Name: "extensions", Path: p.shown(dir), Folder: true, files: files}
 		if !slices.ContainsFunc(files, func(f string) bool { return seen[f] }) {
 			out = append(out, p.judge(x, s.exts, false))
@@ -282,7 +282,7 @@ func (p piPlace) extensions(s piConf) []PiExt {
 		case fi.Mode().IsRegular() && (strings.HasSuffix(n, ".ts") || strings.HasSuffix(n, ".js")):
 			files = []string{at}
 		case fi.IsDir():
-			files = p.under(at, piResolveEntries)
+			files = p.under(at, (*repoRead)(nil).piResolveEntries)
 		}
 		if len(files) == 0 || slices.ContainsFunc(files, func(f string) bool { return seen[f] }) {
 			continue
@@ -512,8 +512,8 @@ func piGlob(g string) *regexp.Regexp {
 // piResolveEntries is resolveExtensionEntries: the files a folder's
 // package.json names under "pi.extensions" that are there, else its
 // index.ts, else its index.js; nil for a folder that is no extension.
-func piResolveEntries(dir string) []string {
-	if raw, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+func (r *repoRead) piResolveEntries(dir string) []string {
+	if raw, err := r.file(filepath.Join(dir, "package.json"), docsMost); err == nil {
 		var m struct {
 			Pi struct {
 				Extensions []string `json:"extensions"`
@@ -521,8 +521,11 @@ func piResolveEntries(dir string) []string {
 		}
 		if json.Unmarshal(raw, &m) == nil && len(m.Pi.Extensions) > 0 {
 			var out []string
-			for _, e := range m.Pi.Extensions {
+			for _, e := range once(m.Pi.Extensions) {
 				f := filepath.Join(dir, filepath.FromSlash(e))
+				if !r.take(repoLook) {
+					break
+				}
 				if _, err := os.Stat(f); err == nil {
 					out = append(out, f)
 				}
@@ -542,12 +545,12 @@ func piResolveEntries(dir string) []string {
 
 // piDirEntries is collectAutoExtensionEntries, for a folder settings.json
 // lists: the folder as one extension, else each in it.
-func piDirEntries(dir string) []string {
-	if out := piResolveEntries(dir); out != nil {
+func (r *repoRead) piDirEntries(dir string) []string {
+	if out := r.piResolveEntries(dir); out != nil {
 		return out
 	}
 	var out []string
-	es, _ := os.ReadDir(dir)
+	es, _ := r.dir(dir)
 	for _, e := range es {
 		n := e.Name()
 		if strings.HasPrefix(n, ".") || n == "node_modules" {
@@ -561,7 +564,7 @@ func piDirEntries(dir string) []string {
 		if fi.Mode().IsRegular() && (strings.HasSuffix(n, ".ts") || strings.HasSuffix(n, ".js")) {
 			out = append(out, at)
 		} else if fi.IsDir() {
-			out = append(out, piResolveEntries(at)...)
+			out = append(out, r.piResolveEntries(at)...)
 		}
 	}
 	return out

@@ -136,24 +136,44 @@ func ScanPlugins() (map[string]ScanSummary, error) {
 // the probe's folder; one fetched from another repository when it is
 // installed (Remote) isn't here to read, and has a report only when what
 // the marketplace itself says of it has something found.
+//
+// Any number of its entries can name one folder, which is read once.
 func scanPluginCandidates(p *PluginProbe) {
+	room := newScanRoom()
+	said := func(entry string) *skillscan.Report {
+		if entry == "" {
+			return nil
+		}
+		return room.read(func(r *folderRead) *skillscan.Report { return r.entry(entry) })
+	}
+	folders := map[string]*skillscan.Report{}
+	listed := 0
 	for i, c := range p.Candidates {
-		entry := pluginEntry(c.over)
-		if c.Remote && entry != "" {
-			s := skillscan.New()
-			s.Add(marketRead, []byte(entry))
-			if r := s.Report(); len(r.Findings) > 0 {
-				p.Candidates[i].Scan = r
+		var rep *skillscan.Report
+		if c.Remote {
+			if rep = said(pluginEntry(c.over)); rep == nil || len(rep.Findings) == 0 {
+				continue
 			}
-		}
-		if c.dir == "" || c.Remote {
+		} else if c.dir == "" {
 			continue
+		} else {
+			dir := filepath.Clean(c.dir)
+			had, ok := folders[dir]
+			if !ok {
+				if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+					had = room.read(func(r *folderRead) *skillscan.Report { return r.plugin(dir, "") })
+				}
+				folders[dir] = had
+			}
+			if had == nil {
+				continue
+			}
+			rep = had.With(said(pluginEntry(c.over)))
 		}
-		if fi, err := os.Stat(c.dir); err == nil && fi.IsDir() {
-			r := newRead(skillscan.New())
-			r.fetched = true
-			p.Candidates[i].Scan = r.plugin(c.dir, entry)
+		if listed += len(rep.Findings); listed > scanListMost {
+			rep = rep.First(scanListFew)
 		}
+		p.Candidates[i].Scan = rep
 	}
 }
 

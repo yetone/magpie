@@ -136,14 +136,18 @@ const agyStaged = "3"
 // with Antigravity's own hooks or servers beside it. It is nil for a plugin
 // with neither: a plugin.json alone at the root is any tool's.
 func agyManifest(dir string) (man map[string]any, at string, err error) {
+	return newRepoRead().agyManifest(dir)
+}
+
+func (r *repoRead) agyManifest(dir string) (man map[string]any, at string, err error) {
 	at = ".antigravity-plugin/plugin.json"
-	man, err = readJSONFile(filepath.Join(dir, filepath.FromSlash(at)))
+	man, err = r.json(filepath.Join(dir, filepath.FromSlash(at)))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, "", err
 	}
 	if err != nil {
 		at = "plugin.json"
-		if man, err = readJSONFile(filepath.Join(dir, at)); err != nil || !isFile(filepath.Join(dir, "mcp_config.json")) && !agyHooked(dir) {
+		if man, err = r.json(filepath.Join(dir, at)); err != nil || !isFile(filepath.Join(dir, "mcp_config.json")) && !r.agyHooked(dir) {
 			return nil, "", nil
 		}
 	}
@@ -155,8 +159,8 @@ func agyManifest(dir string) (man map[string]any, at string, err error) {
 
 // agyHooked is whether the hooks.json at dir's root is Antigravity's: named
 // hooks with its events. {"hooks": {Event: ...}} is Claude Code's form.
-func agyHooked(dir string) bool {
-	doc, err := readJSONFile(filepath.Join(dir, "hooks.json"))
+func (r *repoRead) agyHooked(dir string) bool {
+	doc, err := r.json(filepath.Join(dir, "hooks.json"))
 	if err != nil {
 		return false
 	}
@@ -206,11 +210,12 @@ func agyStage(b *Plugin, dst string) error {
 	}
 	in := func(p string) string { return filepath.Join(dst, filepath.FromSlash(p)) }
 	const claude = ".claude-plugin/plugin.json"
-	man, err := readJSONFile(in(claude))
+	rd := newRepoRead()
+	man, err := rd.json(in(claude))
 	if err != nil {
 		return fmt.Errorf("plugin.json: %w", err)
 	}
-	own, at, err := agyManifest(dst)
+	own, at, err := rd.agyManifest(dst)
 	if err != nil {
 		return err
 	}
@@ -220,7 +225,7 @@ func agyStage(b *Plugin, dst string) error {
 	if parts == nil {
 		parts = map[string]any{}
 	}
-	codex, err := readJSONFile(in(".codex-plugin/plugin.json"))
+	codex, err := rd.json(in(".codex-plugin/plugin.json"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -251,7 +256,14 @@ func agyStage(b *Plugin, dst string) error {
 		return err
 	}
 	if own == nil {
-		if err := agyHooks(b.Name, dst, man); err != nil {
+		// the library reads the plugin's servers before its hooks, and leaves
+		// out what comes past docsMost: the copy has the same hooks
+		servers := man["mcpServers"]
+		if servers == nil {
+			servers = codex["mcpServers"]
+		}
+		rd.serverDocs(dst, servers, true, func(string, string) {})
+		if err := agyHooks(rd, b.Name, dst, man); err != nil {
 			return err
 		}
 	} else if err := os.Remove(in("hooks/hooks.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -363,10 +375,10 @@ func agyOwnHooks(b *Plugin, p string) error {
 // also takes agents/<name>/agent.md as one, and front matter after blank
 // lines or a "---" with spaces, which the library reads neither of.
 func agyAgents(dst string, man map[string]any) error {
-	files, _ := pluginAgentFiles(dst, man)
+	files, _ := (*repoRead)(nil).pluginAgentFiles(dst, man)
 	var read []os.FileInfo
 	for _, f := range files {
-		if _, err := readSubagentFile(f, &plLoaded{}); err != nil {
+		if _, err := readSubagentFile(nil, f, nil); err != nil {
 			if err := os.Remove(f); err != nil {
 				return err
 			}
@@ -432,13 +444,27 @@ func agyAgentFront(front map[string]any) (string, error) {
 // agyTexts resolves the plugin's folders in the text the agent reads: every
 // SKILL.md of the copy at dst, and the Markdown under texts.
 func agyTexts(dst string, texts []string, sub func(string) string) error {
+	named := make(map[string]bool, len(texts))
+	for _, t := range texts {
+		named[t] = true
+	}
+	// a file is one of them when it, or a folder it is in, is named
+	is := func(p string) bool {
+		for ; len(p) >= len(dst); p = filepath.Dir(p) {
+			if named[p] {
+				return true
+			}
+			if p == dst {
+				break
+			}
+		}
+		return false
+	}
 	return filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		if d.Name() != "SKILL.md" && (!strings.EqualFold(filepath.Ext(p), ".md") || !slices.ContainsFunc(texts, func(t string) bool {
-			return p == t || strings.HasPrefix(p, t+string(filepath.Separator))
-		})) {
+		if d.Name() != "SKILL.md" && (!strings.EqualFold(filepath.Ext(p), ".md") || !is(p)) {
 			return nil
 		}
 		raw, err := os.ReadFile(p)
@@ -461,13 +487,14 @@ func agyTexts(dst string, texts []string, sub func(string) string) error {
 // hooks/hooks.json and those its manifest names or holds, into its
 // hooks/hooks.json, each command with the plugin's folders resolved and in
 // its environment. agy runs a hook with sh, and with cmd on Windows, as
-// Codex does (codexPluginHookEnv).
-func agyHooks(name, dst string, man map[string]any) error {
+// Codex does (codexPluginHookEnv). A file named twice is read once, and one
+// over the size the library reads is left out, as it is there.
+func agyHooks(rd *repoRead, name, dst string, man map[string]any) error {
 	std := filepath.Join(dst, "hooks", "hooks.json")
 	var docs []map[string]any
 	read := func(p string) error {
-		m, err := readJSONFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
+		m, err := rd.json(p)
+		if over := overSize(""); errors.Is(err, fs.ErrNotExist) || errors.As(err, &over) {
 			return nil
 		}
 		if err != nil {
@@ -479,7 +506,7 @@ func agyHooks(name, dst string, man map[string]any) error {
 	if err := read(std); err != nil {
 		return err
 	}
-	for _, v := range manifestList(man["hooks"]) {
+	for _, v := range onceNamed(manifestList(man["hooks"])) {
 		switch x := v.(type) {
 		case string:
 			if p, ok := inside(dst, x); ok && p != std {

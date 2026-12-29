@@ -451,7 +451,7 @@ func codexVersion(dir string) (string, map[string]any) {
 		}
 		var man map[string]any
 		for _, mf := range codexManifests {
-			if m, err := readJSONFile(filepath.Join(d, mf, "plugin.json")); err == nil {
+			if m, err := newRepoRead().json(filepath.Join(d, mf, "plugin.json")); err == nil {
 				man = m
 				break
 			}
@@ -491,16 +491,20 @@ func codexBundled(market, source string) bool {
 // the default files only when the manifest names none; Claude Code reads
 // them too (also).
 func manifestParts(from nativeFrom, man map[string]any, also bool) []NativePart {
-	root := from.root
+	// an agent's plugin is a stranger's folder as one of a repository is
+	rd, root := newRepoRead(), from.root
 	var parts []NativePart
 	// skills
 	roots := pathsOf(man["skills"])
 	if len(roots) == 0 || also {
 		roots = append([]string{"skills"}, roots...)
 	}
-	for _, r := range roots {
+	for _, r := range once(roots) {
+		if !rd.take(repoLook) {
+			break
+		}
 		if d, ok := inside(root, r); ok && isDir(d) {
-			parts = append(parts, nativeSkills(d, 0)...)
+			parts = append(parts, rd.nativeSkills(d, 0)...)
 		}
 	}
 	// MCP servers: a file or the servers inline, else .mcp.json
@@ -508,14 +512,14 @@ func manifestParts(from nativeFrom, man map[string]any, also bool) []NativePart 
 	named := true
 	switch v := man["mcpServers"].(type) {
 	case string:
-		docs = nativeJSONFiles(root, []string{v})
+		docs = rd.nativeJSONFiles(root, []string{v})
 	case map[string]any:
 		docs = []map[string]any{v}
 	default:
 		named = false
 	}
 	if !named || also {
-		docs = append(docs, nativeJSONFiles(root, []string{".mcp.json"})...)
+		docs = append(docs, rd.nativeJSONFiles(root, []string{".mcp.json"})...)
 	}
 	for _, d := range docs {
 		parts = append(parts, nativeServers(d, from)...)
@@ -524,7 +528,7 @@ func manifestParts(from nativeFrom, man map[string]any, also bool) []NativePart 
 	named = true
 	switch v := man["hooks"].(type) {
 	case string:
-		docs = nativeJSONFiles(root, []string{v})
+		docs = rd.nativeJSONFiles(root, []string{v})
 	case map[string]any:
 		docs = []map[string]any{v}
 	case []any:
@@ -538,18 +542,18 @@ func manifestParts(from nativeFrom, man map[string]any, also bool) []NativePart 
 				docs = append(docs, x)
 			}
 		}
-		docs = append(docs, nativeJSONFiles(root, files)...)
+		docs = append(docs, rd.nativeJSONFiles(root, files)...)
 	default:
 		docs, named = nil, false
 	}
 	if !named || also {
-		docs = append(docs, nativeJSONFiles(root, []string{"hooks/hooks.json"})...)
+		docs = append(docs, rd.nativeJSONFiles(root, []string{"hooks/hooks.json"})...)
 	}
 	for _, d := range docs {
 		parts = append(parts, nativeHooks(d)...)
 	}
 	if also {
-		parts = append(parts, nativeSubagents(root, man)...)
+		parts = append(parts, rd.nativeSubagents(root, man)...)
 	}
 	return nativeUnique(parts)
 }
@@ -557,16 +561,19 @@ func manifestParts(from nativeFrom, man map[string]any, also bool) []NativePart 
 // nativeSubagents are a Claude Code plugin's agents/*.md and the files or
 // folders its manifest's "agents" names: each Markdown file with a
 // description in its front matter is one.
-func nativeSubagents(root string, man map[string]any) []NativePart {
+func (r *repoRead) nativeSubagents(root string, man map[string]any) []NativePart {
 	var files []string
-	for _, rel := range append([]string{"agents"}, pathsOf(man["agents"])...) {
+	for _, rel := range once(append([]string{"agents"}, pathsOf(man["agents"])...)) {
 		d, ok := inside(root, rel)
 		if !ok {
 			continue
 		}
+		if !r.take(repoLook) {
+			break
+		}
 		if fi, err := os.Stat(d); err == nil && !fi.IsDir() {
 			files = append(files, d)
-		} else if es, err := os.ReadDir(d); err == nil {
+		} else if es, err := r.dir(d); err == nil {
 			for _, e := range es {
 				if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
 					files = append(files, filepath.Join(d, e.Name()))
@@ -577,6 +584,9 @@ func nativeSubagents(root string, man map[string]any) []NativePart {
 	slices.Sort(files)
 	var out []NativePart
 	for _, f := range slices.Compact(files) {
+		if fi, err := os.Stat(f); err != nil || !r.take(repoLook+2*min(fi.Size(), maxSubagentFile)) {
+			continue
+		}
 		s, _ := readSubagentAt(f)
 		if s == nil {
 			continue
@@ -646,7 +656,7 @@ func claudeNative() []NativePlugin {
 	for _, id := range slices.Sorted(maps.Keys(installs)) {
 		_, market, _ := strings.Cut(id, "@")
 		for _, e := range installs[id] {
-			man, _ := readJSONFile(filepath.Join(e.InstallPath, ".claude-plugin", "plugin.json"))
+			man, _ := newRepoRead().json(filepath.Join(e.InstallPath, ".claude-plugin", "plugin.json"))
 			p := NativePlugin{Agent: "claude", AgentName: "Claude Code", Name: id, Version: e.Version,
 				Source: market, Scope: "user", Dir: e.InstallPath, Loaded: "unknown"}
 			if p.Version == "" {
@@ -678,15 +688,16 @@ func claudeNative() []NativePlugin {
 }
 
 // nativeJSONFiles reads the files a manifest names inside the plugin's
-// folder: one that leaves it, or can't be read as an object, is skipped.
-func nativeJSONFiles(root string, names []string) []map[string]any {
+// folder, each once: one that leaves it, can't be read as an object or is
+// over docsMost with the ones before it is skipped.
+func (r *repoRead) nativeJSONFiles(root string, names []string) []map[string]any {
 	var out []map[string]any
-	for _, n := range names {
+	for _, n := range once(names) {
 		p, ok := inside(root, n)
 		if !ok {
 			continue
 		}
-		if m, err := readJSONFile(p); err == nil {
+		if m, err := r.json(p); err == nil {
 			out = append(out, m)
 		}
 	}
@@ -890,8 +901,8 @@ func nativeHooks(doc map[string]any) []NativePart {
 
 // nativeSkills are the skills below dir: a folder with a SKILL.md is one,
 // not looked into further.
-func nativeSkills(dir string, depth int) []NativePart {
-	if m, ok := readMeta(dir); ok {
+func (r *repoRead) nativeSkills(dir string, depth int) []NativePart {
+	if m, ok := r.meta(dir); ok {
 		name := m.Name
 		if name == "" {
 			name = filepath.Base(dir)
@@ -902,14 +913,14 @@ func nativeSkills(dir string, depth int) []NativePart {
 		return nil
 	}
 	var out []NativePart
-	es, _ := os.ReadDir(dir)
+	es, _ := r.dir(dir)
 	for _, e := range es {
 		if strings.HasPrefix(e.Name(), ".") || e.Name() == "node_modules" {
 			continue
 		}
 		d := filepath.Join(dir, e.Name())
 		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 && isDir(d) {
-			out = append(out, nativeSkills(d, depth+1)...)
+			out = append(out, r.nativeSkills(d, depth+1)...)
 		}
 		if len(out) >= nativePartsMax {
 			break
@@ -1004,7 +1015,7 @@ func piNativeIn(pi, where piPlace, scope, project string) []NativePlugin {
 		var man struct {
 			Name, Version string
 		}
-		if raw, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+		if raw, err := newRepoRead().file(filepath.Join(dir, "package.json"), docsMost); err == nil {
 			json.Unmarshal(stripBOM(raw), &man)
 		}
 		p := NativePlugin{Agent: pi.a.ID, AgentName: pi.a.Name, Name: pk.Name, Version: man.Version, Source: pk.Source,
@@ -1024,27 +1035,30 @@ func piNativeIn(pi, where piPlace, scope, project string) []NativePlugin {
 // piSkills are the skills a package declares: package.json pi.skills when
 // it has a "pi" object, else its skills folder.
 func piSkills(root string) []NativePart {
+	rd := newRepoRead()
 	var pkg struct {
 		Pi map[string]json.RawMessage `json:"pi"`
 	}
-	if raw, err := os.ReadFile(filepath.Join(root, "package.json")); err == nil {
-		json.Unmarshal(stripBOM(raw), &pkg)
-	}
+	json.Unmarshal(rd.piPackage(root), &pkg)
 	if pkg.Pi == nil {
-		return nativeUnique(nativeSkills(filepath.Join(root, "skills"), 0))
+		return nativeUnique(rd.nativeSkills(filepath.Join(root, "skills"), 0))
 	}
 	var entries []string
 	if json.Unmarshal(pkg.Pi["skills"], &entries) != nil {
 		return []NativePart{}
 	}
-	var dirs, drops []string
-	for _, e := range entries {
+	var dirs []string
+	var drops piGlobs
+	for _, e := range once(entries) {
+		if rd.spent() {
+			break
+		}
 		switch {
 		case strings.HasPrefix(e, "!") || strings.HasPrefix(e, "-"):
-			drops = append(drops, e[1:])
+			drops.add(rd, e[1:])
 		case strings.HasPrefix(e, "+"):
 		case piIsPattern(e):
-			dirs = append(dirs, piExpand(root, e)...)
+			dirs = append(dirs, rd.piExpand(root, e)...)
 		default:
 			if d, ok := inside(root, e); ok {
 				dirs = append(dirs, d)
@@ -1058,27 +1072,27 @@ func piSkills(root string) []NativePart {
 			return true
 		}
 		rel = filepath.ToSlash(rel)
-		for _, x := range drops {
-			x = strings.TrimPrefix(filepath.ToSlash(x), "./")
-			re := piGlob(x)
-			if rel == x || re.MatchString(rel) || re.MatchString(rel+"/SKILL.md") || re.MatchString(filepath.Base(p)) {
-				return true
-			}
-		}
-		return false
+		return drops.match(rd, rel) || drops.match(rd, rel+"/SKILL.md") || drops.match(rd, filepath.Base(p))
 	}
 	for _, d := range dirs {
+		if !rd.take(repoLook) {
+			break
+		}
 		if dropped(d) {
 			continue
 		}
 		if isDir(d) {
-			for _, sk := range nativeSkills(d, 0) {
+			for _, sk := range rd.nativeSkills(d, 0) {
 				if !dropped(sk.dir) {
 					parts = append(parts, sk)
 				}
 			}
 		} else if strings.HasSuffix(d, ".md") {
-			if b, err := os.ReadFile(d); err == nil {
+			if b, err := readFront(d); err == nil {
+				front, _, _ := frontText(b)
+				if !rd.take(int64(4*len(front) + len(b))) {
+					break
+				}
 				m := parseMeta(b)
 				name := m.Name
 				if name == "" {
@@ -1091,9 +1105,9 @@ func piSkills(root string) []NativePart {
 	return nativeUnique(parts)
 }
 
-// piExpand is the folders and files below root that a glob of a package's
-// manifest matches.
-func piExpand(root, glob string) []string {
+// piExpandWhile is the folders and files below root that a glob of a
+// package's manifest matches, up to the first name `more` says no to.
+func piExpandWhile(root, glob string, more func(rel string) bool) []string {
 	re := piGlob(strings.TrimPrefix(filepath.ToSlash(glob), "./"))
 	var out []string
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -1106,6 +1120,9 @@ func piExpand(root, glob string) []string {
 		rel, err := filepath.Rel(root, p)
 		if err != nil || rel == "." {
 			return nil
+		}
+		if !more(rel) {
+			return filepath.SkipAll
 		}
 		if re.MatchString(filepath.ToSlash(rel)) {
 			out = append(out, p)

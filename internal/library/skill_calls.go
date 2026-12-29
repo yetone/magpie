@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -64,8 +66,10 @@ func skillCalls(md []byte, ns []string) []string {
 		}
 	}
 	var out []string
+	had := map[string]bool{}
 	add := func(n string) {
-		if n = strings.TrimSpace(n); n != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, n) }) {
+		if n = strings.TrimSpace(n); n != "" && !had[foldKey(n)] {
+			had[foldKey(n)] = true
 			out = append(out, n)
 		}
 	}
@@ -101,17 +105,21 @@ func skillCalls(md []byte, ns []string) []string {
 // quotedAfter is the quoted names s starts with: `with "a"`, `twice, for
 // "a" and "b"`. Anything else before or between them ends it, so `for
 // whichever skills the notes name` names none.
+//
+// Only what is near is looked at: "Skill tool" can be on one line a
+// hundred thousand times, each followed by all that is left of it.
 func quotedAfter(s string) []string {
+	const near = 512
 	var out []string
 	lead := callLeadRe
 	for {
-		i := strings.IndexFunc(s, func(r rune) bool { _, ok := closeQuote[r]; return ok })
+		i := strings.IndexFunc(s[:min(len(s), near)], func(r rune) bool { _, ok := closeQuote[r]; return ok })
 		if i < 0 || !lead.MatchString(s[:i]) {
 			return out
 		}
-		open := []rune(s[i:])[0]
-		s = s[i+len(string(open)):]
-		j := strings.IndexRune(s, closeQuote[open])
+		open, size := utf8.DecodeRuneInString(s[i:])
+		s = s[i+size:]
+		j := strings.IndexRune(s[:min(len(s), near)], closeQuote[open])
 		if j < 0 {
 			return out
 		}
@@ -125,23 +133,56 @@ func quotedAfter(s string) []string {
 	}
 }
 
+// foldKey is the same for two names strings.EqualFold holds equal: each
+// letter as the first of those it equals.
+func foldKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			first = min(first, f)
+		}
+		return first
+	}, s)
+}
+
+// callable are a source's skills by the names one of them calls another
+// by: the name the source gives it, or its folder's.
+type callable map[string][]Candidate
+
+func callableOf(all []Candidate) callable {
+	by := callable{}
+	for _, c := range all {
+		name, folder := foldKey(c.Name), foldKey(lastPart(c.Path))
+		for _, k := range slices.Compact([]string{name, folder}) {
+			// of three, two aren't the one that calls: no more are needed
+			// to know the name isn't one skill's
+			if len(by[k]) < 3 {
+				by[k] = append(by[k], c)
+			}
+		}
+	}
+	return by
+}
+
 // callsOf is the skills of all, other than self, that the SKILL.md in dir
-// calls (skillCalls): by the name the source gives it or its folder's. A
-// name more than one of them answers to is left out, not guessed.
-func callsOf(dir string, self Candidate, all []Candidate, ns []string) []SkillCall {
-	b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
-	if err != nil {
+// calls (skillCalls). A name more than one of them answers to is left
+// out, not guessed.
+func callsOf(rd *repoRead, dir string, self Candidate, all callable, ns []string) []SkillCall {
+	b, _ := headOf(filepath.Join(dir, "SKILL.md"), skillFileMax)
+	if !rd.take(repoLook + 4*int64(len(b))) {
 		return nil
 	}
 	var out []SkillCall
+	had := map[string]bool{}
 	for _, n := range skillCalls(b, ns) {
 		var hit []Candidate
-		for _, c := range all {
-			if c.Path != self.Path && (strings.EqualFold(c.Name, n) || strings.EqualFold(lastPart(c.Path), n)) {
+		for _, c := range all[foldKey(n)] {
+			if c.Path != self.Path {
 				hit = append(hit, c)
 			}
 		}
-		if len(hit) == 1 && !slices.ContainsFunc(out, func(s SkillCall) bool { return s.Path == hit[0].Path }) {
+		if len(hit) == 1 && !had[hit[0].Path] {
+			had[hit[0].Path] = true
 			out = append(out, SkillCall{Name: hit[0].Name, Path: hit[0].Path})
 		}
 	}
@@ -156,7 +197,7 @@ func sourceNames(root string, src Source) []string {
 	var pl struct {
 		Name string `json:"name"`
 	}
-	if b, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "plugin.json")); err == nil && json.Unmarshal(b, &pl) == nil && pl.Name != "" {
+	if b, err := readAtMost(filepath.Join(root, ".claude-plugin", "plugin.json"), docsMost); err == nil && json.Unmarshal(b, &pl) == nil && pl.Name != "" {
 		ns = append(ns, pl.Name)
 	}
 	return ns
@@ -173,14 +214,19 @@ func noteCalls(p *Probe) {
 	}
 	ns := sourceNames(p.root, p.src)
 	p.calls = map[string][]SkillCall{}
+	by, rd := callableOf(all), newRepoRead()
+	picked := make(map[string]bool, len(p.Candidates))
+	for _, c := range p.Candidates {
+		picked[c.Path] = true
+	}
 	for i, c := range p.Candidates {
-		calls := callsOf(filepath.Join(p.root, filepath.FromSlash(c.Path)), c, all, ns)
+		calls := callsOf(rd, filepath.Join(p.root, filepath.FromSlash(c.Path)), c, by, ns)
 		if len(calls) == 0 {
 			continue
 		}
 		p.calls[c.Path] = calls
 		for _, k := range calls {
-			if slices.ContainsFunc(p.Candidates, func(o Candidate) bool { return o.Path == k.Path }) {
+			if picked[k.Path] {
 				p.Candidates[i].Calls = append(p.Candidates[i].Calls, k.Path)
 			}
 		}

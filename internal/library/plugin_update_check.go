@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/yetone/magpie/internal/jsonlay"
 	"github.com/yetone/magpie/internal/skillscan"
 )
 
@@ -17,6 +18,9 @@ import (
 
 // marketRead is the name a finding in a marketplace's entry is said at.
 const marketRead = "marketplace.json"
+
+// entryMost is a marketplace's entry laid out.
+const entryMost = 1 << 20
 
 // pluginEntry is what a marketplace's entry says itself of a plugin's
 // hooks and servers, rather than naming a file of the plugin's: they are
@@ -53,9 +57,13 @@ func saidItself(over map[string]any, keys ...string) string {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
-	e.SetIndent("", "  ")
 	if e.Encode(said) != nil {
 		return ""
+	}
+	// one nested thousands deep would be thousands of times its size laid
+	// out: it stays on its line
+	if out := jsonlay.Indent(bytes.TrimSuffix(b.Bytes(), []byte("\n")), "  ", entryMost); out != nil {
+		return string(out) + "\n"
 	}
 	return b.String()
 }
@@ -64,7 +72,17 @@ func saidItself(over map[string]any, keys ...string) string {
 func (r *folderRead) plugin(root, entry string) *skillscan.Report {
 	r.code = true
 	r.folder(root, "")
-	if entry != "" {
+	return r.entry(entry)
+}
+
+// entry reads what a marketplace says itself of a plugin, and is the
+// report.
+func (r *folderRead) entry(entry string) *skillscan.Report {
+	switch {
+	case entry == "":
+	case r.room != nil && !r.room.take(len(entry)):
+		r.miss(marketRead, skillscan.Warn, size(int64(len(entry))), "")
+	default:
 		r.s.Add(marketRead, []byte(entry))
 	}
 	return r.report()

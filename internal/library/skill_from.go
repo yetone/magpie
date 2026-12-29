@@ -467,7 +467,8 @@ func noteFrom(src Source, root string, cands []Candidate) int {
 		}
 		grouped := tracedTo(s.From, src)
 		mine, err1 := os.ReadFile(filepath.Join(skillDir(s.Name), "SKILL.md"))
-		theirs, err2 := os.ReadFile(filepath.Join(root, filepath.FromSlash(c.Path), "SKILL.md"))
+		// one as long as the library's own, or it isn't the same
+		theirs, err2 := readAtMost(filepath.Join(root, filepath.FromSlash(c.Path), "SKILL.md"), max(skillFileMax, 2*len(mine)))
 		if err1 != nil || err2 != nil {
 			continue
 		}

@@ -252,33 +252,32 @@ func skillDirsIn(t *gitTree, base string) []string {
 	// of a collection: a folder that holds a SKILL.md and several skills
 	// under it lists them beside it (#4572), and a lone SKILL.md inside
 	// another skill still isn't one of its own
-	collection := func(o string) bool {
-		n := 0
-		for _, d := range dirs {
-			below := ""
-			if o == "" {
-				below = d // the repository itself is the skill
-			} else if rest, in := strings.CutPrefix(d, o+"/"); in {
-				below = rest
-			}
-			if below == "" || strings.Contains(below, "/") {
-				continue
-			}
-			if n++; n > 1 {
-				return true
-			}
+	parent := func(d string) string {
+		if d = slash.Dir(d); d == "." {
+			return "" // the repository itself is the skill
 		}
-		return false
+		return d
 	}
-	out := dirs[:0]
+	below := map[string]int{} // the skills right in a folder
 	for _, d := range dirs {
-		if !slices.ContainsFunc(out, func(o string) bool {
-			return (o == "" && d != "" || strings.HasPrefix(d, o+"/")) && !collection(o)
-		}) {
+		if d != "" {
+			below[parent(d)]++
+		}
+	}
+	out := make([]string, 0, len(dirs))
+	kept := map[string]bool{}
+	for _, d := range dirs {
+		within := false
+		for o := d; o != "" && !within; {
+			o = parent(o)
+			within = kept[o] && below[o] < 2
+		}
+		if !within {
+			kept[d] = true
 			out = append(out, d)
 		}
 	}
-	return unhiddenFirst(out, func(d string) string { return d }, func(a, b string) bool { return slash.Base(a) == slash.Base(b) })
+	return unhiddenFirst(out, func(d string) string { return d }, func(d string) []string { return []string{slash.Base(d)} })
 }
 
 // hiddenThroughSkills is whether a path candidates walks: every hidden
