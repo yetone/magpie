@@ -2482,6 +2482,12 @@ user's own page (`TestBrowserAnswersItsOwnCallsOnly`). Its `hello` counts
 once, its version and browser cut to a name's length
 (`TestBrowserSaysWhatItIsOnce`), and an answer of more than `valuesMost`
 JSON values is told of, not read (`TestBrowserAnswerOfManyValues`).
+A picture it answers with is measured before it is decoded or scaled
+(`browserHeld`, [`browser_one.go`](../../internal/gateway/browser_one.go);
+`TestBrowserPicturesAreMeasured`). What recordings nobody stops keep is
+bounded for each key and for this computer (`browserRecBytes`,
+`browserRecsMost`; `TestBrowserRecordingsAreBounded`), as is the page kept
+to tell what changed (`TestBrowserTreeKeptIsBounded`).
 
 `POST /v1/magpie/quotas/codex-reset` (`Server.codexReset` in
 [`gateway.go`](../../internal/gateway/gateway.go), #3850) spends one of a

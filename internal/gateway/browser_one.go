@@ -279,6 +279,22 @@ var browserPics = shelf.Of[browserPic]{New: func() *browserPic { return new(brow
 // a Retina window's is half a megabyte.
 const browserPicKept = 4 << 20
 
+// browserHeld is the size of the picture in b, told by its header, and its
+// place in the memory that pictures decoded at once share (picturesRoom),
+// which free gives back once its pixels aren't read any more. One that
+// would hold more than codexImageMaxBytes is refused before it is decoded:
+// the picture is whatever the extension sent.
+func browserHeld(b []byte) (size image.Config, free func(), err error) {
+	size, format, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return size, nil, err
+	}
+	if holds, ok := imageHolds(size, format); !ok || holds > codexImageMaxBytes {
+		return size, nil, fmt.Errorf("a picture of %d×%d is too large to read", size.Width, size.Height)
+	}
+	return size, picturesHeld(size, format, b), nil
+}
+
 // browserSmall is a screenshot made small enough to come with every
 // answer: no wider than browserShotWidth, a JPEG.
 func browserSmall(data string) (string, bool) {
@@ -293,6 +309,11 @@ func browserSmall(data string) (string, bool) {
 		return "", false
 	}
 	p.in = b
+	_, free, err := browserHeld(b)
+	if err != nil {
+		return "", false
+	}
+	defer free()
 	if small, ok := shrink.JPEG(p.out[:0], b, browserShotWidth, 70); ok {
 		p.out = small
 		return base64.StdEncoding.EncodeToString(small), true

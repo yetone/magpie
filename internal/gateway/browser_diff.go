@@ -42,6 +42,10 @@ const browserDiffMost = 600
 // browserPageRe is the head of a page in an answer: its tab and address,
 // then its count of refs and a blank line, the tree after
 // (background.js's page and browser_snapshot).
+// browserDiffText is the longest answer a tree is read out of and kept: the
+// extension cuts a tree at 200,000 characters.
+const browserDiffText = 1 << 20
+
 var browserPageRe = lazyre.New(`(?m)^Tab t(\d+): (.*)\n(\d+ refs[^\n]*)\n\n`)
 
 // browserCutRe is the line the extension ends a tree cut at its length
@@ -73,6 +77,9 @@ type browserPage struct {
 
 // browserPageIn finds the page s ends with.
 func browserPageIn(s string) (browserPage, bool) {
+	if len(s) > browserDiffText {
+		return browserPage{}, false
+	}
 	all := browserPageRe.FindAllStringSubmatchIndex(s, -1)
 	if len(all) == 0 {
 		return browserPage{}, false

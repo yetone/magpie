@@ -34,8 +34,17 @@ const (
 	// browserRecWidth is a frame's width: a window, readable, at a size a
 	// few hundred frames of keep small.
 	browserRecWidth = 800
+	// browserRecTall is the most times its width a frame's picture is high,
+	// more than a window is: a strip a pixel wide, made browserRecWidth
+	// wide, would be gigabytes.
+	browserRecTall = 8
 	// browserRecMost is the most frames one recording keeps.
 	browserRecMost = 300
+	// browserRecBytes is the most the frames of one owner's recordings
+	// (browserOwner) come to together. A window's frame is some 100 KB.
+	browserRecBytes = 256 << 20
+	// browserRecsMost is the most recordings one owner has going at once.
+	browserRecsMost = 64
 	// browserRecIdle is how long a recording nobody stops is kept.
 	browserRecIdle = 30 * time.Minute
 	// browserRecLabel is the height of the strip each frame's action is
@@ -45,7 +54,7 @@ const (
 
 type browserRec struct {
 	frames  [][]byte // JPEG, browserRecWidth wide, its label drawn on
-	full    bool     // browserRecMost frames were taken; later ones weren't
+	full    bool     // browserRecMost or browserRecBytes was reached; later frames weren't kept
 	started time.Time
 	last    time.Time
 }
@@ -55,7 +64,8 @@ type browserRecs struct {
 	m  map[string]*browserRec // session → its recording
 }
 
-// start begins session's recording, over one it had.
+// start begins session's recording, over one it had. An owner with
+// browserRecsMost going loses the one with nothing new for longest.
 func (rs *browserRecs) start(session string) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -68,7 +78,35 @@ func (rs *browserRecs) start(session string) {
 	if rs.m == nil {
 		rs.m = map[string]*browserRec{}
 	}
+	delete(rs.m, session)
+	owner, going, oldest := browserOwner(session), 0, ""
+	for k, r := range rs.m {
+		if browserOwner(k) != owner {
+			continue
+		}
+		going++
+		if oldest == "" || r.last.Before(rs.m[oldest].last) {
+			oldest = k
+		}
+	}
+	if going >= browserRecsMost {
+		delete(rs.m, oldest)
+	}
 	rs.m[session] = &browserRec{started: now, last: now}
+}
+
+// held is the bytes of the frames owner's recordings have. The caller
+// holds mu.
+func (rs *browserRecs) held(owner string) int {
+	n := 0
+	for k, r := range rs.m {
+		if browserOwner(k) == owner {
+			for _, f := range r.frames {
+				n += len(f)
+			}
+		}
+	}
+	return n
 }
 
 func (rs *browserRecs) on(session string) bool {
@@ -87,7 +125,7 @@ func (rs *browserRecs) add(session string, frame []byte) {
 		return
 	}
 	r.last = time.Now()
-	if len(r.frames) >= browserRecMost {
+	if len(r.frames) >= browserRecMost || rs.held(browserOwner(session))+len(frame) > browserRecBytes {
 		r.full = true
 		return
 	}
@@ -156,6 +194,14 @@ func browserRecFrame(data, label string) ([]byte, error) {
 	b, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return nil, err
+	}
+	size, free, err := browserHeld(b)
+	if err != nil {
+		return nil, err
+	}
+	defer free()
+	if size.Height > browserRecTall*size.Width {
+		return nil, errors.New("a picture too narrow to be a window's")
 	}
 	img, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
@@ -342,7 +388,7 @@ func (s *Server) browserRecord(r *http.Request, session string, stop bool, forma
 	fmt.Fprintf(&b, "Recorded %d frames over %s, a %d KB %s. Download it within the hour (the link opens without a header; whoever has it can open it), e.g. curl -o recording%s '%s'\n%s\n",
 		len(rec.frames), time.Since(rec.started).Round(time.Second), (len(data)+1023)/1024, name, extOf(mt), u, u)
 	if rec.full {
-		fmt.Fprintf(&b, "It holds the first %d frames; later actions weren't kept.\n", browserRecMost)
+		fmt.Fprintf(&b, "It holds the first %d frames; later actions weren't kept.\n", len(rec.frames))
 	}
 	return withMeta(map[string]any{"content": []any{map[string]any{"type": "text", "text": b.String()}}, "isError": false}, FilesMeta, []MadeFile{{URL: u}})
 }
