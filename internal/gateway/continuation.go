@@ -916,6 +916,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				// at the same limit: its budget is spent, and a second ask
 				// at the same max_tokens would mostly spend it twice over
 				// before the error (#2972, its review)
+				fails := cutVoidFailed(p.Name, 0, 0)
 				if named > 0 {
 					// asked again here, once, for more than the request
 					// named (voided), the reasoning the client has staying
@@ -931,10 +932,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 						enc.keepalive()
 						continue
 					}
-					failed = msg
-					break
-				}
-				if request.MaxTokens <= 0 && s.noteVoid(p, model, this.Output) && r.Context().Err() == nil {
+					if fails = msg; smallVoid(this.Output, request.MaxTokens) {
+						fails = "" // goes as it came
+					}
+				} else if request.MaxTokens <= 0 && s.noteVoid(p, model, this.Output) && r.Context().Err() == nil {
 					// the request named no limit, and the API's own
 					// default cut it: asked again here, once, for the
 					// room the model has (voidRoom), the reasoning the
@@ -948,8 +949,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 						continue
 					}
 				}
-				failed = cutVoidFailed(p.Name, 0, 0)
-				break
+				if fails != "" {
+					failed = fails
+					break
+				}
 			}
 			for _, ev := range kept {
 				enc.event(ev)

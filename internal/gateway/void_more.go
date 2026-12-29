@@ -25,7 +25,13 @@ import (
 // asking the same limit again buys the same void (#2972), so what is asked
 // for is another limit: the model's own.
 //
-// Not for a request whose own limit is a probe's (cutVoidTokens): Pi's cache
+// A small limit is no different: an agent's step that wants a few words back
+// names 600 or 800 tokens, and a model that thinks first spends them all on
+// that (mymissbook on X, Freefall's). Only, where a void at one isn't asked
+// again it goes as it came, a reply cut at its length, not as an error
+// (smallVoid).
+//
+// Not for a request whose own limit is a probe's (probeTokens): Pi's cache
 // keep-alive asks for 1 token, a health check for 16, and a void is what
 // they came for. Nor for a title (replyCheck, #1466) or a provider whose
 // errors go to the client as they are. Nor for a request of magpie's own
@@ -107,6 +113,8 @@ type voidTurn struct {
 	conv string
 	// most is the reply limit the user typed for the group, 0 for none
 	most int
+	// own is the limit the client's own request named
+	own int
 	// models are the request's models that voided, by id without the
 	// provider: at the limit named (voidedOnce), whose next ask, here or at
 	// another provider, is for more; at the larger one too (voidedTwice),
@@ -130,10 +138,11 @@ const (
 // before magpie raises or lowers it (withThinkingRoom gives a request for 1
 // token room to think in).
 func (s *Server) voidTurnOf(r *http.Request, from provider.Protocol, body []byte, conv string, most int) *voidTurn {
-	if bodyOutput(from, body) <= cutVoidTokens || replyCheck(r.Context()) != nil || ownCall(r) {
+	own := bodyOutput(from, body)
+	if own <= probeTokens || replyCheck(r.Context()) != nil || ownCall(r) {
 		return nil
 	}
-	return &voidTurn{s: s, conv: conv, most: most}
+	return &voidTurn{s: s, conv: conv, most: most, own: own}
 }
 
 // voidAsk is one try of a voidTurn.
@@ -174,7 +183,9 @@ func (t *voidTurn) ask(p provider.Provider, model, who string, from provider.Pro
 		return nil, body
 	}
 	named := bodyOutput(from, body)
-	if named <= 0 {
+	if named <= 0 || t.own <= cutVoidTokens && named > t.own {
+		// a small limit magpie gave room to think in already
+		// (withThinkingRoom) isn't given more
 		return nil, body
 	}
 	a := &voidAsk{t: t, p: p, model: model, who: who, named: named, promptGuess: len(body) / 4 * 5 / 4}
@@ -274,6 +285,17 @@ func (a *voidAsk) room(prompt int) int {
 		return 0
 	}
 	return n
+}
+
+// voidCut is whether a reply of p's model that ended with stop is a void to
+// act on, with what it fails with and the limit to ask it again for (voided):
+// one that isn't asked again and was asked for little goes as it came.
+func (s *Server) voidCut(ctx context.Context, p provider.Provider, model, stop string, saidNothing bool, capped int, u Usage) (msg string, more int, void bool) {
+	if replyCheck(ctx) != nil || !cutVoid(stop, saidNothing, u.Output, capped) {
+		return "", 0, false
+	}
+	msg, more = s.voided(ctx, p, model, capped, u)
+	return msg, more, more > 0 || !smallVoid(u.Output, capped)
 }
 
 // voided is what a reply of p's model cut void fails with, and the limit to

@@ -597,7 +597,7 @@ func TestVoidMoreInAGroup(t *testing.T) {
 // asked for more from the start.
 func TestVoidMoreLeavesSmallLimits(t *testing.T) {
 	for _, a := range voidPaths() {
-		for _, limit := range []int{1, 16, cutVoidTokens} {
+		for _, limit := range []int{1, 16, 128, probeTokens} {
 			t.Run(fmt.Sprint(a.name, " ", limit), func(t *testing.T) {
 				fresh(t)
 				v := &spender{needs: 32768, spent: 2000}
@@ -626,6 +626,112 @@ func TestVoidMoreLeavesSmallLimits(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// mymissbook on X (Freefall): its steps ask for 600 and 800 tokens, and a
+// model that thinks first spent them all on that, which reached the agent as
+// a reply with nothing in it. An agent's small limit is asked again with
+// more room as a large one is.
+func TestVoidMoreAsksSmallLimitsAgain(t *testing.T) {
+	for _, a := range voidPaths() {
+		for _, limit := range []int{probeTokens + 1, 600, 800, cutVoidTokens} {
+			t.Run(fmt.Sprint(a.name, " ", limit), func(t *testing.T) {
+				fresh(t)
+				v := &spender{needs: 32768}
+				spenderAt(t, "od", "kimi-k9-lab", v)
+				s := New()
+				id := "od/kimi-k9-lab"
+				for i, want := range [][]int64{{int64(limit), 32768}, {32768}} {
+					// the next conversation doesn't pay for the same void
+					code, body := askTurn(s, fmt.Sprint("step", i), a.path(id), a.body(id, limit))
+					if code != 200 || strings.Count(body, spenderSays) == 0 {
+						t.Errorf("a request for %d tokens got %d without an answer: %s", limit, code, body)
+					}
+					for _, o := range a.once {
+						if n := strings.Count(body, o); a.stream && n != 1 {
+							t.Errorf("%q came %d times: %s", o, n, body)
+						}
+					}
+					if asked := v.take(); !slices.Equal(asked, want) {
+						t.Errorf("a request for %d tokens asked the vendor for %v, want %v", limit, asked, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Where a small limit's void isn't asked again, or is no use asking again,
+// the reply goes to the agent as it always did, cut at its length: told as
+// an error, a small call that never minded would be tried over and over.
+func TestVoidMoreSmallLimitGoesAsItCame(t *testing.T) {
+	cut := map[string]string{"chat": `"finish_reason":"length"`, "messages": `"stop_reason":"max_tokens"`, "responses": `"reason":"max_output_tokens"`, "gemini": `"finishReason":"MAX_TOKENS"`}
+	asItCame := func(t *testing.T, a voidPath, code int, body string) {
+		t.Helper()
+		kind, _, _ := strings.Cut(a.name, " ")
+		if code != 200 || !strings.Contains(body, cut[kind]) || strings.Contains(body, cutVoidWords) {
+			t.Errorf("got %d, want the reply cut at its length as it came: %s", code, body)
+		}
+	}
+	for _, a := range voidPaths() {
+		id := "od/kimi-k9-lab"
+		t.Run(a.name+" refused", func(t *testing.T) {
+			fresh(t)
+			v := &spender{needs: 32768}
+			v.refuse = func(n int64) (int, string) {
+				if n > 4096 {
+					return 400, `{"error":{"message":"max_tokens is more than this model takes","type":"invalid_request_error"}}`
+				}
+				return 0, ""
+			}
+			spenderAt(t, "od", "kimi-k9-lab", v)
+			s := New()
+			askTurn(s, "one", a.path(id), a.body(id, 600))
+			if asked := v.take(); !slices.Equal(asked, []int64{600, 32768}) {
+				t.Errorf("asked the vendor for %v, want [600 32768]", asked)
+			}
+			for _, session := range []string{"one", "two"} {
+				code, body := askTurn(s, session, a.path(id), a.body(id, 600))
+				asItCame(t, a, code, body)
+				if asked := v.take(); !slices.Equal(asked, []int64{600}) {
+					t.Errorf("after the refusal asked the vendor for %v, want [600]", asked)
+				}
+			}
+		})
+		t.Run(a.name+" no room", func(t *testing.T) {
+			// the group's Max output, or the model's own, leaves none
+			fresh(t)
+			v := &spender{needs: 32768}
+			spenderAt(t, "od", "kimi-k9-lab", v)
+			s := New()
+			s.outputCaps.learn("od", "kimi-k9-lab", 700)
+			code, body := askTurn(s, "one", a.path(id), a.body(id, 600))
+			asItCame(t, a, code, body)
+			if asked := v.take(); !slices.Equal(asked, []int64{600}) {
+				t.Errorf("asked the vendor for %v, want [600]", asked)
+			}
+		})
+		t.Run(a.name+" void again", func(t *testing.T) {
+			// the larger ask thought itself out too: said once, and the
+			// agent's next goes as it came
+			fresh(t)
+			v := &spender{needs: 1 << 30}
+			spenderAt(t, "od", "kimi-k9-lab", v)
+			s := New()
+			code, body := askTurn(s, "one", a.path(id), a.body(id, 600))
+			if !strings.Contains(body, cutVoidWords) {
+				t.Errorf("a void at the larger limit too came as %d without saying so: %s", code, body)
+			}
+			if asked := v.take(); !slices.Equal(asked, []int64{600, 32768}) {
+				t.Errorf("asked the vendor for %v, want [600 32768]", asked)
+			}
+			code, body = askTurn(s, "one", a.path(id), a.body(id, 600))
+			asItCame(t, a, code, body)
+			if asked := v.take(); !slices.Equal(asked, []int64{600}) {
+				t.Errorf("the next asked the vendor for %v, want [600]", asked)
+			}
+		})
 	}
 }
 

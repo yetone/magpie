@@ -12482,14 +12482,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 	}
 	if holdTail {
-		if cutVoid(sniff.u.Stop, !sniff.tail.said(), sniff.u.Output, capped) &&
-			replyCheck(r.Context()) == nil {
+		if msg, more, void := s.voidCut(r.Context(), p, model, sniff.u.Stop, !sniff.tail.said(), capped, sniff.u); void {
 			// a void cut at its length, and nothing the agent acts on in
 			// it: the held end is dropped, the error said in its place,
 			// [DONE] after — no reply that ended as it should with nothing
 			// in it, and no ask again for the budget to burn twice (#2972)
 			// But once, with more room than it named (voided)
-			msg, more := s.voided(r.Context(), p, model, capped, sniff.u)
 			dropHalf()
 			if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(apart(), msg) {
 				return http.StatusBadGateway, msg, true
@@ -12537,11 +12535,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			spent = v.Usage.CompletionTokens
 		}
 		stop := upstreamStop(heldBody)
-		if cutVoid(stop, !sniff.tail.said(), spent, capped) &&
-			replyCheck(r.Context()) == nil {
-			vu := sniff.u
-			vu.Output = spent
-			msg, more := s.voided(r.Context(), p, model, capped, vu)
+		vu := sniff.u
+		vu.Output = spent
+		if msg, more, void := s.voidCut(r.Context(), p, model, stop, !sniff.tail.said(), capped, vu); void {
 			if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(nil, msg) {
 				return http.StatusBadGateway, msg, true
 			}
@@ -14626,8 +14622,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		msg := emptyReplyFailed(p.Name, col.res.Usage)
 		return writeError(w, from, 502, msg), msg
 	}
-	if cutVoidAt(actual) && replyCheck(r.Context()) == nil &&
-		cutVoid(col.res.Stop, !saidAnything(col.res.Parts), col.res.Usage.Output, request.MaxTokens) {
+	if cutVoidAt(actual) {
 		// at once, never asked again at the same limit: a void's budget
 		// is spent, and a second ask at the same max_tokens would mostly
 		// spend it twice over before the error (#2972, its review). One
@@ -14636,12 +14631,13 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		// the routing. One that named one is asked again there with more
 		// room than it named (voided). What it spent is billed: the
 		// ledger has it beside the next ask's
-		u.add(col.res.Usage)
-		msg, more := s.voided(r.Context(), p, model, request.MaxTokens, col.res.Usage)
-		if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(nil, msg) {
-			return http.StatusBadGateway, msg
+		if msg, more, void := s.voidCut(r.Context(), p, model, col.res.Stop, !saidAnything(col.res.Parts), request.MaxTokens, col.res.Usage); void {
+			u.add(col.res.Usage)
+			if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(nil, msg) {
+				return http.StatusBadGateway, msg
+			}
+			return writeError(w, from, 502, msg), msg
 		}
-		return writeError(w, from, 502, msg), msg
 	}
 	if zen != nil {
 		zen.end(col.add)
@@ -14733,11 +14729,19 @@ func chatThoughtEmpty(proto provider.Protocol, thought, hasUsage bool, stop stri
 	return proto == provider.Chat && thought && hasUsage && endsEmptyChat(stop) && answersNothing(stop)
 }
 
-// cutVoidTokens is a short probe's worth of output tokens. A reply capped
-// at, or cut having spent no more than, this said nothing because it was
-// asked for little — a title's, a probe's (probeTranslated asks 16) —
-// not because the model went void (#2972 review).
+// cutVoidTokens is a small reply's worth of output tokens. One cut having
+// spent no more, of a request capped at no more, said nothing because it
+// was asked for little, not because the model went void (#2972 review): it
+// is asked again with more room as any void is (voided), but where it isn't,
+// it goes to the agent as it came, not as an error (voidCut).
 const cutVoidTokens = 1024
+
+// probeTokens is the most a probe asks for: a health check's 1 or 16, Pi's
+// cache keep-alive's 1, probeTranslated's 256. A void is what it came for.
+// An agent that wants an answer in few words names more: Freefall's steps
+// ask for 600 and 800, and a model that thinks first had no answer to one
+// of them (mymissbook on X).
+const probeTokens = 256
 
 // cutVoidAt tells whether a reply in proto cut at its length that says
 // nothing is a void: a Chat upstream's is (#2972: qoder/dfmodel ended
@@ -14753,11 +14757,17 @@ func cutVoidAt(proto provider.Protocol) bool {
 
 // cutVoid says whether this reply was one: cut at its length having said
 // nothing — no text and no call, only thinking, or nothing at all — and
-// no short probe's answer: the reply spent past a probe's worth, or the
-// request hadn't capped its reply small (#2972 review).
+// no probe's answer: the reply spent past a small one's worth, or the
+// request asked for more than a probe does (#2972 review).
 func cutVoid(stop string, saidNothing bool, spent, cappedAt int) bool {
 	return saidNothing && stop == "length" &&
-		(spent > cutVoidTokens || cappedAt <= 0 || cappedAt > cutVoidTokens)
+		(spent > cutVoidTokens || cappedAt <= 0 || cappedAt > probeTokens)
+}
+
+// smallVoid is whether a void cut at cappedAt, having spent spent, is a
+// small one, which goes to the agent as it came unless it is asked again.
+func smallVoid(spent, cappedAt int) bool {
+	return spent <= cutVoidTokens && cappedAt > 0 && cappedAt <= cutVoidTokens
 }
 
 // cutVoidWords is what says a reply was cut at its length having said
