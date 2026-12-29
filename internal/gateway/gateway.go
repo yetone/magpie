@@ -10683,7 +10683,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// vendor's (Muse Spark's "rs_…:rs_…"), to an upstream that checks
 		// them (echo_ts)
 		if validatesItemIDs(p) || !s.fits(p.ID, itemIDsRefused(model), proto) {
-			body = plainItemIDs(boundCallIDs(body))
+			body = checkedIDs(proto, body)
 		}
 		// xAI's API turns away a tool_choice with no tools beside it ("A
 		// tool_choice was set on the request but no tools were specified"),
@@ -10956,6 +10956,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if !s.fits(p.ID, historyToolsRefused, proto) {
 		body, _, _ = withHistoryTools(proto, body)
 	}
+	// a call's id bound, to an upstream that asks OpenAI on Responses
+	// itself and passed the refusal of a long one back before (checkedIDs);
+	// one asked on Responses has had its ids above
+	if proto != provider.Responses && !s.fits(p.ID, itemIDsRefused(model), proto) {
+		body = checkedIDs(proto, body)
+	}
 	// structured output an upstream turned away before (#2126): a schema
 	// as any JSON object, or the format told in the system prompt alone
 	if !s.fits(p.ID, formatRefused(model), proto) {
@@ -11205,6 +11211,25 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			}
 		}
 	}
+	// a call's id too long for the Responses API a relay makes of this
+	// Messages request (AllenLiu, checkedIDs): asked once more with ids it
+	// takes, and so from then on. The loop below has it for the other APIs
+	if proto == provider.Anthropic && badRequest(res.StatusCode) {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		res.Body = io.NopCloser(bytes.NewReader(b))
+		if itemIDRefusal(b) {
+			if nb := checkedIDs(proto, body); !bytes.Equal(nb, body) {
+				body = nb
+				if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(body), r.Header); err != nil {
+					return writeForwardDone(w, proto, p, err)
+				}
+				if res.StatusCode < 400 {
+					s.markUnfit(p.ID, itemIDsRefused(model), proto)
+				}
+			}
+		}
+	}
 	// a vendor that turns away the fields it doesn't know (Mistral's
 	// extra_forbidden for OpenCode's store, #393) is asked again without
 	// the optional ones it named, and not sent them again once that works
@@ -11412,12 +11437,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 				continue
 			}
 		}
-		if len(fs) == 0 && len(ms) == 0 && proto == provider.Responses && itemIDRefusal(b) {
+		if len(fs) == 0 && len(ms) == 0 && itemIDRefusal(b) {
 			// and an input item's id with a character OpenAI's don't
 			// have, which a relay in front of OpenAI turns away as it
-			// does (echo_ts): asked once more with ids it takes, and so
-			// from then on
-			if nb := plainItemIDs(boundCallIDs(body)); !bytes.Equal(nb, body) {
+			// does (echo_ts), or a call's id too long for the Responses
+			// API it makes of this one (AllenLiu, checkedIDs): asked once
+			// more with ids it takes, and so from then on
+			if nb := checkedIDs(proto, body); !bytes.Equal(nb, body) {
 				refused = append(refused, itemIDsRefused(model))
 				body = nb
 				if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(body), r.Header); err != nil {
@@ -13018,7 +13044,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// been tried with it
 			body = withoutLoneToolChoice(body)
 		}
-		if to == provider.Responses && (validatesItemIDs(p) || !s.fits(p.ID, itemIDsRefused(model), to)) {
+		if to == provider.Responses && validatesItemIDs(p) || !s.fits(p.ID, itemIDsRefused(model), to) {
 			// and the input items' ids go as an upstream that checks them
 			// takes them, as a relayed one's do: the built request replays
 			// upstream-minted ids, including Copilot's 420-character seals
@@ -13027,7 +13053,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// A call and its result are bounded alike only for known or
 			// learned validators; other Responses upstreams may carry
 			// opaque state in long call_ids, which must go back unchanged.
-			body = plainItemIDs(boundCallIDs(body))
+			body = checkedIDs(to, body)
 		}
 		if to == provider.Chat && req.WebSearch && (p.IsRemoteMagpie() || chatPluginSearches(p)) {
 			// the other magpie, or a chat plugin whose upstream searches, searches for it
@@ -13297,13 +13323,13 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 				continue
 			}
 		}
-		if to == provider.Responses && badRequest(res.StatusCode) && itemIDRefusal(b) {
+		if badRequest(res.StatusCode) && itemIDRefusal(b) {
 			// an input item's id or call_id turned away for its characters or
 			// length by an unknown validator (a relay in front of OpenAI,
 			// #5812): asked again with ids it takes, and so from then on —
 			// the build above reads the refusal. With no id left to change,
 			// the refusal is returned.
-			if nb := plainItemIDs(boundCallIDs(body)); !bytes.Equal(nb, body) {
+			if nb := checkedIDs(to, body); !bytes.Equal(nb, body) {
 				s.markUnfit(p.ID, itemIDsRefused(model), to)
 				continue
 			}
