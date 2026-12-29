@@ -126,8 +126,12 @@ function rowShows(n, page) {
   const ps = n.agents && (providers || providersEarly?.got)?.providers;
   return !(ps && !ps.some((x) => n.agents.includes(x.account?.agent)));
 }
-// each part's rows the query finds, and whether each matched at all
-function setRows(fq) {
+// what one search has read: each part's rows with their words, and the other
+// pages' places. A search asks up to four times what is found, and nothing
+// it reads changes before it draws (setFind)
+let kept = null;
+// each part's rows, their words and their names' words
+function setRead() {
   const out = [];
   for (const id of SET_TABS) {
     const page = $("#setPage-" + id), tab = $("#setTab-" + id);
@@ -140,17 +144,26 @@ function setRows(fq) {
         continue;
       }
       if (n.parentElement.closest(".row")) continue; // a row in a row goes with it
-      const hit = fq.test(part + " " + head + " " + setText(n), part + " " + head + " " + nameText(n));
-      rows.push([n, hit, hit && rowShows(n, page)]);
+      const at = part + " " + head + " ";
+      rows.push([n, at + setText(n), at + nameText(n)]);
     }
     out.push([id, page, tab, rows]);
   }
   return out;
 }
+// the rows the query finds, and whether each matched at all
+const setRows = (fq) => (kept ? kept.rows ||= setRead() : setRead()).map(([id, page, tab, rows]) => [id, page, tab, rows.map(([n, text, name]) => {
+  const hit = fq.test(text, name);
+  return [n, hit, hit && rowShows(n, page)];
+})]);
 const setCount = (fq) => setRows(fq).reduce((s, [, , , rows]) => s + rows.filter((r) => r[2]).length, 0)
   + (window.setFeatsFind?.(fq, true) || 0) + elseFind(fq, true);
 window.setFind = function () {
   if (!provLinksDrawn && setQuery) provLinksDraw();
+  kept = {};
+  try { find(); } finally { kept = null; }
+};
+function find() {
   const v = $("#view-settings");
   v.classList.add("set-searching");
   // the words themselves, and the settings a concept in them is about;
@@ -194,7 +207,7 @@ window.setFind = function () {
   // which searches again (app.js), every frame for as long as words are typed
   const line = near ? t("Settings related to “{q}”", { q: typed }) : t("No setting matches “{q}”", { q: typed });
   if (none.textContent !== line) none.textContent = line;
-};
+}
 
 // a place's words: its English and the reader's language, lower case
 const say = (...s) => s.filter(Boolean).map((x) => x + " " + t(x)).join(" ").toLowerCase();
@@ -364,7 +377,7 @@ const FIRST = 8;
 let elseMore = new Set(), elseWords = "";
 function elseFind(fq, dry) {
   const q = fq?.key || "";
-  const found = !q ? [] : places().filter((x) => fq.test(x.own + " " + (x.of || ""), x.own + " " + (x.of || "")) && (!x.of || fq.any(x.own)));
+  const found = !q ? [] : (kept ? kept.places ||= places() : places()).filter((x) => fq.test(x.own + " " + (x.of || ""), x.own + " " + (x.of || "")) && (!x.of || fq.any(x.own)));
   if (dry) return found.length;
   let box = document.getElementById("setElse");
   if (!box) {
