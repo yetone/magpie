@@ -164,7 +164,8 @@ func TestPersistentRelayRenameKeepsTurnBudget(t *testing.T) {
 // a window of at least 128K, lists it last with Codex's description, the
 // clock and the turn budget. Never the default level. Not a model with no
 // levels, a small or unknown window, an OpenAI model (OpenAI's own list
-// says which have it) or a ChatGPT account's.
+// says which have it) but one that has it there and is served by another
+// account, or a ChatGPT account's.
 func TestPersistentOnOtherVendorsModels(t *testing.T) {
 	v1Home(t, `{"etag":"W/\"a\"","models":[]}`)
 	fixture, err := os.ReadFile(persistentBudgetFile)
@@ -186,11 +187,20 @@ func TestPersistentOnOtherVendorsModels(t *testing.T) {
 		{ID: "relay/unknown", Name: "unknown", Efforts: upToMax},
 		{ID: "openai/gpt-6.3-sol", Name: "GPT-6.3 Sol", Efforts: upToMax, Context: 272_000},
 		{ID: "copilot/gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: upToMax, Context: 272_000},
+		// GPT-6.3 Astra at an account whose list leaves the level out
+		// (provider.persistentStandIn; yuushabu_buyinn on X), and an auto
+		// group of such; not one with no levels, nor a group with levels
+		// the user named
+		{ID: "devin/gpt-6.3-astra", Name: "GPT-6.3 Astra", Efforts: upToMax, Context: 272_000, PersistentToo: true},
+		{ID: "group/gpt-6.3-astra", Name: "GPT-6.3 Astra", Provider: "openai", Efforts: upToMax, Context: 272_000, PersistentToo: true},
+		{ID: "bare/gpt-6.3-astra", Name: "GPT-6.3 Astra", Context: 272_000, PersistentToo: true},
+		{ID: "group/named", Name: "named", Efforts: upToMax, Context: 272_000, PersistentToo: true, LevelsNamed: true},
 		{ID: "codex/some-model", Name: "a ChatGPT account's", Efforts: upToMax, Context: 272_000},
 		// a relay's rename the user said is gpt-6.1-sol
 		{ID: "relay/sol-of-mine", Name: "sol-of-mine", Provider: "openai", Efforts: upToMax, Context: 272_000},
 	}
-	offered := map[string]bool{"anthropic/claude-opus-4-8": true, "zhipu/glm-5.3": true, "deepseek/deepseek-v4-pro": true, "group/mixed": true}
+	offered := map[string]bool{"anthropic/claude-opus-4-8": true, "zhipu/glm-5.3": true, "deepseek/deepseek-v4-pro": true, "group/mixed": true,
+		"devin/gpt-6.3-astra": true, "group/gpt-6.3-astra": true}
 	type gotLevel struct {
 		Effort      string `json:"effort"`
 		Description string `json:"description"`

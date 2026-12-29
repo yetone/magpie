@@ -121,6 +121,11 @@ type Model struct {
 	// user named on it (provider.Entry.LevelsNamed): Codex is offered no
 	// Persistent beside them, nor Ultra without max (codexcat.Levels).
 	LevelsNamed bool `json:"-"`
+	// PersistentToo is set on an OpenAI model that has Codex's Persistent
+	// at OpenAI, at an account that serves it without the level (Copilot's
+	// GPT-6.3 Astra): Codex is offered it there too, and the gateway asks
+	// the model's strongest level for it (provider.persistentStandIn).
+	PersistentToo bool `json:"-"`
 	// Compact is where the user has Codex compact a conversation on this
 	// model (#876), its own or its provider's (settings.ModelCompacts), or
 	// Context itself when that is a window the user typed (#1809,

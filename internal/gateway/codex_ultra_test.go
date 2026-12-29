@@ -18,8 +18,9 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// copilotUp is a Copilot account whose API serves gpt-6.1-sol and gpt-6-luna
-// on /responses, each up to max, as Copilot's /models lists them (#656). It
+// copilotUp is a Copilot account whose API serves gpt-6.1-sol, gpt-6.3-astra
+// and gpt-6-luna on /responses, each up to max, as Copilot's /models lists
+// them (#656). It
 // keeps the bodies it was sent; a tool whose arguments it is asked to seal
 // ("encrypted": true) it answers sealed, as OpenAI's server does.
 type copilotUp struct {
@@ -52,6 +53,7 @@ func copilotSol(t *testing.T) *copilotUp {
 			levels := `"reasoning_effort":["none","low","medium","high","xhigh","max"]`
 			io.WriteString(w, `{"data":[
 			  {"id":"gpt-6.1-sol","name":"GPT-6.1 Sol","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/responses"],"capabilities":{"type":"chat","supports":{`+levels+`}}},
+			  {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/responses"],"capabilities":{"type":"chat","limits":{"max_prompt_tokens":272000},"supports":{`+levels+`}}},
 			  {"id":"gpt-6-luna","name":"GPT-6 Luna","model_picker_enabled":true,"policy":{"state":"enabled"},"supported_endpoints":["/responses"],"capabilities":{"type":"chat","supports":{`+levels+`}}}]}`)
 			return
 		}

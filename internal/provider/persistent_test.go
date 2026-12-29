@@ -17,7 +17,8 @@ import (
 // Codex's catalog lists it on gpt-6.3-astra alone, and Codex offers it on
 // every provider it asks on Responses but Bedrock and Vertex; magpie offers
 // it the same: at OpenAI's own API and a relay or custom URL asking it on
-// Responses (a ChatGPT account's list says it already), and nowhere else:
+// Responses (a ChatGPT account's list says it already), and in no other
+// provider's own levels:
 // not GPT-6.2 Astra, a Sol or Terra, a relay asking it on Chat or
 // Anthropic's Messages only, Copilot, Bedrock or Vertex.
 func TestPersistentOnAstraOnly(t *testing.T) {
@@ -95,6 +96,72 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 	own := append(slices.Clone(withUltra), "persistent")
 	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: own}, &s); !slices.Equal(e.Efforts, own) {
 		t.Fatalf("codex/gpt-6.3-astra: %v", e.Efforts)
+	}
+}
+
+// yuushabu_buyinn on X: DeepSeek had Persistent in Codex and Copilot's and
+// Devin's GPT-6.3 Astra didn't. Codex is offered it (PersistentToo, which
+// codexcat turns into the level) on an Astra from 6.3 on at an account that
+// isn't ChatGPT's or at a plugin, and on a group of such; its levels stay as
+// its list has them, so no other agent sees it and the gateway sends its
+// strongest. Not another model there, one whose levels aren't known, a
+// ChatGPT account's, a key's provider's (its own levels say) or another
+// magpie's.
+func TestPersistentStandIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	copilot := Provider{ID: "copilot", Responses: "https://api.githubcopilot.example", Account: &Account{Agent: "copilot"}}
+	devin := PluginForTest("devin", "devin")
+	// a plugin's list comes with its sign-in, not from the lists fetched
+	devin.Account.models = func() []catalog.Model {
+		return []catalog.Model{{ID: "gpt-6-3-astra", Efforts: levels}, {ID: "gpt-6-astra", Efforts: levels}}
+	}
+	codex := Provider{ID: "codex", Responses: "https://chatgpt.example", Account: &Account{Agent: "codex"}}
+	relay := Provider{ID: "relay", Chat: "https://relay.example/v1"}
+	magpie := Provider{ID: "home", Preset: RemoteMagpiePreset, Responses: "https://home.example/v1"}
+	for _, p := range []Provider{copilot, codex, relay, magpie} {
+		if err := catalog.SaveLive(p.ID, p.Base(Responses), []catalog.Model{
+			{ID: "gpt-6.3-astra", Efforts: levels}, {ID: "gpt-6.2-astra", Efforts: levels}, {ID: "gpt-6.3-sol", Efforts: levels}, {ID: "gpt-6.4-astra"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := func(string) []Member { return nil }
+	for _, c := range []struct {
+		p     Provider
+		model string
+		want  bool
+	}{
+		{copilot, "gpt-6.3-astra", true}, {devin, "gpt-6-3-astra", true}, {devin, "gpt-6-astra", false},
+		{copilot, "gpt-6.2-astra", false}, {copilot, "gpt-6.3-sol", false}, {copilot, "gpt-6.4-astra", false},
+		{codex, "gpt-6.3-astra", false}, {relay, "gpt-6.3-astra", false}, {magpie, "gpt-6.3-astra", false},
+	} {
+		var m catalog.Model
+		CodexTiers(&m, Entry{ID: c.p.ID + "/" + c.model, Provider: &c.p, Model: c.model}, none)
+		if m.PersistentToo != c.want {
+			t.Errorf("%s/%s: PersistentToo %v, efforts %v", c.p.ID, c.model, m.PersistentToo, c.p.Efforts(c.model))
+		}
+	}
+	if copilot.HasPersistent("gpt-6.3-astra") {
+		t.Error("Copilot's Astra lists persistent itself: it would be sent as Codex sends it")
+	}
+	for _, c := range []struct {
+		members []Member
+		want    bool
+	}{
+		{[]Member{{Provider: copilot, Model: "gpt-6.3-astra"}, {Provider: devin, Model: "gpt-6-3-astra"}}, true},
+		{[]Member{{Provider: relay, Model: "gpt-6.3-astra"}, {Provider: copilot, Model: "gpt-6.3-sol"}}, false},
+	} {
+		var m catalog.Model
+		CodexTiers(&m, Entry{ID: "group/g", Group: "g"}, func(string) []Member { return c.members })
+		if m.PersistentToo != c.want {
+			t.Errorf("a group of %s and %s: PersistentToo %v", c.members[0].Provider.ID, c.members[1].Provider.ID, m.PersistentToo)
+		}
 	}
 }
 

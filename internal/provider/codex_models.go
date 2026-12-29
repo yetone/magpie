@@ -1410,6 +1410,7 @@ func CodexTiersWith(m *catalog.Model, e Entry, members func(id string) []Member,
 	// and one the user said serves Fast (#8107) is offered it, on the
 	// entry its vendor lists it under too
 	m.FastOffered = e.Group == "" && e.Provider != nil && FastOffered(*e.Provider, e.Model)
+	m.PersistentToo = e.Group == "" && persistentStandIn(*e.Provider, e.Model)
 	// another magpie offers the tiers its own Codex is offered on the
 	// model, and is sent the one Codex asks for as it is (#1234); a
 	// provider plugin, those it says its vendor serves the model at, and
@@ -1427,6 +1428,8 @@ func CodexTiersWith(m *catalog.Model, e Entry, members func(id string) []Member,
 			}
 			fast = fast || CanFast(mb.Provider, mb.Model)
 			ultrafast = ultrafast || UltraOn(mb.Provider, mb.Model, ultra())
+			// an auto group of Copilot's Astra and another account's alone
+			m.PersistentToo = m.PersistentToo || persistentStandIn(mb.Provider, mb.Model)
 		}
 		// a group with another member that has a fast mode (an OpenAI or
 		// Anthropic key's, a relay's GPT, Cursor's, a plugin's) is offered

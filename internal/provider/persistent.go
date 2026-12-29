@@ -55,6 +55,23 @@ func (p *Provider) takesPersistent(model string) bool {
 	return !p.IsBedrock() && !p.IsVertex() && p.CanSayPersistent(model)
 }
 
+// persistentStandIn reports whether Codex is offered Persistent on model at
+// p though p's list doesn't say it: a GPT Astra that has it at OpenAI,
+// served by an account of another vendor (Copilot) or by a plugin (Devin),
+// whose backend has no word for it. Its request goes at the model's
+// strongest level, as another vendor's model's does (fitEffort), and
+// Codex does the rest of the mode itself (codexcat.persistentHere):
+// DeepSeek was offered it and Copilot's GPT-6.3 Astra wasn't
+// (yuushabu_buyinn on X). Not a model whose levels aren't known, which
+// would be sent "disabled" (the gateway's fitFor), nor a key's provider,
+// where the user unticks it, nor another magpie, whose list says.
+func persistentStandIn(p Provider, model string) bool {
+	if p.IsRemoteMagpie() || !p.IsPlugin() && (p.Account == nil || p.Account.Agent == "codex") {
+		return false
+	}
+	return OffersPersistent(p.OwnModelID(model)) && len(p.Efforts(model)) > 0
+}
+
 // SetsPersistent reports whether p is a provider whose models the user may
 // give Persistent themselves (MiPoNianYou on X: a custom provider's Astra
 // had none, and magpie lowered it to max): a key's, not an account, whose
