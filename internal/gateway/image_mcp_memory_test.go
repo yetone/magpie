@@ -6,8 +6,52 @@ import (
 	"encoding/json"
 	"net/http"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// heapUnder is how many bytes of the heap are held by what was allocated
+// under the function named fn. The process's whole heap says less: a test
+// that ran before this one still winds down beside it, and its bytes were
+// counted as this one's (#6890). An allocation of MemProfileRate (512 KB)
+// or more is always in the profile, and a freed one is out of it once the
+// collection after the one that freed it is done.
+func heapUnder(fn string) int64 {
+	runtime.GC()
+	runtime.GC()
+	recs := make([]runtime.MemProfileRecord, 1024)
+	for {
+		n, ok := runtime.MemProfile(recs, false)
+		if ok {
+			recs = recs[:n]
+			break
+		}
+		recs = make([]runtime.MemProfileRecord, n+256)
+	}
+	var held int64
+	for _, r := range recs {
+		frames := runtime.CallersFrames(r.Stack())
+		for more := true; more; {
+			var f runtime.Frame
+			f, more = frames.Next()
+			if strings.HasSuffix(f.Function, "."+fn) {
+				held += r.InUseBytes()
+				break
+			}
+		}
+	}
+	return held
+}
+
+// drawnForHeap has the image MCP server take a reply of drawings, copied
+// here so that the reply itself is counted by heapUnder too.
+//
+//go:noinline
+func drawnForHeap(s *Server, body []byte) map[string]any {
+	rec := &replyRecorder{header: http.Header{}}
+	rec.body.Write(body)
+	return s.imageMCPDrawn(rec, "", "http://127.0.0.1:3425", "")
+}
 
 // Images the image MCP server draws are kept for an hour so a link can
 // download them. Kept in memory, five 12 MB drawings were 60 MB of the
@@ -17,13 +61,6 @@ import (
 func TestImageMCPKeepsDrawingsOffTheHeap(t *testing.T) {
 	s, _ := easeled(t)
 	t.Setenv("MAGPIE_PUBLIC_URL", "")
-	heap := func() uint64 {
-		var m runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&m)
-		return m.HeapAlloc
-	}
-	before := heap()
 	body := func() []byte {
 		img := make([]byte, 12<<20)
 		rand.Read(img)
@@ -36,18 +73,11 @@ func TestImageMCPKeepsDrawingsOffTheHeap(t *testing.T) {
 		return b
 	}()
 
-	var urls []string
 	for range 3 {
-		rec := &replyRecorder{header: http.Header{}}
-		rec.body.Write(body)
-		res := s.imageMCPDrawn(rec, "", "http://127.0.0.1:3425", "")
-		if res["isError"] == true {
+		if res := drawnForHeap(s, body); res["isError"] == true {
 			t.Fatalf("%v", res)
 		}
-		urls = append(urls, "x")
 	}
-	after := heap() - uint64(len(body))
-	runtime.KeepAlive(body)
 	st := &s.imageStore
 	st.mu.Lock()
 	n, kept := len(st.files), st.bytes
@@ -56,7 +86,7 @@ func TestImageMCPKeepsDrawingsOffTheHeap(t *testing.T) {
 		t.Fatalf("kept %d files, %d bytes", n, kept)
 	}
 	// 72 MB of drawings are kept: the heap holds none of them
-	if grew := int64(after) - int64(before); grew > 16<<20 {
-		t.Fatalf("the heap grew by %d MB with %d MB of drawings kept", grew>>20, kept>>20)
+	if held := heapUnder("drawnForHeap"); held > 1<<20 {
+		t.Fatalf("the heap holds %d MB of the %d MB of drawings kept", held>>20, kept>>20)
 	}
 }
