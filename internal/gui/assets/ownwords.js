@@ -83,6 +83,23 @@ const said = (ps, own, s, i, n) => {
   const p = ps.find((p) => p.whole === own);
   return !!p && (partAt(p, fit(p, s), i, n) >= 0 || s.startsWith(own + LEAD) && i + n <= own.length);
 };
+// slottedOver: magpie's phrases with a slot that may lie over s, which begins
+// and ends as they do: kept by their first letter, by their last where a
+// slot comes first, and apart where they have neither
+const endsOf = (first, last) => first ? first[0] : last ? "\0" + last[last.length - 1] : "";
+function slottedOver(s) {
+  if (!slotted) {
+    slotted = new Map();
+    for (const whole of phrases.split("\0")) {
+      const p = whole.includes("{") ? cut(whole) : [];
+      if (p.length < 2 || !letters(p.join(""))) continue;
+      const k = endsOf(p[0], p[p.length - 1]);
+      if (!slotted.has(k)) slotted.set(k, []);
+      slotted.get(k).push(p);
+    }
+  }
+  return [endsOf(s), endsOf("", s), ""].flatMap((k) => slotted.get(k) || []);
+}
 // read: whether they are, by the text alone: one phrase of magpie's, or
 // several with " · ", a new line or a sentence's end between them, says
 // more there than the name does, and none has a slot the name may fill.
@@ -98,9 +115,10 @@ function read(ps, s, i, n) {
   }
   for (const f of from) for (const e of to) spans.push([s.slice(f, e), i - f]);
   const name = letters(s.slice(i, i + n));
-  if (!ps.some((p) => spans.some(([s, i]) => letters(p[partAt(p, fit(p, s), i, n)] || "") > name))) return false;
-  slotted ??= phrases.split("\0").filter((p) => p.includes("{")).map(cut).filter((p) => p.length > 1 && letters(p.join("")));
-  return !slotted.some((p) => spans.some(([s, i]) => inSlot(p, fit(p, s), s, i, n)));
+  // letters is dear, and most phrases don't lie over s at all
+  const saysMore = (p, [s, i]) => { const k = partAt(p, fit(p, s), i, n); return k >= 0 && letters(p[k]) > name; };
+  if (!ps.some((p) => spans.some((o) => saysMore(p, o)))) return false;
+  return !spans.some(([s, i]) => slottedOver(s).some((p) => inSlot(p, fit(p, s), s, i, n)));
 }
 // magpieSays: whether the name w found at i of the text s, in the element
 // e, is magpie's own word there
