@@ -58,6 +58,7 @@ func unfencedResult(res Result, r *Request) Result {
 type fenceEncoder struct {
 	streamEncoder
 	held    strings.Builder
+	blank   int  // how much of held's start is known to be blank
 	holding bool // the text so far could be a fence's start
 	past    bool // the text began otherwise; nothing is held now
 }
@@ -75,7 +76,12 @@ func (e *fenceEncoder) event(ev Event) {
 		return
 	}
 	e.held.WriteString(ev.Text)
-	lead := strings.TrimLeft(e.held.String(), " \t\r\n")
+	// only what is new is looked at: a model can write blanks without end
+	lead := e.held.String()
+	for e.blank < len(lead) && strings.IndexByte(" \t\r\n", lead[e.blank]) >= 0 {
+		e.blank++
+	}
+	lead = lead[e.blank:]
 	if lead == "" || strings.HasPrefix("```", lead) || strings.HasPrefix(lead, "```") {
 		e.holding = true
 		return
