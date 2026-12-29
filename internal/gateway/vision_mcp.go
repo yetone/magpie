@@ -170,6 +170,29 @@ func (s *Server) visionMCPRun(r *http.Request, image, prompt string) (string, er
 	return said, nil
 }
 
+// mcpImageSrcs is the reference images one call of tool names, as
+// {"image_url": …} each, and their length together: at most imageMCPRefs of
+// them, told before any is read, and imageMCPRefBytes together. A name is a
+// few bytes, and the file it names tens of MB.
+func mcpImageSrcs(r *http.Request, refs []string, tool string) ([]map[string]string, int, error) {
+	if len(refs) > imageMCPRefs {
+		return nil, 0, searchMCPError(fmt.Sprintf("%s takes at most %d reference_images, and was given %d", tool, imageMCPRefs, len(refs)))
+	}
+	var srcs []map[string]string
+	n := 0
+	for _, ref := range refs {
+		src, err := mcpImageSrc(r, strings.TrimSpace(ref), tool)
+		if err != nil {
+			return nil, 0, err
+		}
+		if n += len(src); n > imageMCPRefBytes {
+			return nil, 0, searchMCPError(fmt.Sprintf("%s takes reference_images of %d MB together: send fewer, or smaller ones", tool, imageMCPRefBytes>>20))
+		}
+		srcs = append(srcs, map[string]string{"image_url": src})
+	}
+	return srcs, n, nil
+}
+
 // mcpImageSrc is an image an MCP tool (tool, which names it in what it says)
 // was given, as the gateway's own APIs take it: a URL or data URL as it
 // is, a file read into a data URL. A file is read only for an agent on

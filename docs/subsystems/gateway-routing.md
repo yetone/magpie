@@ -6013,7 +6013,10 @@ argument. It is served by `serveMCP`, so it is guarded as the vision server
 is: `local` or a shared magpie's caller, a refused Origin 403, POST only, a
 32 MB body, and each call reserves the calling key's limit. An input image
 goes through `mcpImageSrc`, the vision server's reader: a URL or data URL as
-it is, a file path only for a `local` caller.
+it is, a file path only for a `local` caller. A call names at most 16
+`reference_images`, counted before any is read, of 128 MB together
+(`mcpImageSrcs`, `TestImageMCPReferencesAreBounded`): a name is a few bytes
+and its file tens of MB.
 
 Both say in `initialize`'s `instructions` what they are for. Codex 0.180
 defers an MCP server's tools and tells the model only the server's name and
@@ -6028,6 +6031,14 @@ A drawing runs `images` in-process on a clone of the request
 the key's models as `/v1/images/generations` and `/v1/images/edits` are. It
 runs as a job under `context.WithoutCancel` for at most 15 minutes; the tool
 answers within 20 seconds, else with an id that `generation_result` waits on.
+At most 64 drawings run at once over every caller, with 512 MB of reference
+images between them (`imageMCPStore.begin`), and a call past that is told to
+wait (`TestImageMCPDrawsABoundedNumberAtOnce`,
+`TestImageMCPReferencesUnderWayAreBounded`). A finished job names its images
+(`drawnImage`) and holds none: each answer reads them from the store
+(`imageMCPAnswer`), saying which are no longer kept, and the job is gone
+within its hour (`TestImageMCPFinishedJobsHoldNoImages`,
+`TestImageMCPSaysAnImageIsGone`). One answer has at most 16 images kept.
 Each image comes back as MCP image content (up to 5 MB each) and at a URL
 under `/mcp/magpie/image/files/` (a vendor's URL is fetched first). The
 file store is in memory, kept an hour and 256 MB at most, oldest first out.

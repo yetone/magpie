@@ -124,6 +124,16 @@ var imageMCPPoll = videoBusyFirst
 const (
 	// imageMCPKeep is how long an image's file, and a job, is kept.
 	imageMCPKeep = time.Hour
+	// imageMCPGoing is how many images' drawings are under way at once, over
+	// every caller: each goes on for imageMCPJobMost at most after the call
+	// that began it has answered, holding its reference images, which are
+	// imageMCPGoingRefs together over all of them (one alone may be more).
+	imageMCPGoing     = 64
+	imageMCPGoingRefs = 512 << 20
+	// imageMCPRefs is how many reference images one call names, and
+	// imageMCPRefBytes the most they are together, as data URLs.
+	imageMCPRefs     = 16
+	imageMCPRefBytes = 128 << 20
 	// imageMCPFilesMost is how many bytes of images are kept at once; the
 	// oldest go first.
 	imageMCPFilesMost = 256 << 20
@@ -181,6 +191,8 @@ type imageMCPStore struct {
 	files   map[string]*imageFile
 	order   []string // files, oldest first
 	bytes   int
+	going   int // drawings under way (imageMCPGoing)
+	refs    int // and their reference images' length (imageMCPGoingRefs)
 	running sync.WaitGroup
 	// secret signs each file's URL (imageFileToken): made at the first
 	// file, never written anywhere, so a restart, which loses the files,
@@ -194,10 +206,20 @@ type imageJob struct {
 	id, key string
 	started time.Time
 	done    chan struct{}
-	result  map[string]any // the tool result, once done
+	// result is the tool result, once done: its images are drawnImages,
+	// read from their files at each answer (imageMCPAnswer)
+	result map[string]any
 	// use is what the call that started it used, which a
 	// generation_result's row names too
 	use *mcpUse
+}
+
+// drawnImage stands in a kept result for an image in its file: a result is
+// kept for an hour, one a drawing, with no bound on how many, so it holds
+// no image's bytes.
+type drawnImage struct {
+	name, mime string
+	inline     bool // small enough to be in the answer, beside its URL
 }
 
 type imageFile struct {
@@ -354,18 +376,27 @@ func (s *Server) imageDraw(r *http.Request, raw json.RawMessage, base string) (*
 			req[k] = v
 		}
 	}
+	hold, over, ok := s.imageStore.begin()
+	if !ok {
+		return nil, toolResult(fmt.Sprintf("%d images are being made already, as many as magpie draws at once: wait for one with %s, then ask again", imageMCPGoing, GenerationResultTool), true)
+	}
+	begun := false
+	defer func() {
+		if !begun {
+			over()
+		}
+	}()
 	edit := len(a.References) > 0
 	size := len(a.Prompt)
 	if edit {
-		var images []map[string]string
-		for _, ref := range a.References {
-			src, err := mcpImageSrc(r, strings.TrimSpace(ref), GenerateImageTool)
-			if err != nil {
-				return nil, toolResult(err.Error(), true)
-			}
-			size += len(src)
-			images = append(images, map[string]string{"image_url": src})
+		images, n, err := mcpImageSrcs(r, a.References, GenerateImageTool)
+		if err != nil {
+			return nil, toolResult(err.Error(), true)
 		}
+		if !hold(n) {
+			return nil, toolResult(fmt.Sprintf("the images being made already have %d MB of reference images, as much as magpie holds at once: wait for one with %s, then ask again", imageMCPGoingRefs>>20, GenerationResultTool), true)
+		}
+		size += n
 		req["images"] = images
 	}
 	who := access.Caller(r.Context())
@@ -381,7 +412,9 @@ func (s *Server) imageDraw(r *http.Request, raw json.RawMessage, base string) (*
 	// the drawing goes on when the call has answered: a job of its own,
 	// with the call's caller (its key, its agent) but not its end
 	in := inProcess(r, context.WithoutCancel(r.Context()), http.MethodPost, path, body)
+	begun = true
 	j := s.imageMCPStart(who.KeyID, mcpUseOf(r.Context()), func() map[string]any {
+		defer over()
 		defer release()
 		ctx, cancel := context.WithTimeout(in.Context(), imageMCPJobMost)
 		defer cancel()
@@ -419,14 +452,24 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 	var urls, lost, revised, pixels []string
 	var files []MadeFile
 	var fetched AnswerImages
+	inlined, apart, more := 0, 0, 0
+	// the vendor makes the list: what is said of it is bounded too
+	lose := func(format string, a ...any) {
+		if len(lost) < 4*maxAnswerImages {
+			lost = append(lost, fmt.Sprintf(format, a...))
+		}
+	}
 	for i, d := range out.Data {
 		var img []byte
 		mt := d.Mime
 		var err error
 		switch {
+		case d.B64 != "" && len(files) >= maxAnswerImages:
+			more++
+			continue
 		case d.B64 != "":
 			if img, err = base64.StdEncoding.DecodeString(d.B64); err != nil {
-				lost = append(lost, fmt.Sprintf("image %d came back broken: %v", i+1, err))
+				lose("image %d came back broken: %v", i+1, err)
 				continue
 			}
 			out.Data[i].B64 = "" // each image's base64 goes as it is decoded
@@ -435,7 +478,7 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 			img, mt, err = fetched.Fetch(ctx, PublicClient(), d.URL)
 			cancel()
 			if err != nil {
-				lost = append(lost, fmt.Sprintf("image %d was drawn but couldn't be downloaded (%v); the vendor keeps it at %s for a while: download it from there", i+1, err, d.URL))
+				lose("image %d was drawn but couldn't be downloaded (%v); the vendor keeps it at %s for a while: download it from there", i+1, err, d.URL)
 				continue
 			}
 		default:
@@ -449,11 +492,16 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 			mt = "image/png"
 		}
 		pixels = append(pixels, PixelsOf(img))
-		urls = append(urls, base+ImageMCPFiles+s.imageMCPKeepFile(img, mt, key))
-		inline := len(img) <= imageMCPInline
+		at := s.imageMCPKeepFile(img, mt, key)
+		urls = append(urls, base+ImageMCPFiles+at)
+		inline := len(img) <= imageMCPInline && inlined+len(img) <= maxDrawings*imageMCPInline
 		if inline {
-			content = append(content, map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString(img), "mimeType": mt})
+			inlined += len(img)
+		} else {
+			apart++
 		}
+		name, _, _ := strings.Cut(at, "?")
+		content = append(content, drawnImage{name: name, mime: mt, inline: inline})
 		files = append(files, MadeFile{URL: urls[len(urls)-1], Inline: inline})
 		if d.Revised != "" {
 			revised = append(revised, d.Revised)
@@ -472,20 +520,120 @@ func (s *Server) imageMCPDrawn(rec *replyRecorder, key, base, tier string) map[s
 		fmt.Fprintf(&b, "- %s\n", u)
 	}
 	b.WriteString(PixelsSaid(pixels, tier))
-	if len(content) < len(urls) {
+	if apart > 0 {
 		fmt.Fprintf(&b, "Images over %d MB are only at their URL.\n", imageMCPInline>>20)
 	}
 	for _, l := range lost {
 		fmt.Fprintf(&b, "Not saved: %s\n", l)
 	}
+	if more > 0 {
+		fmt.Fprintf(&b, "Not saved: %d more images, as only %d of one answer are kept.\n", more, maxAnswerImages)
+	}
 	if len(revised) > 0 {
-		fmt.Fprintf(&b, "The model drew from this prompt: %s\n", revised[0])
+		fmt.Fprintf(&b, "The model drew from this prompt: %s\n", clipText(revised[0], 16<<10))
 	}
 	if t := strings.TrimSpace(out.Text); t != "" {
-		fmt.Fprintf(&b, "The model said: %s\n", t)
+		fmt.Fprintf(&b, "The model said: %s\n", clipText(t, 64<<10))
 	}
-	content = append([]any{map[string]any{"type": "text", "text": b.String()}}, content...)
+	// kept for an hour: a list of images that couldn't be had is the
+	// vendor's to make as long as it likes
+	content = append([]any{map[string]any{"type": "text", "text": strings.Clone(clipText(b.String(), 256<<10))}}, content...)
 	return withMeta(map[string]any{"content": content, "isError": false}, FilesMeta, files)
+}
+
+// imageMCPAnswer is result, as a finished drawing keeps it, as a call is
+// answered with it: each image read from its file now. One no longer kept
+// (imageMCPFilesMost of newer ones came after it) is said to be, and is
+// neither in the answer nor in its list of files.
+func (s *Server) imageMCPAnswer(result map[string]any) map[string]any {
+	kept, _ := result["content"].([]any)
+	if !slices.ContainsFunc(kept, func(c any) bool { _, ok := c.(drawnImage); return ok }) {
+		return result
+	}
+	meta, _ := result["_meta"].(map[string]any)
+	made, _ := meta[FilesMeta].([]MadeFile)
+	st := &s.imageStore
+	var text strings.Builder
+	var images []any
+	var files []MadeFile
+	var gone []string
+	i := 0
+	for _, c := range kept {
+		d, ok := c.(drawnImage)
+		if !ok {
+			if m, ok := c.(map[string]any); ok {
+				said, _ := m["text"].(string)
+				text.WriteString(said)
+			}
+			continue
+		}
+		var file MadeFile
+		if i < len(made) {
+			file = made[i]
+		}
+		i++
+		img, ok := st.read(d.name, d.inline)
+		if !ok {
+			gone = append(gone, file.URL)
+			continue
+		}
+		if d.inline {
+			images = append(images, map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString(img), "mimeType": d.mime})
+		}
+		files = append(files, file)
+	}
+	if len(files) == 0 {
+		return toolResult("the images were made, but are no longer kept (magpie keeps the newest "+strconv.Itoa(imageMCPFilesMost>>20)+" MB of them, for an hour): generate them again", true)
+	}
+	for _, u := range gone {
+		fmt.Fprintf(&text, "This image is no longer kept, as newer ones took its place: %s\n", u)
+	}
+	content := append([]any{map[string]any{"type": "text", "text": text.String()}}, images...)
+	return withMeta(map[string]any{"content": content, "isError": false}, FilesMeta, files)
+}
+
+// read is whether the image name is still kept, and its bytes when they are
+// wanted.
+func (st *imageMCPStore) read(name string, wanted bool) ([]byte, bool) {
+	st.mu.Lock()
+	f := st.files[name]
+	st.mu.Unlock()
+	if f == nil {
+		return nil, false
+	}
+	if !wanted || f.path == "" {
+		return f.mem, true
+	}
+	b, err := os.ReadFile(f.path)
+	return b, err == nil
+}
+
+// begin takes one of the imageMCPGoing drawings under way at once: hold
+// counts n bytes of reference images it holds until it ends, false when they
+// don't fit, and over gives it all back. ok is false when all are taken.
+func (st *imageMCPStore) begin() (hold func(n int) bool, over func(), ok bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.going >= imageMCPGoing {
+		return nil, nil, false
+	}
+	st.going++
+	mine := 0
+	return func(n int) bool {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			if st.refs > 0 && st.refs+n > imageMCPGoingRefs {
+				return false
+			}
+			st.refs += n
+			mine += n
+			return true
+		}, func() {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			st.going--
+			st.refs -= mine
+		}, true
 }
 
 // imageMCPFilm starts generate_video's video and answers with where to
@@ -546,15 +694,11 @@ func (s *Server) imageMCPFilm(r *http.Request, raw json.RawMessage) map[string]a
 		req["input_reference"] = map[string]string{"image_url": src}
 	}
 	if len(a.References) > 0 {
-		var refs []map[string]string
-		for _, ref := range a.References {
-			src, err := mcpImageSrc(r, strings.TrimSpace(ref), GenerateVideoTool)
-			if err != nil {
-				return toolResult(err.Error(), true)
-			}
-			size += len(src)
-			refs = append(refs, map[string]string{"image_url": src})
+		refs, n, err := mcpImageSrcs(r, a.References, GenerateVideoTool)
+		if err != nil {
+			return toolResult(err.Error(), true)
 		}
+		size += n
 		req["reference_images"] = refs
 	}
 	release, err := reserveFor(access.Caller(r.Context()), int64(size), "", limitClock())
@@ -690,6 +834,13 @@ func (s *Server) imageMCPStart(key string, use *mcpUse, draw func() map[string]a
 				j.result = toolResult(errBroke.Error(), true)
 			}
 		}()
+		// gone within its hour, though no drawing follows to sweep it
+		defer time.AfterFunc(imageMCPKeep+time.Minute, func() {
+			defer contained("an image's job at its hour")
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			delete(st.jobs, j.id)
+		})
 		j.result = draw()
 		// a drawing holds the reply, its copies and the images for a moment:
 		// give the heap back to the system at once, as it is not asked again
@@ -705,7 +856,7 @@ func (s *Server) imageMCPAwait(r *http.Request, j *imageJob) map[string]any {
 	select {
 	case <-j.done:
 		mcpUseOf(r.Context()).from(j.use)
-		return j.result
+		return s.imageMCPAnswer(j.result)
 	case <-limit.C:
 	case <-r.Context().Done():
 	}
