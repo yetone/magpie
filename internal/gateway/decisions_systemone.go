@@ -241,18 +241,22 @@ func decisionsAsSystemOne(req map[string]json.RawMessage, asked string, ts []sys
 		qs[i] = decisionQ{name: q.Name, kind: q.Type}
 	}
 	sq := map[string]any{}
+	last := 0 // the number the unnamed question before was named with
 	for i, q := range asks {
 		d := &qs[i]
 		if d.name != nil {
 			d.key = *d.name
 		} else {
-			// an unnamed question is named for System One, as no named one is
-			for n := i + 1; ; n++ {
-				if d.key = "question_" + strconv.Itoa(n); !named[d.key] {
-					named[d.key] = true
+			// an unnamed question is named for System One, as no named one
+			// is. The numbers up to last are gone through already: from its
+			// own place again for each, 50,000 unnamed questions after
+			// 50,000 named question_1 and on went through them all each time
+			for last = max(last, i) + 1; ; last++ {
+				if d.key = "question_" + strconv.Itoa(last); !named[d.key] {
 					break
 				}
 			}
+			named[d.key] = true
 		}
 		instr, refusal, err := decisionsText(q.Instructions, fmt.Sprintf("questions[%d].instructions", i), nil)
 		if err != nil {

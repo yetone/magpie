@@ -553,7 +553,12 @@ of at most 128 characters" (jwaitq on Discord). OpenAI, Vercel and Jev
 document no such limit, so their keys go as they are.
 `TestDecideNamesGoogleLongOptions`, `TestDecideNamesQuestionKeys`,
 `TestDecideNamesOptionsApart`, `TestDecideNamesKeepTakenKeys`,
-`TestGoogleClassifierLongIntents`.
+`TestGoogleClassifierLongIntents`. The numbers go on from the last one
+given (`keysTaken`), as an unnamed question's of OpenAI's shape does
+(`decisionsAsSystemOne`): a request has room for hundreds of thousands
+that come out the same (`TestDecideNamesManyAlike`,
+`TestDecideNamesNumbered`, `TestDecisionsUnnamedMany`,
+`TestDecisionsUnnamedNumbered`).
 A routing rule's classifier set to an OpenAI API key's `gpt-6-luna`
 (`api.openai.com`; not Azure, a relay listing the id, a ChatGPT sign-in, a
 plugin, another magpie or a provider with a decision API of its own) is

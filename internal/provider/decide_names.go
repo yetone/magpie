@@ -109,17 +109,16 @@ func DecideAskNamed(via, model string, body []byte) ([]byte, DecideNames) {
 	keys := slices.Sorted(maps.Keys(qs))
 	// a key the vendor takes keeps its name; one it doesn't is given a
 	// name no other question has
-	taken := map[string]bool{}
+	taken := newKeysTaken()
 	for _, k := range keys {
 		if rules.question.MatchString(k) {
-			taken[k] = true
+			taken.keys[k] = true
 		}
 	}
 	for _, k := range keys {
 		key := k
 		if !rules.question.MatchString(k) {
 			key = plainKey(k, rules, taken)
-			taken[key] = true
 			if names.questions == nil {
 				names.questions = map[string]string{}
 			}
@@ -152,11 +151,40 @@ func DecideAskNamed(via, model string, body []byte) ([]byte, DecideNames) {
 	return DecideAsk(via, model, b), names
 }
 
+// keysTaken are the keys a request's questions, or a choice's options,
+// have so far, and for each key renamed ones begin with, the number the
+// next of them is tried with. Tried from 2 again for each, some tens of
+// thousands of questions named with no letter or digit, which a request
+// has room for, took minutes to be named.
+type keysTaken struct {
+	keys map[string]bool
+	next map[string]int
+}
+
+func newKeysTaken() keysTaken {
+	return keysTaken{keys: map[string]bool{}, next: map[string]int{}}
+}
+
+// free takes base, or the first of numbered(2), numbered(3)… that none
+// has.
+func (t keysTaken) free(base string, numbered func(n int) string) string {
+	key := base
+	if t.keys[base] {
+		n := max(t.next[base], 2)
+		for key = numbered(n); t.keys[key]; key = numbered(n) {
+			n++
+		}
+		t.next[base] = n + 1
+	}
+	t.keys[key] = true
+	return key
+}
+
 // plainKey is a question key rules takes for k, none of taken: k's
 // letters, digits and the marks rules allows, the rest as "_", or
 // "question" when none are left, with a number after it where that is
 // taken.
-func plainKey(k string, rules decideKeyRules, taken map[string]bool) string {
+func plainKey(k string, rules decideKeyRules, taken keysTaken) string {
 	var b strings.Builder
 	for _, r := range k {
 		switch {
@@ -173,11 +201,7 @@ func plainKey(k string, rules decideKeyRules, taken map[string]bool) string {
 	if len(base) > rules.maxQ-8 { // room for a number after it
 		base = base[:rules.maxQ-8]
 	}
-	key := base
-	for n := 2; taken[key] || !rules.question.MatchString(key); n++ {
-		key = fmt.Sprintf("%s_%d", base, n)
-	}
-	return key
+	return taken.free(base, func(n int) string { return fmt.Sprintf("%s_%d", base, n) })
 }
 
 // shortOptions is a choice's criteria with each option ok turns away
@@ -185,10 +209,10 @@ func plainKey(k string, rules decideKeyRules, taken map[string]bool) string {
 // renamed id's option; nil when none was.
 func shortOptions(c map[string]any, ok func(string) bool) (map[string]any, map[string]string) {
 	var long []string
-	taken := map[string]bool{}
+	taken := newKeysTaken()
 	for k := range c {
 		if ok(k) {
-			taken[k] = true
+			taken.keys[k] = true
 		} else {
 			long = append(long, k)
 		}
@@ -199,14 +223,13 @@ func shortOptions(c map[string]any, ok func(string) bool) (map[string]any, map[s
 	slices.Sort(long)
 	out := make(map[string]any, len(c))
 	for k, d := range c {
-		if taken[k] {
+		if taken.keys[k] {
 			out[k] = d
 		}
 	}
 	back := map[string]string{}
 	for _, k := range long {
 		id := optionID(k, taken)
-		taken[id] = true
 		back[id] = k
 		// the model reads the option whole in its description, and what
 		// the caller said of it after
@@ -230,7 +253,7 @@ const (
 // control characters and other spaces as one ASCII space, cut to its
 // first optionShownRunes characters with "…" after, and a number after
 // that where the id is taken.
-func optionID(k string, taken map[string]bool) string {
+func optionID(k string, taken keysTaken) string {
 	var b strings.Builder
 	space := false
 	for _, r := range k {
@@ -258,11 +281,7 @@ func optionID(k string, taken map[string]bool) string {
 	if cut == "" {
 		cut = "option"
 	}
-	id := cut
-	for n := 2; taken[id]; n++ {
-		id = fmt.Sprintf("%s (%d)", cut, n)
-	}
-	return id
+	return taken.free(cut, func(n int) string { return fmt.Sprintf("%s (%d)", cut, n) })
 }
 
 // Answer is a System One answer (b, as DecideResult gives it) under the
