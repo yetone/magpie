@@ -95,6 +95,10 @@ func count(agent string, add func(*tally)) {
 	countDay(clock().Local().Format(dayForm), agent, add)
 }
 
+// agentsMost is how many agents a day's counts tell apart; one more is
+// counted as "other".
+const agentsMost = 256
+
 // countDay adds to agent's counts for day what add does, and has the day's
 // file written.
 func countDay(day, agent string, add func(*tally)) {
@@ -104,6 +108,13 @@ func countDay(day, agent string, add func(*tally)) {
 	checked.mu.Lock()
 	defer checked.mu.Unlock()
 	c := checkedDay(day)[agent]
+	if c == nil && len(checked.days[day]) >= agentsMost {
+		// an unknown client's name is its own word: one with a new name
+		// each time would have the day's file, written whole every few
+		// seconds, grow with every request
+		agent = "other"
+		c = checked.days[day][agent]
+	}
 	if c == nil {
 		c = &tally{}
 		checked.days[day][agent] = c

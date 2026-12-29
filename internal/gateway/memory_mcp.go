@@ -390,6 +390,9 @@ func memoryAgent(id string) string {
 	if l == "" || l == "magpie" || l == "other" || l == "go-http-client" || usage.IsLibrary(l) {
 		return ""
 	}
+	if agentKept(id) != id {
+		return ""
+	}
 	return id
 }
 

@@ -32,6 +32,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/awake"
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexrelay"
 	"github.com/yetone/magpie/internal/egress"
@@ -114,7 +115,7 @@ func agentOf(r *http.Request) string {
 			// as Claude Code's, as it was with the plain token
 			return "claude"
 		}
-		return usage.AgentOf(id)
+		return agentKept(usage.AgentOf(id))
 	}
 	if isClaudeDesktop(r) {
 		return "claude-desktop"
@@ -151,7 +152,7 @@ func agentOf(r *http.Request) string {
 		// passes Codex's originator on and stays magpie's
 		return "codex"
 	}
-	a := usage.AgentOf(ua)
+	a := agentKept(usage.AgentOf(ua))
 	if a == "other" || usage.IsLibrary(a) {
 		// no User-Agent, a browser's naming no agent, or an HTTP
 		// library's: the key's name, the app's or the page's
@@ -989,7 +990,10 @@ func (s *Server) record(c Call) {
 	// Whole bodies belong only to the export, never to the Recent-calls ring.
 	// This is a copy: the serving call still needs them for withBodies.
 	c.wholeIn, c.wholeOut = nil, nil
+	c.Agent, c.Model = agentKept(c.Agent), budget.Name(c.Model)
 	c.Canceled = usage.CanceledBy(c.Status, c.Error)
+	// "no such model" says back whatever name was asked for
+	c.Error, c.Fallback = budget.Cut(c.Error, callErrorMost), budget.Cut(c.Fallback, callErrorMost)
 	if c.wire != nil {
 		c.Archive = c.wire.name
 		archive(c)
@@ -1053,11 +1057,19 @@ func failedCallLine(c Call, now time.Time) (string, bool) {
 		failedLog.last[key] = seen
 		return "", false
 	}
-	if len(failedLog.last) >= 256 {
+	if len(failedLog.last) >= failedLogMost {
 		for k, v := range failedLog.last {
 			if now.Sub(v.at) >= v.every {
 				delete(failedLog.last, k)
 			}
+		}
+		// none old enough: a client asking for a new model each time. Any
+		// half goes, and at worst is logged once more
+		for k := range failedLog.last {
+			if len(failedLog.last) <= failedLogMost/2 {
+				break
+			}
+			delete(failedLog.last, k)
 		}
 	}
 	failedLog.last[key] = failedSeen{at: now, every: every}
@@ -1076,6 +1088,9 @@ func failedCallLine(c Call, now time.Time) (string, bool) {
 const (
 	failedLogEvery  = time.Minute
 	refusedLogEvery = time.Hour
+
+	// failedLogMost is how many failures are remembered as logged
+	failedLogMost = 256
 )
 
 type failedSeen struct {
@@ -3953,7 +3968,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	case "vision":
 		call.For = describedFor(r.Context())
 	}
-	usage.Saw(agent)
+	sawAgent(agent)
 	finishCapture := func() {
 		call.ResponseBody = capture.body.text()
 		call.ResponseTruncated = capture.body.truncated
@@ -15289,6 +15304,9 @@ func validateModel(model string) (string, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return "", errors.New("invalid request: model must be a nonempty string")
+	}
+	if len(model) > budget.NameMost {
+		return "", fmt.Errorf("invalid request: a model's name has at most %d bytes, this one %d", budget.NameMost, len(model))
 	}
 	if p, m, ok := strings.Cut(model, "/"); ok && (p == "" || m == "") {
 		return "", errors.New("invalid request: expected provider/model with both parts nonempty")

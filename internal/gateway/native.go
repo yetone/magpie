@@ -96,7 +96,7 @@ func (s *Server) native(w http.ResponseWriter, r *http.Request) {
 	id, path := r.PathValue("provider"), r.PathValue("path")
 	who := callerOf(r)
 	call := &Call{Time: start, From: provider.Chat, Agent: who.agent, Via: who.via, Provider: id, headers: headerLogOf(r.Context())}
-	usage.Saw(agentOf(r))
+	sawAgent(agentOf(r))
 	fail := func(code int, msg string) {
 		call.Status, call.Error, call.Millis = code, msg, time.Since(start).Milliseconds()
 		writeError(w, provider.Chat, code, msg)

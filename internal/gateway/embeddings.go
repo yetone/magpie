@@ -117,7 +117,7 @@ type chosenRetrieval interface{ chosen() *audioChoice }
 func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, operation string, start time.Time, asked string, req retrieval) (again bool) {
 	who := callerOf(r)
 	call := Call{Time: start, From: provider.Chat, Agent: who.agent, Via: who.via, Model: asked, headers: headerLogOf(r.Context())}
-	usage.Saw(agentOf(r))
+	sawAgent(agentOf(r))
 	kind := retrievalKind(operation)
 	// a model the user disabled (#1867), or a group of them all: not one
 	// whose chat models are disabled and that has a model of this API left

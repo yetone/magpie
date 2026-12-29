@@ -322,9 +322,10 @@ func Append(rec usage.Record) { AppendWith(rec, usage.Extra{}) }
 // AppendWith is Append for a row with an Extra to tell on its line
 // (usage.AppendWith). Every row the gateway writes comes through here, so
 // this is where its counts are held to what a call can have used
-// (believed).
+// (believed), and its names to a name's length (named).
 func AppendWith(rec usage.Record, x usage.Extra) {
-	rec = believed(rec)
+	rec = named(believed(rec))
+	x.AskedEffort = Name(x.AskedEffort)
 	if rec.CallerKeyID == "" {
 		usage.AppendWith(rec, x)
 		return

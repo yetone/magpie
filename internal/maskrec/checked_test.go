@@ -1,6 +1,7 @@
 package maskrec
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +143,36 @@ func TestRulesAloneCounted(t *testing.T) {
 	resetChecked()
 	if got := Sum(1).Checked; len(got) != 1 || got[0] != want {
 		t.Fatalf("read again: %+v", got)
+	}
+}
+
+// A client that calls itself something new in every request has the day
+// keep a few hundred names, not one a request; none of its turns is lost,
+// and an agent counted before is counted as itself.
+func TestCheckedNamesBounded(t *testing.T) {
+	resetChecked()
+	t.Cleanup(resetChecked)
+	Checked("codex", true, false)
+	const n = 5000
+	for i := range n {
+		Checked(fmt.Sprintf("client-%d", i), true, false)
+	}
+	Checked("codex", true, false)
+	day := clock().Local().Format(dayForm)
+	checked.mu.Lock()
+	defer checked.mu.Unlock()
+	m := checkedDay(day)
+	if len(m) > 300 {
+		t.Errorf("the day keeps %d names", len(m))
+	}
+	looked := 0
+	for _, c := range m {
+		looked += c.Looked
+	}
+	if looked != n+2 {
+		t.Errorf("counted %d turns of %d", looked, n+2)
+	}
+	if m["codex"] == nil || m["codex"].Looked != 2 {
+		t.Errorf("codex: %+v", m["codex"])
 	}
 }

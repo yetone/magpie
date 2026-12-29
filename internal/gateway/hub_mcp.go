@@ -1582,6 +1582,7 @@ func boundedClient(v string) string {
 func hubClient(r *http.Request, agent string) string {
 	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
 	c, _, _ := strings.Cut(ua, " ")
+	c = agentKept(c)
 	if id := HubAgentOf(agent); id != "" {
 		if a := usage.AgentOf(ua); a == "other" || usage.IsLibrary(a) {
 			return id
