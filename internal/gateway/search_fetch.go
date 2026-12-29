@@ -10,7 +10,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,13 +65,9 @@ type fetchArgs struct {
 }
 
 func bridgeFetchTool(tools []Tool) Tool {
-	name := fetchMCPTool
-	for n := 2; slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }); n++ {
-		name = fmt.Sprintf("%s_%d", fetchMCPTool, n)
-	}
 	t := fetchTool()
 	return Tool{
-		Name:        name,
+		Name:        freeToolName(tools, fetchMCPTool, "_"),
 		Description: t["description"].(string),
 		Schema:      t["inputSchema"].(json.RawMessage),
 	}

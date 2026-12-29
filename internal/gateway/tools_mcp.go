@@ -159,23 +159,38 @@ func cutName(s string, n int) string {
 	return s[:n]
 }
 
+// givenNames are the names given to a list's tools so far, each with the
+// number the next one of that name is tried with.
+type givenNames map[string]int
+
+// free is base cut to 64 characters, or cut for a number after it, whichever
+// no tool before it was given. The numbers are tried on from the last one
+// given: from 2 again for each, a server's 50,000 tools whose names begin
+// with the same 64 characters took minutes to be named.
+func (ns givenNames) free(base string) string {
+	first := cutName(base, 64)
+	name, n := first, ns[first]
+	for ; ns[name] > 0; n++ {
+		suf := "_" + strconv.Itoa(n)
+		name = cutName(base, 64-len(suf)) + suf
+	}
+	if name != first {
+		ns[first] = n
+	}
+	ns[name] = 2
+	return name
+}
+
 // namedTools are pts' tools, each named <plugin>_<tool> (64 characters at
 // most, the limit of some clients), a name two would share told apart by
 // a number.
 func namedTools(pts []plugin.PluginTools) []mcpTool {
 	var out []mcpTool
-	seen := map[string]bool{}
+	names := givenNames{}
 	for _, pt := range pts {
 		pre := toolPrefix(pt.Spec)
 		for _, t := range pt.Tools {
-			base := pre + "_" + t.Name
-			name := cutName(base, 64)
-			for i := 2; seen[name]; i++ {
-				suf := "_" + strconv.Itoa(i)
-				name = cutName(base, 64-len(suf)) + suf
-			}
-			seen[name] = true
-			out = append(out, mcpTool{spec: pt.Spec, Tool: t, name: name})
+			out = append(out, mcpTool{spec: pt.Spec, Tool: t, name: names.free(pre + "_" + t.Name)})
 		}
 	}
 	return out

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -901,14 +902,30 @@ func searcherCand(p provider.Provider) (smallCand, bool) {
 	return smallReadyOf(p, keptSmallCands(p, "search", keep), provider.Anthropic)
 }
 
+// freeToolName is name, or name, sep and the first number from 2, whichever
+// no tool of the client's has. The names are put in a set before the
+// numbers are tried: looked for among all the tools at each number, the name
+// of a request with 50,000 tools named web_search_2, web_search_3 and on
+// took 5 s to find.
+func freeToolName(tools []Tool, name, sep string) string {
+	if !slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }) {
+		return name
+	}
+	taken := make(map[string]bool, len(tools))
+	for i := range tools {
+		taken[tools[i].Name] = true
+	}
+	for n := 2; ; n++ {
+		if free := name + sep + strconv.Itoa(n); !taken[free] {
+			return free
+		}
+	}
+}
+
 // searchTool is the tool a model that can't search is given, under a name
 // the client's own tools leave free.
 func searchTool(tools []Tool) Tool {
-	name := "web_search"
-	for n := 2; slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }); n++ {
-		name = fmt.Sprintf("web_search_%d", n)
-	}
-	return Tool{Name: name,
+	return Tool{Name: freeToolName(tools, "web_search", "_"),
 		Description: "Search the web for current information: news, releases, documentation, prices, anything after your training or that you are unsure of. Returns what the pages found say, with their URLs. Cite the URLs you use.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"What to search for"}},"required":["query"]}`)}
 }
