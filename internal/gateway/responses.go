@@ -411,9 +411,10 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 		// first; a Claude subscription's waiting run is found by it) (#502)
 		replied := false
 		// mode: the conversation's latest Codex collaboration mode block;
-		// sysModes: those lifted into the system prompt (latestModeInSystem)
+		// sysModes: where in the system prompt those lifted into it are
+		// (latestModeInSystem)
 		var mode string
-		var sysModes []string
+		var sysModes [][2]int
 		var system growing
 		var rawItems []json.RawMessage // decoded only for native standalone outputs and sealed reasoning
 		for i, it := range items {
@@ -452,9 +453,6 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 						}
 						if isCollaborationMode(p) {
 							mode = p.Text
-							if !replied && !keepInstructions {
-								sysModes = append(sysModes, p.Text)
-							}
 						}
 					}
 				}
@@ -472,6 +470,16 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 				if it.Role == "system" || it.Role == "developer" {
 					if t := text(parts); t != "" {
 						r.System = system.add(r.System, "\n\n", t)
+						at := len(r.System) - len(t)
+						for _, p := range parts {
+							if p.Kind != Text {
+								continue
+							}
+							if isCollaborationMode(p) {
+								sysModes = append(sysModes, [2]int{at, at + len(p.Text)})
+							}
+							at += len(p.Text)
+						}
 					}
 					continue
 				}
@@ -3603,10 +3611,10 @@ func isCollaborationMode(p Part) bool {
 }
 
 // latestModeInSystem is system with each collaboration mode block lifted
-// into it (sysModes) saying the conversation's latest mode instead. The
-// system prompt is the history's first developer messages, so it holds
-// the mode the thread started in or was compacted in, and a switch made
-// after a reply goes in its turn as a reminder: the system prompt said
+// into it (sysModes, where each is) saying the conversation's latest mode
+// instead. The system prompt is the history's first developer messages, so
+// it holds the mode the thread started in or was compacted in, and a switch
+// made after a reply goes in its turn as a reminder: the system prompt said
 // Plan mode "until a developer message explicitly ends it", and the
 // Default switch a user turn carried did not end it, so the model kept
 // planning on every turn (#6835 after a compaction in Plan mode, through
@@ -3614,11 +3622,28 @@ func isCollaborationMode(p Part) bool {
 // changes when the mode does (a new run for the Claude subscription, a
 // cache write anew), not on every turn. Codex's words are kept; only which
 // of its blocks the prompt carries is the latest.
-func latestModeInSystem(system string, sysModes []string, mode string) string {
+//
+// The mode is said again for as long as that adds up to modesMost, and a
+// block past it is left out: a request of 202 KB, 1,500 blocks before a mode
+// of 60 KB, went on as 90 MB.
+func latestModeInSystem(system string, sysModes [][2]int, mode string) string {
+	if !slices.ContainsFunc(sysModes, func(m [2]int) bool { return system[m[0]:m[1]] != mode }) {
+		return system
+	}
+	var b strings.Builder
+	from, said := 0, 0
 	for _, m := range sysModes {
-		if m != mode {
-			system = strings.ReplaceAll(system, m, mode)
+		b.WriteString(system[from:m[0]])
+		from = m[1]
+		if said == 0 || said+len(mode) <= modesMost {
+			b.WriteString(mode)
+			said += len(mode)
 		}
 	}
-	return system
+	b.WriteString(system[from:])
+	return b.String()
 }
+
+// modesMost is how many bytes of a system prompt say the collaboration mode
+// (a Codex mode is a few KB; one thread's prompt said it 4 times).
+const modesMost = 1 << 20
