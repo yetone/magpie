@@ -2141,14 +2141,11 @@ func (s *Server) drawImages(ctx context.Context, p provider.Provider, model stri
 		if d.Markup != nil {
 			pics, fields = append(pics, *d.Markup), append(fields, "markup")
 		}
+		pics, err := s.fetchPictures(ctx, pics)
+		if err != nil {
+			return drawn{}, 400, err
+		}
 		for i, pic := range pics {
-			if pic.URL != "" {
-				b, mt, err := s.fetchPicture(ctx, pic.URL)
-				if err != nil {
-					return drawn{}, 400, err
-				}
-				pic = picture{Mime: mt, Data: b}
-			}
 			h := textproto.MIMEHeader{}
 			h.Set("Content-Disposition", fmt.Sprintf(`form-data; name=%q; filename="image%d%s"`, fields[i], i, extOf(pic.Mime)))
 			h.Set("Content-Type", pic.Mime)
@@ -2365,6 +2362,51 @@ func (s *Server) fetchPicture(ctx context.Context, url string) ([]byte, string, 
 		return nil, "", fmt.Errorf("couldn't use the image at %s: it isn't an image (it reads as %s)", url, mt)
 	}
 	return b, mt, nil
+}
+
+// askedImagesMost is how many images of one request are downloaded by their
+// URL, and askedImagesBytes the most they are together, one named twice
+// counted twice: the caller writes the list, a URL is a few bytes, and all
+// of them are held at once and sent on whole.
+const askedImagesMost = 32
+
+var askedImagesBytes = 256 << 20
+
+// fetchPictures is pics with each one known by its URL downloaded
+// (fetchPicture), a URL named twice downloaded once.
+func (s *Server) fetchPictures(ctx context.Context, pics []picture) ([]picture, error) {
+	n := 0
+	for _, pic := range pics {
+		if pic.URL != "" {
+			n++
+		}
+	}
+	if n > askedImagesMost {
+		return nil, fmt.Errorf("the request names %d images by URL: at most %d are downloaded for one", n, askedImagesMost)
+	}
+	out := slices.Clone(pics)
+	got := map[string]picture{}
+	sum := 0
+	for i := range out {
+		url := out[i].URL
+		if url == "" {
+			continue
+		}
+		pic, ok := got[url]
+		if !ok {
+			b, mt, err := s.fetchPicture(ctx, url)
+			if err != nil {
+				return nil, err
+			}
+			pic = picture{Mime: mt, Data: b}
+			got[url] = pic
+		}
+		if sum += len(pic.Data); sum > askedImagesBytes {
+			return nil, fmt.Errorf("the images the request names by URL are over %s together", mb(askedImagesBytes))
+		}
+		out[i] = pic
+	}
+	return out, nil
 }
 
 // inline says a response_format asks for the image itself.
@@ -2614,14 +2656,11 @@ func (s *Server) drawChat(ctx context.Context, p provider.Provider, model string
 // images where its OpenAI-compatible one doesn't.
 func (s *Server) drawGemini(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
 	parts := []map[string]any{{"text": drawPrompt(d)}}
-	for _, pic := range d.Images {
-		if pic.URL != "" {
-			b, mt, err := s.fetchPicture(ctx, pic.URL)
-			if err != nil {
-				return drawn{}, 400, err
-			}
-			pic = picture{Mime: mt, Data: b}
-		}
+	pics, err := s.fetchPictures(ctx, d.Images)
+	if err != nil {
+		return drawn{}, 400, err
+	}
+	for _, pic := range pics {
 		parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": pic.Mime, "data": base64.StdEncoding.EncodeToString(pic.Data)}})
 	}
 	cfg := map[string]any{"responseModalities": []string{"TEXT", "IMAGE"}}
@@ -2701,14 +2740,11 @@ func pluginDrawsGemini(p provider.Provider, model string) bool {
 // draws comes back as the pictures of its reply.
 func (s *Server) drawCodeAssist(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
 	parts := []Part{{Kind: Text, Text: drawPrompt(d)}}
-	for _, pic := range d.Images {
-		if pic.URL != "" {
-			b, mt, err := s.fetchPicture(ctx, pic.URL)
-			if err != nil {
-				return drawn{}, 400, err
-			}
-			pic = picture{Mime: mt, Data: b}
-		}
+	pics, err := s.fetchPictures(ctx, d.Images)
+	if err != nil {
+		return drawn{}, 400, err
+	}
+	for _, pic := range pics {
 		parts = append(parts, Part{Kind: Image, MediaType: pic.Mime, Data: base64.StdEncoding.EncodeToString(pic.Data)})
 	}
 	req := &Request{Messages: []Message{{Role: "user", Parts: parts}}, draws: true}

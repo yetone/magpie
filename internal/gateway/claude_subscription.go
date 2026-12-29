@@ -7221,22 +7221,59 @@ var urlImageBytes = struct {
 	keys []string
 }{got: map[string]Part{}}
 
-// urlImagesKept is how many downloaded images urlImageBytes keeps.
-const urlImagesKept = 32
+// urlImagesKept is how many downloaded images urlImageBytes keeps, and
+// urlImagesHeld the most of their base64 together, the oldest going first.
+// urlImagesAsked is how many images one request has downloaded, and
+// urlImagesMost the most the images it names by URL are, in base64.
+const (
+	urlImagesKept  = 32
+	urlImagesHeld  = 64 << 20
+	urlImagesAsked = 600
+	urlImagesMost  = 256 << 20
+)
+
+// keepURLImage keeps got, what url was downloaded as, for the turns after.
+func keepURLImage(url string, got Part) {
+	u := &urlImageBytes
+	u.Lock()
+	defer u.Unlock()
+	if _, ok := u.got[url]; !ok {
+		u.keys = append(u.keys, url)
+	}
+	u.got[url] = got
+	held := 0
+	for _, p := range u.got {
+		held += len(p.Data)
+	}
+	for len(u.keys) > 0 && (len(u.keys) > urlImagesKept || held > urlImagesHeld) {
+		held -= len(u.got[u.keys[0]].Data)
+		delete(u.got, u.keys[0])
+		u.keys = u.keys[1:]
+	}
+}
 
 // fetchURLImages fills in the bytes of msgs' images known by their URL
 // alone, in place: from public addresses only (publicClient), and each
-// must be an image. One that can't be had fails the request, saying which
-// and why.
+// must be an image, one named twice downloaded once. One that can't be had
+// fails the request, saying which and why, and so do more than
+// urlImagesAsked or urlImagesMost of them.
 func fetchURLImages(ctx context.Context, msgs []Message) error {
+	had := map[string]Part{}
+	asked, held := 0, 0
 	fill := func(p *Part) error {
 		if p.Data != "" || p.URL == "" {
 			return nil
 		}
-		urlImageBytes.Lock()
-		got, ok := urlImageBytes.got[p.URL]
-		urlImageBytes.Unlock()
+		got, ok := had[p.URL]
 		if !ok {
+			urlImageBytes.Lock()
+			got, ok = urlImageBytes.got[p.URL]
+			urlImageBytes.Unlock()
+		}
+		if !ok {
+			if asked++; asked > urlImagesAsked {
+				return fmt.Errorf("the messages name over %d images by URL: that many are downloaded for one request in the interactive mode", urlImagesAsked)
+			}
 			b, _, err := FetchImage(ctx, publicClient, p.URL)
 			if err != nil {
 				return fmt.Errorf("couldn't fetch the image at %s for the interactive mode: %v", p.URL, err)
@@ -7246,16 +7283,11 @@ func fetchURLImages(ctx context.Context, msgs []Message) error {
 				return fmt.Errorf("couldn't use the image at %s: it isn't an image (it reads as %s)", p.URL, mt)
 			}
 			got = Part{MediaType: mt, Data: base64.StdEncoding.EncodeToString(b)}
-			urlImageBytes.Lock()
-			if _, ok := urlImageBytes.got[p.URL]; !ok {
-				urlImageBytes.keys = append(urlImageBytes.keys, p.URL)
-				if len(urlImageBytes.keys) > urlImagesKept {
-					delete(urlImageBytes.got, urlImageBytes.keys[0])
-					urlImageBytes.keys = urlImageBytes.keys[1:]
-				}
-			}
-			urlImageBytes.got[p.URL] = got
-			urlImageBytes.Unlock()
+			keepURLImage(p.URL, got)
+		}
+		had[p.URL] = got
+		if held += len(got.Data); held > urlImagesMost {
+			return fmt.Errorf("the images the messages name by URL are over %d MB together", urlImagesMost>>20)
 		}
 		p.MediaType, p.Data = got.MediaType, got.Data
 		return nil
