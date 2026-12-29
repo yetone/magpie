@@ -143,3 +143,93 @@ func TestMarkStillWrittenHasALimit(t *testing.T) {
 		t.Errorf("%d bytes said, want %d", said, n+3)
 	}
 }
+
+// A call written out in a text may name a tool with something after it,
+// Write.path for Write (calledAs), which asks whether a tool of that kind
+// of name is offered. Each such call looked through every tool's name, and
+// a reply that made calls itself had the tools' names copied at each one,
+// so the time was in line with the calls and the tools multiplied.
+func TestWrittenCallsOfManyTools(t *testing.T) {
+	const call = `<invoke name="read.p"><parameter name="result">x</parameter></invoke>`
+	tools := []Tool{{Name: "read"}}
+	for i := range 40_000 {
+		tools = append(tools, Tool{Name: fmt.Sprintf("tool_%d.x", i)})
+	}
+	t.Run("history", func(t *testing.T) {
+		msgs := make([]Message, 40_000)
+		for i := range msgs {
+			msgs[i] = Message{Role: "assistant", Parts: []Part{{Kind: Text, Text: call + "x"}}}
+		}
+		inOneGo(t, "a history of written-out calls", func() {
+			got := dropPseudoCalls(msgs, tools)
+			if len(got) != len(msgs) || got[len(got)-1].Parts[0].Text != "x" {
+				t.Errorf("%d messages, the last %+v", len(got), got[len(got)-1])
+			}
+		})
+	})
+	t.Run("reply", func(t *testing.T) {
+		names, reply := textCallNames(tools), strings.Repeat(call, 40_000)
+		inOneGo(t, "a reply of written-out calls", func() {
+			if calls, _, ok := parseTextCalls(reply, names); !ok || len(calls) != 40_000 || calls[0].Name != "read" {
+				t.Errorf("%d calls, ok %v", len(calls), ok)
+			}
+		})
+	})
+	// each call the reply makes itself comes after the text of one
+	echoes := func(t *testing.T, what string, n int, see *textCallSee, tool func(i int) string) {
+		inOneGo(t, what, func() {
+			see := *see
+			made, said := 0, ""
+			see.see = func(ev Event) {
+				switch ev.Kind {
+				case KToolStart:
+					made++
+				case KText:
+					said += ev.Text
+				}
+			}
+			see.event(Event{Kind: KToolStart, Name: "read"})
+			for i := range n {
+				see.event(Event{Kind: KText, Text: call})
+				see.event(Event{Kind: KToolStart, Name: tool(i)})
+			}
+			see.event(Event{Kind: KStop})
+			if made != n+1 || said != "" {
+				t.Errorf("%d calls, and %d bytes of text", made, len(said))
+			}
+		})
+	}
+	t.Run("calls beside their text", func(t *testing.T) {
+		echoes(t, "a reply that says each call it makes", 20_000, &textCallSee{names: textCallNames(tools)},
+			func(int) string { return "read" })
+	})
+	t.Run("renamed tools", func(t *testing.T) {
+		echoes(t, "the same with a tool renamed", 10_000, &textCallSee{names: textCallNames(tools), aliases: map[string]string{"Read": "read"}},
+			func(int) string { return "read" })
+	})
+	t.Run("no tools offered", func(t *testing.T) {
+		echoes(t, "calls of tools never offered", 40_000, &textCallSee{},
+			func(i int) string { return fmt.Sprintf("tool_%d", i) })
+	})
+}
+
+// A renamed tool's call, written with the name it had, is the call the
+// reply made with the new one, and goes.
+func TestEchoOfRenamedTool(t *testing.T) {
+	var said string
+	see := &textCallSee{names: map[string]bool{"shell": true, "read": true}, aliases: map[string]string{"bash": "shell"},
+		see: func(ev Event) { said += ev.Text }}
+	const bash = `<invoke name="bash"><parameter name="p">x</parameter></invoke>`
+	const read = `<invoke name="read"><parameter name="p">x</parameter></invoke>`
+	for _, ev := range []Event{
+		{Kind: KToolStart, Name: "shell"},
+		{Kind: KText, Text: bash}, {Kind: KToolStart, Name: "shell"},
+		{Kind: KText, Text: read}, {Kind: KToolStart, Name: "shell"},
+		{Kind: KStop},
+	} {
+		see.event(ev)
+	}
+	if said != read {
+		t.Fatalf("the text is %q, want %q: read was never called", said, read)
+	}
+}

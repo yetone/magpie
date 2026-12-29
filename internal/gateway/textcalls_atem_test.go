@@ -108,10 +108,11 @@ func TestAtemRead(t *testing.T) {
 		{"mcp.fs.read", []string{"mcp.fs.read"}, "mcp.fs.read"},
 		{"Edit.Write", []string{"Write"}, "Edit.Write"},
 	} {
-		names := map[string]bool{}
+		var tools []Tool
 		for _, n := range c.names {
-			names[n] = true
+			tools = append(tools, Tool{Name: n})
 		}
+		names := textCallNames(tools)
 		if got := calledAs(c.name, names); got != c.want {
 			t.Fatalf("calledAs(%q, %v) = %q, want %q", c.name, c.names, got, c.want)
 		}

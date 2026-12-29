@@ -193,7 +193,7 @@ var (
 	textCallJunk = lazyre.New(dsmlTag + `[^<>]*>?|[}\]"'>]*\s*</tool_calls?>|<tool_calls?>|<\s*/?\s*(?:[A-Za-z_][\w-]*:)?(?:invoke|parameter|function_calls|tool_calls?)\b[^<>]*>`)
 )
 
-// textCallNames are the tools a request offers, by name.
+// textCallNames are the tools a request offers, by name (offer).
 func textCallNames(tools []Tool) map[string]bool {
 	if len(tools) == 0 {
 		return nil
@@ -201,10 +201,21 @@ func textCallNames(tools []Tool) map[string]bool {
 	m := map[string]bool{}
 	for _, t := range tools {
 		if t.Name != "" {
-			m[t.Name] = true
+			offer(m, t.Name)
 		}
 	}
 	return m
+}
+
+// offer adds a tool's name to names: names[name] is true. For one with a
+// dot, what is before the dot, the dot included, is in names too, as
+// false, so calledAs sees that a tool named so is there without going
+// through them all for every call a text holds.
+func offer(names map[string]bool, name string) {
+	names[name] = true
+	if head, _, ok := strings.Cut(name, "."); ok && !names[head+"."] {
+		names[head+"."] = false
+	}
 }
 
 // dropPseudoCalls is a history's model turns with the call one of them
@@ -1027,10 +1038,8 @@ func calledAs(name string, names map[string]bool) string {
 	if head == tail {
 		return head
 	}
-	for n := range names {
-		if strings.HasPrefix(n, head+".") {
-			return name
-		}
+	if _, more := names[head+"."]; more { // offer
+		return name
 	}
 	return head
 }
@@ -1163,36 +1172,41 @@ type textCallSee struct {
 	// are calls written of the tools it called (called, echoed)
 	native bool
 	called map[string]bool
+
+	// made once a reply (allowed), not for every call it makes
+	all    map[string]bool     // names and aliases
+	before map[string][]string // a tool's aliases, by its offered name
 }
 
+// allowed is every name a call may be written with: names and aliases.
 func (t *textCallSee) allowed() map[string]bool {
 	if len(t.aliases) == 0 {
 		return t.names
 	}
-	m := make(map[string]bool, len(t.names)+len(t.aliases))
-	for k, v := range t.names {
-		m[k] = v
-	}
-	for k := range t.aliases {
-		m[k] = true
-	}
-	return m
-}
-
-func (t *textCallSee) calledSet() map[string]bool {
-	if len(t.aliases) == 0 || len(t.called) == 0 {
-		return t.called
-	}
-	m := make(map[string]bool, len(t.called)+len(t.aliases))
-	for k, v := range t.called {
-		m[k] = v
-	}
-	for alias, offered := range t.aliases {
-		if t.called[offered] {
-			m[alias] = true
+	if t.all == nil {
+		t.all = make(map[string]bool, len(t.names)+len(t.aliases))
+		for k, v := range t.names {
+			t.all[k] = v
+		}
+		t.before = make(map[string][]string, len(t.aliases))
+		for alias, offered := range t.aliases {
+			offer(t.all, alias)
+			t.before[offered] = append(t.before[offered], alias)
 		}
 	}
-	return m
+	return t.all
+}
+
+// calls adds a tool the reply called itself to called, by each name a call
+// of it may be written with.
+func (t *textCallSee) calls(name string) {
+	calledName(&t.called, name)
+	if len(t.aliases) > 0 {
+		t.allowed()
+		for _, alias := range t.before[name] {
+			calledName(&t.called, alias)
+		}
+	}
 }
 
 // calledName adds name to called, the tools a reply called itself.
@@ -1203,7 +1217,7 @@ func calledName(called *map[string]bool, name string) {
 	if *called == nil {
 		*called = map[string]bool{}
 	}
-	(*called)[name] = true
+	offer(*called, name)
 }
 
 func (t *textCallSee) event(ev Event) {
@@ -1227,7 +1241,7 @@ func (t *textCallSee) event(ev Event) {
 		}
 		return
 	case KToolStart:
-		calledName(&t.called, ev.Name)
+		t.calls(ev.Name)
 		t.settle()
 		t.native = true
 	case KStop:
@@ -1271,11 +1285,7 @@ func (t *textCallSee) keepSpace(s string) string {
 // settle drops what is held when it is tags and nothing else, or after a
 // call the reply made only spaces, and hands it on as text when it isn't.
 func (t *textCallSee) settle() {
-	var names, called map[string]bool
-	if t.holding {
-		names, called = t.allowed(), t.calledSet()
-	}
-	t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, names, called)
+	t.pending, t.held, t.holding = settled(t.native, t.holding, t.pending, t.held, t.allowed(), t.called)
 	t.release()
 }
 
