@@ -661,6 +661,14 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			switch {
 			case saysSomething(ev):
 				said = true
+				// the counts kept came before this: sent after it, those of
+				// a reply's thinking stood for the whole reply's
+				kept = slices.DeleteFunc(kept, func(ev Event) bool {
+					if ev.Kind == KUsage {
+						enc.event(ev)
+					}
+					return ev.Kind == KUsage
+				})
 			case ev.Kind == KStop, ev.Kind == KUsage:
 				kept = keepEnd(kept, ev)
 				return
