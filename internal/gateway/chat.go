@@ -847,7 +847,7 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 		if m.Role == "assistant" {
 			showSeen()
 			am := chatItem{role: "assistant"}
-			var think string
+			think := thoughtIn(m.Parts)
 			signed := false
 			for j := range m.Parts {
 				if p := &m.Parts[j]; p.Kind == ToolCall && p.Signature != "" {
@@ -880,8 +880,6 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 						call.extra = googleExtra(skipSignature)
 					}
 					slab.calls.add(call)
-				case Thinking:
-					think += p.Text
 				}
 			}
 			am.calls = slab.calls.made()
@@ -2538,7 +2536,8 @@ func (e *chatEncoder) finish() {
 func renderChat(res Result, model string, named map[string]nsTool) []byte {
 	msg := map[string]any{"role": "assistant", "content": nil}
 	var calls []map[string]any
-	var think string
+	var said []string
+	think := thoughtIn(res.Parts)
 	var details []any
 	for _, p := range res.Parts {
 		switch p.Kind {
@@ -2551,13 +2550,7 @@ func renderChat(res Result, model string, named map[string]nsTool) []byte {
 			if p.Text == "" && p.Signature != "" {
 				continue // only the signature
 			}
-			if msg["content"] == nil {
-				msg["content"] = p.Text
-			} else {
-				msg["content"] = msg["content"].(string) + p.Text
-			}
-		case Thinking:
-			think += p.Text
+			said = append(said, p.Text)
 		case ToolCall:
 			id := p.ID
 			if id == "" {
@@ -2570,6 +2563,9 @@ func renderChat(res Result, model string, named map[string]nsTool) []byte {
 			calls = append(calls, map[string]any{"id": id, "type": "function",
 				"function": map[string]any{"name": p.Name, "arguments": args}})
 		}
+	}
+	if len(said) > 0 {
+		msg["content"] = strings.Join(said, "")
 	}
 	if len(calls) > 0 {
 		msg["tool_calls"] = calls

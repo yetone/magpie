@@ -272,6 +272,19 @@ func textIn(parts []Part) string {
 	return parts[at].Text
 }
 
+// thoughtIn is what of a message's parts was thought, one after the other.
+// Most have one, which isn't copied.
+func thoughtIn(parts []Part) string {
+	var one [1]string
+	thought := one[:0]
+	for i := range parts {
+		if p := &parts[i]; p.Kind == Thinking && p.Text != "" {
+			thought = append(thought, p.Text)
+		}
+	}
+	return strings.Join(thought, "")
+}
+
 // chatSlab makes a conversation's messages and their calls, and says of its
 // results whether one holds an image.
 type chatSlab struct {

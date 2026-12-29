@@ -176,25 +176,38 @@ func heardRuns(msgs []Message, sealed bool) []heardRun {
 		parts []wordPart
 	}
 	var runs []run
+	// said is the texts in a row of the last run's last part
+	var said []string
+	joined := func() {
+		if len(said) > 1 {
+			parts := runs[len(runs)-1].parts
+			parts[len(parts)-1].words = strings.Join(said, "")
+		}
+		said = said[:0]
+	}
 	for i, parts := range messageParts(msgs) {
 		if len(parts) == 0 {
 			continue
 		}
 		if len(runs) == 0 || runs[len(runs)-1].role != msgs[i].Role {
+			joined()
 			runs = append(runs, run{role: msgs[i].Role})
 		}
 		r := &runs[len(runs)-1]
 		for _, p := range parts {
 			if r.role == "assistant" && p.kind == Text {
 				p.words = strings.Join(strings.Fields(p.words), "")
-				if k := len(r.parts) - 1; k >= 0 && r.parts[k].kind == Text {
-					r.parts[k].words += p.words
-					continue
+				if len(said) == 0 {
+					r.parts = append(r.parts, p)
 				}
+				said = append(said, p.words)
+				continue
 			}
+			joined()
 			r.parts = append(r.parts, p)
 		}
 	}
+	joined()
 	out := make([]heardRun, len(runs))
 	for i, r := range runs {
 		out[i].role = r.role

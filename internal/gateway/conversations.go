@@ -123,9 +123,11 @@ func conversationParts(role string, parts []Part) []sessions.Part {
 			q.Kind, q.Text = "context", attachmentText(p)
 		case Search:
 			q.Kind, q.Name = "tool_use", "web_search"
+			said := []string{q.Text}
 			for _, h := range p.Hits {
-				q.Text += "\n" + h.Title + " " + h.URL
+				said = append(said, h.Title+" "+h.URL)
 			}
+			q.Text = strings.Join(said, "\n")
 		}
 		if q.Text != "" {
 			out = append(out, q)

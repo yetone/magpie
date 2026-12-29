@@ -315,12 +315,13 @@ func (s *Server) alphaSearchHere(w http.ResponseWriter, r *http.Request, q alpha
 		if text == "" {
 			continue
 		}
+		words := []string{text}
 		for _, d := range x.Domains {
 			if d = strings.TrimSpace(d); d != "" {
-				text += " site:" + d
+				words = append(words, "site:"+d)
 			}
 		}
-		queries = append(queries, text)
+		queries = append(queries, strings.Join(words, " "))
 	}
 	if len(queries) == 0 {
 		writeJSON(w, http.StatusOK, alphaSearchReply{Output: note + "magpie can only search the web for " + q.Model + ": give web.run a search_query. Opening, clicking or finding in a page goes to the ChatGPT backend, for a ChatGPT account's model in magpie."})

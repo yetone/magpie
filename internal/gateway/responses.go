@@ -743,13 +743,14 @@ func searchRoundsBack(msgs []Message, name string) []Message {
 				id = fmt.Sprintf("call_search_back_%d", n)
 			}
 			args, _ := json.Marshal(map[string]string{"query": p.Text})
-			result := "Searched the web for: " + p.Text
+			said := []string{"Searched the web for: " + p.Text}
 			if len(p.Hits) > 0 {
-				result += "\nPages found:"
+				said = append(said, "Pages found:")
 				for _, h := range p.Hits {
-					result += "\n- " + h.URL
+					said = append(said, "- "+h.URL)
 				}
 			}
+			result := strings.Join(said, "\n")
 			cur = append(cur, Part{Kind: ToolCall, ID: id, Name: name, Args: args})
 			out = append(out, Message{Role: "assistant", Parts: cur},
 				Message{Role: "user", Parts: []Part{{Kind: ToolResult, CallID: id, Text: result}}})
@@ -864,15 +865,15 @@ func joinToolRunsIn(body []byte, t **toolItems) ([]byte, bool) {
 			strings.HasSuffix(it.Type, "_call")
 	}
 	out := make([]json.RawMessage, 0, len(input))
-	kinds := make([]item, 0, len(input)) // what each item of out is
-	var held []json.RawMessage
+	// run: the run in progress, from its first call on, which goes after
+	// out when it ends; kinds: what each item of it is
+	var run, held []json.RawMessage
+	var kinds []item
 	moved := false
 	// open: calls of the run in progress whose result is still ahead;
-	// answering: a result of the run has come; first: where in out the
-	// run's first call is
+	// answering: a result of the run has come
 	open := map[string]bool{}
 	answering := false
-	first := 0
 	for i, raw := range input {
 		it := items[i]
 		switch {
@@ -883,9 +884,6 @@ func joinToolRunsIn(body []byte, t **toolItems) ([]byte, bool) {
 			}
 		case it.CallID != "":
 			if answeredLater[i] {
-				if len(open) == 0 {
-					first = len(out)
-				}
 				open[it.CallID] = true
 			}
 		case len(open) > 0 && (answering || !modelsOwn(it)):
@@ -894,27 +892,23 @@ func joinToolRunsIn(body []byte, t **toolItems) ([]byte, bool) {
 		case len(open) > 0 && it.Type == "message":
 			// the model's text between its calls goes ahead of the
 			// first, the reasoning it follows with it
-			from := len(out)
-			for from > first && kinds[from-1].Type == "reasoning" {
+			from := len(run)
+			for from > 0 && kinds[from-1].Type == "reasoning" {
 				from--
 			}
-			seg := append(append([]json.RawMessage(nil), out[from:]...), raw)
-			segKinds := append(append([]item(nil), kinds[from:]...), it)
-			out = slices.Insert(out[:from], first, seg...)
-			kinds = slices.Insert(kinds[:from], first, segKinds...)
-			first += len(seg)
+			out = append(append(out, run[from:]...), raw)
+			run, kinds = run[:from], kinds[:from]
 			moved = true
 			continue
 		}
-		out = append(out, raw)
-		kinds = append(kinds, it)
+		run, kinds = append(run, raw), append(kinds, it)
 		if len(open) == 0 {
-			out = append(out, held...)
-			kinds = append(kinds, make([]item, len(held))...)
+			out = append(append(out, run...), held...)
+			run, kinds = run[:0], kinds[:0]
 			held, answering = nil, false
 		}
 	}
-	out = append(out, held...)
+	out = append(append(out, run...), held...)
 	if !moved {
 		return body, false
 	}

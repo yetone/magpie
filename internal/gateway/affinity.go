@@ -910,11 +910,13 @@ func turnSaid(req *Request) (said string, nth int) {
 		m := at.opened(req)
 		w := userSaid(m)
 		if w == "" {
+			var files strings.Builder
 			for _, p := range m.Parts {
 				if p.Kind == Image || p.Kind == File {
-					w += "\x00" + p.MediaType + " " + strconv.Itoa(len(p.Data)+len(p.URL))
+					files.WriteString("\x00" + p.MediaType + " " + strconv.Itoa(len(p.Data)+len(p.URL)))
 				}
 			}
+			w = files.String()
 		}
 		words = append(words, w)
 	}}
