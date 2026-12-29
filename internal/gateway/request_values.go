@@ -45,11 +45,16 @@ func valuesIn(body []byte) int {
 	if n <= valuesMost && n <= len(body)/valueCost {
 		return n
 	}
-	n = 0
-	for i := 0; i < len(body); i++ {
-		switch body[i] {
+	return valuesCounted(body)
+}
+
+// valuesCounted is how many JSON values raw holds, its strings passed over.
+func valuesCounted(raw []byte) int {
+	n := 0
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
 		case '"':
-			i = skipJSONString(body, i) - 1
+			i = skipJSONString(raw, i) - 1
 		case ',', '[', '{':
 			n++
 		}
@@ -65,7 +70,11 @@ func bodyCost(body []byte) int64 {
 // tooManyValues is the refusal of a body of more values than most, nil for any
 // other.
 func tooManyValues(body []byte, most int) error {
-	n := valuesIn(body)
+	return overValues(valuesIn(body), most)
+}
+
+// overValues is tooManyValues of a body whose values were counted, n.
+func overValues(n, most int) error {
 	if n <= most {
 		return nil
 	}

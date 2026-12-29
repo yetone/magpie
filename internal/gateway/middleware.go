@@ -33,8 +33,12 @@ func (s *Server) serveAgent(w http.ResponseWriter, r *http.Request, from provide
 	r = agentTurn(r)
 	// a Responses request naming the response it follows is given the
 	// conversation whole before anything reads it (prev_response.go)
-	w, r, body, kept := previousResponse(w, r, from, body)
+	w, r, body, kept := previousResponse(w, r, from, body, s.prevMost(r))
 	defer kept()
+	if status, why := prevTooMuch(r); status != 0 {
+		writeError(w, from, status, why)
+		return
+	}
 	if id := keptTurnLost(r); id != "" {
 		// another magpie's delta after a turn this one doesn't hold:
 		// it sends the conversation whole (remote_delta.go)

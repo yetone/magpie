@@ -88,6 +88,15 @@ func (s *Server) bodyLimitOf() int64 {
 	return defaultBodyLimit
 }
 
+// prevMost is the most bytes of a conversation r names by its last response
+// (previousResponse), the limit r's own body has.
+func (s *Server) prevMost(r *http.Request) int64 {
+	if strings.HasPrefix(r.URL.Path, CodexPath+"/") {
+		return s.codexLimitOf()
+	}
+	return s.bodyLimitOf()
+}
+
 type requestLimits struct {
 	body        int64
 	readTimeout time.Duration

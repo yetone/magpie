@@ -19,7 +19,7 @@ func keepTurn(t *testing.T, body, id, output string) *prevTurn {
 	t.Helper()
 	r := httptest.NewRequest("POST", "/v1/responses", nil)
 	r.RemoteAddr = "127.0.0.1:5555"
-	w, r, _, done := previousResponse(httptest.NewRecorder(), r, provider.Responses, []byte(body))
+	w, r, _, done := previousResponse(httptest.NewRecorder(), r, provider.Responses, []byte(body), defaultBodyLimit)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	io.WriteString(w, `{"id":"`+id+`","object":"response","status":"completed","output":[`+output+`]}`)

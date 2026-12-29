@@ -288,7 +288,7 @@ func TestKeptTurnOwnsItsInput(t *testing.T) {
 	body := []byte(`{"model":"m","instructions":"` + strings.Repeat("rules ", 1000) + `","input":[{"type":"message","role":"user","content":"hi"}]}`)
 	r := httptest.NewRequest("POST", "/v1/responses", nil)
 	r.RemoteAddr = "127.0.0.1:5555"
-	w, r, _, done := previousResponse(httptest.NewRecorder(), r, provider.Responses, body)
+	w, r, _, done := previousResponse(httptest.NewRecorder(), r, provider.Responses, body, defaultBodyLimit)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
 	io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":"ok"}]}`)

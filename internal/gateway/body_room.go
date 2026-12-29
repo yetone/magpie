@@ -31,9 +31,11 @@ type bodyRoomT struct {
 	why   string
 	sized bool
 	held  int64
-	// by is what each request being served holds, by its context, so a
-	// body read twice in one request takes its room once
-	by    map[context.Context]int64
+	// by is what each request being served holds, by its context's Done,
+	// which a context made of it with a value shares: a body read twice in
+	// one request, or grown on its way (previousResponse), takes its room
+	// once
+	by    map[<-chan struct{}]int64
 	queue []*bodyWaiter
 }
 
@@ -102,15 +104,15 @@ func (b *bodyRoomT) take(ctx context.Context, n int64) error {
 		b.sized = true
 		b.room, b.why = bodyRoomSize()
 	}
-	if b.room <= 0 || b.by[ctx] >= n {
+	if b.room <= 0 || b.by[ctx.Done()] >= n {
 		b.mu.Unlock()
 		return nil
 	}
 	w := &bodyWaiter{ctx: ctx, n: n, in: make(chan struct{})}
 	at := len(b.queue)
-	if b.by[ctx] > 0 {
+	if b.by[ctx.Done()] > 0 {
 		at = 0
-		for at < len(b.queue) && b.by[b.queue[at].ctx] > 0 {
+		for at < len(b.queue) && b.by[b.queue[at].ctx.Done()] > 0 {
 			at++
 		}
 	}
@@ -159,18 +161,18 @@ func (b *bodyRoomT) letIn() {
 		w := b.queue[0]
 		serving := b.held
 		for _, q := range b.queue {
-			serving -= b.by[q.ctx]
+			serving -= b.by[q.ctx.Done()]
 		}
-		mine := b.by[w.ctx]
+		mine := b.by[w.ctx.Done()]
 		if serving > 0 && b.held-mine+w.n > b.room {
 			return
 		}
 		b.queue = b.queue[1:]
 		if b.by == nil {
-			b.by = map[context.Context]int64{}
+			b.by = map[<-chan struct{}]int64{}
 		}
 		b.held += w.n - mine
-		b.by[w.ctx] = w.n
+		b.by[w.ctx.Done()] = w.n
 		close(w.in)
 		ctx := w.ctx
 		context.AfterFunc(ctx, func() { b.give(ctx) })
@@ -181,7 +183,7 @@ func (b *bodyRoomT) letIn() {
 func (b *bodyRoomT) give(ctx context.Context) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.held -= b.by[ctx]
-	delete(b.by, ctx)
+	b.held -= b.by[ctx.Done()]
+	delete(b.by, ctx.Done())
 	b.letIn()
 }

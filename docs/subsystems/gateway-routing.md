@@ -7614,7 +7614,10 @@ included). `previousResponse` in
   first out past 256 MiB — or a quarter of the active Go memory limit
   when smaller (`SyncPrevResponseCap`, `#10952`, e.g. 64 MiB under a
   256 MiB soft limit so the cache cannot thrash GC) — each kept 6 hours
-  (`prevTTL`, `prevCap`).
+  (`prevTTL`, `prevCap`). What a turn takes beside its items' bytes counts
+  toward that too (`prevTurn.head`): each has a list of its own of the whole
+  conversation's items, and twelve turns of ~1 MB of tiny items held 1.1 GB
+  while 5 MB were counted (`TestPrevStoreCountsItsLists`).
   When translating Chat to Responses, the bare placeholder `chatcmpl`
   gets a fresh id per turn, in JSON and from the first stream event,
   so one conversation cannot replace another under `resp_chatcmpl`
@@ -7639,7 +7642,15 @@ included). `previousResponse` in
   so every route, translation and masking below sees what it would have
   seen had the client sent it all. The stored items are what the client
   sent, and masking runs on each request as it goes, so a stored secret
-  is masked the same way on every later turn.
+  is masked the same way on every later turn. A few bytes name a
+  conversation of any size, so it is judged before it is put together as
+  the same one sent whole is (`prevAsk.tooMuch`): 413 over the body's limit
+  or `valuesMost` values, and it takes room of `bodyRoom` by its size and
+  values, or is answered 503, the provider not asked
+  (`TestPreviousResponseConversationIsJudged`,
+  `TestPreviousResponseConversationTakesRoom`). The request's own room grows
+  for it: a context made of the request's with a value holds the same room
+  (`TestBodyGrownOnItsWayTakesRoomOnce`).
 - An id magpie doesn't keep (never seen, another caller's, expired, or
   lost to a restart) gets OpenAI's 400 `previous_response_not_found`
   (`writePrevNotFound`) on a route that translates, before anything is
