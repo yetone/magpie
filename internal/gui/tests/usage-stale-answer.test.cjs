@@ -33,7 +33,7 @@ function lift(header) {
   assert.notEqual(end, -1, `${header} is not closed at the left margin`);
   return source.slice(start, end + 2);
 }
-const loadUsageSource = lift("async function loadUsage(asked) {");
+const loadUsageSource = lift("async function loadUsage(");
 // an asked read goes through quotasOpened (#1588), which asks only once in
 // QUOTAS_OPEN_GAP; both are lifted with loadUsage, so a page() without them
 // can't stop loadUsage before it reads (#1632)
@@ -42,6 +42,23 @@ assert.ok(gap, "app.js no longer has const QUOTAS_OPEN_GAP");
 const quotasOpenedSource = gap[0] + "\nlet quotasAskedAt = -Infinity;\n" + lift("function quotasOpened() {");
 // what the figures on the page were read for (a period and a zone): beside
 // loadUsage in page.js
+// beside loadUsage: what it asks of the rest of the page. A read left behind
+// answers all the same here (rangeSignal's abort is usage-range-switch's), so
+// that loadUsage alone must drop it.
+const besideSource = `
+let quotas = null, ledgerWant = "";
+const LED_PAGE = 100;
+const readOnce = (path) => api(path);
+function rangeSignal() {}
+function ledAborted() { return false; }
+function ledPending() {}
+function ledParams() { return ""; }
+function pinNow() {}
+// the allowances asked for by the reader, on the window with reads allowed
+let mode = "window", state = null;
+function usageOff() { return false; }
+function quotasAll() { return loadQuotas("all"); }
+`;
 const usageForSource = ["let usageFor = ", "const usageKey = "].map((h) => {
   const line = source.split("\n").find((l) => l.startsWith(h));
   assert.ok(line, `page.js no longer has ${h}`);
@@ -82,6 +99,7 @@ function loadQuotas(asked) { quotaCalls.push(asked === true); if (asked) quotasA
 function loadSessions() { return Promise.resolve("sessions"); }
 function loadLedger() { return Promise.resolve("requests"); }
 `,
+    besideSource,
     quotasOpenedSource,
     usageForSource,
     loadUsageSource,
@@ -222,6 +240,7 @@ function loadQuotas(asked) { quotaCalls.push(asked === true); if (asked) quotasA
 function loadSessions() { return Promise.resolve("sessions"); }
 function loadLedger() { return Promise.resolve("requests"); }
 `,
+    besideSource,
     quotasOpenedSource,
     usageForSource,
     loadUsageSource,
