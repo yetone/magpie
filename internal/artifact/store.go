@@ -939,9 +939,17 @@ func Duplicate(id string) (*Artifact, error) {
 // MaxEdits is the most edits ApplyEdits takes at once.
 const MaxEdits = 100
 
+// editsHold is the most the files one ApplyEdits changes hold together:
+// each is held whole, and what may be given inline is no more.
+const editsHold = 64 << 20
+
 // ApplyEdits applies search-and-replace edits against version n (0: newest)
 // of artifact id, returning the resulting page and/or supporting files to pass
 // into PublishPage, along with the base version number that was read.
+//
+// How large a file gets is told before it is made: replace_all puts new_str
+// in every place old_str stands, so an edit of a few bytes repeated doubles
+// a file each time, and one long new_str goes in as often as a letter does.
 func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files map[string][]byte, base int, err error) {
 	if len(edits) == 0 {
 		return nil, nil, 0, refuse(ErrInvalid, errors.New("edits must not be empty"))
@@ -959,6 +967,7 @@ func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files ma
 	}
 	base = v.N
 	loaded := map[string]string{}
+	var held int64 // the bytes of loaded
 	load := func(target string) (string, error) {
 		if s, ok := loaded[target]; ok {
 			return s, nil
@@ -977,6 +986,9 @@ func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files ma
 		}
 		if fi.Size() > MaxPage {
 			return "", refuse(ErrTooLarge, fmt.Errorf("%s is over %s; edit smaller text files", target, mib(MaxPage)))
+		}
+		if held += fi.Size(); held > editsHold {
+			return "", refuse(ErrTooLarge, fmt.Errorf("the files to edit hold over %s together; edit fewer in one call", mib(editsHold)))
 		}
 		b, err := os.ReadFile(where)
 		if err != nil {
@@ -1012,6 +1024,13 @@ func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files ma
 		}
 		if count > 1 && !ed.ReplaceAll {
 			return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("edit %d (%s): old_str matched %d times; include more context or set replace_all: true", i, target, count))
+		}
+		more := int64(count) * int64(len(ed.NewStr)-len(ed.OldStr))
+		if int64(len(cur))+more > MaxPage {
+			return nil, nil, 0, refuse(ErrTooLarge, fmt.Errorf("edit %d (%s): the file would be over %s", i, target, mib(MaxPage)))
+		}
+		if held += more; held > editsHold {
+			return nil, nil, 0, refuse(ErrTooLarge, fmt.Errorf("edit %d (%s): the edited files would hold over %s together; edit fewer in one call", i, target, mib(editsHold)))
 		}
 		if ed.ReplaceAll {
 			loaded[target] = strings.ReplaceAll(cur, ed.OldStr, ed.NewStr)
