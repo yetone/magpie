@@ -54,11 +54,12 @@ func CodexToolName(name string) string {
 }
 
 // CodexToolNamesBack maps each name of declared that CodexToolName
-// changes back to the name the agent declared; nil when none changes.
+// changes back to the name the agent declared, but for one too long to be
+// given back (NameBack); nil when there is none.
 func CodexToolNamesBack(declared []string) map[string]string {
 	var back map[string]string
 	for _, n := range declared {
-		if c := CodexToolName(n); c != n {
+		if c := CodexToolName(n); c != n && NameBack(n) {
 			if back == nil {
 				back = map[string]string{}
 			}

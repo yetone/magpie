@@ -31,6 +31,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -334,14 +335,51 @@ const liteNamespace = "functions"
 // FlatName is the name a namespaced tool is offered to a model under, which
 // takes one flat name: namespace__name, as Codex names an MCP server's tools.
 // A name longer than the 64 characters APIs allow is cut and made unique by
-// a hash of the whole.
+// a hash of the whole. The namespace is one string that each of its tools
+// is named with, so of a long one only the ends and the length are hashed
+// (spaceSaid): hashed whole for each, a 2 MB name over 8,000 tools was 64
+// GB copied for one request.
 func FlatName(namespace, name string) string {
-	flat := namespace + "__" + name
-	if len(flat) <= 64 {
-		return flat
+	if len(namespace)+len("__")+len(name) <= 64 {
+		return namespace + "__" + name
 	}
-	sum := sha256.Sum256([]byte(namespace + "\x00" + name))
+	flat := namespace[:min(len(namespace), 55)] + "__" + name[:min(len(name), 55)]
+	sum := sha256.Sum256([]byte(spaceSaid(namespace) + "\x00" + name))
 	return flat[:55] + "_" + hex.EncodeToString(sum[:4])
+}
+
+// spaceEnd is how much of each end of a namespace's name FlatName hashes
+// when it is longer than the two together.
+const spaceEnd = 512
+
+// spaceSaid is what FlatName hashes of a namespace's name: the whole of one
+// up to 1 KB, which no name an API takes comes near, else its ends and its
+// length.
+func spaceSaid(namespace string) string {
+	n := len(namespace)
+	if n <= 2*spaceEnd {
+		return namespace
+	}
+	return namespace[:spaceEnd] + "\x00" + strconv.Itoa(n) + "\x00" + namespace[n-spaceEnd:]
+}
+
+// nameBackMost is the longest name, its namespace's with it, a call made
+// under a shorter one is given back by. No vendor takes a tool's name past
+// 128 characters.
+const nameBackMost = 256
+
+// NameBack tells whether a tool the client named by parts, its namespace
+// and its name, is given its own name back in a call the model makes under
+// the shorter one magpie offered it by. A client's name stands in its
+// request once and in the answer once per call: a 1 MB name and a hundred
+// calls of a few bytes each made a 400 MB answer. A call of a tool named
+// longer goes to the client under the name it was offered by.
+func NameBack(parts ...string) bool {
+	n := 0
+	for _, p := range parts {
+		n += len(p)
+	}
+	return n <= nameBackMost
 }
 
 // grokFlat is a namespace's functions, each under its flat name; what else

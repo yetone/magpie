@@ -27,7 +27,8 @@ import (
 // name and namespace (#404).
 
 // namespacedIn is the namespaced functions a Responses request offers or
-// has called, by the flat name Grok is given them under.
+// has called, by the flat name Grok is given them under, but for those
+// named too long to be given back (provider.NameBack).
 func namespacedIn(body []byte) map[string]nsTool {
 	if !bodyHas(body, `"namespace"`) {
 		return nil
@@ -43,7 +44,7 @@ func namespacedIn(body []byte) map[string]nsTool {
 	decodePart(q.Input, &items, shareRaw)
 	named := map[string]nsTool{}
 	add := func(space, name string) {
-		if space != "" && space != liteNamespace && name != "" {
+		if space != "" && space != liteNamespace && name != "" && provider.NameBack(space, name) {
 			named[flatName(space, name)] = nsTool{Namespace: space, Name: name}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Codex offers custom tools on Responses (exec in code mode, apply_patch):
@@ -107,7 +108,7 @@ func customsIn(named map[string]nsTool, body []byte) map[string]nsTool {
 			add(t.Name, nsTool{Name: t.Name, Custom: true})
 		case "namespace":
 			for _, nt := range t.Tools {
-				if nt.Type == "custom" && t.Name != "" && t.Name != liteNamespace {
+				if nt.Type == "custom" && t.Name != "" && t.Name != liteNamespace && provider.NameBack(t.Name, nt.Name) {
 					add(flatName(t.Name, nt.Name), nsTool{Namespace: t.Name, Name: nt.Name, Custom: true})
 				}
 			}

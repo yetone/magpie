@@ -7336,11 +7336,12 @@ var (
 )
 
 // bridgeNames is the caller's name of each of tools by the name the MCP
-// helper offers it under, for those that differ (bridgeToolName).
+// helper offers it under, for those that differ (bridgeToolName) and
+// aren't too long to be given back (provider.NameBack).
 func bridgeNames(tools []Tool) map[string]string {
 	names := map[string]string{}
 	for _, t := range tools {
-		if b := bridgeToolName(t.Name); b != t.Name {
+		if b := bridgeToolName(t.Name); b != t.Name && provider.NameBack(t.Name) {
 			names[b] = t.Name
 		}
 	}

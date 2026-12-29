@@ -129,7 +129,10 @@ func zenFreeTools(r *Request) *zenTools {
 		}
 		up := zenWireName(own, taken)
 		taken[up] = true
-		to[own], z.back[up] = up, own
+		to[own] = up
+		if provider.NameBack(own) {
+			z.back[up] = own
+		}
 		return up
 	}
 	for i, t := range tools {

@@ -602,7 +602,8 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 			}
 			offered[t.Name] = true
 		}
-		if ns != (nsTool{}) {
+		// a call by a name too long to be given back stays as it was offered
+		if ns != (nsTool{}) && (ns.Namespace == "" || provider.NameBack(ns.Namespace, ns.Name)) {
 			if r.Namespaced == nil {
 				r.Namespaced = map[string]nsTool{}
 			}
