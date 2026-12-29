@@ -251,6 +251,14 @@ export const FakePlugin = async ({ client, magpie }) => ({
       cfg.provider[ID].models["fake-clef"] = { name: "Fake Clef", decides: true, limit: { context: 1000, output: 0 } }
       cfg.provider[ID].models["jev-9"] = { name: "Jev 9", limit: { context: 1000, output: 0 } }
     }
+    // $FAKE_SERVES: models the provider says serve another API in place of
+    // a conversation (#10417), under ids that don't show it: vec-9 embeds,
+    // sort-9 reranks. talk-9 names an API magpie doesn't know.
+    if (process.env.FAKE_SERVES) {
+      cfg.provider[ID].models["vec-9"] = { name: "Vec 9", serves: "embedding", limit: { context: 1000, output: 0 } }
+      cfg.provider[ID].models["sort-9"] = { name: "Sort 9", serves: "Rerank", limit: { context: 1000, output: 0 } }
+      cfg.provider[ID].models["talk-9"] = { name: "Talk 9", serves: "poems", limit: { context: 1000, output: 100 } }
+    }
     // $FAKE_OFF: a model that stops thinking at none and one that can't,
     // as Factory's plugin has Kimi K3 and GLM-5.3 (#899)
     if (process.env.FAKE_OFF) {
@@ -705,6 +713,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
       // dp-kev (#10344): a "/systemone" url, no text out, no limit
       if (process.env.FAKE_DECIDE) p.models["fake-kev"] = { id: "fake-kev", name: "Fake Kev", api: { id: "fake-kev", url: "/systemone", npm: "@ai-sdk/openai-compatible" },
         capabilities: { reasoning: false, toolcall: false, input: { text: true }, output: { text: false } }, decides: true }
+      // $FAKE_SERVES: one more embedding model, marked on the list the hook
+      // gives, as a plugin that reads its vendor's list marks one
+      if (process.env.FAKE_SERVES) p.models["listed-vec"] = { ...p.models["fake-1"], id: "listed-vec", name: "Listed Vec", api: { ...p.models["fake-1"].api, id: "listed-vec" }, free: false, serves: "embedding" }
       // $FAKE_FAST=tier: as Cursor's plugin 0.2.x lists a model, once per
       // context size, and from 0.2.2 says fast on the sizes Cursor has a
       // fast variant at (Opus 5.5's 300k, not its 1m); no -fast model

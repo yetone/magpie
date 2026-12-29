@@ -11744,6 +11744,10 @@ A plugin can serve TypeSafe’s System One API for its provider, so its models c
 
 A marked model, and one named `jev-*`, is offered as a classifier and kept from agents: a chat request to it is refused. Without `decide: true` on the provider, `decides` is ignored and every model stays one to chat with; `/v1/systemone` and `/v1/decisions` answer a marked model with a 400 that says `decide: true` is missing. A decision model may say it gives no text (`output: {text: false}`): with `decide` it is still one.
 
+### Embedding and rerank models
+
+For a model that only makes embeddings or only reranks, set `serves: "embedding"` or `serves: "rerank"`, in the `config` hook or on the `models` hook’s list. magpie then lists it for that API and not as one to chat with, and sends its requests to your `fetch` as `POST {baseURL}/embeddings` or `POST {baseURL}/rerank`. Without it, magpie goes by the model’s id and by what its `capabilities.output` says it gives. Set `serves` when the id doesn’t show the kind.
+
 ### The API a model speaks
 
 The AI SDK package named by `npm`, on the model or on the provider, decides the API. That decides the shape of the request your `fetch` receives. Whatever the agent sent, magpie’s gateway has already translated it:

@@ -3152,6 +3152,8 @@ async function info(id, key, strict, limit, quiet, signal, refresh, local) {
       ...(m.temperature !== undefined ? { temperature: m.temperature } : {}),
       // magpie's own mark: a decision model, answering System One
       ...(typeof m.decides === "boolean" ? { decides: m.decides } : was?.decides !== undefined ? { decides: was.decides } : {}),
+      // and the API it serves in place of a conversation (servesOf)
+      ...(typeof m.serves === "string" ? { serves: m.serves } : was?.serves !== undefined ? { serves: was.serves } : {}),
       // and one that searches the web by itself, asked in plain words
       ...(typeof m.searches === "boolean" ? { searches: m.searches } : was?.searches !== undefined ? { searches: was.searches } : {}),
       // and one its upstream runs a web search tool for, offered on its
@@ -3645,6 +3647,15 @@ function tagOf(v) {
   return [...s].slice(0, TAG_CHARS).join("").trim()
 }
 
+// servesOf reads the API a plugin says a model serves in place of a
+// conversation (m.serves), "embedding" or "rerank", for a model whose id
+// doesn't show it (#10417). Any other word says nothing: the model is
+// judged by its outputs and its id, as one without it.
+function servesOf(v) {
+  const s = typeof v === "string" ? v.trim().toLowerCase() : ""
+  return s === "embedding" || s === "rerank" ? s : ""
+}
+
 // tiersOf reads the service tiers a plugin says a model serves
 // (m.serviceTiers): ids ("priority", "ultrafast"), or objects with an id as
 // Codex's catalog writes them; anything else is dropped
@@ -3869,6 +3880,8 @@ function rowOf(id, a, keys, stored, p, own) {
         // a decision model (System One's), hidden from agents and
         // offered as a routing group's classifier
         decides: m.decides === true,
+        // an embedding or rerank model whose id doesn't say so (#10417)
+        serves: servesOf(m.serves),
         // a model that searches the web by itself, asked in plain
         // words, which magpie may search with for other models
         searches: m.searches === true,

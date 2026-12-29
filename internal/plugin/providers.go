@@ -146,6 +146,11 @@ type Model struct {
 	// not named jev-…, Clef or a vendor's own). It counts only where the
 	// provider says it serves a decision API (Provider.Decide).
 	Decides bool `json:"decides,omitempty"`
+	// Serves is the API the plugin says a model serves in place of a
+	// conversation (m.serves): "embedding" or "rerank", for one whose id
+	// doesn't show it (vendor-bge-m3), or "" where it says nothing magpie
+	// knows. It goes before what the id says (#10417).
+	Serves string `json:"serves,omitempty"`
 	// Searches is set by the plugin on a model that searches the web by
 	// itself when asked in plain words (m.searches: Trae's search model),
 	// which magpie may then search with for other models.

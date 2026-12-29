@@ -898,6 +898,13 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 			client, ctx = "", TestAs(ctx, "")
 		}
 	}
+	if kind, _ := PluginServing(p, model); client == "" && (kind == catalog.ServesEmbedding || kind == catalog.ServesRerank) {
+		// a plugin's embedding or rerank model is asked at its fetch's
+		// /embeddings or /rerank, where the gateway sends it (retrieve),
+		// not to chat (#10417)
+		url, body := tinyRetrieval(p.OpenAIBase(), kind, model)
+		return probe(ctx, p, Chat, url, []byte(body), model, testWait)
+	}
 	if p.testsTranslated() || client == "" && p.pluginTranslated(model) {
 		return p.testTranslated(ctx, model)
 	}

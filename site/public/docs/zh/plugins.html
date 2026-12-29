@@ -387,6 +387,9 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>插件可以为自己的供应商提供 TypeSafe 的 System One API，这样它的模型就能当<a href="/docs/zh/intent">路由组的分类器</a>。在 <code>config</code> 钩子里给供应商设 <code>decide: true</code>，并给每个只回答问题、不用来对话的模型设 <code>decides: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。之后 magpie 会把每个问题以 <code>POST {baseURL}/systemone</code> 发给 loader 的 <code>fetch</code>，带上账号的登录信息，和其他请求一样。请求体是 <code>{"model", "questions", "state"}</code>；回答 <code>{"model", "answers": {"&lt;问题&gt;": {"choice", "score", "confidence"}}}</code>。</p>
     <p>标了 <code>decides</code> 的模型，以及名为 <code>jev-*</code> 的模型，会作为分类器提供，并对 Agent 隐藏：发给它的对话请求会被拒绝。供应商没有 <code>decide: true</code> 时，<code>decides</code> 不起作用，所有模型照常用于对话；<code>/v1/systemone</code> 和 <code>/v1/decisions</code> 收到标了 <code>decides</code> 的模型会回 400，说明缺了 <code>decide: true</code>。决策模型可以声明不输出文本（<code>output: {text: false}</code>）：有 <code>decide</code> 时它照样是决策模型。</p>
 
+    <h3 id="serves">Embedding 和 Rerank 模型</h3>
+    <p>只做 embedding 或只做 rerank 的模型，请设 <code>serves: "embedding"</code> 或 <code>serves: "rerank"</code>，写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行。magpie 会把它列在对应的 API 下，不当成对话模型，并把请求以 <code>POST {baseURL}/embeddings</code> 或 <code>POST {baseURL}/rerank</code> 发给你的 <code>fetch</code>。不设时，magpie 看模型 ID 和 <code>capabilities.output</code> 写的输出来判断；ID 看不出种类时，请设 <code>serves</code>。</p>
+
     <h3 id="apis">模型使用的 API</h3>
     <p>模型或供应商上 <code>npm</code> 指定的 AI SDK 包决定了 API，也就决定了你的 <code>fetch</code> 收到的请求格式。无论 agent 发来的是什么，magpie 的网关都已经转换好了：</p>
     <div class="table-wrap"><table>
