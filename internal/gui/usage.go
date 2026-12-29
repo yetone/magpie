@@ -305,6 +305,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		labelRequests(&l)
 		titleRequests(&l)
+		if q.Get("chart") == "0" {
+			// another page of what the reader shows already: its chart and
+			// rankings, most of the reply, are the same and it keeps them
+			l.Series, l.By = nil, nil
+		}
 		writeJSON(rw, usageapi.LedgerHere{Ledger: l, Remotes: remotes})
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server

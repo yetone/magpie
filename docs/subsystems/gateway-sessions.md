@@ -2652,6 +2652,12 @@ cached summary and ordinary replies keep their rows. See
 `TestUsageRouteViaAllIncludesDirectSessionCalls` and
 `usage-refresh-flight.test.cjs`.
 
+The Requests page asks `/api/usage/requests` for `chart=0` when only the
+page of rows changes (`light` in `loadLedger`, #11900): `series` and `by`,
+the same on every page and most of the reply, come back `null`, and it
+keeps those it shows. Any other read, the timer's too, has them again. See
+`TestRequestsPageWithoutItsChart` and `usage-ledger-page-light.test.cjs`.
+
 The same holds for every long read the Usage page makes (`readOnce`):
 the sessions, their stats and the Overview's `/api/usage`. A Sessions
 first read under way is joined, not started again (`loadSessions`), so

@@ -2916,12 +2916,13 @@ function ledParams(extra) {
 // took the browser's few connections to magpie, so the page never came.
 // flight: { want, ctl, p }
 const ledFlights = { page: null, heat: null };
-function ledRead(kind, path, want) {
+function ledRead(kind, path, want, light) {
   const was = ledFlights[kind];
   if (was?.want === want) return was.p;
   was?.ctl.abort();
   const ctl = new AbortController();
-  const f = { want, ctl, p: api(path + want, undefined, undefined, ctl.signal) };
+  const f = { want, ctl, p: api(path + want + (light ? "&chart=0" : ""), undefined, undefined, ctl.signal) };
+  if (light) f.p = f.p.then(light);
   ledFlights[kind] = f;
   const done = () => { if (ledFlights[kind] === f) ledFlights[kind] = null; };
   f.p.then(done, done);
@@ -2943,7 +2944,15 @@ async function loadLedger(quiet) {
   else if (!quiet) ledPending(true);
   loadLedHeat().catch(() => {});
   const want = ledParams({ offset: ledOffset, limit: LED_PAGE });
-  const read = ledRead("page", "usage/requests?", want);
+  // another page of the same calls: the chart and the rankings stay, and
+  // aren't sent again (#11900, zhdovelie: 90% of each page's reply)
+  const was = ledger, rest = (w) => w.replace(/offset=\d+/, "");
+  const light = was && want !== ledgerWant && rest(want) === rest(ledgerWant);
+  const read = ledRead("page", "usage/requests?", want, light && ((l) => {
+    l.series ??= was.series;
+    l.by ??= was.by;
+    return l;
+  }));
   // a pick, or the page opened, read past a moment turns the refresh, as
   // the timer's read does (a timer's own read is turned by refreshUsage)
   if (quiet !== true) usageReading(read, $("#usageReload"));

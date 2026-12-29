@@ -93,3 +93,53 @@ func TestUsageRouteViaAllIncludesDirectSessionCalls(t *testing.T) {
 		}
 	}
 }
+
+// chart=0 is another page of the Requests on screen (#11900): the chart and
+// the rankings, the same on every page, are left out of that one reply, and
+// nothing else is.
+func TestRequestsPageWithoutItsChart(t *testing.T) {
+	sandboxHome(t)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	oldClock := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = oldClock })
+	oldLogs := usage.LogCalls
+	usage.LogCalls = func(time.Time) []sessions.Call { return nil }
+	t.Cleanup(func() { usage.LogCalls = oldLogs })
+	for i := range 3 {
+		usage.Append(usage.Record{
+			Time: now.Add(-time.Duration(i+1) * time.Minute), Agent: "claude", Provider: "relay",
+			Model: "claude-opus-4-6", Input: 500 + i, Output: 50, Status: 200, Session: "gw-1",
+		})
+	}
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	get := func(query string) map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/usage/requests?period=today&tz=UTC&limit=1&offset=1"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%q: status %d: %s", query, rec.Code, rec.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%q: decode: %v", query, err)
+		}
+		return out
+	}
+	full := get("")
+	if full["series"] == nil || full["by"] == nil || full["total"] != 3.0 || len(full["rows"].([]any)) != 1 {
+		t.Fatalf("an ordinary page has no chart, rankings, total or row: %v", full)
+	}
+	light := get("&chart=0")
+	if light["series"] != nil || light["by"] != nil {
+		t.Errorf("chart=0 sent series %v and by %v, want neither", light["series"], light["by"])
+	}
+	if !reflect.DeepEqual(get(""), full) {
+		t.Error("the ordinary page changed after one without its chart")
+	}
+	full["series"], full["by"] = nil, nil
+	if !reflect.DeepEqual(light, full) {
+		t.Errorf("chart=0 changed more than the chart and rankings:\n%v\nwant\n%v", light, full)
+	}
+}
