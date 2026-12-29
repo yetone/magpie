@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/yetone/magpie/internal/sessions"
 )
@@ -152,7 +153,8 @@ func heatSettledKey(d heatDiskRef, cut, since time.Time, f Filter, identities ma
 			if c.raw != nil {
 				// a gateway block by its rows as logged: meta names what
 				// prices them, and one not priced has no rows of its own
-				hashRows(h, rows.of(c.raw))
+				sum := blockDigest(c.raw, &rows)
+				h.Write(sum[:])
 				continue
 			}
 			hashRows(h, rows.of(c))
@@ -269,6 +271,47 @@ func sourceDigest(c *rowChunk, rows *chunkRows) [sha256.Size]byte {
 	d.by[c.serial] = struct{}{}
 	d.Unlock()
 	derivedUsed() // by and last go when idle (dropDigestTurns)
+	return sum
+}
+
+// blockDigests are the digests of the log's packed blocks (blockDigest). A
+// block is known by a weak pointer, as blockSessions knows it: the map keeps
+// none the log has let go, and their digests go when it has blockDigestsKept.
+var blockDigests struct {
+	sync.Mutex
+	by map[weak.Pointer[rowChunk]][sha256.Size]byte
+}
+
+// blockDigestsKept is more than the blocks of a long log.
+const blockDigestsKept = 1 << 12
+
+// blockDigest names a block of the log by its rows. A packed one isn't
+// written again, so its rows are decoded and hashed once: every key made
+// (a page, the heatmap, an ask of another period) decoded every settled
+// block of the log again, 420 ms of CPU on 834k calls (#8455).
+func blockDigest(c *rowChunk, rows *chunkRows) [sha256.Size]byte {
+	d := &blockDigests
+	packed := len(c.Archive) > 0
+	if packed {
+		d.Lock()
+		sum, ok := d.by[weak.Make(c)]
+		d.Unlock()
+		if ok {
+			return sum
+		}
+	}
+	h := sha256.New()
+	hashRows(h, rows.of(c))
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	if packed {
+		d.Lock()
+		defer d.Unlock()
+		if d.by == nil || len(d.by) >= blockDigestsKept {
+			d.by = map[weak.Pointer[rowChunk]][sha256.Size]byte{}
+		}
+		d.by[weak.Make(c)] = sum
+	}
 	return sum
 }
 
