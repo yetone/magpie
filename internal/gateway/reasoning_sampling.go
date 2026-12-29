@@ -85,6 +85,28 @@ func ownSampling(ctx context.Context) bool {
 	return own
 }
 
+// cutAskedLowerKey marks a request whose caller asks it again itself with
+// less reasoning when its reply is cut (CutAskedLower).
+type cutAskedLowerKey struct{}
+
+// CutAskedLower is ctx for a request of magpie's own that is asked again
+// with thinking off when its reply is cut at its length having said nothing
+// (internal/gui's completeAs, at a level the user picked). Nobody else is
+// asked it at that level first: the same model at a provider's other key and
+// at a group's next, paid, member each spent the whole reply limit on
+// reasoning too, and then the next ask, with none, answered in seconds
+// (JJasonSun, #11807).
+func CutAskedLower(ctx context.Context) context.Context {
+	return context.WithValue(ctx, cutAskedLowerKey{}, true)
+}
+
+// cutAskedLower tells whether ctx's caller asks a cut reply's request
+// again itself (CutAskedLower).
+func cutAskedLower(ctx context.Context) bool {
+	own, _ := ctx.Value(cutAskedLowerKey{}).(bool)
+	return own
+}
+
 // openAIRules is whether p's server is one whose sampling rules are
 // OpenAI's: its API with a key (not a relay), Azure OpenAI, or a Copilot
 // account, which serves OpenAI's models under their own names.

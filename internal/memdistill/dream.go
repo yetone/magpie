@@ -74,6 +74,32 @@ func ReplyRoom(ctx context.Context) int {
 	return n
 }
 
+type roundKey struct{}
+
+// WithRound is ctx for the requests of one reading or one tidy, which a
+// picked reasoning level is lowered for together (Lower).
+func WithRound(ctx context.Context) context.Context {
+	return context.WithValue(ctx, roundKey{}, new(atomic.Bool))
+}
+
+// Lower says that a request of ctx's round was cut at the reasoning level
+// picked for memory and answered with thinking off: the round's later ones
+// begin there. Each one asked at that level first spent a whole reply limit
+// again, minutes at a time, before the same answer (JJasonSun, #11807). The
+// next round begins at the picked level again.
+func Lower(ctx context.Context) {
+	if low, _ := ctx.Value(roundKey{}).(*atomic.Bool); low != nil {
+		low.Store(true)
+	}
+}
+
+// Lowered tells whether an earlier request of ctx's round was asked again
+// with thinking off, and answered (Lower).
+func Lowered(ctx context.Context) bool {
+	low, _ := ctx.Value(roundKey{}).(*atomic.Bool)
+	return low != nil && low.Load()
+}
+
 // Cut is why a request has no answer when the model spent the whole of
 // its reply limit, or of the time it had, and said nothing. Asked again
 // it would spend as much, so the nightly tidy leaves one that ends so
@@ -391,6 +417,7 @@ func dreamReqs(tidied map[string]time.Time, asks int) ([][]group, map[string]tim
 // a model may spend any. All of them cut is an error. spent is how many
 // were.
 func ask(ctx context.Context, model, effort string, reqs [][]group, next map[string]time.Time, complete Complete) (p memory.Plan, spent int, err error) {
+	ctx = WithRound(ctx)
 	t := now()
 	var first error // the first request cut
 	answered := 0

@@ -626,6 +626,7 @@ func reread(s *State) {
 const hops = 20
 
 func run(ctx context.Context, st State, model, effort string, complete Complete, limit int) (ran, error) {
+	ctx = WithRound(ctx)
 	r := ran{done: map[string]time.Time{}}
 	ss, oldest, keys := due(st, now())
 	r.oldest, r.listed = oldest, keys

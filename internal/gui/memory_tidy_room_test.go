@@ -189,8 +189,8 @@ func TestTidyThatNeverAnswersIsBounded(t *testing.T) {
 }
 
 // At a level picked, a model that fills the room and answers with thinking
-// off is given it once: the next request is asked at that level as it was
-// before, and answered the same way.
+// off is given it once: the tidy's other requests are asked with thinking
+// off from the start (#11807).
 func TestTidyRoomSpentAtALevelIsRemembered(t *testing.T) {
 	u := &tidyUp{thinks: func(effort any) int64 {
 		if effort != nil {
@@ -200,7 +200,7 @@ func TestTidyRoomSpentAtALevelIsRemembered(t *testing.T) {
 	}}
 	u.serve(t, glmLevels, 0)
 	asked, _, err := u.tidy(t, "high")
-	if err != nil || fmt.Sprint(asked) != "[19200/high 4096/<nil> 4096/high 4096/<nil>]" {
+	if err != nil || fmt.Sprint(asked) != "[19200/high 4096/<nil> 4096/<nil>]" {
 		t.Fatalf("asked %v, %v", asked, err)
 	}
 }

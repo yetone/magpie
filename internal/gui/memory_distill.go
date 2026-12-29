@@ -169,6 +169,9 @@ func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system,
 // A reply cut with nothing said at a picked level, or one that took
 // longer than sideWait, is asked once more with thinking off, at
 // distillReplyLimit and temperature 0, where the model can go without.
+// Until then the gateway asks nobody else at that level (CutAskedLower),
+// and the later requests of the same reading or tidy begin with thinking
+// off (memdistill.Lower, #11807).
 //
 // The nightly tidy's requests say how much room the memories they show
 // need (memdistill.ReplyRoom), and every limit above but that last one is
@@ -195,6 +198,11 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 	// cool: asked again with thinking off after a picked level; spent: that
 	// level had the tidy's room
 	cool, retried, spent := false, false, false
+	if mode == askLevel && memdistill.Lowered(ctx) && gw.SideOffTaken(proto, model) {
+		// an earlier request of this reading or tidy was cut at that
+		// level: this one begins where that one was answered (#11807)
+		mode, cool, retried = askOff, true, true
+	}
 	tidy := memdistill.ReplyRoom(ctx) > 0
 	room := gateway.SideRoom(model, memdistill.ReplyRoom(ctx))
 	var last []byte // the ask that was cut, and what it failed with
@@ -233,6 +241,10 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 			// magpie's own temperature, left out where the model
 			// refuses it (gateway.OwnSampling)
 			actx = gateway.OwnSampling(ctx)
+		}
+		if mode == askLevel && !retried && gw.SideOffTaken(proto, model) {
+			// cut, it is asked again below with thinking off
+			actx = gateway.CutAskedLower(actx)
 		}
 		rec, timedOut, err := sendAsk(gw, agent, ua, actx, proto, path, body, wait)
 		if err != nil {
@@ -274,6 +286,9 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 		}
 		if mode == askOff && spent && failed == nil {
 			gw.SideRoomSpent(proto, model)
+		}
+		if mode == askOff && cool && failed == nil && !cut {
+			memdistill.Lower(ctx)
 		}
 		if !cut || retried {
 			return text, failed

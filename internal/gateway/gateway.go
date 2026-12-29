@@ -7656,6 +7656,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			i--
 			continue
 		}
+		if !hw.passing && cutAskedLower(r.Context()) && hw.failed() && bodyHas(hw.errBody(), cutVoidWords) {
+			// the caller asks it again with less reasoning: nobody else is
+			// asked it at the level that just spent the whole limit (#11807)
+			cands, strictLeft, last = cands[:i+1], nil, true
+		}
 		if roomFor != c.who()+"|"+c.model && !hw.passing && (hw.code() == 400 || hw.code() == 422) {
 			// the window holds the prompt but not the reply asked for with
 			// it: DeepSeek counts max_tokens in its 1M window, and a client

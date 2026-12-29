@@ -382,3 +382,53 @@ func TestDreamFailureDoesNotLengthenTheWait(t *testing.T) {
 		t.Fatalf("after a Tidy now it waited %d nights", got)
 	}
 }
+
+// The requests of one reading, and of one tidy, share whether a picked level
+// was lowered; the next reading or tidy begins at the picked level again
+// (#11807).
+func TestRoundIsOneReadingOrTidy(t *testing.T) {
+	sb := newSandbox(t)
+	on(t, "")
+	for i := range 3 {
+		sb.session(fmt.Sprint("s", i), time.Hour+time.Duration(i)*time.Minute, fmt.Sprint("n", i), "more")
+	}
+	var seen []bool
+	lowers := func(complete Complete) Complete {
+		return func(ctx context.Context, model, effort, system, user string) (string, error) {
+			seen = append(seen, Lowered(ctx))
+			Lower(ctx)
+			return complete(ctx, model, effort, system, user)
+		}
+	}
+	if res, err := ReadAll(context.Background(), "a/m", lowers(sb.complete)); err != nil || res.Read != 3 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(seen) != 3 || seen[0] || !seen[1] || !seen[2] {
+		t.Errorf("a reading's requests began lowered: %v", seen)
+	}
+	defer func(n int) { perAsk = n }(perAsk)
+	perAsk = 20
+	crowd(t, 60, "")
+	for _, name := range []string{"a tidy", "the next tidy"} {
+		seen = nil
+		if _, err := Dream(context.Background(), "a/m", lowers(func(context.Context, string, string, string, string) (string, error) {
+			return `{"merge":[],"drop":[]}`, nil
+		})); err != nil {
+			t.Fatal(name, err)
+		}
+		if name == "a tidy" && len(seen) < 2 {
+			t.Fatalf("%s asked %d times", name, len(seen))
+		}
+		for i, low := range seen {
+			if low != (i > 0) {
+				t.Errorf("%s's requests began lowered: %v", name, seen)
+				break
+			}
+		}
+	}
+	// outside a round nothing is remembered
+	Lower(context.Background())
+	if Lowered(context.Background()) {
+		t.Error("lowered outside a round")
+	}
+}
