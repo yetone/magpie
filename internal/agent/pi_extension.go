@@ -18,12 +18,14 @@ import (
 
 // Pi's codemode calls classifier and image models (models.classify,
 // models.generateImages; Pi's docs/models.md "Use classifier models" and
-// "Use image models"), wangbinyq on Discord. Pi's models.json defines chat
-// models only: its model definitions have no type, and a custom provider's
-// classifier or image models come from an extension alone
-// (docs/custom-provider.md, "Register mixed-operation models"). So magpie
-// writes one, extensions/magpie.ts in Pi's agent folder, which Pi loads by
-// itself. It lists magpie's decision models as provider magpie-systemone,
+// "Use image models"), wangbinyq on Discord. Pi's models.json takes such a
+// model since Pi 1.11 (a "type", with an api of its own), but an older Pi
+// doesn't read the type: it lists the entry as a chat model, and one with a
+// chat model's id takes that model's place. Pi's own image APIs also ask in
+// OpenRouter's shape (POST /images), which magpie's gateway doesn't serve.
+// So magpie writes an extension, extensions/magpie.ts in Pi's agent folder,
+// which every such Pi loads by itself (tried on Pi 1.12.0; AllenLiu on
+// Discord). It lists magpie's decision models as provider magpie-systemone,
 // on Pi's own System One client against magpie's /v1/systemone, and its
 // image models as magpie-images, drawn by /v1/images/generations. It is
 // there while models.json has providers.magpie, and gone with it.

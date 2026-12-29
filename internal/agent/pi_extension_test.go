@@ -64,7 +64,7 @@ func hasModel(ms []piExtensionModel, id string) (piExtensionModel, bool) {
 }
 
 // Pi's codemode reaches classifier and image models, which models.json
-// can't define (wangbinyq on Discord): picking a model of magpie's writes
+// can't define before Pi 1.11 (wangbinyq on Discord): picking a model of magpie's writes
 // extensions/magpie.ts with magpie's decision and image models. Clearing
 // the current model leaves both available to explicit --model launches.
 func TestPiExtensionListsDecisionAndImageModels(t *testing.T) {
