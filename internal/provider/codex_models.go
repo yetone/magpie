@@ -284,9 +284,11 @@ func codexAskPublished() string {
 // so tests can fake it.
 var codexCLIVersion = proc.Version
 
-// newerVersion is the later of two versions, a when b isn't one.
+// newerVersion is the later of two versions, a when b isn't one, or isn't
+// one of a release's shape: b may be what a request says of its client, and
+// what is kept of it goes in the headers of every request after it.
 func newerVersion(a, b string) string {
-	if b = claudeSemverRE.FindString(b); b != "" && (a == "" || compareClaudeVersion(b, a) > 0) {
+	if b = claudeSemverRE.FindString(b); codexReleaseRe.MatchString(b) && (a == "" || compareClaudeVersion(b, a) > 0) {
 		return b
 	}
 	return a

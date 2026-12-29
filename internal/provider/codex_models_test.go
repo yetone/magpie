@@ -118,6 +118,9 @@ func TestCodexVersionSeen(t *testing.T) {
 		{h("User-Agent", "codex_cli_rs/0.170.0 (Mac OS 26.6.0; arm64) ghostty/1.2.0"), "0.170.0"},
 		{h("User-Agent", "Codex Desktop/0.172.3 (Windows 10.0.26100; x86_64) unknown", "originator", "Codex Desktop"), "0.172.3"},
 		{h("User-Agent", "codex_cli_rs/0.150.0", "version", "0.150.0"), "0.172.3"},
+		// None a release of Codex could have.
+		{h("User-Agent", "codex_cli_rs/99999.0.0", "version", "99999.0.0"), "0.172.3"},
+		{h("User-Agent", "codex_cli_rs/0.173.0", "version", "0.173."+strings.Repeat("0", 5000)), "0.172.3"},
 	} {
 		SawCodexClient(c.h)
 		if got := codexVersion(); got != c.want {

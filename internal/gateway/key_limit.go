@@ -322,6 +322,21 @@ func fullCaller(r *http.Request, who access.Identity) bool {
 	if who.KeyID == "" {
 		return local(r)
 	}
-	return (local(r) || sharedWith(r)) && !heldKey(who) && len(who.MCP) == 0 && !who.ReadOnly && !who.Browser &&
+	return (local(r) || sharedWith(r)) && wholeKey(who)
+}
+
+// wholeKey: who's key is held to nothing (fullCaller), so it is the
+// owner's own to use.
+func wholeKey(who access.Identity) bool {
+	return !heldKey(who) && len(who.MCP) == 0 && !who.ReadOnly && !who.Browser &&
 		who.Issuer == nil && who.Expires.IsZero() && who.MaxConcurrency == 0 && who.MaxSessions == 0
+}
+
+// ownersClient: what this caller's client says of itself may stand for the
+// owner's. It is one with no key, let on as this computer is, or with a key
+// held to nothing. A client on a key made to give someone a part says what
+// its holder likes: the version of Codex it named went out in every request
+// of the owner's ChatGPT accounts until magpie was restarted.
+func ownersClient(who access.Identity) bool {
+	return who.KeyID == "" || wholeKey(who)
 }

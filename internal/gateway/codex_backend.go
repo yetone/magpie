@@ -80,8 +80,11 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the pool's accounts and their model lists say they are this Codex, or
-	// newer: the backend serves a model only to a client that knows it
-	provider.SawCodexClient(r.Header)
+	// newer: the backend serves a model only to a client that knows it. A
+	// key's that was given to someone else speaks for its own turn alone
+	if ownersClient(access.Caller(r.Context())) {
+		provider.SawCodexClient(r.Header)
+	}
 	rest := strings.TrimPrefix(r.URL.Path, CodexPath)
 	// a turn of Codex's own is read to codexBodyLimit, one for a magpie
 	// model held to the limit of every other route once it is named

@@ -3629,7 +3629,7 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 			}
 			// Claude Code's own, from another magpie too
 			seen.Set("User-Agent", agentUA(r.Context(), r.Header))
-			provider.SawClient(provider.ClientClaudeCode, seen, nil)
+			noteClient(r.Context(), provider.ClientClaudeCode, seen, nil)
 		}
 		// Codex with magpie as its provider asks for a thread's title
 		// here (#743)
@@ -10042,7 +10042,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 					meta = v
 				}
 			}
-			provider.SawClient(provider.ClientCodex, seen, meta)
+			noteClient(ctx, provider.ClientCodex, seen, meta)
 		}
 	}
 	if p.IsRemoteMagpie() && codexTurnHeaders(in) {
@@ -10371,6 +10371,16 @@ func countsTokens(path string) bool {
 // (claude-cli/2.1.0 (external, cli)).
 func fromClaudeCode(in http.Header) bool {
 	return claudeCodeUA(in.Get("User-Agent"))
+}
+
+// noteClient keeps what client sent, for a test asked as it
+// (provider.SawClient). What came on a key given to someone else is kept
+// only while the owner's own client has not been seen: the owner's tests
+// don't go out as that person's.
+func noteClient(ctx context.Context, client string, seen http.Header, meta []byte) {
+	if ownersClient(access.Caller(ctx)) || !provider.ClientSeen(client) {
+		provider.SawClient(client, seen, meta)
+	}
 }
 
 // claudeCodeUA is Claude Code's User-Agent.

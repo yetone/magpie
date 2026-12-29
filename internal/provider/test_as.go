@@ -247,6 +247,9 @@ func SawClient(client string, h http.Header, meta []byte) {
 	}
 }
 
+// ClientSeen is whether client's headers are kept (SawClient).
+func ClientSeen(client string) bool { return clientShape(client) != nil }
+
 // FlushClientShapes writes the shapes noted and not yet written: as the
 // gateway ends, so the CLI and the next start have them.
 func FlushClientShapes() {

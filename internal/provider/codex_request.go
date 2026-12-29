@@ -228,7 +228,7 @@ func keepCodexClient(h http.Header, ver string) string {
 
 // codexVersionRe is a version as codex-rs says its own: a release's, or a
 // pre-release's (0.180.0-alpha.5.1).
-var codexVersionRe = lazyre.New(`^\d+\.\d+\.\d+(-[0-9A-Za-z.]{1,40})?$`)
+var codexVersionRe = lazyre.New(`^\d{1,4}\.\d{1,4}\.\d{1,6}(-[0-9A-Za-z.]{1,40})?$`)
 
 // codexDesktopOriginator is the originator the Codex app gives
 // (set_default_originator, which codex-rs login/src/auth/default_client.rs
