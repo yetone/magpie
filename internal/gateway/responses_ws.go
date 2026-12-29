@@ -447,6 +447,10 @@ func (rs *responsesSocket) writeError(ctx context.Context, status int, typ, code
 	return rs.write(ctx, b)
 }
 
+// turnIDsMost is how many of the ids a reply gave a turn is known by, the
+// latest: a reply has one, and one asked again another.
+const turnIDsMost = 32
+
 // socketTurnRun is what a turn in flight has said so far.
 type socketTurnRun struct {
 	mu            sync.Mutex
@@ -637,7 +641,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 		t.mu.Lock()
 		interruptedID := t.interruptedID
 		t.mu.Unlock()
-		if interruptedID != "" {
+		if interruptedID != "" && !out.long {
 			// A continuation can carry results for calls the client already ran,
 			// so those calls stay beside the input while other output is discarded
 			rs.keep(interruptedID, held, fresh, interruptedCalls(out.items))
@@ -651,7 +655,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 	if v := out.h.Get("X-Codex-Turn-State"); v != "" && turnID != "" {
 		rs.stateTurn, rs.turnState = turnID, v
 	}
-	if out.id != "" && out.completed {
+	if out.id != "" && out.completed && !out.long {
 		rs.keep(out.id, held, fresh, out.items)
 	}
 }
@@ -815,7 +819,9 @@ type socketTurnWriter struct {
 
 	// what the reply said
 	id               string
-	items            []json.RawMessage
+	items            []json.RawMessage // delivered, for the turn that goes on from it
+	size             int64             // what items take
+	long             bool              // over what a conversation may be: none are held
 	ended, completed bool
 	wroteErr         bool
 }
@@ -999,7 +1005,12 @@ func (w *socketTurnWriter) event(data []byte) error {
 		if err := w.send(data); err != nil {
 			return err
 		}
-		if len(e.Item) > 0 {
+		if len(e.Item) > 0 && !w.long {
+			// over what a conversation may be, no turn could go on from it
+			if w.size += int64(len(e.Item)) + itemCost; w.size > w.rs.most {
+				w.items, w.long = nil, true
+				return nil
+			}
 			w.items = append(w.items, append(json.RawMessage(nil), e.Item...))
 		}
 		return nil
@@ -1026,14 +1037,14 @@ func (w *socketTurnWriter) note(id string) {
 	}
 	w.id = id
 	w.run.mu.Lock()
-	for _, have := range w.run.ids {
-		if have == id {
-			w.run.mu.Unlock()
-			return
-		}
+	defer w.run.mu.Unlock()
+	if slices.Contains(w.run.ids, id) {
+		return
+	}
+	if len(w.run.ids) >= turnIDsMost {
+		w.run.ids = slices.Delete(w.run.ids, 0, 1)
 	}
 	w.run.ids = append(w.run.ids, id)
-	w.run.mu.Unlock()
 }
 
 func (w *socketTurnWriter) send(frame []byte) error { return w.rs.write(w.ctx, frame) }

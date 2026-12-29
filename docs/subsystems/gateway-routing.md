@@ -7034,7 +7034,9 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   (`TestResponsesSocketsShareOneRoom`,
   `TestResponsesSocketsFramesShareTheRoom`,
   `TestManySmallValuesOnASocketAreRefused`,
-  `TestManySmallValuesShareTheSocketsRoom`).
+  `TestManySmallValuesShareTheSocketsRoom`). A reply longer than a
+  conversation may be is passed on and not kept, so the turn after it is
+  asked for whole (`TestResponsesSocketLongReplyIsNotKept`).
 - An upstream cut the gateway tells as `response.failed` goes back as
   that frame, and the reply isn't kept; a stream that still ends with no
   terminal event closes the socket 1011, as an HTTP stream would be cut

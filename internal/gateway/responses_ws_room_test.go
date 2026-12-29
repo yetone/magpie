@@ -3,7 +3,9 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tidwall/gjson"
 )
 
 // waitingUp is a Responses upstream that answers each turn once let go.
@@ -211,4 +214,101 @@ func TestResponsesSocketsFramesShareTheRoom(t *testing.T) {
 		got, err := c.until("response.completed", "error")
 		return err == nil && last(got).Get("type").String() == "response.completed"
 	})
+}
+
+// A reply's items are held for the turn that may continue it, and were
+// whatever they came to: a provider that kept sending them had magpie hold
+// each reply whole on every socket. One longer than a conversation may be
+// is passed on, and not kept: the next turn is asked for whole.
+func TestResponsesSocketLongReplyIsNotKept(t *testing.T) {
+	fresh(t)
+	const items = 96
+	item := `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + strings.Repeat("a", 1<<20) + `"}]}`
+	gate := make(chan struct{})
+	open := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(open)
+	u := &respUp{reply: func(w http.ResponseWriter, r *http.Request, n int) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_long\",\"status\":\"in_progress\"}}\n\n")
+		for i := range items {
+			fmt.Fprintf(w, "data: {\"type\":\"response.output_item.done\",\"output_index\":%d,\"item\":%s}\n\n", i, item)
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+		fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_long\",\"status\":\"completed\",\"output\":[]}}\n\n")
+	}}
+	sockUp(t, u)
+	s, ts := sockServer(t)
+	s.requestLimits.body = 4 << 20
+	c, _, err := dialSock(t, ts, "/v1/responses", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.c.SetReadLimit(-1)
+	live := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	before := live()
+	c.send(create("", userHi))
+	got := 0
+	// upTo reads until n items have come, or the reply has ended
+	upTo := func(n int) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for got < n {
+			_, b, err := c.c.Read(ctx)
+			if err != nil {
+				t.Fatalf("after %d items: %v", got, err)
+			}
+			switch gjson.GetBytes(b, "type").String() {
+			case "response.output_item.done":
+				got++
+			case "response.completed", "error":
+				return
+			}
+		}
+	}
+	upTo(items - 4) // the last events wait for what follows them
+	held := live() - before
+	t.Logf("%d items of 1 MiB so far: %d MiB held", got, held>>20)
+	if held > 60<<20 {
+		t.Errorf("%d MiB held for a reply of %d so far", held>>20, got)
+	}
+	open()
+	upTo(items + 1)
+	if got != items {
+		t.Errorf("%d of %d items came", got, items)
+	}
+	if e := last(c.turn(create("resp_long", userMore))); e.Get("error.code").String() != "previous_response_not_found" {
+		t.Errorf("a turn after it: %.300s", e.Raw)
+	}
+}
+
+// The ids a reply gives itself are held to name it by when it is
+// interrupted, and each was looked for in all the others: a stream of
+// events with an id each took a time that grew with their square.
+func TestResponsesSocketManyReplyIDs(t *testing.T) {
+	const ids = 120_000
+	run := &socketTurnRun{}
+	w := &socketTurnWriter{run: run}
+	start := time.Now()
+	for i := range ids {
+		w.note(fmt.Sprintf("resp_%032d", i))
+	}
+	took := time.Since(start)
+	t.Logf("%d ids in %s", ids, took.Round(time.Millisecond))
+	if took > 2*time.Second {
+		t.Errorf("%d ids took %s", ids, took)
+	}
+	if !run.interrupt(fmt.Sprintf("resp_%032d", ids-1)) {
+		t.Error("the reply isn't known by the id it gave last")
+	}
 }
