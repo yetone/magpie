@@ -2416,6 +2416,11 @@ function connectPanel(a, { fields, fieldBtn }) {
       // and the next line lay over the button
       parts.unshift(w, line(keepChatGPT(a), alwaysMagpie(a)));
     }
+    // Always magpie pressed there: the notice is gone, so where it stood
+    // says what it is on now, with the way back (Wangalan167673 on X)
+    else if (a.fields.find((f) => f.key === "login")?.value === "gateway") {
+      parts.unshift(line(t("{agent} stays on magpie: nothing switches at the limit or the reset.", { agent: a.name })), line(loginButton(a, t("ChatGPT, magpie at the limit"), "switch")));
+    }
     if (a.appBack) {
       const w = line(el("span", "ag-dot"), el("span", "", appBackSaid(a)));
       w.classList.add("ag-warn", "ag-app-back");
