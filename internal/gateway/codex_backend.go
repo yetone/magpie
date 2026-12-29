@@ -2083,7 +2083,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// what it said, as serve tells a routed reply's (#4866)
 		call.Error, errType = sniff.failed, uu.ErrType
 		restOver(streamStatus(sniff.failed), res.Header, []byte(sniff.failed))
-	} else if said := codexStreamCut(res, sniff, began, r.Context()); said != "" {
+	} else if said := codexStreamCut(res, sniff, began, readErr, r.Context()); said != "" {
 		// the stream's bytes stopped mid-reply, no failure said and no
 		// last event reached: the client still there hears it as the
 		// stream's failure, not a bare EOF to puzzle over, and the row
@@ -2650,9 +2650,12 @@ func codexSaidNothing(rest, model, who string, res *http.Response, msg []byte) (
 // backend cut about two minutes in said nothing else for days (#3377).
 // The text carries how long the stream had gone, so a cut's fixed shape
 // shows in the log.
-func codexStreamCut(res *http.Response, sniff *usageSniffer, began time.Time, ctx context.Context) string {
+func codexStreamCut(res *http.Response, sniff *usageSniffer, began time.Time, readErr error, ctx context.Context) string {
 	if res.StatusCode >= 400 || !sniff.sse || sniff.failed != "" || sniff.whole() || ctx.Err() != nil {
 		return ""
+	}
+	if pastHolding(readErr) {
+		return cutMidReply("OpenAI", readErr)
 	}
 	return "OpenAI closed the stream " + time.Since(began).Round(time.Second).String() + " into the reply, " +
 		"before its last event: response.completed never came, and the usage with it. " +

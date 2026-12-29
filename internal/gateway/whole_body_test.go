@@ -149,7 +149,7 @@ func decodedShape(body []byte) (*codexTurnShape, bool) {
 	if json.Unmarshal(body, &top) != nil || top["previous_response_id"] != nil || json.Unmarshal(top["input"], &input) != nil {
 		return nil, false
 	}
-	s := &codexTurnShape{fields: map[string]string{}, sums: make([]itemSum, len(input))}
+	s := &codexTurnShape{fields: map[string]itemSum{}, sums: make([]itemSum, len(input))}
 	for k, v := range top {
 		switch k {
 		case "input", "client_metadata", "stream_options", "max_output_tokens":
@@ -159,7 +159,7 @@ func decodedShape(body []byte) (*codexTurnShape, bool) {
 		if json.Compact(&b, v) != nil {
 			return nil, false
 		}
-		s.fields[k] = b.String()
+		s.fields[k] = sha256.Sum256(b.Bytes())
 	}
 	for i, raw := range input {
 		m, ok := decodedItem(raw)

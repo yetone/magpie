@@ -66,8 +66,17 @@ var (
 	codexKeepAge = 55 * time.Minute
 )
 
-// codexKeepMax is how many sockets are kept at most.
-const codexKeepMax = 32
+const (
+	// codexKeepMax is how many sockets are kept at most.
+	codexKeepMax = 32
+	// codexKeptMost is the most bytes noted of one turn and its reply for
+	// the turn after (codexTurnShape.size, codexItemShape.size): a longer
+	// one's socket isn't kept, and the next turn goes whole.
+	codexKeptMost = 4 << 20
+	// codexIdleFrameMost is the longest frame read off a socket kept for
+	// its next turn: the backend has nothing to say then but its limits.
+	codexIdleFrameMost = 1 << 20
+)
 
 var (
 	codexKeepMu   sync.Mutex
@@ -89,7 +98,7 @@ type codexKept struct {
 	used   time.Time
 	once   sync.Once
 	timer  *time.Timer
-	fields map[string]string
+	fields map[string]itemSum
 	input  []itemSum
 	output []itemSum
 	// sealed says which of output are reasoning items, which a turn may
@@ -200,6 +209,9 @@ func codexKeepTake(key string) *codexKept {
 		k.close()
 		return nil
 	}
+	if k != nil {
+		k.c.SetReadLimit(int64(eventMost))
+	}
 	return k
 }
 
@@ -211,6 +223,7 @@ func codexKeepPut(k *codexKept) {
 		return
 	}
 	k.used = time.Now()
+	k.c.SetReadLimit(codexIdleFrameMost)
 	codexKeepMu.Lock()
 	old := codexKeepPool[k.key]
 	if old != nil {
@@ -274,7 +287,7 @@ func codexKeptCount() int {
 
 // codexTurnShape is what of a turn the next one is compared with.
 type codexTurnShape struct {
-	fields map[string]string
+	fields map[string]itemSum // each one's digest
 	input  []json.RawMessage
 	sums   []itemSum
 	// placed says magpie may have given a step of input its placeholder
@@ -283,12 +296,21 @@ type codexTurnShape struct {
 	placed bool
 }
 
+// size is about how many bytes of s a kept socket holds.
+func (s *codexTurnShape) size() int {
+	n := len(s.sums) * sha256.Size
+	for f := range s.fields {
+		n += 96 + len(f)
+	}
+	return n
+}
+
 // codexShape is body's shape, false for a body that is not continued
 // from: one whose input isn't a list of items, or that names a previous
 // response itself.
 func codexShape(body []byte) (*codexTurnShape, bool) {
-	// what is kept past the turn is copied (fields) or a digest (sums); the
-	// items are body's own bytes, as long as the turn
+	// what is kept past the turn is digests (fields, sums); the items are
+	// body's own bytes, as long as the turn
 	var top map[string]json.RawMessage
 	if decodeJSONView(body, &top) != nil {
 		return nil, false
@@ -300,7 +322,8 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 	if decodePart(top["input"], &input, shareRaw) != nil {
 		return nil, false
 	}
-	s := &codexTurnShape{fields: map[string]string{}, input: input, sums: make([]itemSum, len(input))}
+	s := &codexTurnShape{fields: map[string]itemSum{}, input: input, sums: make([]itemSum, len(input))}
+	var text []byte
 	for k, v := range top {
 		switch k {
 		// max_output_tokens is this reply's limit, not the conversation's
@@ -312,7 +335,8 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 		case "input", "client_metadata", "stream_options", "max_output_tokens":
 			continue
 		}
-		s.fields[k] = string(appendCompactJSON(make([]byte, 0, len(v)), v, false))
+		text = appendCompactJSON(text[:0], v, false)
+		s.fields[k] = sha256.Sum256(text)
 	}
 	d := itemDigest{t: tidy{html: true, bare: true}}
 	for i, it := range input {
@@ -739,6 +763,16 @@ func codexSameJSON(s string) (string, bool) {
 type codexItemShape struct {
 	kind    string
 	members map[string]itemSum
+}
+
+// size is about how many bytes a reply's item noted for the next turn
+// takes: sh, and its digests beside it (codexKept).
+func (sh codexItemShape) size() int {
+	n := 256 + len(sh.kind)
+	for name := range sh.members {
+		n += 96 + len(name)
+	}
+	return n
 }
 
 // codexShapeOf is raw's codexItemShape; nil members for one that isn't an
