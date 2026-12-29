@@ -4801,6 +4801,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			fastPick(cands, pl, p.ID, model, tier == "ultrafast")
 		}
 	}
+	if desktopCheck && moved != nil {
+		cands, pl = s.checkGoesOn(call.Model, from, len(body), cands, pl)
+	}
 	cands, pl = candsWithout(cands, pl, func(c *candidate) bool { return heldOnly(r, c.p, c.model) })
 	if selves := callerOf(r).selves; len(selves) > 0 {
 		// passed on from another magpie: never back to one it came

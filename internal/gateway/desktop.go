@@ -1237,6 +1237,36 @@ func desktopProbe(body []byte) bool {
 	return decodePart(v.Messages[0], &m, shareRaw) == nil && m.Role == "user" && m.Content == "."
 }
 
+// checkGoesOn is a plan for Desktop's check that was put on another model
+// (desktopMoveTo), with asked, the model Desktop named, after it: the
+// check only asks whether the gateway answers, and the model it was put on
+// may be one its provider has stopped serving since its list was read.
+// Another computer's magpie answered "magpie knows no model", which
+// Desktop showed as its connection failing, while every turn worked
+// (GokoShiki on Discord).
+func (s *Server) checkGoesOn(asked string, from provider.Protocol, size int, cands []candidate, pl planned) ([]candidate, planned) {
+	var more []candidate
+	var its planned
+	if g, ms, ok := provider.FallbackGroup(asked); ok {
+		its.size = size
+		more = planFallbackGroup(g, ms, from, &its)
+	} else if p, model, ok := provider.ResolveRoute(asked); ok {
+		more, its = s.planFor(p, model, from, nil, planned{size: size})
+	}
+	more, its = candsWithout(more, its, func(c *candidate) bool {
+		return someOf(cands, func(had *candidate) bool { return had.p.ID == c.p.ID && had.model == c.model })
+	})
+	if len(more) == 0 {
+		return cands, pl
+	}
+	for i := range its.order {
+		its.order[i].Fallback = true
+	}
+	n := min(len(cands), len(pl.order))
+	pl.order = append(pl.order[:n:n], its.order[:min(len(more), len(its.order))]...)
+	return restLast(append(slices.Clip(cands), more...), pl)
+}
+
 // desktopProbeTokens is the reply Desktop's check is asked for upstream:
 // OpenAI's models refuse fewer than 16 output tokens, and a relay in front
 // of one (AnyRouter: "bad response status code 400") passes on no floor
