@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"net"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -104,13 +103,7 @@ func TestPlain502IsNotTooLong(t *testing.T) {
 // connect, not an overflow, whatever the request's size.
 func TestUnreachableIsNotTooLong(t *testing.T) {
 	setup(t, provider.Responses, &fake{})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close() // nothing listens there now
-	p := provider.Provider{ID: "fake", Name: "Codex relay", Key: "k", Models: []string{"m1"}, Responses: "http://" + addr + "/v1", Contexts: map[string]int{"m1": 2000}}
+	p := provider.Provider{ID: "fake", Name: "Codex relay", Key: "k", Models: []string{"m1"}, Responses: "http://" + deadAddr(t) + "/v1", Contexts: map[string]int{"m1": 2000}}
 	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
 	}

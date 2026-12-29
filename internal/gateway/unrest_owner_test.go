@@ -103,10 +103,7 @@ func TestOwnerUnrestReachesTheServingMagpie(t *testing.T) {
 		t.Fatalf("an older magpie: %v", err)
 	}
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	addr := strings.TrimPrefix(gone.URL, "http://")
-	gone.Close()
-	t.Setenv("MAGPIE_ADDR", addr)
+	t.Setenv("MAGPIE_ADDR", deadAddr(t))
 	if _, err := OwnerUnrest(context.Background(), key, false); err == nil || !strings.Contains(err.Error(), "no magpie answers") {
 		t.Fatalf("nothing serving: %v", err)
 	}

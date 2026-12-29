@@ -38,9 +38,7 @@ func TestClassifierViaInTheTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	// System One down: its address answers nothing
-	dead := httptest.NewServer(nil)
-	deadURL := dead.URL
-	dead.Close()
+	deadURL := "http://" + deadAddr(t)
 	if err := provider.Save(provider.Provider{ID: "ts", Name: "TypeSafe", Key: "kts", Decide: deadURL + "/v1"}); err != nil {
 		t.Fatal(err)
 	}

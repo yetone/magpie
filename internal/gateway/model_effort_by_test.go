@@ -78,12 +78,10 @@ func TestModelEffortPickedPerTurn(t *testing.T) {
 // A decision model that doesn't answer never holds the request back: the
 // agent's effort goes, as a group's turn goes when its classifier fails.
 func TestModelEffortDeciderDown(t *testing.T) {
-	s, a, _, j := jevved(t, "")
-	gone := httptest.NewServer(j)
-	if err := provider.Save(provider.Provider{ID: "tz", Name: "Gone", Key: "ktz", Decide: gone.URL + "/nowhere"}); err != nil {
+	s, a, _, _ := jevved(t, "")
+	if err := provider.Save(provider.Provider{ID: "tz", Name: "Gone", Key: "ktz", Decide: "http://" + deadAddr(t) + "/nowhere"}); err != nil {
 		t.Fatal(err)
 	}
-	gone.Close()
 	if err := provider.SetModelEffortBy("a/small", "tz/jev-latest"); err != nil {
 		t.Fatal(err)
 	}
