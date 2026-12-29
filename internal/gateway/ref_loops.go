@@ -488,10 +488,23 @@ func googleToolRefLoops(to provider.Protocol, body []byte) []byte {
 		}
 		return true
 	})
-	// the last first, so each one's place in body still holds
-	sort.Slice(cuts, func(i, j int) bool { return cuts[i].r.Index > cuts[j].r.Index })
-	for _, c := range cuts {
-		body = spliced(body, c.r, c.raw)
+	if len(cuts) == 0 {
+		return body
 	}
-	return body
+	// body is written once, however many of its tools loop: written anew
+	// for each, a request of 60,000 such tools was copied 60,000 times
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i].r.Index < cuts[j].r.Index })
+	size := len(body)
+	for _, c := range cuts {
+		size += len(c.raw) - len(c.r.Raw)
+	}
+	out, from := make([]byte, 0, max(size, 0)), 0
+	for _, c := range cuts {
+		if c.r.Index < from {
+			continue
+		}
+		out = append(append(out, body[from:c.r.Index]...), c.raw...)
+		from = c.r.Index + len(c.r.Raw)
+	}
+	return append(out, body[from:]...)
 }
