@@ -241,6 +241,55 @@ func TestShortBurstUsageIsRateLimit(t *testing.T) {
 	}
 }
 
+// plugins#3109: DevEco's 429 for sessions opened too fast says "rate
+// exceeded" with no "limit" beside it, and its type ends in LimitExceeded:
+// usedUpWords' "exceeded.*limit" ran from the one field into the other, so
+// it read as a plan used up and went to the agent at once.
+const devecoSessionRate429 = `{"error":{"message":"DevEco Code: New session request rate exceeded. Please retry later or set up a custom model. (HTTP 429, 403)","type":"UserSessionLimitExceeded","code":"403"}}`
+
+func TestRateExceededIsRateLimit(t *testing.T) {
+	for body, want := range map[string]string{
+		devecoSessionRate429: failRate,
+		// AWS's ThrottlingException, in a body that names a limit
+		`{"error":{"message":"Rate exceeded","type":"RequestLimitExceeded"}}`:                             failRate,
+		`{"error":{"message":"You have exceeded your request rate.","type":"plan"}}`:                      failRate,
+		`{"error":{"message":"You exceeded your plan's limit","type":"x"}}`:                               failQuota,
+		`{"error":{"message":"Monthly request rate exceeded your plan limit","type":"x"}}`:                failQuota,
+		`{"error":{"message":"Failed to generate. Exceeded your plan limit","type":"separate exceeded"}}`: failQuota,
+	} {
+		if got := failure(429, []byte(body)); got != want {
+			t.Errorf("%s: failure = %s, want %s", body, got, want)
+		}
+		if got := busy(429, []byte(body)); got != (want == failRate) {
+			t.Errorf("%s: busy = %v, want %v", body, got, want == failRate)
+		}
+	}
+
+	// one account: asked again in place, and the agent gets the answer
+	u := &busyUpstream{replies: []busyReply{
+		{code: 429, body: devecoSessionRate429},
+		{code: 200, body: anthropicAnswer},
+	}}
+	s := busyProvider(t, u)
+	was := retryPause
+	retryPause = 10 * time.Millisecond
+	t.Cleanup(func() { retryPause = was })
+	gw := httptest.NewServer(s.Handler())
+	t.Cleanup(gw.Close)
+	res, err := http.Post(gw.URL+"/v1/messages", "application/json", strings.NewReader(singleAsk(true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(b), "message_stop") || u.asked() != 2 {
+		t.Fatalf("got %d %q, asked %d; %+v", res.StatusCode, string(b), u.asked(), lastRoute(s).Tries)
+	}
+	if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail != failRate || r.Tries[0].Again <= 0 {
+		t.Errorf("tries = %+v, want try 0 failRate with Again > 0", r.Tries)
+	}
+}
+
 func TestShortBurst429RetriesInPlaceAndFailsOver(t *testing.T) {
 	// single provider: retries in place after the short-burst 429
 	u := &busyUpstream{replies: []busyReply{
