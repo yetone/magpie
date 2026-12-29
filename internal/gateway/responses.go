@@ -2208,11 +2208,13 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 	// Output token replay's include is OpenAI's alone, as Codex sends it
 	// (forVendor): Copilot refuses it (echo_ts).
 	var include []string
+	asked := map[string]bool{}
 	for _, v := range r.Include {
-		if v == "" || slices.Contains(include, v) || (v == "reasoning.encrypted_content" && out["reasoning"] == nil) ||
+		if v == "" || asked[v] || (v == "reasoning.encrypted_content" && out["reasoning"] == nil) ||
 			v == outputReplay && host != "chatgpt.com" && host != "api.openai.com" || !includeTaken(host, v) {
 			continue
 		}
+		asked[v] = true
 		include = append(include, v)
 	}
 	if len(r.Tools) > 0 || r.WebSearch {

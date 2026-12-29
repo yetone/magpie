@@ -1007,7 +1007,7 @@ func renderGemini(res Result, model string) []byte {
 func grounding(parts []Part) map[string]any {
 	var queries []string
 	chunks := []map[string]any{}
-	seen := map[string]bool{}
+	seen, asked := map[string]bool{}, map[string]bool{}
 	searched := false
 	for _, p := range parts {
 		if p.Kind != Search {
@@ -1015,7 +1015,8 @@ func grounding(parts []Part) map[string]any {
 		}
 		searched = true
 		for _, q := range strings.Split(p.Text, "; ") {
-			if q = strings.TrimSpace(q); q != "" && !slices.Contains(queries, q) {
+			if q = strings.TrimSpace(q); q != "" && !asked[q] {
+				asked[q] = true
 				queries = append(queries, q)
 			}
 		}

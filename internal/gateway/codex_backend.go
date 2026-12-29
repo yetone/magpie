@@ -5205,12 +5205,14 @@ func answeredWith(out []compactOutput) string {
 		return " (it answered with nothing)"
 	}
 	var kinds []string
+	seen := map[string]bool{}
 	for _, o := range out {
 		k := cmp.Or(o.Type, "an untyped item")
 		if o.Name != "" {
 			k += " " + o.Name
 		}
-		if !slices.Contains(kinds, k) {
+		if !seen[k] {
+			seen[k] = true
 			kinds = append(kinds, k)
 		}
 	}
