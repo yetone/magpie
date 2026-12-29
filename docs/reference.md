@@ -5868,9 +5868,10 @@ MAGPIE_OTEL_ENABLED=true MAGPIE_OTEL_ENDPOINT=http://localhost:4318 magpie serve
   exports (the app, or `magpie serve`), so restart it after changing them.
 
 For Langfuse, pick **Collector › Langfuse**, then the host (Cloud EU
-`https://cloud.langfuse.com`, Cloud US `https://us.cloud.langfuse.com`, or
-**Self-hosted** with your own address, which also takes another Langfuse
-Cloud region such as `https://jp.cloud.langfuse.com`) and the project's public
+`https://cloud.langfuse.com`, Cloud US `https://us.cloud.langfuse.com`, Cloud
+Japan `https://jp.cloud.langfuse.com`, or **Self-hosted** with your own
+address, which also takes any other Langfuse Cloud address, such as
+`https://hipaa.cloud.langfuse.com`) and the project's public
 and secret keys (Langfuse › Settings › API Keys). magpie saves them as the
 endpoint `<host>/api/public/otel` and the header
 `Authorization: Basic <base64(public-key:secret-key)>`, kept with the other

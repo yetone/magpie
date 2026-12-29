@@ -7,7 +7,7 @@
 // headers settings, so the secret is kept where it always was.
 
 const LANGFUSE_PATH = "/api/public/otel";
-const LANGFUSE_HOSTS = [["https://cloud.langfuse.com", "Cloud EU"], ["https://us.cloud.langfuse.com", "Cloud US"]];
+const LANGFUSE_HOSTS = [["https://cloud.langfuse.com", "Cloud EU"], ["https://us.cloud.langfuse.com", "Cloud US"], ["https://jp.cloud.langfuse.com", "Cloud Japan"]];
 // otelKind is the user's pick while the page is open ("otlp" or "langfuse"),
 // null for what the saved endpoint says; lfDraft holds keys typed but not yet
 // saved, so a redraw doesn't drop them

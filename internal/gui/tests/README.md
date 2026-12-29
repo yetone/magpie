@@ -3533,8 +3533,9 @@ node --test internal/gui/tests/otel.test.cjs internal/gui/tests/otel-langfuse.te
 
 `otel-langfuse.test.cjs` checks the Langfuse setup: picking Langfuse and giving
 two keys saves Cloud EU's endpoint, the Basic header, the ingestion header,
-metrics off and export on, and nothing is saved on one key alone; Cloud US and
-a self-hosted address change only the endpoint. A Langfuse set up by hand opens
+metrics off and export on, and nothing is saved on one key alone; Cloud US,
+Cloud Japan (still picked after a reload) and a self-hosted address change only
+the endpoint. A Langfuse set up by hand opens
 with its keys filled in, nothing saved on opening, and a changed key keeps its
 other headers, metrics and export choice; another collector's headers aren't
 carried over. Every language at 1100, 520 and 360px, in Chromium and WebKit.

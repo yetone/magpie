@@ -93,10 +93,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(o.enabled, true);
       assert.equal(await page.locator("#otelExportRow .opt.on").textContent(), "On");
       assert((await page.locator("#otelLangfuseKeysRow .sub").textContent()).includes("https://cloud.langfuse.com/api/public/otel"));
-      // the US region, then a host of the user's own
+      // another region, then a host of the user's own
       o = await saved(() => page.locator("#otelLangfuseHostRow .opt", { hasText: "Cloud US" }).click());
       assert.equal(o.endpoint, "https://us.cloud.langfuse.com/api/public/otel");
       assert.equal(o.headers.Authorization, basic("pk-lf-1", "sk-lf-2"));
+      // Japan's (LingJingMaster on X), and it is still the one picked after a reload
+      o = await saved(() => page.locator("#otelLangfuseHostRow .opt", { hasText: "Cloud Japan" }).click());
+      assert.equal(o.endpoint, "https://jp.cloud.langfuse.com/api/public/otel");
+      assert.equal(o.headers.Authorization, basic("pk-lf-1", "sk-lf-2"));
+      await page.reload();
+      await page.locator("#otelLangfuseHostRow").waitFor();
+      assert.equal(await page.locator("#otelLangfuseHostRow .opt.on").textContent(), "Cloud Japan");
+      assert.equal(await page.locator("#otelLangfuseHostRow input").isVisible(), false, "no address to type for a region");
       await page.locator("#otelLangfuseHostRow .opt", { hasText: "Self-hosted" }).click();
       const host = page.locator("#otelLangfuseHostRow input");
       await host.waitFor();
@@ -148,6 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       "zh-TW": ["採集服務", "Langfuse 位址", "API 金鑰", "Cloud 歐洲"],
       ja: ["コレクター", "Langfuse のホスト", "API キー", "Cloud EU"],
       de: ["Collector", "Langfuse-Host", "API-Schlüssel", "Cloud EU"],
+      ko: ["컬렉터", "Langfuse 호스트", "API 키", "Cloud EU"],
       en: ["Collector", "Langfuse host", "API keys", "Cloud EU"],
     };
     for (const [lang, want] of Object.entries(names)) {
