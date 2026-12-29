@@ -2801,21 +2801,38 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// another magpie's magpie_prefers
 			var membersOf func(string) []provider.Member
 			var memberHasPDF func(id, model string) bool
+			var memberHasOffice func(id, model string) bool
 			if magpie {
 				find := provider.FoundOnce(provider.GroupFinder())
 				membersOf = func(id string) []provider.Member { _, ms, _ := find(id); return ms }
 				var pdfModels map[[2]string]bool
-				memberHasPDF = func(id, model string) bool {
-					if pdfModels == nil {
-						served := provider.Served()
-						pdfModels = make(map[[2]string]bool, len(served))
-						for _, se := range served {
-							if se.Group == "" && se.Provider != nil && slices.Contains(se.Inputs, "pdf") {
-								pdfModels[[2]string{se.Provider.ID, se.Model}] = true
-							}
+				var officeModels map[[2]string]bool
+				loadMemberInputs := func() {
+					if pdfModels != nil {
+						return
+					}
+					served := provider.Served()
+					pdfModels = make(map[[2]string]bool, len(served))
+					officeModels = make(map[[2]string]bool, len(served))
+					for _, se := range served {
+						if se.Group != "" || se.Provider == nil {
+							continue
+						}
+						if slices.Contains(se.Inputs, "pdf") {
+							pdfModels[[2]string{se.Provider.ID, se.Model}] = true
+						}
+						if slices.Contains(se.Inputs, "office") {
+							officeModels[[2]string{se.Provider.ID, se.Model}] = true
 						}
 					}
+				}
+				memberHasPDF = func(id, model string) bool {
+					loadMemberInputs()
 					return pdfModels[[2]string{id, model}]
+				}
+				memberHasOffice = func(id, model string) bool {
+					loadMemberInputs()
+					return officeModels[[2]string{id, model}]
 				}
 			}
 			// each model by its bare id as well, after the provider/model ids,
@@ -2933,6 +2950,9 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 					// upstreams (#934)
 					if entryChatPDF(e, membersOf, memberHasPDF) {
 						m["magpie_chat_pdf"] = true
+					}
+					if entryChatOffice(e, membersOf, memberHasOffice) {
+						m["magpie_chat_office"] = true
 					}
 				}
 				// for DeepSeek Harness: the same name as its name. Its
@@ -9324,6 +9344,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		chatHasInlinePDF(body) {
 		relay, ownAPI = false, true
 	}
+	if relay && from == provider.Chat && translatedFromRemoteMagpie(r) &&
+		!(chatOfficeOn(p, provider.Chat, model) && takesOffice(p.ID, model)) &&
+		chatHasInlineOffice(body) {
+		relay, ownAPI = false, true
+	}
 	// Codex's compaction trigger, or a compaction sealed where native
 	// compaction is on, goes as it came: a translation would leave it out
 	// (#1099)
@@ -14930,6 +14955,11 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 	if chatPDFOn(p, proto, model) && anyPart(r, isPDF) && takesPDF(p.ID, model) {
 		c := *r
 		c.pdfOn = true
+		r = &c
+	}
+	if chatOfficeOn(p, proto, model) && anyPart(r, isOffice) && takesOffice(p.ID, model) {
+		c := *r
+		c.officeOn = true
 		r = &c
 	}
 	if proto == provider.Anthropic && !r.serverBlocks && isDeepSeekOwnAnthropic(p, proto) && anyPart(r, isServerBlock) {

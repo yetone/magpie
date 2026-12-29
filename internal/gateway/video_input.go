@@ -40,13 +40,167 @@ func isAudio(p Part) bool {
 	return p.Kind == File && strings.HasPrefix(strings.ToLower(p.MediaType), "audio/")
 }
 
+// mediaTypeOf returns the normalized MIME type (lowercased, trimmed, without
+// parameters such as ";charset=...") of a Part.MediaType string.
+func mediaTypeOf(raw string) string {
+	mt, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), ";")
+	return strings.TrimSpace(mt)
+}
+
 // isPDF is whether p is a PDF the client gave.
 func isPDF(p Part) bool {
-	if p.Kind != File {
+	return p.Kind == File && mediaTypeOf(p.MediaType) == "application/pdf"
+}
+
+// officeMediaTypes are the Office and OpenDocument MIME types that an
+// office-capable Chat plugin (capabilities.input.office=true) can receive as
+// inline Chat file parts instead of attachmentText.
+var officeMediaTypes = map[string]bool{
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   true,
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         true,
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": true,
+	"application/msword":                              true,
+	"application/vnd.ms-excel":                        true,
+	"application/vnd.ms-powerpoint":                   true,
+	"application/vnd.oasis.opendocument.text":         true,
+	"application/vnd.oasis.opendocument.spreadsheet":  true,
+	"application/vnd.oasis.opendocument.presentation": true,
+}
+
+// officeExtMediaTypes maps Office file extensions to MIME types as a fallback
+// when mime.TypeByExtension returns empty (e.g. minimal containers without
+// /etc/mime.types).
+var officeExtMediaTypes = map[string]string{
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".doc":  "application/msword",
+	".xls":  "application/vnd.ms-excel",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".odt":  "application/vnd.oasis.opendocument.text",
+	".ods":  "application/vnd.oasis.opendocument.spreadsheet",
+	".odp":  "application/vnd.oasis.opendocument.presentation",
+}
+
+// isOffice is whether p is an Office/OpenDocument file the client gave.
+func isOffice(p Part) bool {
+	return p.Kind == File && officeMediaTypes[mediaTypeOf(p.MediaType)]
+}
+
+// takesOffice is whether the model p serves as model is one its source says
+// takes Office documents (Entry.Inputs, as takesPDF reads it): only such a
+// plugin model is sent an inline Office file as a Chat file part
+// (Request.officeOn).
+func takesOffice(id, model string) bool {
+	for _, e := range provider.Served() {
+		if e.Group == "" && e.Provider.ID == id && e.Model == model {
+			return slices.Contains(e.Inputs, "office")
+		}
+	}
+	return false
+}
+
+// chatOfficeOn is whether an inline Office file goes as a Chat file part to a
+// model of p's that takes Office input on proto (Request.officeOn). Limited to
+// Chat plugins and remote magpies whose model list explicitly advertises
+// magpie_chat_office so third-party Chat endpoints keep attachmentText (#934).
+func chatOfficeOn(p provider.Provider, proto provider.Protocol, model string) bool {
+	if proto != provider.Chat {
 		return false
 	}
-	mt, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(p.MediaType)), ";")
-	return mt == "application/pdf"
+	return p.IsPlugin() || p.RemoteChatOffice(model)
+}
+
+// entryChatOffice reports whether this magpie can safely receive inline Office
+// files as Chat Completions file parts for e (advertised as magpie_chat_office
+// to other magpies), mirroring entryChatPDF.
+func entryChatOffice(e provider.Entry, members func(string) []provider.Member, hasOffice func(id, model string) bool) bool {
+	if e.Group == "" {
+		if e.Provider == nil {
+			return false
+		}
+		return providerChatOffice(*e.Provider, e.Model, slices.Contains(e.Inputs, "office"))
+	}
+	if members == nil || hasOffice == nil {
+		return false
+	}
+	for _, m := range members(e.ID) {
+		if providerChatOffice(m.Provider, m.Model, hasOffice(m.Provider.ID, m.Model)) {
+			return true
+		}
+	}
+	return false
+}
+
+func providerChatOffice(p provider.Provider, model string, hasOffice bool) bool {
+	if !hasOffice {
+		return false
+	}
+	if p.IsPlugin() {
+		return true
+	}
+	if p.IsRemoteMagpie() {
+		return p.RemoteChatOffice(model)
+	}
+	return !slices.Contains(p.Relayed(model), provider.Chat)
+}
+
+// chatHasInlineOffice reports whether a Chat Completions JSON body contains a
+// user message with a Chat file part carrying inline Office document data.
+func chatHasInlineOffice(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"file_data"`)) {
+		return false
+	}
+	var req struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(body, &req) != nil {
+		return false
+	}
+	for _, m := range req.Messages {
+		if m.Role != "user" || len(m.Content) == 0 || m.Content[0] != '[' {
+			continue
+		}
+		var parts []struct {
+			Type string `json:"type"`
+			File *struct {
+				FileData string `json:"file_data"`
+				Filename string `json:"filename"`
+			} `json:"file"`
+		}
+		if json.Unmarshal(m.Content, &parts) != nil {
+			continue
+		}
+		for _, pt := range parts {
+			if pt.Type != "file" || pt.File == nil || strings.TrimSpace(pt.File.FileData) == "" {
+				continue
+			}
+			fd := strings.TrimSpace(pt.File.FileData)
+			if strings.HasPrefix(strings.ToLower(fd), "data:") {
+				if meta, _, ok := strings.Cut(fd[len("data:"):], ","); ok {
+					if officeMediaTypes[mediaTypeOf(meta)] {
+						return true
+					}
+				}
+			} else if ext := strings.ToLower(path.Ext(pt.File.Filename)); officeExtMediaTypes[ext] != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// chatOfficePart is an inline Office file as a Chat Completions file part.
+func chatOfficePart(p Part) map[string]any {
+	return map[string]any{
+		"type": "file",
+		"file": map[string]any{
+			"file_data": &joinedText{"data:" + mediaTypeOf(p.MediaType) + ";base64,", p.Data},
+		},
+	}
 }
 
 // takesPDF is whether the model p serves as model is one its source says

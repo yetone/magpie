@@ -645,7 +645,11 @@ func audioType(format string) string {
 // bare base64 some clients send; one named only by its OpenAI file id is
 // kept as that id.
 func chatFile(data, id, name string) (Part, bool) {
-	mt, _, _ := strings.Cut(mime.TypeByExtension(strings.ToLower(path.Ext(name))), ";")
+	ext := strings.ToLower(path.Ext(name))
+	mt, _, _ := strings.Cut(mime.TypeByExtension(ext), ";")
+	if mt == "" {
+		mt = officeExtMediaTypes[ext]
+	}
 	switch {
 	case strings.HasPrefix(data, "data:"):
 		if p := imagePart(data); p.Data != "" {
@@ -962,6 +966,11 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 				if r.pdfOn && isPDF(*p) && p.Data != "" && m.Role == "user" {
 					plain, needApart = false, false
 					content = append(content, itemPart{media: chatPDFPart(*p)})
+					break
+				}
+				if r.officeOn && isOffice(*p) && p.Data != "" && m.Role == "user" {
+					plain, needApart = false, false
+					content = append(content, itemPart{media: chatOfficePart(*p)})
 					break
 				}
 				// told of, not carried: Chat upstreams' file support is

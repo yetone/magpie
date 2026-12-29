@@ -482,3 +482,18 @@ func (p *Provider) RemoteChatPDF(model string) bool {
 	}
 	return false
 }
+
+// RemoteChatOffice reports whether a remote magpie's list says it safely
+// accepts inline Office/OpenDocument files as Chat Completions file parts for
+// model (magpie_chat_office).
+func (p *Provider) RemoteChatOffice(model string) bool {
+	if !p.IsRemoteMagpie() {
+		return false
+	}
+	for _, m := range p.liveByID(model) {
+		if m.ChatOffice {
+			return true
+		}
+	}
+	return false
+}
