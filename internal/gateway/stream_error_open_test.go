@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,8 +18,13 @@ import (
 // error at once. Read on until the vendor hung up, the agent waited with
 // nothing sent, not even headers, and the next account was asked only
 // then (Discord: after an account's 429, Hermes waited with nothing shown
-// until the preferred account was changed).
+// until the preferred account was changed). Judged by who ended the first
+// stream, not by the time it took: the last one left is asked again after
+// 1 and 2 seconds, which came to the 3 it was once held to (#2570).
 func TestStreamErrorKeptOpenFailsOverAtOnce(t *testing.T) {
+	pause := retryPause
+	retryPause = time.Millisecond
+	t.Cleanup(func() { retryPause = pause })
 	chatAnswer := sse(`data: {"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"}}]}`,
 		`data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
 		`data: [DONE]`)
@@ -40,6 +46,7 @@ func TestStreamErrorKeptOpenFailsOverAtOnce(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				fresh(t)
+				var hungUp atomic.Int32 // streams read on until the vendor ended them
 				up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					io.ReadAll(r.Body)
 					key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -53,6 +60,7 @@ func TestStreamErrorKeptOpenFailsOverAtOnce(t *testing.T) {
 						select { // said, and not hung up
 						case <-r.Context().Done():
 						case <-time.After(20 * time.Second):
+							hungUp.Add(1)
 						}
 						return
 					}
@@ -83,15 +91,14 @@ func TestStreamErrorKeptOpenFailsOverAtOnce(t *testing.T) {
 				}
 				srv := httptest.NewServer(New().Handler())
 				defer srv.Close()
-				began := time.Now()
-				res, err := (&http.Client{Timeout: 10 * time.Second}).Post(srv.URL+path, "application/json", strings.NewReader(body))
+				res, err := (&http.Client{Timeout: 2 * time.Minute}).Post(srv.URL+path, "application/json", strings.NewReader(body))
 				if err != nil {
-					t.Fatalf("after %v: %v", time.Since(began), err)
+					t.Fatal(err)
 				}
 				b, err := io.ReadAll(res.Body)
 				res.Body.Close()
-				if took := time.Since(began); err != nil || took > 3*time.Second {
-					t.Fatalf("answered after %v (%v): %d %s", took, err, res.StatusCode, b)
+				if n := hungUp.Load(); err != nil || n > 0 {
+					t.Fatalf("%d streams were read on until the vendor hung up (%v): %d %s", n, err, res.StatusCode, b)
 				}
 				if !both && (res.StatusCode != 200 || !strings.Contains(string(b), "hello") && !strings.Contains(string(b), "from b")) {
 					t.Fatalf("the next key didn't answer: %d %s", res.StatusCode, b)
