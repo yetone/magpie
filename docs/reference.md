@@ -2952,8 +2952,11 @@ each of these groups ordered by the share used.
   plan, or whose model costs nothing there, go first, the one whose free
   quota is lost soonest first: at its next reset, or when its credits
   expire if sooner. For an account that also has weekly or monthly quota,
-  its 5-hour reset doesn't count. A paid one takes requests only when no
-  free one has quota left, the paid as Quota first orders them. An image,
+  its 5-hour reset doesn't count. A model that costs nothing goes by its
+  own free tokens' reset where the account's card tells one (WorkBuddy
+  AI's 24-hour tokens), not by the plan's credits. A paid one takes
+  requests only when no free one has quota left, the paid as Quota first
+  orders them. An image,
   video, speech, transcription, embedding or rerank model counts as free
   only where its provider or you say so: a public list's price of 0 is as
   often one it lacks.
