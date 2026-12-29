@@ -158,7 +158,7 @@ func dashScopeTask(vendorID string) (model, task string, ok bool) {
 		return "", "", false
 	}
 	model, task, ok = strings.Cut(string(b), " ")
-	return model, task, ok && task != "" && !strings.ContainsAny(task, "/?#")
+	return model, task, ok && oneVideo(task) && !strings.ContainsAny(task, "/?#")
 }
 
 // dashScopeVideoStatus asks DashScope how a video task is going, as a

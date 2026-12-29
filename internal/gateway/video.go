@@ -1059,11 +1059,27 @@ func remoteVideoID(p provider.Provider, theirs string, t time.Time) string {
 	return videoID(p, base64.RawURLEncoding.EncodeToString([]byte(theirs)), t)
 }
 
-// theirVideoID is the other magpie's id of a video, from remoteVideoID's.
-func theirVideoID(vendorID string) string {
-	b, _ := base64.RawURLEncoding.DecodeString(vendorID)
-	return string(b)
+// theirVideoID is the vendor's own id of a video, from remoteVideoID's and
+// customVideoID's, and whether it names one (oneVideo): the caller wrote it.
+func theirVideoID(vendorID string) (string, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(vendorID)
+	return string(b), err == nil && oneVideo(string(b))
 }
+
+// oneVideo reports whether id, a vendor's, names one video under its
+// videos path. An empty one asks for the list of every video of the
+// account, whoever had it made, and so does "." at a vendor that cleans a
+// path; ".." climbs out of the videos. A slash may stand in an id.
+func oneVideo(id string) bool {
+	for _, part := range strings.FieldsFunc(id+" ", func(r rune) bool { return r == '/' || r == '\\' }) {
+		if p := strings.TrimSpace(part); p == "." || p == ".." {
+			return false
+		}
+	}
+	return strings.Trim(id, `/\ `) != ""
+}
+
+var errNotOneVideo = errors.New("that isn't the id of a video magpie is making")
 
 // remoteVideoBody is f as another magpie's videos API takes it: OpenAI's,
 // the images as data URLs.
@@ -1141,8 +1157,12 @@ func grokVideosRoot(p provider.Provider) string {
 
 // remoteVideoURL is where another magpie, or a provider's OpenAI-shaped
 // videos API, answers for a video, with suffix ("" or "/content").
-func remoteVideoURL(p provider.Provider, vendorID, suffix string) string {
-	return videoBase(p) + "/videos/" + url.PathEscape(theirVideoID(vendorID)) + suffix
+func remoteVideoURL(p provider.Provider, vendorID, suffix string) (string, error) {
+	theirs, ok := theirVideoID(vendorID)
+	if !ok {
+		return "", errNotOneVideo
+	}
+	return videoBase(p) + "/videos/" + url.PathEscape(theirs) + suffix, nil
 }
 
 // videoStatus asks the vendor how a video is going.
@@ -1685,7 +1705,11 @@ func videoModelHeld(r *http.Request, p provider.Provider, model string) string {
 // magpie's, a provider's) is going, with this magpie's id for it, and the
 // model making it as that API names it.
 func (s *Server) openAIVideo(ctx context.Context, p provider.Provider, vendorID, id string) (map[string]any, string, int, error) {
-	b, code, err := s.sendAs(ctx, p, http.MethodGet, remoteVideoURL(p, vendorID, ""), "", nil, true)
+	at, err := remoteVideoURL(p, vendorID, "")
+	if err != nil {
+		return nil, "", 404, err
+	}
+	b, code, err := s.sendAs(ctx, p, http.MethodGet, at, "", nil, true)
 	if err != nil {
 		return nil, "", code, err
 	}
@@ -1883,7 +1907,12 @@ func videoType(head []byte, said string, ark map[string]any) string {
 // hasn't.
 func (s *Server) remoteVideoContent(ctx context.Context, w http.ResponseWriter, p provider.Provider, vendorID string) {
 	ctx = p.Via(ctx)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteVideoURL(p, vendorID, "/content"), nil)
+	at, err := remoteVideoURL(p, vendorID, "/content")
+	if err != nil {
+		writeError(w, provider.Chat, 404, err.Error())
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at, nil)
 	if err != nil {
 		writeError(w, provider.Chat, 502, err.Error())
 		return

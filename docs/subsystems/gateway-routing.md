@@ -3183,6 +3183,13 @@ image model, for Codex under another app's name too (`drawingModel`, #6346,
 | `GET /v1/videos/{id}/content` | | the video (`video/mp4`, or `video/quicktime` for a MOV: `videoType`), or 409 while it isn't made |
 | `GET`, `POST`, `PUT`, `PATCH`, `DELETE /v1/magpie/native/{provider}/{path...}` | the vendor's own request | the vendor's own answer, a stream as it comes (`native.go`, below) |
 
+The vendor's id inside a video's id is written by whoever asks after the
+video, so one that names no single video (empty, or with a "." or ".."
+segment: `oneVideo` in [`video.go`](../../internal/gateway/video.go)) is
+answered 404 and the vendor isn't asked. A server that cleans a path reads
+`/videos/.` as `/videos`, the list of all the account's videos.
+`TestVideoIDNamesOneVideo`, `TestDashScopeTaskNamesOneTask`.
+
 A video's status check that the vendor answers 429 or 503, or with a
 Retry-After (WorkBuddy's edge answered SKULLVEK's Kling-V3 and MiniMax-H3
 polls "429 Too Many Requests: Too many requests."), hasn't failed the
