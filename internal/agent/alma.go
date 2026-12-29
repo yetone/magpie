@@ -612,6 +612,7 @@ func (s *almaSide) repoint(p *almaProvider, body map[string]any) error {
 // and each one's name and what magpie knows it can do (almaCaps).
 func almaModels() (ids []string, known []map[string]any) {
 	ids, known = []string{}, []map[string]any{}
+	tiers := gateway.TiersFor("alma")
 	for _, m := range sharedModels("alma") {
 		ids = append(ids, m.ID)
 		k := map[string]any{"id": m.ID, "name": m.Name}
@@ -624,6 +625,11 @@ func almaModels() (ids []string, known []map[string]any) {
 		// answered with its DSML call text, shown raw (ethanchi on
 		// Discord). One the user set in Alma is kept (almaUserFirst).
 		caps["functionCalling"] = true
+		// Alma's composer has a Fast switch on a model with the priority
+		// tier, and asks for service_tier "priority" with it on (#11898)
+		if ts := tiers[m.ID]; len(ts) > 0 {
+			caps["serviceTiers"] = ts
+		}
 		k["capabilityOverrides"] = caps
 		known = append(known, k)
 	}
@@ -729,10 +735,16 @@ func almaCaps(m catalog.Model) map[string]any {
 // magpie only fills it in where it is missing.
 var almaUserFirst = []string{"functionCalling", "embedding"}
 
+// almaOnlyOurs are the overrides Alma has no field of the user's for: one a
+// model has there is what magpie wrote, and goes when magpie no longer says
+// it, a model's Fast once its account lost it.
+var almaOnlyOurs = []string{"serviceTiers"}
+
 // almaWithOverrides is known with each model's overrides laid over the ones
 // it has in Alma: the overrides sent take the place of a model's, so one
 // the user set there that magpie says nothing of (pricing) is sent back as
-// it was, and one of almaUserFirst stays as the user set it.
+// it was, one of almaUserFirst stays as the user set it, and one of
+// almaOnlyOurs goes when magpie doesn't say it.
 func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any {
 	had := map[string]map[string]any{}
 	for _, k := range p.Known {
@@ -763,6 +775,11 @@ func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any
 			}
 			merged[key] = v
 		}
+		for _, key := range almaOnlyOurs {
+			if _, said := mine[key]; !said {
+				delete(merged, key)
+			}
+		}
 		kk := map[string]any{}
 		for key, v := range k {
 			kk[key] = v
@@ -790,6 +807,11 @@ func almaSameModels(p *almaProvider, ids []string, known []map[string]any) bool 
 				continue
 			}
 			if !sameJSONValue(had[key], v) {
+				return false
+			}
+		}
+		for _, key := range almaOnlyOurs {
+			if _, said := mine[key]; !said && had[key] != nil {
 				return false
 			}
 		}

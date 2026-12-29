@@ -3,9 +3,11 @@ package agent
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -58,7 +60,7 @@ func TestAlmaToldReasoning(t *testing.T) {
 		return nil
 	}
 	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	if got := js(caps("think/gpt-5.5")); got != `{"contextWindow":400000,"functionCalling":true,"maxOutputTokens":128000,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"vision":true}` {
+	if got := js(caps("think/gpt-5.5")); got != `{"contextWindow":400000,"functionCalling":true,"maxOutputTokens":128000,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"serviceTiers":["priority"],"vision":true}` {
 		t.Fatalf("gpt-5.5: %s", got)
 	}
 	if c := caps("think/switch-only"); c["reasoning"] != true || c["reasoningLevels"] != nil {
@@ -96,7 +98,7 @@ func TestAlmaToldReasoning(t *testing.T) {
 	if w := f.takeWrites(); len(w) != 1 || w[0] != "PUT /api/providers/"+mine["id"].(string)+"/models" {
 		t.Fatalf("sync wrote %v", w)
 	}
-	if got := js(caps("think/gpt-5.5")); got != `{"contextWindow":400000,"functionCalling":false,"maxOutputTokens":128000,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"vision":true}` {
+	if got := js(caps("think/gpt-5.5")); got != `{"contextWindow":400000,"functionCalling":false,"maxOutputTokens":128000,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"serviceTiers":["priority"],"vision":true}` {
 		t.Fatalf("gpt-5.5 synced: %s", got)
 	}
 	if c := caps("think/switch-only"); c["reasoning"] != true || c["reasoningLevels"] != nil {
@@ -162,6 +164,90 @@ func TestAlmaToldPricing(t *testing.T) {
 // so DeepSeek wrote its DSML call text out, shown raw (ethanchi on
 // Discord). A Tool Calling the user set in Alma, on or off, is kept, and
 // isn't written over again at every sync; one taken away is told again.
+// Alma offers its Fast switch on a model whose capabilities list the
+// priority tier. It was never told of one, so a model magpie serves with
+// Fast could come out there without the switch (#11898): each model says
+// the tiers GET /v1/models lists on it, and one that lost them says none.
+func TestAlmaToldFast(t *testing.T) {
+	syncHome(t)
+	save := func(models ...string) {
+		t.Helper()
+		if err := provider.Save(provider.Provider{ID: "sub", Name: "Sub", Key: "k", Responses: "http://127.0.0.1:1/v1", Models: models}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("gpt-6.1-sol", "glm-4.6")
+	f := startAlma(t)
+	a := alma()
+	if err := os.MkdirAll(a.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("model", "magpie/sub/gpt-6.1-sol"); err != nil {
+		t.Fatal(err)
+	}
+	var mine map[string]any
+	for _, p := range f.providers {
+		if p["name"] == "magpie" {
+			mine = p
+		}
+	}
+	if mine == nil {
+		t.Fatalf("no magpie provider: %v", f.providers)
+	}
+	caps := func(id string) map[string]any {
+		t.Helper()
+		for _, m := range mine["availableModels"].([]any) {
+			if o := m.(map[string]any); o["id"] == id {
+				c, _ := o["capabilityOverrides"].(map[string]any)
+				return c
+			}
+		}
+		t.Fatalf("%s not in %v", id, mine["availableModels"])
+		return nil
+	}
+	sync := func(what string, writes int) {
+		t.Helper()
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if w := f.takeWrites(); len(w) != writes {
+			t.Fatalf("%s: sync wrote %v, want %d", what, w, writes)
+		}
+	}
+
+	// what Alma is told is what GET /v1/models lists on the model
+	want := gateway.TiersFor("alma")
+	if !slices.Contains(want["sub/gpt-6.1-sol"], "priority") || want["sub/glm-4.6"] != nil {
+		t.Fatalf("magpie lists %v", want)
+	}
+	if got := caps("sub/gpt-6.1-sol")["serviceTiers"]; !sameJSONValue(got, want["sub/gpt-6.1-sol"]) {
+		t.Fatalf("gpt-6.1-sol: serviceTiers %v, want %v", got, want["sub/gpt-6.1-sol"])
+	}
+	if got, ok := caps("sub/glm-4.6")["serviceTiers"]; ok {
+		t.Fatalf("glm-4.6 has no Fast, told %v", got)
+	}
+	f.takeWrites()
+	sync("told already", 0)
+
+	// written by a magpie before this: told once
+	delete(caps("sub/gpt-6.1-sol"), "serviceTiers")
+	sync("not told yet", 1)
+	if got := caps("sub/gpt-6.1-sol")["serviceTiers"]; !sameJSONValue(got, want["sub/gpt-6.1-sol"]) {
+		t.Fatalf("told again: serviceTiers %v", got)
+	}
+	sync("told again", 0)
+
+	// a model that has no Fast any more: taken back, the user's own kept
+	glm := caps("sub/glm-4.6")
+	glm["serviceTiers"] = []any{"priority"}
+	glm["embedding"] = true
+	sync("a tier gone", 1)
+	if c := caps("sub/glm-4.6"); c["serviceTiers"] != nil || c["embedding"] != true {
+		t.Fatalf("a tier gone: %v", c)
+	}
+	sync("taken back", 0)
+}
+
 func TestAlmaToldTools(t *testing.T) {
 	syncHome(t)
 	if err := provider.Save(provider.Provider{ID: "relay2", Name: "Relay Two", Chat: "https://example.test/v1", Key: "key",

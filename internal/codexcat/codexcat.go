@@ -1250,6 +1250,17 @@ func ServiceTiers(ms []catalog.Model) map[string][]tier {
 	return out
 }
 
+// TierIDs are the ids of ts, tiers ServiceTiers gave.
+func TierIDs(ts []any) []string {
+	ids := make([]string, 0, len(ts))
+	for _, t := range ts {
+		if t, ok := t.(tier); ok {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
 // Order ranks entries — Codex's own, as the backend gives them, and
 // magpie's from Entries — in the order the user put them in (#855): Codex
 // lists its models by priority, lowest first. The ones at names go first,

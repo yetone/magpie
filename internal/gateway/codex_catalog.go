@@ -147,6 +147,17 @@ func codexTiersFor(agent string, shown []provider.Entry) map[string][]any {
 	})
 }
 
+// TiersFor are the ids of the service tiers GET /v1/models lists on each of
+// agent's models that has any ("priority" is Fast), by the model's id: for
+// an agent whose config magpie writes them into (Alma's, #11898).
+func TiersFor(agent string) map[string][]string {
+	out := map[string][]string{}
+	for id, ts := range codexTiersFor(agent, provider.ShownFor(agent)) {
+		out[id] = codexcat.TierIDs(ts)
+	}
+	return out
+}
+
 // codexTiersBuilt counts the times codexTiers ran, for a test.
 var codexTiersBuilt atomic.Int64
 
