@@ -81,7 +81,8 @@ func pushBody(t *testing.T, m update.PushMeta, file io.Reader) (io.Reader, strin
 // key of full access, from this computer or another while magpie is
 // shared. Never a request with no key, a page (Origin null, an app's
 // scheme, *.localhost, a rebound Host, a foreign page with the key), a
-// read-only key or a held one, on GET, the check or the push itself.
+// read-only key, a held one or a short-lived one, on GET, the check or the
+// push itself.
 func TestPushNeedsAFullKey(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", "")
 	was := Version
@@ -94,6 +95,7 @@ func TestPushNeedsAFullKey(t *testing.T) {
 	if _, err := access.Update("limit-key", access.Change{Key: keys[2].ID, Limit: &access.Limit{Period: "day", Tokens: 1_000_000}}); err != nil {
 		t.Fatal(err)
 	}
+	lent := shortLivedKeys(t, keys[0].ID)
 	const asset = "magpie-cli-linux-amd64"
 	p := &pushes{asset: asset}
 	setPusher(t, p)
@@ -152,6 +154,10 @@ func TestPushNeedsAFullKey(t *testing.T) {
 			{"a read-only key", lan, gw, "", secrets[1]},
 			{"a read-only key, this computer", loop, gw, "", secrets[1]},
 			{"a held key", lan, gw, "", secrets[2]},
+			{"a short-lived key", lan, gw, "", lent[0]},
+			{"a short-lived key, this computer", loop, gw, "", lent[0]},
+			{"a key issued under the full key", lan, gw, "", lent[1]},
+			{"a key issued under the full key, this computer", loop, gw, "", lent[1]},
 		} {
 			code, body := do(q, c.from, c.host, c.origin, c.secret)
 			if code < 400 || code == http.StatusNotFound || code == http.StatusUnprocessableEntity || strings.Contains(body, asset) {

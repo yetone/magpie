@@ -47,8 +47,8 @@ const pushTakeMost = 15 * time.Minute
 // pushAllowed is whether r may push an update to this magpie, the owner's
 // to do as remoteUpdate's ask is: from another machine only while magpie
 // is shared, never from a web page, and with an enabled gateway key of
-// full access, none read-only and none held to a budget, models or
-// accounts. It answers r when not.
+// full access, none read-only, none held to a budget, models or accounts
+// and none short-lived. It answers r when not.
 func pushAllowed(w http.ResponseWriter, r *http.Request) bool {
 	if !local(r) && !sharedWith(r) {
 		writeError(w, provider.Chat, http.StatusForbidden, "an update is pushed to magpie from another machine only when it is shared on the local network (Settings → Network and sharing → Share on local network) and the request carries its API key")
@@ -63,7 +63,7 @@ func pushAllowed(w http.ResponseWriter, r *http.Request) bool {
 		writeError(w, provider.Chat, http.StatusUnauthorized, "pushing an update to magpie takes an enabled magpie gateway key with full access (Gateway → Gateway keys), sent as Authorization: Bearer <key> or x-api-key, from this computer too")
 		return false
 	}
-	return !refuseHeld(w, r, "this gateway key is held to a budget, models or accounts, so it doesn't push updates to magpie: use a key with full access")
+	return !refuseLent(w, r, "doesn't push updates to magpie")
 }
 
 // pushInfo answers GET update.PushPath: the version this magpie runs and

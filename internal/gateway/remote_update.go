@@ -27,8 +27,8 @@ func SetUpdater(f func(want string) provider.RemoteUpdate) {
 // Remote magpie has updated (provider.UpdateRemotes). It is the owner's
 // to ask, as a Codex reset is: from another machine only while magpie is
 // shared, always with an enabled gateway key of full access (none
-// read-only, none held to a budget, models or accounts), and never from
-// a web page, which a key put in a page could otherwise do.
+// read-only, none held to a budget, models or accounts, none short-lived),
+// and never from a web page, which a key put in a page could otherwise do.
 func (s *Server) remoteUpdate(w http.ResponseWriter, r *http.Request) {
 	if !local(r) && !sharedWith(r) {
 		writeError(w, provider.Chat, http.StatusForbidden, "magpie is updated from another machine only when it is shared on the local network (Settings → Network and sharing → Share on local network) and the request carries its API key")
@@ -43,7 +43,7 @@ func (s *Server) remoteUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, http.StatusUnauthorized, "updating magpie takes an enabled magpie gateway key with full access (Gateway → Gateway keys), sent as Authorization: Bearer <key> or x-api-key, from this computer too")
 		return
 	}
-	if refuseHeld(w, r, "this gateway key is held to a budget, models or accounts, so it doesn't update magpie: use a key with full access") {
+	if refuseLent(w, r, "doesn't update magpie") {
 		return
 	}
 	want := strings.TrimSpace(r.URL.Query().Get("version"))

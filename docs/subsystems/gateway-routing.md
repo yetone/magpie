@@ -2467,15 +2467,18 @@ loopback page names, a request with no Origin) reaches the handler with
 an empty `access.Caller(ctx).KeyID`, and is refused 401 there. A
 read-only key is refused by `readOnlyGuard` (and again in the handler),
 and a held key (`heldKey`) 403 `gateway_key_held` even when it is told
-quotas. The account is named in `?user=`, and `codexResetsAsked` lets one
+quotas. So is a [short-lived key](#short-lived-gateway-keys), held to
+nothing else or not: it was made for one agent or one CI job
+(`refuseLent` in [`key_limit.go`](../../internal/gateway/key_limit.go), which
+the update and the pushed update below ask too). The account is named in `?user=`, and `codexResetsAsked` lets one
 ask per account run at a time (409). It calls `provider.SpendCodexReset`,
 the Usage page's own code, then `RefreshUsage` of that card.
 `TestCodexResetNeedsAFullKey` in
 [`codex_reset_api_test.go`](../../internal/gateway/codex_reset_api_test.go)
 sends it without a key from loopback, `Origin: null`, an app scheme, a
 `*.localhost` page, a rebound Host and a foreign page, then with a wrong,
-read-only and held key, and expects nothing spent until the full key
-asks.
+read-only, held and short-lived key, and expects nothing spent until the
+full key asks.
 
 `/v0/management/` (#7402, [`cliproxy_mgmt.go`](../../internal/gateway/cliproxy_mgmt.go))
 answers the two reads of CLIProxyAPI's management API that T3 Code's
@@ -2512,8 +2515,8 @@ latest once `v` (the asking magpie's version) is newer than its own. It
 replaces the program, so its admission is the Codex reset's: another
 machine only while magpie is shared (`sharedWith`), never a browser
 (`fromBrowser`), an enabled key with full access from loopback too (401
-without one), a read-only key 403 `gateway_key_read_only` and a held key
-403 `gateway_key_held`. The work is the updater's, set with `SetUpdater`
+without one), a read-only key 403 `gateway_key_read_only` and a held or
+short-lived key 403 `gateway_key_held`. The work is the updater's, set with `SetUpdater`
 by the app (`updater.updateAsked`) and by `magpie serve`
 (`serveUpdateAsked`); with none the answer is `unsupported`. It answers
 a `provider.RemoteUpdate` (`state` updating, current, off or
@@ -3770,6 +3773,11 @@ untested. An expired key is kept an hour for
 that message, then `access.Prune` removes it (every 10 minutes while the
 gateway serves, and on each issue), with the keys of an issuer that is
 gone. A turned-off key on loopback is unchanged: it reads as no key.
+
+What can't be taken back, or replaces this magpie, is the owner's and never
+an issued or expiring key's, held to anything or not: managing magpie
+(`adminOf`), using a Codex reset, updating magpie and pushing an update to
+it (`refuseLent`).
 
 `TestIssuedKeyExpiresOnEveryRoute`, `TestKeysEndpointWhoMayIssue` and
 `TestIssuedKeysSpendTheirIssuersLimit` in

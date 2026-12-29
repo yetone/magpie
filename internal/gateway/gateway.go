@@ -2024,7 +2024,8 @@ var codexResetsAsked = struct {
 // (#3850, prgrmrwy). A reset can't be undone, so beyond what
 // quotaCardsRefresh asks it takes a gateway key, from this computer too,
 // never one that is read-only (readOnlyGuard refuses that before here)
-// nor one held to a budget, models or accounts: a browser page or an app the gateway lets in on loopback
+// nor one held to a budget, models or accounts, nor a short-lived one: a
+// browser page or an app the gateway lets in on loopback
 // without a key (Origin null, an app's scheme, a *.localhost page) is
 // refused, as is a request with no key at all. The account is named
 // (?user=), never "whichever is signed in", which a caller elsewhere
@@ -2041,8 +2042,8 @@ func (s *Server) codexReset(w http.ResponseWriter, r *http.Request) {
 	}
 	// a key held to a budget, models or accounts is someone else's to
 	// use: told some cards (#2216) or none, it spends no reset of the
-	// owner's
-	if refuseHeld(w, r, "this gateway key is held to a budget, models or accounts, so it uses none of this magpie's Codex resets: use a key with full access") {
+	// owner's. Nor does a short-lived one, an agent's or a CI job's
+	if refuseLent(w, r, "uses none of this magpie's Codex resets") {
 		return
 	}
 	q := r.URL.Query()

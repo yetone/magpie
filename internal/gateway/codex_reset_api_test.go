@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
@@ -19,7 +20,8 @@ import (
 // spends it there, through the Usage page's own code. A reset can't be
 // undone, so only a gateway key with full access spends one: never a
 // request with no key, from this computer or a page or app the gateway
-// lets in on loopback without one, nor a read-only key or a held one.
+// lets in on loopback without one, nor a read-only key, a held one or a
+// short-lived one.
 func TestCodexResetNeedsAFullKey(t *testing.T) {
 	codexSignedIn(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -31,6 +33,7 @@ func TestCodexResetNeedsAFullKey(t *testing.T) {
 	if _, err := access.Update("limit-key", access.Change{Key: keys[2].ID, Limit: &access.Limit{Period: "day", Tokens: 1_000_000}}); err != nil {
 		t.Fatal(err)
 	}
+	lent := shortLivedKeys(t, keys[0].ID)
 	h := lanGuard(New().Handler())
 	path := provider.RemoteCodexResetPath + "?user=" + url.QueryEscape("me@example.com")
 	do := func(path, from, host, origin, secret string) (int, string) {
@@ -68,6 +71,10 @@ func TestCodexResetNeedsAFullKey(t *testing.T) {
 		{"a read-only key", lan, gw, "", secrets[1]},
 		{"a read-only key, this computer", loop, gw, "", secrets[1]},
 		{"a held key", lan, gw, "", secrets[2]},
+		{"a short-lived key", lan, gw, "", lent[0]},
+		{"a short-lived key, this computer", loop, gw, "", lent[0]},
+		{"a key issued under the full key", lan, gw, "", lent[1]},
+		{"a key issued under the full key, this computer", loop, gw, "", lent[1]},
 	}
 	for _, c := range refused {
 		if code, body := do(path, c.from, c.host, c.origin, c.secret); code < 400 || code == http.StatusNotFound || strings.Contains(body, `"code":"reset"`) {
@@ -85,6 +92,9 @@ func TestCodexResetNeedsAFullKey(t *testing.T) {
 	}
 	if code, body := do(path, lan, gw, "", secrets[2]); code != http.StatusForbidden || !strings.Contains(body, provider.KeyHeldCode) {
 		t.Fatalf("held key: %d %s", code, body)
+	}
+	if code, body := do(path, lan, gw, "", lent[0]); code != http.StatusForbidden || !strings.Contains(body, provider.KeyHeldCode) {
+		t.Fatalf("short-lived key: %d %s", code, body)
 	}
 	if _, spent := b.seen(); spent != "" {
 		t.Fatalf("spent before the full key asked: %s", spent)
@@ -106,6 +116,25 @@ func TestCodexResetNeedsAFullKey(t *testing.T) {
 	if _, spent := b.seen(); spent != "acct-1" {
 		t.Fatalf("spent %q after none was left", spent)
 	}
+}
+
+// shortLivedKeys are two keys made to stop by themselves an hour from now
+// and held to nothing else: one the user issues, as magpie gateway-key issue
+// does, and one an orchestrator, or a CI job, is issued under issuer.
+func shortLivedKeys(t *testing.T, issuer string) []string {
+	t.Helper()
+	if _, err := access.Update("issuer-key", access.Change{Key: issuer, Issues: true}); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, in := range []access.Issue{{Name: "Sandbox", TTL: time.Hour}, {Name: "Job", TTL: time.Hour, Issuer: issuer}} {
+		k, err := access.IssueKey(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, k.Key)
+	}
+	return out
 }
 
 // The office's magpie spends the home server's reset through its remote
