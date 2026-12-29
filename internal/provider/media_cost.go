@@ -25,7 +25,7 @@ func (p *Provider) MediaCost(s *settings.Settings, model string, at time.Time, u
 	if p.FreeModel(model) {
 		return 0, true
 	}
-	mp, ok := catalog.MediaPricedBy(p.priceCatalogsOf(), model)
+	mp, ok := p.mediaPriced(model)
 	if !ok {
 		return 0, false
 	}
@@ -38,6 +38,42 @@ func (p *Provider) MediaCost(s *settings.Settings, model string, at time.Time, u
 		return 0, false
 	}
 	return cost, true
+}
+
+// mediaPriced is the price of p's media model: at p's catalogs, else its
+// maker's (catalog.MediaPricedBy). A WorkBuddy plan's video models are the
+// maker's under ids of WorkBuddy's own (workBuddyFilms).
+func (p *Provider) mediaPriced(model string) (catalog.MediaPrice, bool) {
+	if mp, ok := catalog.MediaPricedBy(p.priceCatalogsOf(), model); ok {
+		return mp, true
+	}
+	if m, ok := workBuddyFilms[strings.ToLower(p.OwnModelID(model))]; ok && p.OnWorkBuddy() {
+		return catalog.MediaPricedBy([]string{m.maker}, m.model)
+	}
+	return catalog.MediaPrice{}, false
+}
+
+// workBuddyFilms are the makers' own models WorkBuddy's plans make videos
+// with, by the id WorkBuddy's config lists each under: models.dev has no
+// WorkBuddy catalog, and lists neither id anywhere (chen on Discord:
+// kling-video-v3's videos were counted at no cost). As a plan's chat
+// models, each is priced at what its maker's API asks.
+var workBuddyFilms = map[string]struct{ maker, model string }{
+	"kling-video-v3":   {"klingai", "kling-3.0"},
+	"minimax-video-h3": {"minimax", "MiniMax-H3"},
+}
+
+// OnWorkBuddy is whether p is a WorkBuddy account, either build's, the
+// built-in's or its plugin's.
+func (p *Provider) OnWorkBuddy() bool {
+	if p.Account == nil {
+		return false
+	}
+	id := p.PluginProvider()
+	if id == "" {
+		id = p.Account.Agent
+	}
+	return id == "workbuddy" || id == WorkBuddyAIID
 }
 
 // mediaCostMost is the most one request for an image, a video or speech is
@@ -93,7 +129,7 @@ func (p *Provider) UnitPriceAt(s *settings.Settings, model string, at time.Time)
 		return UnitPrice{Free: true}, true
 	}
 	if _, own := userPrice(s, p, model); !own {
-		if mp, ok := catalog.MediaPricedBy(p.priceCatalogsOf(), model); ok {
+		if mp, ok := p.mediaPriced(model); ok {
 			by, price, ok := mp.Chief()
 			price *= p.mediaRate(s, model, at)
 			switch {

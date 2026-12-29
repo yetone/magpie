@@ -1513,14 +1513,7 @@ func googleSignIn(p provider.Provider) bool {
 // isWorkBuddy is whether p is a WorkBuddy account, either build's: the
 // built-in's, or the WorkBuddy plugin's.
 func isWorkBuddy(p provider.Provider) bool {
-	if p.Account == nil {
-		return false
-	}
-	id := p.PluginProvider()
-	if id == "" {
-		id = p.Account.Agent
-	}
-	return id == "workbuddy" || id == provider.WorkBuddyAIID
+	return p.OnWorkBuddy()
 }
 
 // wbModelStateCode is WorkBuddy's 400 "Invalid request parameters".

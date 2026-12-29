@@ -1419,7 +1419,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	side.end(p, model, call.Status, err, Usage{})
 	var cost *float64 // by the seconds asked, at the resolution (tmr11235 on X)
 	if err == nil {
-		cost = mediaCost(p, model, start, filmUse(model, f))
+		cost = mediaCost(p, model, start, v.as.on(filmUse(model, f)))
 	}
 	rec := usage.Record{RouteID: side.id(), Operation: "generate_content", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderAccount: accountOf(p),
 		Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header), OwnCost: cost}
@@ -1473,6 +1473,7 @@ type videoStart struct {
 	// onKey: started on one of keys on plans of their own, which its id
 	// names (keyMark) to be asked after on, at that plan's endpoint
 	onKey bool
+	as    filmedAs
 }
 
 // startVideo starts f's video on p's model: at another magpie's videos
@@ -1603,7 +1604,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		at, field = dashScopeVideoURL(p), "task_id"
 	case workbuddy:
 		var err error
-		if body, err = s.wbVideoBody(ctx, own, wb, f); err != nil {
+		if body, v.as, err = s.wbVideoBody(ctx, own, wb, f); err != nil {
 			return v, 400, err
 		}
 		at, field = strings.TrimRight(p.Base(provider.Chat), "/")+"/videos/generations", "task_id"

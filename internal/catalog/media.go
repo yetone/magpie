@@ -47,11 +47,13 @@ func MediaPart(modality, dir, unit string) string {
 
 // MediaUse is what a call made or heard, by part (MediaPart): its images,
 // seconds, characters or tokens, each as counted; and the resolution it
-// was asked at, for a price that differs by it. A part the gateway
+// was asked at and whether a video was asked with sound (nil when that
+// isn't known), for a price that differs by them. A part the gateway
 // couldn't count is left out, and a price that needs it is unknown.
 type MediaUse struct {
 	Of         map[string]float64
 	Resolution string
+	Sound      *bool
 }
 
 // Set counts n of a part.
@@ -70,8 +72,43 @@ type MediaPrice struct {
 type mediaPart struct {
 	key   string  // MediaPart
 	price float64 // USD a unit; a million of them for tokens and characters
-	// the price at a resolution, by its name in lower case ("720p", "2k")
-	byRes map[string]float64
+	// the prices that differ by how the call was asked, in v2's order
+	cases []mediaCase
+}
+
+// mediaCase is a part's price for a call asked at a resolution, with or
+// without sound, or both: "" and nil are what it isn't about.
+type mediaCase struct {
+	res   string // in lower case ("720p", "2k")
+	sound *bool  // v2's generate_audio
+	price float64
+}
+
+// at is x's price for a call asked at res, with sound or without (nil: not
+// known): the case that says the most of the call, of two that say as much
+// the later one (Kling 3.0's 4K is one price, with its sound or without),
+// else x's own. A case about what isn't known of the call is passed over.
+func (x mediaPart) at(res string, sound *bool) float64 {
+	price, most := x.price, 0
+	for _, c := range x.cases {
+		says := 0
+		if c.res != "" {
+			if c.res != res {
+				continue
+			}
+			says++
+		}
+		if c.sound != nil {
+			if sound == nil || *sound != *c.sound {
+				continue
+			}
+			says++
+		}
+		if says >= most {
+			price, most = c.price, says
+		}
+	}
+	return price
 }
 
 // perUnit is how many of a unit a part's price is given for.
@@ -94,13 +131,10 @@ func (p MediaPrice) Cost(use MediaUse) (float64, bool) {
 	res := strings.ToLower(strings.TrimSpace(use.Resolution))
 	total := 0.0
 	for _, x := range p.parts {
-		price := x.price
-		if r, ok := x.byRes[res]; ok && res != "" {
-			price = r
-		}
+		price := x.at(res, use.Sound)
 		n, counted := use.Of[x.key]
 		if !counted {
-			if price == 0 && len(x.byRes) == 0 {
+			if price == 0 && len(x.cases) == 0 {
 				continue
 			}
 			return 0, false
@@ -158,11 +192,9 @@ func mediaPriceOf(m v2Model) (MediaPrice, bool) {
 			}
 			x := mediaPart{key: MediaPart(modality, dir, unit), price: *part.Price * scale}
 			for _, o := range part.Overrides {
-				if r, ok := o.resolution(); ok && o.Price != nil && *o.Price >= 0 {
-					if x.byRes == nil {
-						x.byRes = map[string]float64{}
-					}
-					x.byRes[r] = *o.Price * scale
+				if c, ok := o.mediaCase(); ok && o.Price != nil && *o.Price >= 0 {
+					c.price = *o.Price * scale
+					x.cases = append(x.cases, c)
 				}
 			}
 			p.parts = append(p.parts, x)
@@ -171,20 +203,35 @@ func mediaPriceOf(m v2Model) (MediaPrice, bool) {
 	return p, true
 }
 
-// resolution is the resolution an override holds at, when that is all it
-// is about.
-func (o v2Override) resolution() (string, bool) {
-	raw, ok := o.When["resolution"]
-	if !ok || len(o.When) != 1 {
-		return "", false
+// mediaCase is the resolution an override holds at, and whether with sound
+// or without, when it is about nothing else: one about more (Kling's
+// motion-control mode, a length) is no price of a call that isn't known to
+// be so.
+func (o v2Override) mediaCase() (mediaCase, bool) {
+	var c mediaCase
+	for k, raw := range o.When {
+		switch k {
+		case "resolution":
+			var is struct {
+				Equals string `json:"equals"`
+			}
+			if json.Unmarshal(raw, &is) != nil || is.Equals == "" {
+				return mediaCase{}, false
+			}
+			c.res = strings.ToLower(is.Equals)
+		case "generate_audio":
+			var is struct {
+				Equals *bool `json:"equals"`
+			}
+			if json.Unmarshal(raw, &is) != nil || is.Equals == nil {
+				return mediaCase{}, false
+			}
+			c.sound = is.Equals
+		default:
+			return mediaCase{}, false
+		}
 	}
-	var c struct {
-		Equals string `json:"equals"`
-	}
-	if json.Unmarshal(raw, &c) != nil || c.Equals == "" {
-		return "", false
-	}
-	return strings.ToLower(c.Equals), true
+	return c, len(o.When) > 0
 }
 
 // mediaIndex is the media models' prices by provider and id, and the

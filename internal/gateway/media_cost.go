@@ -107,5 +107,40 @@ func filmUse(model string, f filming) catalog.MediaUse {
 	if u.Resolution = videoResolution(model, f.Size); u.Resolution == "" {
 		u.Resolution = strings.TrimSpace(f.Size)
 	}
+	u.Sound = f.sound()
+	return u
+}
+
+// sound is whether the caller asked for a video with sound, by the name
+// the vendors give that (Ark's generate_audio, DashScope's audio,
+// WorkBuddy's enable_audio), nil when it left that to the vendor.
+func (f filming) sound() *bool {
+	for _, k := range []string{"generate_audio", "enable_audio", "audio"} {
+		v, ok := f.Extra[k]
+		if ok && f.Form {
+			v = formValue(k, v, nil)
+		}
+		if b, is := v.(bool); is {
+			return &b
+		}
+	}
+	return nil
+}
+
+// filmedAs is what a video was asked of its vendor as, where magpie fills
+// in what the caller left to the model's defaults: the zero filmedAs is a
+// vendor asked in the caller's words alone, which filmUse reads.
+type filmedAs struct {
+	seconds    int
+	resolution string
+	sound      bool
+}
+
+// on is u, a video as the caller asked for it, as its vendor was asked.
+func (a filmedAs) on(u catalog.MediaUse) catalog.MediaUse {
+	if a.seconds > 0 {
+		u.Set(catalog.MediaPart("video", "output", catalog.UnitSecond), float64(a.seconds))
+		u.Resolution, u.Sound = a.resolution, &a.sound
+	}
 	return u
 }

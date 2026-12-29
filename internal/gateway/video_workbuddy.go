@@ -169,40 +169,40 @@ func wbVideoText(f filming, k string) (string, bool, error) {
 // when the caller gave a URL, as WorkBuddy's CLI fetches them). What the
 // model can't take is said here, before WorkBuddy is asked and anything
 // is spent.
-func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, f filming) ([]byte, error) {
+func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, f filming) ([]byte, filmedAs, error) {
 	spec := wbVideoSpec{}
 	if m.Video != nil {
 		spec = *m.Video
 	}
 	if len(f.References) > 0 {
-		return nil, fmt.Errorf("WorkBuddy's %s takes no reference images: send the image the video starts from as input_reference", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s takes no reference images: send the image the video starts from as input_reference", model)
 	}
 	framed := f.Start != nil || f.End != nil
 	if framed && !m.tagged("image-to-video") {
-		return nil, fmt.Errorf("WorkBuddy's %s films from a prompt only: its config lists it for text-to-video alone", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s films from a prompt only: its config lists it for text-to-video alone", model)
 	}
 	if !framed && !m.tagged("text-to-video") {
-		return nil, fmt.Errorf("WorkBuddy's %s films an image: send the image the video starts from as input_reference", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s films an image: send the image the video starts from as input_reference", model)
 	}
 	if f.Start != nil && spec.SupportsFirstFrame != nil && !*spec.SupportsFirstFrame {
-		return nil, fmt.Errorf("WorkBuddy's %s takes no first frame", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s takes no first frame", model)
 	}
 	if f.End != nil && spec.SupportsLastFrame != nil && !*spec.SupportsLastFrame {
-		return nil, fmt.Errorf("WorkBuddy's %s takes no last frame", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s takes no last frame", model)
 	}
 	if f.End != nil && f.Start == nil && spec.LastNeedsFirstFrame {
-		return nil, fmt.Errorf("WorkBuddy's %s takes a last frame only with the first (input_reference)", model)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s takes a last frame only with the first (input_reference)", model)
 	}
 	most := cmp.Or(spec.MaxPromptLength, 2500)
 	if n := utf8.RuneCountInString(f.Prompt); n > most {
-		return nil, fmt.Errorf("WorkBuddy's %s takes a prompt of at most %d characters, not %d", model, most, n)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s takes a prompt of at most %d characters, not %d", model, most, n)
 	}
 	neg, _, err := wbVideoText(f, "negative_prompt")
 	if err != nil {
-		return nil, err
+		return nil, filmedAs{}, err
 	}
 	if n := utf8.RuneCountInString(neg); n > 2500 {
-		return nil, fmt.Errorf("WorkBuddy takes a negative_prompt of at most 2500 characters, not %d", n)
+		return nil, filmedAs{}, fmt.Errorf("WorkBuddy takes a negative_prompt of at most 2500 characters, not %d", n)
 	}
 
 	// the length: the spec's default, or one within its range
@@ -210,19 +210,19 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 	if f.Seconds != "" {
 		n, err := parseSeconds(strings.TrimSpace(f.Seconds))
 		if err != nil {
-			return nil, err
+			return nil, filmedAs{}, err
 		}
 		switch {
 		case len(spec.SupportedSeconds) > 0:
 			if !slices.Contains(spec.SupportedSeconds, n) {
-				return nil, fmt.Errorf("WorkBuddy's %s makes videos of %v seconds, not %d", model, spec.SupportedSeconds, n)
+				return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s makes videos of %v seconds, not %d", model, spec.SupportedSeconds, n)
 			}
 		case spec.MinSeconds > 0 && spec.MaxSeconds > 0:
 			if n < spec.MinSeconds || n > spec.MaxSeconds {
-				return nil, fmt.Errorf("WorkBuddy's %s makes videos of %d to %d seconds, not %d", model, spec.MinSeconds, spec.MaxSeconds, n)
+				return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s makes videos of %d to %d seconds, not %d", model, spec.MinSeconds, spec.MaxSeconds, n)
 			}
 		case n != seconds:
-			return nil, fmt.Errorf("WorkBuddy's %s makes videos of %d seconds only", model, seconds)
+			return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s makes videos of %d seconds only", model, seconds)
 		}
 		seconds = n
 	}
@@ -235,11 +235,11 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 	}
 	resolution := ""
 	if r, named, err := wbVideoText(f, "resolution"); err != nil {
-		return nil, err
+		return nil, filmedAs{}, err
 	} else if named {
 		i := slices.IndexFunc(resolutions, func(o string) bool { return strings.EqualFold(o, r) })
 		if i < 0 {
-			return nil, fmt.Errorf("WorkBuddy's %s makes videos at %s, not %s", model, strings.Join(resolutions, ", "), r)
+			return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s makes videos at %s, not %s", model, strings.Join(resolutions, ", "), r)
 		}
 		resolution = resolutions[i]
 	}
@@ -259,10 +259,10 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 		}
 		b, isBool := v.(bool)
 		if !isBool {
-			return nil, fmt.Errorf("enable_audio is true or false, not %v", v)
+			return nil, filmedAs{}, fmt.Errorf("enable_audio is true or false, not %v", v)
 		}
 		if !b && spec.AudioMode == "always-on" {
-			return nil, fmt.Errorf("WorkBuddy's %s always makes its videos with sound", model)
+			return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s always makes its videos with sound", model)
 		}
 		audio = b
 	}
@@ -276,10 +276,10 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 	}
 	r, named, err := wbVideoText(f, "aspect_ratio")
 	if err != nil {
-		return nil, err
+		return nil, filmedAs{}, err
 	}
 	if framed && named {
-		return nil, errors.New("WorkBuddy takes no aspect_ratio with a frame: the image gives the video its shape")
+		return nil, filmedAs{}, errors.New("WorkBuddy takes no aspect_ratio with a frame: the image gives the video its shape")
 	}
 	if !framed {
 		ratio := ""
@@ -289,7 +289,7 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 				listed = ratios
 			}
 			if !slices.Contains(listed, r) {
-				return nil, fmt.Errorf("WorkBuddy's %s makes videos at %s, not %s", model, strings.Join(listed, ", "), r)
+				return nil, filmedAs{}, fmt.Errorf("WorkBuddy's %s makes videos at %s, not %s", model, strings.Join(listed, ", "), r)
 			}
 			ratio = r
 		} else if size := strings.TrimSpace(f.Size); size != "" {
@@ -316,14 +316,15 @@ func (s *Server) wbVideoBody(ctx context.Context, model string, m wbImageModel, 
 			// WorkBuddy's CLI sends a frame given by URL as its bytes
 			b, mt, err := s.fetchPicture(ctx, pic.URL)
 			if err != nil {
-				return nil, err
+				return nil, filmedAs{}, err
 			}
 			u = picture{Mime: mt, Data: b}.dataURL()
 		}
 		req[k] = u
 	}
 	req["extra_parameters"] = extra
-	return json.Marshal(req)
+	b, err := json.Marshal(req)
+	return b, filmedAs{seconds: seconds, resolution: resolution, sound: audio}, err
 }
 
 // wbEnvelope is WorkBuddy's {code, msg, data}.
