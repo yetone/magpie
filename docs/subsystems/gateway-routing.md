@@ -6970,7 +6970,23 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   `TestResponsesSocketInterruptedResponseKeepsCompletedToolCalls`). This
   uses the same copied input and bounded, per-socket retention as completed
   turns; ordinary client disconnects and failed replies add no interrupted
-  turn. Other frames during a turn wait for it.
+  turn. Other frames during a turn wait for it, at most `socketQueued`
+  (32) of them or `socketQueuedBytes` (64 MiB); past that the socket isn't
+  read until the turn is over (`TestResponsesSocketQueueIsBounded`).
+- A conversation over the largest request the path takes is refused with an
+  `error` frame, 413, a warmup's too: one is never sent on, so no request's
+  own limit judged it (`TestResponsesSocketConversationIsBounded`).
+- What the sockets hold is counted over all of them, in a room of two of
+  the largest Codex requests (`clientSockets.take`, `keeps`;
+  `responses_ws_room.go`): a frame from its first byte until its turn is
+  over, by what it reads as rather than its compressed size, and the kept
+  conversations. With no room left, the conversations of the sockets not in
+  a turn go first, the ones kept longest ago before the others (their next
+  turn is answered `previous_response_not_found` and sent whole); a frame
+  that still doesn't fit closes its own socket 1013. Each socket has
+  `socketFree` (1 MiB) whatever the others hold
+  (`TestResponsesSocketsShareOneRoom`,
+  `TestResponsesSocketsFramesShareTheRoom`).
 - An upstream cut the gateway tells as `response.failed` goes back as
   that frame, and the reply isn't kept; a stream that still ends with no
   terminal event closes the socket 1011, as an HTTP stream would be cut
