@@ -21,6 +21,7 @@ import (
 	"container/list"
 	"encoding/base64"
 	"hash/maphash"
+	"math/rand/v2"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -60,10 +61,14 @@ type keptImageStore struct {
 	byID  map[int64]*list.Element
 	lru   *list.List // front: the newest
 	size  int
-	next  int64
+	// next is the id last given. The first is picked at random: a request
+	// may write a ref itself, where only a lean body has one, and by an id
+	// it could guess it named a picture another request sent, whose size
+	// it was then counted by and which its group's classifier was shown.
+	next int64
 }
 
-var keptImages = keptImageStore{bySum: map[uint64]*list.Element{}, byID: map[int64]*list.Element{}, lru: list.New()}
+var keptImages = keptImageStore{bySum: map[uint64]*list.Element{}, byID: map[int64]*list.Element{}, lru: list.New(), next: rand.Int64N(1 << 62)}
 
 // keptSeed seeds the hash a picture is found again by: this process's
 // own, so no one sending pictures can choose two that share it.
