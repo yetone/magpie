@@ -1777,9 +1777,22 @@ func (r rule) value(s string, m []int) (a, b int, ok bool) {
 // text, as it would be had raw been masked with it (known.go). Nothing
 // is told (o.Seen): it isn't masked here.
 func learnLate(raw string, now, kept []span, o Options, escaped bool) {
+	if len(now) == 0 {
+		return
+	}
+	// looked up, not looked for: a table of 100,000 names has that many of
+	// each
+	type place struct {
+		start, end int
+		kind       string
+	}
+	had := make(map[place]bool, len(kept))
+	for _, k := range kept {
+		had[place{k.start, k.end, k.kind}] = true
+	}
 	var late []span
 	for _, f := range now {
-		if !slices.ContainsFunc(kept, func(k span) bool { return k.start == f.start && k.end == f.end && k.kind == f.kind }) {
+		if !had[place{f.start, f.end, f.kind}] {
 			late = append(late, f)
 		}
 	}

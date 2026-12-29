@@ -249,10 +249,16 @@ func zhNameSpans(s string, person []span, nicks bool) []span {
 			starts[c.start], ends[c.end] = true, true
 		}
 	}
-	for grew := true; grew; {
+	// Forwards and backwards in turn: a list whose last name alone is told
+	// for one is read whole by one pass back, where a pass forwards took
+	// one more of it each time, and 20,000 names took as many passes.
+	for grew, back := true, false; grew || back; back = !back {
 		grew = false
-		for i, c := range cs {
-			if c.kind == "" && joined(s, c, starts, ends) {
+		for i := range cs {
+			if back {
+				i = len(cs) - 1 - i
+			}
+			if c := cs[i]; c.kind == "" && joined(s, c, starts, ends) {
 				cs[i].kind, grew = "PERSON", true
 				starts[c.start], ends[c.end] = true, true
 			}
