@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/jsonlay"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -360,6 +361,7 @@ func promptTextOf(from provider.Protocol, body []byte, id int64, kind string, wi
 		scale = float64(tokens) / float64(est)
 	}
 	out := PromptText{ID: id, Kind: kind, Items: []PromptEntry{}, Kept: promptBodies}
+	left := promptLaidMost
 	for key, it := range b.parts[kind] {
 		e := PromptEntry{Name: it.Name, Tag: it.Tag, Tokens: int(float64(it.Tokens)*scale + 0.5)}
 		if it.N > 1 && (it.Tag == "mcp" || it.Tag == "namespace" || it.Tag == "result") {
@@ -367,7 +369,7 @@ func promptTextOf(from provider.Protocol, body []byte, id int64, kind string, wi
 		}
 		if withText {
 			for _, pc := range b.pieces[kind+"\x00"+itemKey(key.tag, key.name)] {
-				e.Pieces = append(e.Pieces, pc.read())
+				e.Pieces = append(e.Pieces, pc.read(&left))
 			}
 		}
 		out.Items = append(out.Items, e)
@@ -399,9 +401,14 @@ func boolInt(b bool) int {
 	return 0
 }
 
+// promptLaidMost is how many bytes of a request's JSON are laid out to be
+// read; what doesn't fit in is shown as it was sent.
+const promptLaidMost = 64 << 20
+
 // read is the piece with its JSON laid out to be read: indented, or a
-// string's text when the JSON is a string.
-func (pc PromptPiece) read() PromptPiece {
+// string's text when the JSON is a string. left is what may still be laid
+// out of the request.
+func (pc PromptPiece) read(left *int) PromptPiece {
 	if pc.img != nil {
 		pc.Src = promptImageSrc(pc.img)
 		pc.img = nil
@@ -415,19 +422,14 @@ func (pc PromptPiece) read() PromptPiece {
 	if json.Unmarshal(raw, &s) == nil {
 		// a call's arguments sent as a JSON string, as chat completions
 		// does: what the string holds, laid out when it is JSON too
-		var out bytes.Buffer
-		if json.Indent(&out, []byte(s), "", "  ") == nil {
-			pc.Text = out.String()
-		} else {
-			pc.Text = s
-		}
-		return pc
-	}
-	var out bytes.Buffer
-	if json.Indent(&out, raw, "", "  ") == nil {
-		pc.Text = out.String()
+		pc.Text = s
+		raw = []byte(s)
 	} else {
 		pc.Text = string(raw)
+	}
+	if out := jsonlay.Indent(raw, "  ", *left); out != nil {
+		*left -= len(out)
+		pc.Text = string(out)
 	}
 	return pc
 }

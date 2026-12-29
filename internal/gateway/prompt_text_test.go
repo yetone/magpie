@@ -142,7 +142,7 @@ func TestPromptTextChatPieces(t *testing.T) {
 	}
 	var got []string
 	for _, pc := range b.pieces[PartChat+"\x00"+itemKey("turn", "1")] {
-		pc = pc.read()
+		pc = pc.read(laidRoom())
 		got = append(got, pc.Role+"="+pc.Text)
 	}
 	want := "user=read it|thinking=I should read it.|assistant=Reading.|call={\n  \"path\": \"a.go\"\n}"
@@ -206,7 +206,7 @@ func TestPromptChatReasoningAliases(t *testing.T) {
 			}
 			var thoughts []string
 			for _, pc := range b.pieces[PartChat+"\x00"+itemKey("turn", "1")] {
-				pc = pc.read()
+				pc = pc.read(laidRoom())
 				if pc.Role == "thinking" {
 					thoughts = append(thoughts, pc.Text)
 				}
@@ -296,7 +296,7 @@ func TestPromptTextImagesArePictures(t *testing.T) {
 				continue
 			}
 			for _, pc := range pcs {
-				if pc = pc.read(); pc.Role == "image" {
+				if pc = pc.read(laidRoom()); pc.Role == "image" {
 					got = append(got, pc.Src)
 				}
 			}
@@ -305,4 +305,10 @@ func TestPromptTextImagesArePictures(t *testing.T) {
 			t.Fatalf("%s: srcs %q, want %q", c.from, got, c.want)
 		}
 	}
+}
+
+// laidRoom is all the room a request's JSON has to be laid out in.
+func laidRoom() *int {
+	left := promptLaidMost
+	return &left
 }

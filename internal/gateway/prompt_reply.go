@@ -61,9 +61,10 @@ func ReplyPieces(proto provider.Protocol, body []byte, cut bool) ([]PromptPiece,
 	if !maskReplyPieces(pieces) {
 		return nil, false, false
 	}
+	left := promptLaidMost
 	for i := range pieces {
 		if pieces[i].Role == "call" {
-			pieces[i] = rawPiece("call", pieces[i].Name, []byte(pieces[i].Text)).read()
+			pieces[i] = rawPiece("call", pieces[i].Name, []byte(pieces[i].Text)).read(&left)
 		}
 	}
 	return pieces, cut || outCut, true

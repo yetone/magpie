@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/jsonlay"
 )
 
 // Part is one thing said in a call.
@@ -250,16 +252,15 @@ func resultText(raw json.RawMessage) string {
 	return strings.Join(out, "\n")
 }
 
-// pretty is JSON laid out for reading, when it is short.
+// pretty is JSON laid out for reading, when it is short, and stays short.
 func pretty(raw json.RawMessage) string {
 	if len(raw) == 0 || len(raw) > 4000 {
 		return string(raw)
 	}
-	var b bytes.Buffer
-	if json.Indent(&b, raw, "", "  ") != nil {
-		return string(raw)
+	if out := jsonlay.Indent(raw, "  ", 64<<10); out != nil {
+		return string(out)
 	}
-	return b.String()
+	return string(raw)
 }
 
 // ---- Codex

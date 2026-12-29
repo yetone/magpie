@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/jsonlay"
 )
 
 // Agent MCP tool `artifact_repl` (non-always-loaded, parity with Claude's
@@ -476,14 +477,14 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 		if err != nil {
 			return "", err
 		}
-		b, err := json.MarshalIndent(map[string]any{
+		b, err := jsonlay.Marshal(map[string]any{
 			"id":      art.ID,
 			"version": v.N,
 			"action":  action,
 			"reused":  false,
 			"steps":   1,
 			"result":  res,
-		}, "", "  ")
+		}, "  ", answerLaidMost)
 		return string(b), err
 	}
 
@@ -512,7 +513,7 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 		globalReplPool.drop(entry)
 		return "", err
 	}
-	b, err := json.MarshalIndent(map[string]any{
+	b, err := jsonlay.Marshal(map[string]any{
 		"id":         art.ID,
 		"version":    v.N,
 		"session":    sessName,
@@ -521,7 +522,7 @@ func artifactReplToolCall(ctx context.Context, c *artifactCaller, rawArgs json.R
 		"steps":      steps,
 		"action":     action,
 		"result":     res,
-	}, "", "  ")
+	}, "  ", answerLaidMost)
 	return string(b), err
 }
 

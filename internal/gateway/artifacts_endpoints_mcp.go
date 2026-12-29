@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/jsonlay"
 )
 
 // Agent MCP tool `artifact_endpoints` (non-always-loaded): lets agents inspect
@@ -15,6 +16,10 @@ import (
 // or execute isolated JS scripts against an artifact's db (`run_script`).
 
 const artifactEndpointsTool = "artifact_endpoints"
+
+// answerLaidMost is how long an answer that holds what a page or its
+// endpoints gave may get by being laid out; a longer one is one line.
+const answerLaidMost = 4 << 20
 
 func artifactEndpointsToolDef(ref map[string]any) map[string]any {
 	return map[string]any{
@@ -114,7 +119,7 @@ func artifactEndpointsToolCall(ctx context.Context, rawArgs json.RawMessage) (st
 		if err != nil {
 			return "", err
 		}
-		b, _ := json.MarshalIndent(res, "", "  ")
+		b, _ := jsonlay.Marshal(res, "  ", answerLaidMost)
 		return string(b), nil
 
 	case "run_script":
@@ -125,7 +130,7 @@ func artifactEndpointsToolCall(ctx context.Context, rawArgs json.RawMessage) (st
 		if err != nil {
 			return "", err
 		}
-		b, _ := json.MarshalIndent(res, "", "  ")
+		b, _ := jsonlay.Marshal(res, "  ", answerLaidMost)
 		return string(b), nil
 
 	case "list_env":
@@ -179,7 +184,7 @@ func artifactEndpointsToolCall(ctx context.Context, rawArgs json.RawMessage) (st
 		if err != nil {
 			return "", err
 		}
-		b, _ := json.MarshalIndent(map[string]any{"run": rec, "response": res}, "", "  ")
+		b, _ := jsonlay.Marshal(map[string]any{"run": rec, "response": res}, "  ", answerLaidMost)
 		return string(b), nil
 
 	default:
