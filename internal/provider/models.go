@@ -1134,6 +1134,14 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 		}
 		return fetched{ms, base, nil, nil}, nil
 	}
+	if p.isNexus() {
+		// what its plan lets the key use, told at Fireworks' own API
+		ms, err := p.nexusModels(ctx)
+		if err != nil {
+			return fetched{}, err
+		}
+		return fetched{ms, p.Base(Chat), nil, nil}, nil
+	}
 	var errs []string
 	var refused *catalog.ListError // the first list the vendor answered with an error status
 	var out []catalog.Model

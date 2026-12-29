@@ -10158,7 +10158,7 @@ magpie codex fireworks-nexus/auto
 magpie claude fireworks-nexus/auto
 ```
 
-Pro and Team take only `auto`, Nexus Auto, and refuse an open model named directly with a 403, so `auto` is the preset's list. An Enterprise account's open models are typed in by id among the provider's models.
+Pro and Team take only `auto`, Nexus Auto, and refuse an open model named directly with a 403, unless the plan lets you choose a model. magpie asks Fireworks which it is: a key that may choose lists the open models for coding beside `auto`, with their Ultra-fast, Fast and Flex modes as models of their own, and any other lists `auto` alone. Spot isn't listed, as Fireworks keeps it to Tier 3+ and Enterprise accounts; if yours is one, type its id in among the provider's models.
 
 ## Claude and GPT in Nexus
 
@@ -10185,11 +10185,11 @@ Yes. The fireworks preset takes a Fireworks API key and asks Chat Completions at
 
 ### How is Fireworks Nexus different from Fireworks?
 
-Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto.
+Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto unless the plan lets you choose.
 
-### Why does Nexus list only auto?
+### Which models does Nexus list?
 
-Pro and Team refuse an open model named directly with a 403 and take only auto. An Enterprise account types its open models in by id.
+Nexus Auto, and where the plan lets you choose, the open models for coding with their Ultra-fast, Fast and Flex modes. Pro and Team are otherwise held to auto: an open model named directly is refused with a 403.
 
 ### How do I use Claude and GPT in Nexus?
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fireworks と Fireworks Nexus を Claude Code・Codex などで使う · magpie</title>
-<meta name="description" content="magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、Pro と Team は auto だけ、Claude と GPT は自分のキーをヘッダーに入れて使います。">
+<meta name="description" content="magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、モデルを選べるプランならオープンモデルも直接使え、Claude と GPT は自分のキーをヘッダーに入れて使います。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Fireworks と Fireworks Nexus を Claude Code・Codex などのエージェントで使う">
-<meta property="og:description" content="magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、Pro と Team は auto だけ、Claude と GPT は自分のキーをヘッダーに入れて使います。">
+<meta property="og:description" content="magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、モデルを選べるプランならオープンモデルも直接使え、Claude と GPT は自分のキーをヘッダーに入れて使います。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/ja/fireworks">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "Fireworks と Fireworks Nexus を Claude Code・Codex などのエージェントで使う",
-   "description": "magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、Pro と Team は auto だけ、Claude と GPT は自分のキーをヘッダーに入れて使います。",
+   "description": "magpie で Fireworks AI と Fireworks Nexus を Claude Code・Codex などにつなぎます。fireworks プリセットは api.fireworks.ai の Chat Completions で従量課金、fireworks-nexus プリセットは Nexus Auto で、モデルを選べるプランならオープンモデルも直接使え、Claude と GPT は自分のキーをヘッダーに入れて使います。",
    "inLanguage": "ja",
    "url": "https://usemagpie.ai/docs/ja/fireworks",
    "about": {
@@ -77,15 +77,15 @@
      "name": "Fireworks Nexus と Fireworks の違いは？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Nexus は独立したアカウントとプランで、キーは nexus.fireworks.ai で作ります。エンドポイントは Chat・Responses・Messages を話し、Nexus Auto がモデルを選び、Pro と Team は auto だけです。"
+      "text": "Nexus は独立したアカウントとプランで、キーは nexus.fireworks.ai で作ります。エンドポイントは Chat・Responses・Messages を話し、Nexus Auto がモデルを選びます。Pro と Team は、モデルを選べるプランでなければ auto だけです。"
      }
     },
     {
      "@type": "Question",
-     "name": "Nexus の一覧が auto だけなのはなぜ？",
+     "name": "Nexus はどのモデルを一覧に出しますか？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Pro と Team はオープンモデルの直接指定を 403 で断り、auto だけを受け付けます。Enterprise アカウントはオープンモデルの ID を自分で入力します。"
+      "text": "Nexus Auto と、モデルを選べるプランでは、コーディング向けのオープンモデルとその Ultra-fast・Fast・Flex モードです。選べない Pro と Team は auto だけで、オープンモデルを直接指定すると 403 で断られます。"
      }
     },
     {
@@ -193,7 +193,7 @@ magpie claude fireworks/<model id></pre></div>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="nx-add">コピー</button><pre id="nx-add">magpie provider add fireworks-nexus fw_…
 magpie codex fireworks-nexus/auto
 magpie claude fireworks-nexus/auto</pre></div>
-    <p>Pro と Team は <code>auto</code>（Nexus Auto）しか受け付けず、オープンモデルを直接指定すると 403 で断られます。そのためプリセットの一覧は <code>auto</code> だけです。Enterprise アカウントで使えるオープンモデルは、プロバイダーのモデルに ID を自分で入力します。</p>
+    <p>Pro と Team は、モデルを選べるプランでなければ <code>auto</code>（Nexus Auto）しか受け付けず、オープンモデルを直接指定すると 403 で断られます。magpie はどちらなのかを Fireworks に確かめます。選べるキーの一覧には <code>auto</code> のほかにコーディング向けのオープンモデルが並び、その Ultra-fast・Fast・Flex モードはそれぞれ別のモデルになります。選べないキーは <code>auto</code> だけです。Spot は Tier 3+ と Enterprise のアカウントだけが使えるため、一覧に出ません。使えるアカウントなら、プロバイダーのモデルに ID を自分で入力します。</p>
     <h2 id="headers"><a class="anchor" href="#headers">Nexus で Claude と GPT を使う</a></h2>
     <p>Nexus Auto が Claude と GPT を使うときは、あなた自身のキーを <code>x-anthropic-api-key</code> と <code>x-openai-api-key</code> の 2 つのヘッダーに入れるか、Nexus アカウントで Provider Keys を設定します。magpie のプロバイダー編集画面では <span class="ui">ヘッダー</span> がこの 2 つの名前を候補に出し、値はあなたが入れます。CLI では次のとおりです。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="nx-headers">コピー</button><pre id="nx-headers">magpie provider set fireworks-nexus header.x-anthropic-api-key=sk-ant-…
@@ -206,9 +206,9 @@ magpie provider set fireworks-nexus header.x-openai-api-key=sk-…</pre></div>
     <h3>magpie は Fireworks AI に対応していますか？</h3>
     <p>対応しています。fireworks プリセットに Fireworks の API キーを入れると、api.fireworks.ai/inference/v1 の Chat Completions を使います。モデル ID は fireworks/<モデル> です。</p>
     <h3>Fireworks Nexus と Fireworks の違いは？</h3>
-    <p>Nexus は独立したアカウントとプランで、キーは nexus.fireworks.ai で作ります。エンドポイントは Chat・Responses・Messages を話し、Nexus Auto がモデルを選び、Pro と Team は auto だけです。</p>
-    <h3>Nexus の一覧が auto だけなのはなぜ？</h3>
-    <p>Pro と Team はオープンモデルの直接指定を 403 で断り、auto だけを受け付けます。Enterprise アカウントはオープンモデルの ID を自分で入力します。</p>
+    <p>Nexus は独立したアカウントとプランで、キーは nexus.fireworks.ai で作ります。エンドポイントは Chat・Responses・Messages を話し、Nexus Auto がモデルを選びます。Pro と Team は、モデルを選べるプランでなければ auto だけです。</p>
+    <h3>Nexus はどのモデルを一覧に出しますか？</h3>
+    <p>Nexus Auto と、モデルを選べるプランでは、コーディング向けのオープンモデルとその Ultra-fast・Fast・Flex モードです。選べない Pro と Team は auto だけで、オープンモデルを直接指定すると 403 で断られます。</p>
     <h3>Nexus で Claude と GPT を使うには？</h3>
     <p>自分の Anthropic と OpenAI のキーを x-anthropic-api-key と x-openai-api-key のヘッダーに入れるか、Nexus アカウントで Provider Keys を設定します。</p>
 

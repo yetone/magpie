@@ -840,9 +840,9 @@ var presets = []PresetDef{
 	// /inference endpoints, which speak chat completions, Responses and
 	// messages alike (docs.fireworks.ai/nexus/apis-and-sdks). Pro and Team
 	// take only `auto`, Nexus Auto, and refuse an open model named directly
-	// with a 403 (nexus/open-models), so `auto` is the list; an Enterprise
-	// account's open models are typed in. Nexus Auto reaches Claude and GPT
-	// with the user's own keys in the two headers, or with Provider Keys
+	// with a 403 (nexus/open-models) unless the plan lets one be chosen, so
+	// nexusModels lists what the key may use. Nexus Auto reaches Claude and
+	// GPT with the user's own keys in the two headers, or with Provider Keys
 	// set up on the account. `auto` holds 1,048,575 tokens, replies with
 	// up to 131,072 and takes images, as the Nexus CLI writes it into
 	// OpenCode, VS Code and DeepSeek Harness (docs.fireworks.ai/nexus/
@@ -854,7 +854,6 @@ var presets = []PresetDef{
 		Chat: "https://api.fireworks.ai/inference/v1", Responses: "https://api.fireworks.ai/inference/v1", Anthropic: "https://api.fireworks.ai/inference",
 		Note:    "Nexus Auto · Pro, Team, Enterprise",
 		Website: "https://docs.fireworks.ai/nexus", KeysURL: "https://nexus.fireworks.ai/settings/api-keys",
-		NoList:      true,
 		Models:      []string{"auto"},
 		Facts:       map[string]PlanFact{"auto": {Context: 1_048_575, Output: 131_072, Images: true}},
 		HeaderHints: []string{"x-anthropic-api-key", "x-openai-api-key"}},

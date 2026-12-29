@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fireworks and Fireworks Nexus in Claude Code, Codex and other agents · magpie</title>
-<meta name="description" content="Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, Pro and Team take only auto, and Claude and GPT come with your own keys in headers.">
+<meta name="description" content="Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, or an open model where the plan lets you choose one, and Claude and GPT come with your own keys in headers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Fireworks and Fireworks Nexus in Claude Code, Codex and other agents">
-<meta property="og:description" content="Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, Pro and Team take only auto, and Claude and GPT come with your own keys in headers.">
+<meta property="og:description" content="Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, or an open model where the plan lets you choose one, and Claude and GPT come with your own keys in headers.">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/fireworks">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "Fireworks and Fireworks Nexus in Claude Code, Codex and other agents",
-   "description": "Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, Pro and Team take only auto, and Claude and GPT come with your own keys in headers.",
+   "description": "Connect Fireworks AI and Fireworks Nexus to Claude Code, Codex and other agents with magpie: the fireworks preset asks Chat Completions at api.fireworks.ai, pay as you go; the fireworks-nexus preset asks Nexus Auto, or an open model where the plan lets you choose one, and Claude and GPT come with your own keys in headers.",
    "inLanguage": "en",
    "url": "https://usemagpie.ai/docs/fireworks",
    "about": {
@@ -77,15 +77,15 @@
      "name": "How is Fireworks Nexus different from Fireworks?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto."
+      "text": "Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto unless the plan lets you choose."
      }
     },
     {
      "@type": "Question",
-     "name": "Why does Nexus list only auto?",
+     "name": "Which models does Nexus list?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Pro and Team refuse an open model named directly with a 403 and take only auto. An Enterprise account types its open models in by id."
+      "text": "Nexus Auto, and where the plan lets you choose, the open models for coding with their Ultra-fast, Fast and Flex modes. Pro and Team are otherwise held to auto: an open model named directly is refused with a 403."
      }
     },
     {
@@ -193,7 +193,7 @@ magpie claude fireworks/<model id></pre></div>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="nx-add">Copy</button><pre id="nx-add">magpie provider add fireworks-nexus fw_…
 magpie codex fireworks-nexus/auto
 magpie claude fireworks-nexus/auto</pre></div>
-    <p>Pro and Team take only <code>auto</code>, Nexus Auto, and refuse an open model named directly with a 403, so <code>auto</code> is the preset's list. An Enterprise account's open models are typed in by id among the provider's models.</p>
+    <p>Pro and Team take only <code>auto</code>, Nexus Auto, and refuse an open model named directly with a 403, unless the plan lets you choose a model. magpie asks Fireworks which it is: a key that may choose lists the open models for coding beside <code>auto</code>, with their Ultra-fast, Fast and Flex modes as models of their own, and any other lists <code>auto</code> alone. Spot isn't listed, as Fireworks keeps it to Tier 3+ and Enterprise accounts; if yours is one, type its id in among the provider's models.</p>
     <h2 id="headers"><a class="anchor" href="#headers">Claude and GPT in Nexus</a></h2>
     <p>Nexus Auto reaches Claude and GPT with your own keys, in the <code>x-anthropic-api-key</code> and <code>x-openai-api-key</code> headers, or with Provider Keys set up on the Nexus account. In magpie's provider editor, <span class="ui">Headers</span> offers both names to add, with the values yours to fill in; from the CLI:</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="nx-headers">Copy</button><pre id="nx-headers">magpie provider set fireworks-nexus header.x-anthropic-api-key=sk-ant-…
@@ -206,9 +206,9 @@ magpie provider set fireworks-nexus header.x-openai-api-key=sk-…</pre></div>
     <h3>Does magpie support Fireworks AI?</h3>
     <p>Yes. The fireworks preset takes a Fireworks API key and asks Chat Completions at api.fireworks.ai/inference/v1; a model id is fireworks/<model>.</p>
     <h3>How is Fireworks Nexus different from Fireworks?</h3>
-    <p>Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto.</p>
-    <h3>Why does Nexus list only auto?</h3>
-    <p>Pro and Team refuse an open model named directly with a 403 and take only auto. An Enterprise account types its open models in by id.</p>
+    <p>Nexus is an account and plan of its own, with keys made at nexus.fireworks.ai. Its endpoints speak Chat, Responses and Messages, Nexus Auto picks the model, and Pro and Team take only auto unless the plan lets you choose.</p>
+    <h3>Which models does Nexus list?</h3>
+    <p>Nexus Auto, and where the plan lets you choose, the open models for coding with their Ultra-fast, Fast and Flex modes. Pro and Team are otherwise held to auto: an open model named directly is refused with a 403.</p>
     <h3>How do I use Claude and GPT in Nexus?</h3>
     <p>Put your own Anthropic and OpenAI keys in the x-anthropic-api-key and x-openai-api-key headers, or set up Provider Keys on the Nexus account.</p>
 

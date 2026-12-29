@@ -52,16 +52,13 @@ func fireworksOwnerOf(ctx context.Context, key string) (fireworksOwner, error) {
 			return seen.fireworksOwner, nil
 		}
 	}
-	head, _, status, err := fireworksGet(ctx, key, "/verifyApiKey")
+	account, email, err := fireworksVerify(ctx, key)
 	if err != nil {
 		return fireworksOwner{}, err
 	}
-	o := fireworksOwner{account: strings.TrimPrefix(head.Get("x-fireworks-account-id"), "accounts/")}
-	if status != http.StatusOK || !fireworksID(o.account) {
-		return fireworksOwner{}, fireworksRefused(status)
-	}
+	o := fireworksOwner{account: account}
 	var until time.Time
-	if email := head.Get("x-fireworks-developer-email"); email != "" {
+	if email != "" {
 		q := url.Values{"filter": {"email=" + strconv.Quote(email)}, "pageSize": {"2"}}
 		_, b, status, err := fireworksGet(ctx, key, "/v1/accounts/"+url.PathEscape(o.account)+"/users?"+q.Encode())
 		if err != nil {
@@ -83,6 +80,20 @@ func fireworksOwnerOf(ctx context.Context, key string) (fireworksOwner, error) {
 	}
 	fireworksOwners.Store(h, fireworksOwnerSeen{o, until})
 	return o, nil
+}
+
+// fireworksVerify asks the account key is of, and the email it was made
+// with, "" for a service account's key.
+func fireworksVerify(ctx context.Context, key string) (account, email string, err error) {
+	head, _, status, err := fireworksGet(ctx, key, "/verifyApiKey")
+	if err != nil {
+		return "", "", err
+	}
+	account = strings.TrimPrefix(head.Get("x-fireworks-account-id"), "accounts/")
+	if status != http.StatusOK || !fireworksID(account) {
+		return "", "", fireworksRefused(status)
+	}
+	return account, head.Get("x-fireworks-developer-email"), nil
 }
 
 // fireworksID says s can be an id in a path of Fireworks' API: one part of
@@ -110,7 +121,7 @@ func fireworksGet(ctx context.Context, key, path string) (http.Header, []byte, i
 		return nil, nil, 0, err
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	return res.Header, b, res.StatusCode, err
 }
 
@@ -172,26 +183,42 @@ func fireworksPlan(ctx context.Context, key, account string) (string, error) {
 // askNexusPlan asks which Nexus plan is in force: an ACTIVE or CANCELING
 // one at once, else the first one not ENDED; "" is no plan.
 func askNexusPlan(ctx context.Context, key, account string) (string, error) {
-	var r struct {
-		NexusPlans []struct{ Tier, State string }
-	}
-	if err := fireworksRead(ctx, key, "/v1/accounts/"+url.PathEscape(account)+"/nexusPlans", &r); err != nil {
+	plans, err := nexusPlans(ctx, key, account)
+	if err != nil {
 		return "", err
 	}
-	tier, found := "", false
-	for _, p := range r.NexusPlans {
-		if p.State == "ACTIVE" || p.State == "CANCELING" {
-			tier, found = p.Tier, true
-			break
-		}
-		if !found && p.State != "ENDED" {
-			tier, found = p.Tier, true
-		}
-	}
-	if found && strings.TrimSpace(tier) == "" {
+	p, found := nexusPlanInForce(plans)
+	if found && strings.TrimSpace(p.Tier) == "" {
 		return "", errNoBalance // on a plan, which isn't named
 	}
-	return nexusTierName(tier), nil
+	return nexusTierName(p.Tier), nil
+}
+
+// nexusPlan is a row of an account's Nexus plans.
+type nexusPlan struct {
+	Tier, State      string
+	AllowModelChoice bool
+}
+
+// paid says the plan is paid for now, one canceled till its end included.
+func (p nexusPlan) paid() bool { return p.State == "ACTIVE" || p.State == "CANCELING" }
+
+func nexusPlans(ctx context.Context, key, account string) ([]nexusPlan, error) {
+	var r struct{ NexusPlans []nexusPlan }
+	err := fireworksRead(ctx, key, "/v1/accounts/"+url.PathEscape(account)+"/nexusPlans", &r)
+	return r.NexusPlans, err
+}
+
+// nexusPlanInForce is the plan paid for, else the first one not ENDED.
+func nexusPlanInForce(plans []nexusPlan) (nexusPlan, bool) {
+	i := slices.IndexFunc(plans, nexusPlan.paid)
+	if i < 0 {
+		i = slices.IndexFunc(plans, func(p nexusPlan) bool { return p.State != "ENDED" })
+	}
+	if i < 0 {
+		return nexusPlan{}, false
+	}
+	return plans[i], true
 }
 
 func nexusTierName(tier string) string {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fireworks 与 Fireworks Nexus 接入 Claude Code、Codex 等 Agent · magpie</title>
-<meta name="description" content="用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，Pro 和 Team 只能用 auto，Claude 和 GPT 靠你自己的 Key 放在请求头里。">
+<meta name="description" content="用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，套餐允许自选时也能直接用开源模型，Claude 和 GPT 靠你自己的 Key 放在请求头里。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="Fireworks 与 Fireworks Nexus 接入 Claude Code、Codex 等 Agent">
-<meta property="og:description" content="用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，Pro 和 Team 只能用 auto，Claude 和 GPT 靠你自己的 Key 放在请求头里。">
+<meta property="og:description" content="用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，套餐允许自选时也能直接用开源模型，Claude 和 GPT 靠你自己的 Key 放在请求头里。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/fireworks">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "Fireworks 与 Fireworks Nexus 接入 Claude Code、Codex 等 Agent",
-   "description": "用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，Pro 和 Team 只能用 auto，Claude 和 GPT 靠你自己的 Key 放在请求头里。",
+   "description": "用 magpie 把 Fireworks AI 和 Fireworks Nexus 接到 Claude Code、Codex 等 Agent：fireworks 预设走 api.fireworks.ai 的 Chat Completions，按量付费；fireworks-nexus 预设走 Nexus Auto，套餐允许自选时也能直接用开源模型，Claude 和 GPT 靠你自己的 Key 放在请求头里。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/fireworks",
    "about": {
@@ -77,15 +77,15 @@
      "name": "Fireworks Nexus 和 Fireworks 有什么不同？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Nexus 是单独的账号和套餐，Key 在 nexus.fireworks.ai 生成。它的接口同时支持 Chat、Responses 和 Messages，模型由 Nexus Auto 选，Pro 和 Team 只能用 auto。"
+      "text": "Nexus 是单独的账号和套餐，Key 在 nexus.fireworks.ai 生成。它的接口同时支持 Chat、Responses 和 Messages，模型由 Nexus Auto 选，Pro 和 Team 只能用 auto，除非套餐允许自选模型。"
      }
     },
     {
      "@type": "Question",
-     "name": "为什么 Nexus 只列出 auto？",
+     "name": "Nexus 会列出哪些模型？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Pro 和 Team 套餐直接点名开源模型会被 403 拒绝，只接受 auto。Enterprise 账号可以在供应商的模型里自己填上开源模型的 id。"
+      "text": "Nexus Auto；套餐允许自选时，还有适合编程的开源模型，以及它们的 Ultra-fast、Fast 和 Flex 模式。不能自选的 Pro 和 Team 只有 auto，直接点名开源模型会被 403 拒绝。"
      }
     },
     {
@@ -193,7 +193,7 @@ magpie claude fireworks/<model id></pre></div>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="nx-add">复制</button><pre id="nx-add">magpie provider add fireworks-nexus fw_…
 magpie codex fireworks-nexus/auto
 magpie claude fireworks-nexus/auto</pre></div>
-    <p>Pro 和 Team 套餐只接受 <code>auto</code>，也就是 Nexus Auto；直接点名一个开源模型会被 403 拒绝。所以这个预设的模型列表就只有 <code>auto</code>。Enterprise 账号能用的开源模型，要在供应商的模型里自己填上 id。</p>
+    <p>Pro 和 Team 套餐只接受 <code>auto</code>，也就是 Nexus Auto；直接点名一个开源模型会被 403 拒绝，除非套餐允许自选模型。magpie 会问 Fireworks 是哪一种：能自选的 Key，列表里除了 <code>auto</code> 还有适合编程的开源模型，它们的 Ultra-fast、Fast 和 Flex 模式各算一个模型；不能自选的就只有 <code>auto</code>。Spot 不在列表里，因为 Fireworks 只给 Tier 3+ 和 Enterprise 账号用；你的账号符合的话，在供应商的模型里自己填上 id。</p>
     <h2 id="headers"><a class="anchor" href="#headers">在 Nexus 里用 Claude 和 GPT</a></h2>
     <p>Nexus Auto 要用到 Claude 和 GPT 时，用的是你自己的 Key：放在 <code>x-anthropic-api-key</code> 和 <code>x-openai-api-key</code> 两个请求头里，或者在 Nexus 账号上配置 Provider Keys。在 magpie 的供应商编辑器里，<span class="ui">请求头</span> 会直接提供这两个名字，值由你来填；命令行是：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="nx-headers">复制</button><pre id="nx-headers">magpie provider set fireworks-nexus header.x-anthropic-api-key=sk-ant-…
@@ -206,9 +206,9 @@ magpie provider set fireworks-nexus header.x-openai-api-key=sk-…</pre></div>
     <h3>magpie 支持 Fireworks AI 吗？</h3>
     <p>支持。fireworks 预设填一把 Fireworks 的 API Key，走 api.fireworks.ai/inference/v1 的 Chat Completions，模型 id 写成 fireworks/<模型>。</p>
     <h3>Fireworks Nexus 和 Fireworks 有什么不同？</h3>
-    <p>Nexus 是单独的账号和套餐，Key 在 nexus.fireworks.ai 生成。它的接口同时支持 Chat、Responses 和 Messages，模型由 Nexus Auto 选，Pro 和 Team 只能用 auto。</p>
-    <h3>为什么 Nexus 只列出 auto？</h3>
-    <p>Pro 和 Team 套餐直接点名开源模型会被 403 拒绝，只接受 auto。Enterprise 账号可以在供应商的模型里自己填上开源模型的 id。</p>
+    <p>Nexus 是单独的账号和套餐，Key 在 nexus.fireworks.ai 生成。它的接口同时支持 Chat、Responses 和 Messages，模型由 Nexus Auto 选，Pro 和 Team 只能用 auto，除非套餐允许自选模型。</p>
+    <h3>Nexus 会列出哪些模型？</h3>
+    <p>Nexus Auto；套餐允许自选时，还有适合编程的开源模型，以及它们的 Ultra-fast、Fast 和 Flex 模式。不能自选的 Pro 和 Team 只有 auto，直接点名开源模型会被 403 拒绝。</p>
     <h3>Nexus 里怎么用 Claude 和 GPT？</h3>
     <p>把你自己的 Anthropic 和 OpenAI Key 放进 x-anthropic-api-key 和 x-openai-api-key 两个请求头，或者在 Nexus 账号上配置 Provider Keys。</p>
 
