@@ -125,6 +125,12 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	if off && !provider.DisabledUnknown() {
 		if _, ms, isGroup := mediaMembers(asked, kind); isGroup && len(ms) > 0 {
 			off = false
+		} else if !provider.IsGroupRef(asked) && bareRef(asked) {
+			if p, model, ok := mediaGroupFirst(asked, kind); ok {
+				if _, moff := modelOff(p, model, asked); !moff {
+					off = false
+				}
+			}
 		}
 	}
 	if off {
@@ -557,22 +563,38 @@ func resolveRetrievalModel(id, kind string) (provider.Provider, string, bool) {
 	if p, model, ok := mediaGroupFirst(id, kind); ok {
 		return p, model, true
 	}
-	if p, model, ok := provider.Resolve(id); ok {
-		return p, model, true
-	}
-	if pid, model, ok := strings.Cut(id, "/"); ok && !bareRef(id) {
-		if p, err := provider.Find(pid); err == nil && p.On() && !p.DecideOnly() && listsRetrieval(*p, kind, model) {
-			return *p, model, true
+	if !bareRef(id) {
+		if p, model, ok := provider.Resolve(id); ok {
+			return p, model, true
+		}
+		if pid, model, ok := strings.Cut(id, "/"); ok {
+			if p, err := provider.Find(pid); err == nil && p.On() && !p.DecideOnly() && listsRetrieval(*p, kind, model) {
+				return *p, model, true
+			}
 		}
 		return provider.Provider{}, "", false
 	}
+	var best provider.Provider
+	bestRank := bareMediaRankNone
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
 		if listsRetrieval(p, kind, id) || slices.ContainsFunc(p.PlanRetrieval(kind), func(m catalog.Model) bool { return m.ID == id }) {
-			return p, id, true
+			rank := retrievalRank(p, id)
+			if rank < bestRank {
+				best, bestRank = p, rank
+				if bestRank == bareMediaRankOpen {
+					return best, id, true
+				}
+			}
 		}
+	}
+	if p, model, ok := resolvedAhead(id, bestRank); ok {
+		return p, model, true
+	}
+	if bestRank < bareMediaRankNone {
+		return best, id, true
 	}
 	return provider.Provider{}, "", false
 }

@@ -433,22 +433,41 @@ func bareVideomaker(name string) (provider.Provider, string, bool) {
 	if strings.Contains(name, "/") {
 		return provider.Provider{}, "", false
 	}
-	for _, p := range provider.All() {
+	all := provider.All()
+	var best provider.Provider
+	bestModel := ""
+	bestRank := bareMediaRankNone
+	consider := func(p provider.Provider, model string) bool {
+		rank := videoRank(p, model)
+		if rank < bestRank {
+			best, bestModel, bestRank = p, model, rank
+		}
+		return bestRank == bareMediaRankOpen
+	}
+	for _, p := range all {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
 		for _, m := range Videomakers(p) {
 			if m.ID == name {
-				return p, name, true
+				if consider(p, name) {
+					return best, bestModel, true
+				}
+				break
 			}
 		}
 	}
 	// any grok-imagine-video*, as videosCreate takes with the provider
 	// named: the vendor's newer ones work before magpie lists them (#1857)
-	for _, p := range provider.All() {
+	for _, p := range all {
 		if p.On() && !p.DecideOnly() && drawsGrok(p) && strings.HasPrefix(name, grokVideoFamily) {
-			return p, name, true
+			if consider(p, name) {
+				return best, bestModel, true
+			}
 		}
+	}
+	if bestRank < bareMediaRankNone {
+		return best, bestModel, true
 	}
 	return provider.Provider{}, "", false
 }
@@ -1204,11 +1223,11 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		f.Model, call.Model = m, m
 	}
 	p, model, ok := mediaGroupFirst(f.Model, provider.KindVideo)
-	if !ok {
-		p, model, ok = provider.Resolve(f.Model)
+	if !ok && !provider.IsGroupRef(f.Model) && !strings.Contains(f.Model, "/") {
+		p, model, ok = bareVideomaker(f.Model)
 	}
 	if !ok {
-		p, model, ok = bareVideomaker(f.Model)
+		p, model, ok = provider.Resolve(f.Model)
 	}
 	if !ok {
 		if off, isOff := provider.SwitchedOff(f.Model); isOff && nameTold(r, f.Model) {
@@ -1222,7 +1241,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if !isGroup {
 		g, ms, isGroup = groupToMake(f.Model, p, model, func(ref string) (provider.Group, []provider.Member, bool) {
 			return mediaMembers(ref, provider.KindVideo)
-		})
+		}, videoRank)
 	}
 	if isGroup {
 		r = heldByGroup(r, g) // held to the group's accounts, if it is

@@ -199,9 +199,23 @@ func drawsModel(p provider.Provider, model string) bool {
 	return slices.ContainsFunc(Drawers(p), func(m catalog.Model) bool { return m.ID == id })
 }
 
+// drawingRank is bareMediaRank of p's image model.
+func drawingRank(p provider.Provider, model string) int {
+	_, listed, _ := strings.Cut(ListedDrawer(p.ID+"/"+model), "/")
+	return bareMediaRank(p, model, p.DrawerHidden(listed))
+}
+
 // resolveDrawing is the provider that draws with id, an image model or a
 // routing group with one, and its own name of it. barred are the providers
 // the agent asking may not use (barredFor).
+//
+// A bare name resolves to a matching routing group with a drawing member
+// first, as chat routing prefers a group of that name. Otherwise enabled
+// providers that list the drawer openly come before unlisted, unticked
+// (HiddenDrawers), disabled, and barred ones so a provider kept unlisted or
+// unticked for images does not hijack a bare name served openly elsewhere,
+// while a hidden or disabled model still resolves when no open provider
+// serves it.
 func resolveDrawing(id string, barred ...string) (provider.Provider, string, bool) {
 	if provider.IsGroupRef(id) {
 		// its first member that draws: a group of image models only
@@ -227,19 +241,50 @@ func resolveDrawing(id string, barred ...string) (provider.Provider, string, boo
 		}
 		return provider.Resolve(id)
 	}
-	// those kept from the agent asking come last: another with the same
-	// model draws it for them, and with none the refusal says why
+	if gid, ok := provider.GroupFor(id); ok {
+		if g, ms, ok := drawingMembers(gid); ok && !g.Auto {
+			var fallback *provider.Member
+			for i := range ms {
+				m := &ms[i]
+				if !drawsModel(m.Provider, m.Model) {
+					continue
+				}
+				if !slices.Contains(barred, m.Provider.ID) {
+					return m.Provider, m.Model, true
+				}
+				if fallback == nil {
+					fallback = m
+				}
+			}
+			if fallback != nil {
+				return fallback.Provider, fallback.Model, true
+			}
+		}
+	}
 	all := provider.All()
-	slices.SortStableFunc(all, func(a, b provider.Provider) int {
-		return boolInt(slices.Contains(barred, a.ID)) - boolInt(slices.Contains(barred, b.ID))
-	})
+	var best provider.Provider
+	bestModel := ""
+	bestRank := bareMediaRankNone
+	consider := func(p provider.Provider, model string) bool {
+		rank := drawingRank(p, model)
+		if slices.Contains(barred, p.ID) {
+			rank = bareMediaRankBarred
+		}
+		if rank < bestRank {
+			best, bestModel, bestRank = p, model, rank
+		}
+		return bestRank == bareMediaRankOpen
+	}
 	for _, p := range all {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
 		for _, m := range Drawers(p) {
 			if m.ID == id {
-				return p, m.ID, true
+				if consider(p, m.ID) {
+					return best, bestModel, true
+				}
+				break
 			}
 		}
 	}
@@ -247,8 +292,13 @@ func resolveDrawing(id string, barred ...string) (provider.Provider, string, boo
 	// (grok-imagine-image-2.0, #1857): its vendor draws it, or says why not
 	for _, p := range all {
 		if p.On() && !p.DecideOnly() && drawsFamily(p, id) {
-			return p, drawnAs(p, id), true
+			if consider(p, drawnAs(p, id)) {
+				return best, bestModel, true
+			}
 		}
+	}
+	if bestRank < bareMediaRankNone {
+		return best, bestModel, true
 	}
 	return provider.Resolve(id)
 }
@@ -1092,13 +1142,17 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 // goes by (provider.GroupFor) that resolved to one of its members. Any
 // other names a model on its own.
 func drawingGroup(asked string, p provider.Provider, model string) (provider.Group, []provider.Member, bool) {
-	return groupToMake(asked, p, model, drawingMembers)
+	return groupToMake(asked, p, model, drawingMembers, drawingRank)
 }
 
 // groupToMake is drawingGroup with the group's members found by find:
 // a drawing's take its image models in (drawingMembers), a video's are
 // FindGroup's.
-func groupToMake(asked string, p provider.Provider, model string, find func(ref string) (provider.Group, []provider.Member, bool)) (provider.Group, []provider.Member, bool) {
+//
+// An auto group is of whoever lists the name, so for a bare name it keeps
+// the members as open (rank) as the one the name resolved to: they take the
+// call when that one fails, an unlisted or unticked one doesn't.
+func groupToMake(asked string, p provider.Provider, model string, find func(ref string) (provider.Group, []provider.Member, bool), rank func(p provider.Provider, model string) int) (provider.Group, []provider.Member, bool) {
 	ref := asked
 	if !provider.IsGroupRef(ref) {
 		gid, ok := provider.GroupFor(ref)
@@ -1110,6 +1164,10 @@ func groupToMake(asked string, p provider.Provider, model string, find func(ref 
 	g, ms, ok := find(ref)
 	if !ok || len(ms) == 0 {
 		return provider.Group{}, nil, false
+	}
+	if ref != asked && g.Auto {
+		own := rank(p, model)
+		ms = slices.DeleteFunc(slices.Clone(ms), func(m provider.Member) bool { return rank(m.Provider, m.Model) > own })
 	}
 	if ref != asked && !slices.ContainsFunc(ms, func(m provider.Member) bool { return m.Provider.ID == p.ID && m.Model == model }) {
 		return provider.Group{}, nil, false

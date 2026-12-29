@@ -38,7 +38,21 @@ func mediaMembers(ref, kind string) (provider.Group, []provider.Member, bool) {
 	if !bareRef(ref) {
 		return provider.Group{}, nil, false
 	}
-	if g, ms, ok := provider.KindGroup(kind, ref, servesKind(kind)); ok && len(ms) > 1 {
+	if gid, ok := provider.GroupFor(ref); ok {
+		if g, ms, ok := provider.FindGroupAlso(gid, keptByMediaGroup(kind)); ok && !g.Auto && len(ms) > 0 {
+			serves := servesKind(kind)
+			var matched []provider.Member
+			for _, m := range ms {
+				if serves(m.Provider, m.Model) || audioKind(m.Provider, m.Model) == kind {
+					matched = append(matched, m)
+				}
+			}
+			if len(matched) > 0 {
+				return g, matched, true
+			}
+		}
+	}
+	if g, ms, ok := bareKindGroup(ref, kind); ok && len(ms) > 1 {
 		return g, ms, true
 	}
 	return provider.Group{}, nil, false
@@ -342,13 +356,82 @@ func mediaGroupFirst(ref, kind string) (provider.Provider, string, bool) {
 		return provider.Provider{}, "", false
 	}
 	if _, ms, ok := mediaMembers(ref, kind); ok && len(ms) > 0 {
+		serves := servesKind(kind)
+		for _, m := range ms {
+			if serves(m.Provider, m.Model) || audioKind(m.Provider, m.Model) == kind {
+				return m.Provider, m.Model, true
+			}
+		}
 		return ms[0].Provider, ms[0].Model, true
 	}
 	if provider.IsGroupRef(ref) {
 		return provider.Provider{}, "", false
 	}
-	if _, ms, ok := provider.KindGroup(kind, ref, servesKind(kind)); ok {
+	if _, ms, ok := bareKindGroup(ref, kind); ok {
 		return ms[0].Provider, ms[0].Model, true
 	}
 	return provider.Provider{}, "", false
+}
+
+// The bands bareMediaRank puts a bare media model's candidates in. Those
+// past the hidden one are kept so the refusal says why.
+const (
+	bareMediaRankOpen   = iota // listed, the model ticked and enabled
+	bareMediaRankHidden        // the provider Unlisted, or the model unticked in its editor
+	bareMediaRankOff           // the model disabled in Settings › Models: 403
+	bareMediaRankBarred        // the provider kept from the agent asking (barredFor)
+	bareMediaRankNone          // no candidate
+)
+
+// bareMediaRank orders the providers a bare media model id could mean;
+// within a band they keep provider.All's order. hidden is whether model is
+// unticked in p's editor.
+func bareMediaRank(p provider.Provider, model string, hidden bool) int {
+	if _, off := modelOff(p, model, p.ID+"/"+model); off {
+		return bareMediaRankOff
+	}
+	if p.Unlisted || hidden {
+		return bareMediaRankHidden
+	}
+	return bareMediaRankOpen
+}
+
+// videoRank is bareMediaRank of p's video model.
+func videoRank(p provider.Provider, model string) int {
+	return bareMediaRank(p, model, p.VideomakerHidden(model))
+}
+
+// retrievalRank is bareMediaRank of p's model of another API that is no
+// chat, image or video: embeddings, rerank, audio.
+func retrievalRank(p provider.Provider, model string) int {
+	return bareMediaRank(p, model, p.APIModelHidden(model))
+}
+
+// bareKindGroup is provider.KindGroup for a model's bare name. A group of
+// only unlisted or unticked providers gives way to an open one given the
+// model by hand (resolvedAhead), but for a video: a model by hand is none
+// magpie can film with, so there the group stays.
+func bareKindGroup(ref, kind string) (provider.Group, []provider.Member, bool) {
+	g, ms, ok := provider.KindGroup(kind, ref, servesKind(kind))
+	if ok && len(ms) > 0 && kind != provider.KindVideo {
+		if _, _, ahead := resolvedAhead(ref, retrievalRank(ms[0].Provider, ms[0].Model)); ahead {
+			return provider.Group{}, nil, false
+		}
+	}
+	return g, ms, ok
+}
+
+// resolvedAhead is the provider the bare id of such a model resolves to as
+// a chat model does, when it ranks before best: an open provider given
+// the model by hand, whose list doesn't name it, comes before an unlisted
+// one whose list does.
+func resolvedAhead(id string, best int) (provider.Provider, string, bool) {
+	if best == bareMediaRankOpen {
+		return provider.Provider{}, "", false
+	}
+	p, model, ok := provider.Resolve(id)
+	if !ok || retrievalRank(p, model) >= best {
+		return provider.Provider{}, "", false
+	}
+	return p, model, true
 }

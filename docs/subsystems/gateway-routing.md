@@ -6316,6 +6316,37 @@ pick stays listed as picked, and `imageGenHidden` puts a line under the
 row that it is unticked and leaves the list once another is picked.
 Refusing a model outright is Disabled models, below.
 
+A bare media model id (no `provider/` prefix) goes first to the user's own
+routing group of that name with a member of the kind asked for, then to the
+providers by how openly they offer the model (`bareMediaRank`): listed and
+ticked, then `Unlisted` or unticked (`HiddenDrawers`, `HiddenVideomakers`,
+`HiddenAPIModels`), then disabled in Settings, then, for images, kept from
+the agent asking. Providers of one rank keep their order. `resolveDrawing`,
+`bareVideomaker` and `resolveRetrievalModel` each do so, so a relay added
+unlisted for one chat model doesn't take `gpt-image-2` from an open
+provider, and a model only an unlisted, unticked or disabled provider has
+still resolves to it. `provider/model` names one provider as before.
+
+- **The next provider takes over.** An auto group reached by a bare name
+  keeps the members as open as the provider the name resolved to
+  (`groupToMake`): they are asked when that one fails, and an unlisted or
+  unticked one isn't (`TestBareDrawingFailsOverToOpenMembersOnly`).
+- **Groups of one id (`KindGroup`)** hold the open providers. When only
+  unlisted or unticked ones serve the model, the group is of those, but for
+  the bare name when an open provider with its chat models switched off
+  serves it (`TestKindGroupSkipsUnlistedAndHiddenProviders`).
+- **A model typed in by hand** on an open provider whose list doesn't name
+  it comes before an unlisted provider's (`resolvedAhead`), but for a video:
+  magpie can't film with such a model, so the provider that can keeps the
+  name (`TestBareMediaTypedOnOpenProviderBeforeUnlisted`).
+- The order itself: `TestBareDrawingPrefersOpenProviderOverUnlistedHiddenAndDisabled`,
+  `TestBareDrawingPrefersMatchingRoutingGroup`,
+  `TestBareDrawingPrefersOpenFamilyMatchOverUnlistedExact`,
+  `TestBareDrawingIgnoresAutoChatGroupWithUnlistedMember`,
+  `TestBareVideoPrefersOpenProviderAndMatchingGroup`,
+  `TestBareRetrievalPrefersOpenProviderAndMatchingGroup`,
+  `TestBareRetrievalSelectNoneAndDisabledInteraction`.
+
 The editor shows each image model by its name where it has one
 (`drawNames`), with the id as the chip's tooltip: a ChatGPT account's
 `gpt-image-2`, the id Codex CLI asks for, is its one GPT Image, since its

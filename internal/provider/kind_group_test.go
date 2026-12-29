@@ -86,6 +86,70 @@ func TestKindGroupHoldsTheExactModel(t *testing.T) {
 	}
 }
 
+func TestKindGroupSkipsUnlistedAndHiddenProviders(t *testing.T) {
+	autolistHome(t)
+	for _, tc := range []struct {
+		id       string
+		unlisted bool
+		hidden   []string
+	}{
+		{id: "unlisted", unlisted: true},
+		{id: "hidden", hidden: []string{"embed-1"}},
+		{id: "open"},
+	} {
+		r := newRelayList(t, "chat-x", "embed-1")
+		p := Provider{
+			ID:              tc.id,
+			Name:            tc.id,
+			Chat:            r.srv.URL + "/v1",
+			Key:             "k",
+			Models:          []string{"chat-x"},
+			Unlisted:        tc.unlisted,
+			HiddenAPIModels: tc.hidden,
+		}
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+		found, err := Find(tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := found.Fetch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serves := func(p Provider, model string) bool {
+		for _, m := range catalog.LiveServing(p.ID, catalog.ServesEmbedding) {
+			if m.ID == model {
+				return true
+			}
+		}
+		return false
+	}
+	_, ms, ok := KindGroup(catalog.ServesEmbedding, "embed-1", serves)
+	if !ok || !slices.Equal(memberIDs(ms), []string{"open/embed-1"}) {
+		t.Fatalf("KindGroup included unlisted/hidden: ok=%v members=%v", ok, memberIDs(ms))
+	}
+
+	// With no open provider left, the unlisted and unticked ones are the
+	// group by its id and by the model's bare name alike: one that fails
+	// still has the other after it.
+	open, err := Find("open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open.Off = true
+	if err := Save(*open); err != nil {
+		t.Fatal(err)
+	}
+	if _, ms, ok := KindGroup(catalog.ServesEmbedding, "embed-1", serves); !ok || !slices.Equal(memberIDs(ms), []string{"unlisted/embed-1", "hidden/embed-1"}) {
+		t.Fatalf("bare KindGroup with only unlisted/hidden: ok=%v members=%v", ok, memberIDs(ms))
+	}
+	if _, ms, ok := KindGroup(catalog.ServesEmbedding, "group/"+KindGroupID(catalog.ServesEmbedding, "embed-1"), serves); !ok || !slices.Equal(memberIDs(ms), []string{"unlisted/embed-1", "hidden/embed-1"}) {
+		t.Fatalf("explicit auto KindGroup fallback: ok=%v members=%v", ok, memberIDs(ms))
+	}
+}
+
 // A list saved before its models made for other APIs were kept is fetched
 // again once a run, with no schedule set, so embeddings and the rest find
 // them without the user pressing Refresh (#5339); a list saved with them,
