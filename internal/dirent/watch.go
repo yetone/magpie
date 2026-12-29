@@ -24,10 +24,14 @@ import (
 // The system's word comes a moment late, so Watch waits until every
 // change made before it is heard: it writes a file of its own in a new
 // folder the watch covers, and the system tells changes in the order they were
-// made, so once that write is heard so is every one before it. Anything
+// made, so once that write is heard so is every one before it. It waits
+// no longer than listing the folders takes: on a busy Mac the word came
+// 0.2 s to over a second late, and a Requests page waited for it twice, a
+// second each, to save listings of a few ms (#11900). Until the word
+// comes, every Stats lists its folder; come late, it still vouches for
+// what was listed before. Anything
 // the watch can't vouch for (it dropped events, a root was moved or
-// replaced, a volume came or went, a wait ran out, it hasn't started)
-// lists again, and so
+// replaced, a volume came or went, it hasn't started) lists again, and so
 // does a listing older than listedFor, should an event never come.
 var watched struct {
 	sync.Mutex
@@ -41,6 +45,8 @@ var watched struct {
 	tried   map[string]bool // roots asked for
 	synced  time.Time       // when every change before was last heard
 	vouched int             // the number of the last probe whose write was heard
+	gaveUp  int             // the number of the last probe not waited for to the end
+	late    bool            // the last wait gave up, and no word has come in time since
 	probe   probe
 }
 
@@ -56,9 +62,20 @@ type probe struct {
 	dir, real string
 	dev       uint64
 	n         int
-	want      string // the folder whose word the wait is for
-	heard     chan struct{}
+	sent      []sent // the writes whose word hasn't come, the oldest first
 }
+
+// sent is a write in the probe's folder whose word may still come.
+type sent struct {
+	n     int
+	at    time.Time // before it was written
+	want  string    // the folder whose word it is
+	heard chan struct{}
+}
+
+// sentKept is how many writes a word is still looked for of: a stream
+// that tells nothing leaves one more at each Watch.
+const sentKept = 64
 
 type listed struct {
 	seq    uint64
@@ -76,18 +93,23 @@ const (
 	// every read of its folder: a session being written may hold its file
 	// open, and nothing is heard of it until it closes.
 	hotFor = 15 * time.Minute
-	// trustFor is how long after a Watch a listing is taken as current: a
-	// change made since may not have been heard yet.
-	trustFor = 2 * time.Second
-	// probeWait is how long Watch waits for its own write to be heard.
-	probeWait = time.Second
 )
+
+// trustFor is how long after a Watch a listing is taken as current: a
+// change made since may not have been heard yet.
+var trustFor = 2 * time.Second
+
+// probeWait is how long Watch waits for its own write to be heard. After
+// a wait it gave up, Watch writes and doesn't wait, until a word comes
+// within it again.
+var probeWait = 100 * time.Millisecond
 
 // Watch has dir and everything under it watched for changes, where the
 // system can, and waits until every change made before the call is
-// heard: a reader calls it before each read of dir's folders, and Stats
-// of a folder in it then skips listing one that hasn't changed. A Stats
-// with no Watch of its root in the last trustFor reads its folder.
+// heard, or for probeWait: a reader calls it before each read of dir's
+// folders, and Stats of a folder in it then skips listing one that hasn't
+// changed. A Stats with no Watch of its root in the last trustFor, or
+// after a wait that gave up, reads its folder.
 func Watch(dir string) { WatchSince(dir, Mark()) }
 
 // Mark is the point a WatchSince waits from: every change made before it.
@@ -102,14 +124,15 @@ func Mark() int {
 // them. A Sessions poll watches each Claude Code and Codex folder in turn,
 // and each Watch wrote, waited on and removed a probe of its own, ~1/6 of
 // the poll's CPU (#2278); the poll marks once, and its first probe does
-// for every folder after.
+// for every folder after, one given up on included: the next would come
+// no sooner, and its folders are listed.
 func WatchSince(dir string, mark int) {
 	dir = filepath.Clean(dir)
 	starting.Lock()
 	defer starting.Unlock()
 	watched.Lock()
 	tried := watched.tried[dir]
-	covered := watched.active && watched.vouched > mark
+	covered := watched.active && max(watched.vouched, watched.gaveUp) > mark
 	watched.Unlock()
 	if tried && rootMoved(dir) {
 		tried = false
@@ -211,36 +234,40 @@ func add(dir string) bool {
 	defer watched.Unlock()
 	watched.seq++
 	watched.since, watched.all = watched.seq, watched.seq
+	p.sent = nil // their word would be the stream's before
 	watched.roots, watched.active, watched.probe = roots, on, p
 	return true
 }
 
 // sync1 writes in the probe's folder and waits for the write to be heard,
-// so every change before it is too. starting is held.
+// so every change before it is too, or gives up. starting is held.
 func sync1() {
-	at := time.Now()
 	watched.Lock()
 	if !watched.active {
 		watched.Unlock()
 		return
 	}
-	// each wait writes in a folder of its own: the word of an earlier
-	// write, come after its wait gave up, must not end this one
+	// each write is in a folder of its own, so its word is known from an
+	// earlier one's
 	watched.probe.n++
-	n := strconv.Itoa(watched.probe.n)
-	ch := make(chan struct{})
-	watched.probe.heard = ch
-	watched.probe.want = filepath.Join(watched.probe.real, n)
-	p := watched.probe
+	n := watched.probe.n
+	name := strconv.Itoa(n)
+	mine := sent{n, time.Now(), filepath.Join(watched.probe.real, name), make(chan struct{})}
+	kept := watched.probe.sent
+	watched.probe.sent = append(kept[max(0, len(kept)+1-sentKept):], mine)
+	sub := filepath.Join(watched.probe.dir, name)
+	wait := probeWait
+	if watched.late {
+		wait = 0
+	}
 	watched.Unlock()
-	sub := filepath.Join(p.dir, n)
-	ok := os.Mkdir(sub, 0o700) == nil && os.WriteFile(filepath.Join(sub, "probe"), nil, 0o600) == nil
-	if ok {
+	if os.Mkdir(sub, 0o700) == nil && os.WriteFile(filepath.Join(sub, "probe"), nil, 0o600) == nil && wait > 0 {
+		t := time.NewTimer(wait)
 		select {
-		case <-ch:
-		case <-time.After(probeWait):
-			ok = false
+		case <-mine.heard:
+		case <-t.C:
 		}
+		t.Stop()
 	}
 	// the file, then its folder: RemoveAll's look, open and listing of the
 	// folder were half of each wait's time, two a Sessions poll
@@ -249,14 +276,23 @@ func sync1() {
 	}
 	watched.Lock()
 	defer watched.Unlock()
-	watched.probe.heard, watched.probe.want = nil, ""
-	if ok {
-		watched.synced = at
-		watched.vouched = max(watched.vouched, p.n)
-		return
+	if watched.vouched < n {
+		watched.gaveUp, watched.late = n, true
 	}
-	watched.seq++
-	watched.all = watched.seq
+}
+
+// told is the word of the probe's write s: every change before it is
+// heard, and no word of an earlier write is needed. watched is held.
+func told(s sent) {
+	watched.vouched = max(watched.vouched, s.n)
+	if s.at.After(watched.synced) {
+		watched.synced = s.at
+	}
+	if time.Since(s.at) <= probeWait {
+		watched.late = false
+	}
+	close(s.heard)
+	watched.probe.sent = slices.DeleteFunc(watched.probe.sent, func(o sent) bool { return o.n <= s.n })
 }
 
 func within(dir, root string) bool {
@@ -269,9 +305,11 @@ func heard(paths []string, all bool) {
 	watched.Lock()
 	defer watched.Unlock()
 	watched.seq++
-	if ch := watched.probe.heard; ch != nil && slices.Contains(paths, watched.probe.want) {
-		close(ch)
-		watched.probe.heard = nil
+	for _, s := range slices.Backward(watched.probe.sent) {
+		if slices.Contains(paths, s.want) {
+			told(s)
+			break
+		}
 	}
 	if all || len(watched.dirty) > 1<<14 {
 		watched.all = watched.seq
@@ -403,9 +441,10 @@ func current(dir string, l Listing) bool {
 }
 
 // unheard is whether a listing at of dir can be taken as it was, by what
-// the watch has heard of dir itself. watched is held.
+// the watch has heard of dir itself: not while a change made before a
+// write given up on may still be on its way. watched is held.
 func unheard(dir string, at listed) bool {
-	return watched.active && watchedDir(dir) &&
+	return watched.active && watched.gaveUp <= watched.vouched && watchedDir(dir) &&
 		at.seq > watched.since && at.seq > watched.all && at.seq > watched.dirty[dir] &&
 		time.Since(at.when) <= listedFor && time.Since(watched.synced) <= trustFor
 }

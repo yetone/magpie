@@ -457,3 +457,24 @@ func projectFolder(t *testing.T) (root, subagents, session string) {
 	t.Cleanup(Forget)
 	return root, subagents, session
 }
+
+// A write Watch doesn't wait for, its file removed at once, is still told
+// by the system, and vouches for the folders then: without it a Mac busy
+// once would list every folder on every read from then on.
+func TestWriteNotWaitedForIsHeard(t *testing.T) {
+	root, day, _ := dayFolder(t)
+	if !quiet(t, root, day) {
+		t.Fatal("an unchanged watched folder was read again")
+	}
+	waits(t, time.Nanosecond)
+	for i := range 20 {
+		Watch(root)
+		n := probes()
+		heardOf := func() bool { watched.Lock(); defer watched.Unlock(); return watched.vouched >= n }
+		for end := time.Now().Add(30 * time.Second); !heardOf(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("round %d: no word of the write in 30 s", i)
+			}
+		}
+	}
+}

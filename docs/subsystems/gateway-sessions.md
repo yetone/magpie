@@ -3465,6 +3465,10 @@ in [reference.md](../reference.md); the code is
   (`TestCallSourceListFollowsItsFiles`).
   The walk is one `OneListing` hold, so one probe vouches for every
   agent's folder instead of one each (`TestListCallSourcesProbesOnce`).
+  A probe is waited for 100 ms at most (`probeWait`), and once one was
+  given up, not at all until a word comes in time again; the walk lists
+  every folder meanwhile, which takes a few ms (#11900, zhdovelie: a busy
+  Mac's Requests page waited a second for each of two probes).
 - **Turns.** Reads take turns, one at a time beside 16 waiting
   (`FeedReadContext`, `takeTurn`); one more is a 503 with `Retry-After: 1`,
   and one whose reader goes while it waits reads nothing and is answered
