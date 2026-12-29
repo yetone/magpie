@@ -222,7 +222,7 @@ func TestImageRulePanicReturnsToRequest(t *testing.T) {
 	var recovered any
 	func() {
 		defer func() { recovered = recover() }()
-		images(imageBody(whitePNG(t)), o, settings.Settings{}, &hits)
+		images(t.Context(), imageBody(whitePNG(t)), o, settings.Settings{}, &hits)
 	}()
 	if recovered == nil || !strings.Contains(fmt.Sprint(recovered), "rule pack failed") {
 		t.Fatalf("image worker panic reached caller as %v", recovered)

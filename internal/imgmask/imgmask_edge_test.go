@@ -237,7 +237,7 @@ func TestMaskLeavesNoEdgeRealReaders(t *testing.T) {
 			reads := map[string][]Line{}
 			for _, c := range edgeCards {
 				_, _, data := c.drawn(t)
-				lines, _, err := read(e, data)
+				lines, _, err := readOnce(e, data)
 				if err != nil {
 					t.Fatal(err)
 				}

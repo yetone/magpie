@@ -2,6 +2,7 @@ package imgmask
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -46,6 +47,24 @@ func (f *fake) Name() string { return "fake" }
 func (f *fake) Read(*image.RGBA) ([]Line, error) {
 	f.reads.Add(1)
 	return f.lines, f.err
+}
+
+// decode is the image in base64 data.
+func decode(data string) (decoded, error) {
+	p, err := unpack(data)
+	if err != nil {
+		return decoded{}, err
+	}
+	return p.decode()
+}
+
+// readOnce is what e reads in the image in data, and the image decoded.
+func readOnce(e Engine, data string) ([]Line, decoded, error) {
+	lines, d, err := read(context.Background(), e, data)
+	if err == nil {
+		d.free()
+	}
+	return lines, d, err
 }
 
 // words is a line of words, each 20px high, side by side from x.

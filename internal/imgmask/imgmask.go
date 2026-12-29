@@ -20,6 +20,7 @@ package imgmask
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -127,9 +128,78 @@ func System() string {
 // busy holds the images read at once.
 var busy = make(chan struct{}, 2)
 
+// The images decoded at once hold 512 MB at most between them, in pixelUnit
+// pieces: an image takes its pieces (holds) before it is decoded and gives
+// them back once it is masked. A PNG of one colour is a few KB however
+// many pixels it says it has, and a request's images are masked side by
+// side: 100 of 4096×4096, 290 KB together, were all decoded and held until
+// their turn to be read came, 1.6 GB.
+const pixelUnit = 8 << 20
+
+var (
+	pixelRoom = make(chan struct{}, 512<<20/pixelUnit)
+	pixelTurn = make(chan struct{}, 1) // held by the one taking its pieces, so two never wait for each other's
+)
+
+// roomFor takes room for n bytes, all there is for an image larger than
+// that, waiting for it while ctx lives; free gives it back.
+func roomFor(ctx context.Context, n int) (free func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case pixelTurn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-pixelTurn }()
+	had := 0
+	free = sync.OnceFunc(func() {
+		for range had {
+			<-pixelRoom
+		}
+	})
+	for range min(max((n+pixelUnit-1)/pixelUnit, 1), cap(pixelRoom)) {
+		select {
+		case pixelRoom <- struct{}{}:
+			had++
+		case <-ctx.Done():
+			free()
+			return nil, ctx.Err()
+		}
+	}
+	return free, nil
+}
+
+// holds is about what the image b, of header cfg, takes while it is
+// masked: its pixels as its decoder keeps them, and once more as the
+// readers take them (rgba) or as they are painted over (cover).
+func holds(cfg image.Config, format string, b []byte) int {
+	each := 4
+	switch _, indexed := cfg.ColorModel.(color.Palette); {
+	case indexed || cfg.ColorModel == color.GrayModel:
+		each = 1
+	case cfg.ColorModel == color.Gray16Model:
+		each = 2
+	case cfg.ColorModel == color.RGBA64Model || cfg.ColorModel == color.NRGBA64Model:
+		each = 8
+	}
+	if each += max(each, 4); format == "jpeg" && bytes.Contains(b, []byte{0xff, 0xc2}) {
+		each += 12 // a progressive one's coefficients, kept to its last scan
+	}
+	return cfg.Width*cfg.Height*each + len(b)
+}
+
 // Mask is the image of media type typ in base64 data with the values o
 // masks covered.
 func Mask(typ, data string, o redact.Options) Result {
+	return MaskContext(context.Background(), typ, data, o)
+}
+
+// MaskContext is Mask for a request with ctx: once ctx ends no image is
+// decoded or read for it any more, and one that wasn't yet is unread, with
+// ctx's error.
+func MaskContext(ctx context.Context, typ, data string, o redact.Options) Result {
 	r := Result{Type: typ, Data: data}
 	e := engine()
 	if e == nil {
@@ -137,10 +207,13 @@ func Mask(typ, data string, o redact.Options) Result {
 		return r
 	}
 	sum := sha256.Sum256([]byte(data))
-	lines, dp, err := readCached(e, sum, data)
+	lines, dp, err := readCached(ctx, e, sum, data)
 	if err != nil {
 		r.Unread = err
 		return r
+	}
+	if dp != nil {
+		defer dp.free()
 	}
 	text, pos := textOf(lines)
 	var boxes []patch
@@ -159,14 +232,16 @@ func Mask(typ, data string, o redact.Options) Result {
 		r.Type, r.Data = out.typ, out.data
 		return r
 	}
-	var img decoded
-	if dp != nil {
-		img = *dp
-	} else if img, err = decode(data); err != nil {
-		r.Unread = err
-		return r
+	if dp == nil {
+		img, err := decodeHeld(ctx, data)
+		if err != nil {
+			r.Unread = err
+			return r
+		}
+		defer img.free()
+		dp = &img
 	}
-	t, b, err := cover(img, boxes)
+	t, b, err := cover(*dp, boxes)
 	if err != nil {
 		r.Unread = err
 		return r
@@ -183,13 +258,45 @@ func Mask(typ, data string, o redact.Options) Result {
 type decoded struct {
 	img    image.Image
 	format string
+	free   func() // gives back the room it was decoded in (decodeHeld)
 }
 
-// decode is the image in base64 data.
-func decode(data string) (decoded, error) {
+// decodeHeld is the image in base64 data, decoded once there is room for
+// it: its free gives the room back.
+func decodeHeld(ctx context.Context, data string) (d decoded, err error) {
+	p, err := unpack(data)
+	if err != nil {
+		return decoded{}, err
+	}
+	free, err := roomFor(ctx, holds(p.cfg, p.format, p.b))
+	if err != nil {
+		return decoded{}, err
+	}
+	defer func() {
+		if d.img == nil { // one that failed, or whose decoder panicked
+			free()
+		}
+	}()
+	if d, err = p.decode(); err != nil {
+		return decoded{}, err
+	}
+	d.free = free
+	return d, nil
+}
+
+// packed is an image as it came, its header read.
+type packed struct {
+	b      []byte
+	format string
+	cfg    image.Config
+}
+
+// unpack is the image in base64 data, one of a format and a size read
+// here.
+func unpack(data string) (packed, error) {
 	b, err := unbase64(data)
 	if err != nil {
-		return decoded{}, fmt.Errorf("its base64 can't be read: %w", err)
+		return packed{}, fmt.Errorf("its base64 can't be read: %w", err)
 	}
 	format := redact.ImageFormat(data)
 	cfgOf := map[string]func([]byte) (image.Config, error){
@@ -199,16 +306,23 @@ func decode(data string) (decoded, error) {
 		"webp": func(b []byte) (image.Config, error) { return webp.DecodeConfig(bytes.NewReader(b)) },
 	}[format]
 	if cfgOf == nil {
-		return decoded{}, errors.New("its format can't be read here (PNG, JPEG, GIF and WebP can)")
+		return packed{}, errors.New("its format can't be read here (PNG, JPEG, GIF and WebP can)")
 	}
 	cfg, err := cfgOf(b)
 	if err != nil {
-		return decoded{}, fmt.Errorf("its %s can't be read: %w", format, err)
+		return packed{}, fmt.Errorf("its %s can't be read: %w", format, err)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > MaxPixels {
-		return decoded{}, fmt.Errorf("it is %d×%d, larger than an image read here", cfg.Width, cfg.Height)
+		return packed{}, fmt.Errorf("it is %d×%d, larger than an image read here", cfg.Width, cfg.Height)
 	}
+	return packed{b, format, cfg}, nil
+}
+
+// decode is p decoded.
+func (p packed) decode() (decoded, error) {
+	b, format, cfg := p.b, p.format, p.cfg
 	var img image.Image
+	var err error
 	switch format {
 	case "png":
 		img, err = png.Decode(bytes.NewReader(b))
@@ -323,18 +437,32 @@ func rgba(img image.Image) *image.RGBA {
 	return m
 }
 
-// read is the lines e reads in the image in data, and the image decoded.
-func read(e Engine, data string) ([]Line, decoded, error) {
-	img, err := decode(data)
+// read is the lines e reads in the image in data, and the image decoded,
+// in its room until its free is called.
+func read(ctx context.Context, e Engine, data string) (lines []Line, _ decoded, err error) {
+	img, err := decodeHeld(ctx, data)
 	if err != nil {
 		return nil, decoded{}, err
 	}
-	busy <- struct{}{}
+	done := false
+	defer func() {
+		if !done {
+			img.free()
+		}
+	}()
+	select {
+	case busy <- struct{}{}:
+	case <-ctx.Done():
+		return nil, decoded{}, ctx.Err()
+	}
 	defer func() { <-busy }()
-	lines, err := e.Read(rgba(img.img))
-	if err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, decoded{}, err
+	}
+	if lines, err = e.Read(rgba(img.img)); err != nil {
 		return nil, decoded{}, fmt.Errorf("%s couldn't read it: %w", e.Name(), err)
 	}
+	done = true
 	return lines, img, nil
 }
 
@@ -957,14 +1085,14 @@ func purge() {
 }
 
 // readCached is the lines e reads in the image in data, read once for
-// each image: the image decoded too when it was read now, nil when its
-// lines were read before.
-func readCached(e Engine, sum [32]byte, data string) ([]Line, *decoded, error) {
+// each image: the image decoded too when it was read now, in its room
+// until its free is called, nil when its lines were read before.
+func readCached(ctx context.Context, e Engine, sum [32]byte, data string) ([]Line, *decoded, error) {
 	k := readKey{sum, e.Name()}
 	if l, ok := reads.get(k); ok {
 		return l, nil, nil
 	}
-	lines, img, err := read(e, data)
+	lines, img, err := read(ctx, e, data)
 	if err != nil {
 		return nil, nil, err
 	}

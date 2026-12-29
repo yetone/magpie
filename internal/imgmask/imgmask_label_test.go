@@ -214,7 +214,7 @@ func TestMaskShortValueRealReaders(t *testing.T) {
 			for _, size := range []float64{14, 16} {
 				purge()
 				data, _ := card(t, size, sshCard...)
-				lines, img, err := read(e, data)
+				lines, img, err := readOnce(e, data)
 				if err != nil {
 					t.Fatal(err)
 				}
