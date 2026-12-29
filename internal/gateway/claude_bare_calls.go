@@ -117,15 +117,37 @@ func withBareNote(results []Part, names []string) []Part {
 // loadedAs is a tool result's text for a run: a tool the client's
 // ToolSearch loaded is said to be there under the name the run calls it by.
 // Told "Tool ExitWorktree is loaded and can be called now.", the model
-// called ExitWorktree (#958).
+// called ExitWorktree (#958). The text is gone through once, however many
+// tools it loads: a result can load as many as it has lines.
 func loadedAs(p Part, offered map[string]bool) string {
-	text := p.Text
+	loads := map[string]bool{}
 	for _, n := range p.Loads {
 		if offered[n] {
-			text = strings.ReplaceAll(text, toolLoadedText(n), toolLoadedText(bridgeName(n)))
+			loads[n] = true
 		}
 	}
-	return text
+	if len(loads) == 0 {
+		return p.Text
+	}
+	before, after, _ := strings.Cut(toolLoadedText("\x00"), "\x00")
+	var out strings.Builder
+	rest := p.Text
+	for {
+		said, more, ok := strings.Cut(rest, after)
+		if !ok {
+			break
+		}
+		if i := strings.LastIndex(said, before); i >= 0 && loads[said[i+len(before):]] {
+			out.WriteString(said[:i])
+			out.WriteString(toolLoadedText(bridgeName(said[i+len(before):])))
+		} else {
+			out.WriteString(said)
+			out.WriteString(after)
+		}
+		rest = more
+	}
+	out.WriteString(rest)
+	return out.String()
 }
 
 // withLoadedNames is results with the tools they load named as the run has
