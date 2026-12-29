@@ -130,6 +130,7 @@ type chatTidy struct {
 	unnamed   map[[2]int]*unnamedCall // the calls no fragment has named yet, held
 	object    bool                    // a chunk with no object is given one: Copilot's stream
 	dropBlank bool                    // drop the SSE blank separator line after a dropped magpie_search-only chunk
+	places    *relayPlaces
 }
 
 var (
@@ -390,6 +391,9 @@ func (t *chatTidy) line(line []byte) []byte {
 		chunk["usage"], usageMended = tidyUsage(raw)
 	}
 	var choices []map[string]json.RawMessage
+	if t.places.tooMany(bytesStr(chunk["choices"])) {
+		return nil
+	}
 	if decodeJSON(chunk["choices"], &choices) != nil {
 		choices = nil
 		if !usageMended && !objectMended && !searchMended {
@@ -435,6 +439,9 @@ func (t *chatTidy) line(line []byte) []byte {
 			}
 		}
 		if calls, ok := delta["tool_calls"]; ok {
+			if t.places.tooMany(bytesStr(calls)) {
+				return nil
+			}
 			if t.indexes == nil {
 				t.indexes = streamCallIndexes{}
 			}
@@ -446,6 +453,7 @@ func (t *chatTidy) line(line []byte) []byte {
 				t.called = map[int]bool{}
 			}
 			t.called[choice] = true
+			t.places.saw(len(t.called))
 			if kept, chg := t.nameless(choice, calls); chg {
 				if kept == nil {
 					delete(delta, "tool_calls")
@@ -726,6 +734,7 @@ func (t *chatTidy) nameless(choice int, raw json.RawMessage) (json.RawMessage, b
 			t.seen = map[[2]int]bool{}
 		}
 		t.seen[key] = true
+		t.places.saw(len(t.seen))
 		var fn map[string]json.RawMessage
 		var name json.RawMessage
 		var has bool

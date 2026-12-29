@@ -100,6 +100,7 @@ type nsTidy struct {
 	held []byte
 	// heldAs is the type the data line after held was given, if another
 	heldAs string
+	places *relayPlaces
 }
 
 func (t *nsTidy) write(b []byte) []byte {
@@ -195,6 +196,7 @@ func (t *nsTidy) restore(data []byte) ([]byte, bool) {
 				t.open = map[string]*customStream{}
 			}
 			t.open[openKey(ev, it, "id")] = &customStream{}
+			t.places.saw(len(t.open))
 		}
 	}
 	if typ == "response.output_item.done" && t.open != nil {

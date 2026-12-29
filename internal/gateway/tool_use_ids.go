@@ -282,6 +282,7 @@ type toolUseIDs struct {
 	seen   map[string]bool // this reply's own, so far
 	sse    bool
 	buf    stageBuf
+	places *relayPlaces
 }
 
 // said is whether the client holds id or this reply has said it.
@@ -323,6 +324,7 @@ func (t *toolUseIDs) event(ev []byte) []byte {
 			t.seen = map[string]bool{}
 		}
 		t.seen[id] = true
+		t.places.saw(len(t.seen))
 		return ev
 	}
 	salted := saltCallID(id, newID())
@@ -343,6 +345,7 @@ func (t *toolUseIDs) event(ev []byte) []byte {
 		t.seen = map[string]bool{}
 	}
 	t.seen[salted] = true
+	t.places.saw(len(t.seen))
 	return withData(ev, nd)
 }
 

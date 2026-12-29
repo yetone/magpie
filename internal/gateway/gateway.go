@@ -11761,12 +11761,14 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// response.completed (unended.go), first, so that the stages after it
 	// see a reply like any other. ChatGPT's own always ends them
 	var ends *unendedTidy
+	// the calls and items the stages below keep something of
+	places := &relayPlaces{}
 	if proto == provider.Responses && sse && !chatGPTAccount(p) {
-		ends = &unendedTidy{}
+		ends = &unendedTidy{places: places}
 	}
 	var tidy *chatTidy
 	if proto == provider.Chat && sse {
-		tidy = &chatTidy{object: p.Account != nil && p.Account.Agent == "copilot"}
+		tidy = &chatTidy{object: p.Account != nil && p.Account.Agent == "copilot", places: places}
 	}
 	// calls a model wrote into its text are made calls (textcalls.go)
 	var written interface {
@@ -11783,7 +11785,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		written = &responsesTextCalls{names: names, sse: sse, seq: -1}
 	} else if names := geminiToolNames(body); proto == provider.Gemini && names != nil {
 		// a Gemini reply, streamed or whole (textcalls_relay.go)
-		written = &geminiTextCalls{names: names, sse: sse}
+		written = &geminiTextCalls{names: names, sse: sse, places: places}
 	}
 	// a reply that came whole: JSON, or one under text/plain or no type
 	// that eventStream found isn't a stream
@@ -11809,7 +11811,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	var spaces *nsTidy
 	if named != nil || renamed != nil {
-		spaces = &nsTidy{named: named, back: renamed, sse: sse}
+		spaces = &nsTidy{named: named, back: renamed, sse: sse, places: places}
 	}
 	// a reasoning item another vendor wrote with its text in it, in a reply
 	// relayed as it came, made into one magpie could have (#2855): the
@@ -11823,14 +11825,14 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// (grok_integral.go, #1431, #3152: Grok's models and muse-spark alike)
 	var ints *intTidy
 	if proto == provider.Responses || proto == provider.Chat || proto == provider.Anthropic {
-		ints = &intTidy{proto: proto, sse: sse}
+		ints = &intTidy{proto: proto, sse: sse, places: places}
 	}
 	// a glm-5.3-flash* replica's CR stitched into a call's argument
 	// fragments goes (tool_args_cr.go, #4256); any other model's reply
 	// goes as it came
 	var crArgs *crTidy
 	if (proto == provider.Responses || proto == provider.Chat || proto == provider.Anthropic) && (glmFlash(model) || glmFlash(upstream)) {
-		crArgs = &crTidy{proto: proto, sse: sse}
+		crArgs = &crTidy{proto: proto, sse: sse, places: places}
 	}
 	// a Gemini model's objects of any fields, asked for as JSON text, read
 	// back in its calls (gemini_free_objects.go, #7363); after crArgs,
@@ -11838,7 +11840,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	var free *freeTidy
 	if (proto == provider.Responses || proto == provider.Chat || proto == provider.Anthropic) && (geminiNamed(model) || geminiNamed(upstream)) {
 		if tools := freeObjectPathsOf(body); len(tools) > 0 {
-			free = &freeTidy{proto: proto, sse: sse, tools: tools}
+			free = &freeTidy{proto: proto, sse: sse, tools: tools, places: places}
 		}
 	}
 	// a message the upstream gave no phase gets one, as OpenAI's own
@@ -11847,13 +11849,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// goes last, as it holds events back
 	var phases *phaseTidy
 	if proto == provider.Responses {
-		phases = &phaseTidy{sse: sse}
+		phases = &phaseTidy{sse: sse, places: places}
 	}
 	// each item keeps the id it was added with (itemids.go): Copilot gives
 	// it another in every event
 	var ids *idTidy
 	if proto == provider.Responses && sse {
-		ids = &idTidy{}
+		ids = &idTidy{places: places}
 	}
 	// a thinking block with no signature, which a Messages client may read
 	// as required (Grok Build), gets an empty one, as Anthropic's own
@@ -11866,7 +11868,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// Code's Set of the session keeps both (#4910, tool_use_ids.go)
 	var toolIDs *toolUseIDs
 	if proto == provider.Anthropic {
-		toolIDs = &toolUseIDs{client: toolSeen, sse: sse}
+		toolIDs = &toolUseIDs{client: toolSeen, sse: sse, places: places}
 	}
 	// anything the backend says outside the Responses event enum (the
 	// account's codex.* events, response.metadata, keepalive), which only
@@ -12134,6 +12136,10 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 		if err != nil {
 			rerr = err
+			break
+		}
+		if sse && places.over {
+			rerr = errPlacesTooMany()
 			break
 		}
 	}

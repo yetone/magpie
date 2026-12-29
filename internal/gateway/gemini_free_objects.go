@@ -411,6 +411,8 @@ type freeTidy struct {
 	text  map[string]*freeText // its arguments so far
 	held  map[string][]string  // Chat's calls by their choice, in the order they were held; one let go stays
 	pend  map[string]*freeHeld // Responses' and Messages' last delta, held
+
+	places *relayPlaces
 }
 
 // freeText is a held call's arguments so far, and where in the JSON they
@@ -583,6 +585,7 @@ func (t *freeTidy) hold(key, name string) bool {
 	}
 	t.names[key] = name
 	t.text[key] = &freeText{}
+	t.places.saw(len(t.text))
 	return true
 }
 

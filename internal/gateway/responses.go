@@ -2621,6 +2621,10 @@ func pickArgs(streamed, done string) string {
 }
 
 func (d *responsesDecoder) decode(data string, emit func(Event)) error {
+	// what is held is no event yet, so replyKept hasn't counted it
+	if max(d.waiting.n, d.customs.n, len(d.afterCall), len(d.addedID)) > placesMost {
+		return errPlacesTooMany()
+	}
 	if p, ok := pieceOf(data); ok {
 		return d.decodePiece(p, data, emit)
 	}

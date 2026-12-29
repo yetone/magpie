@@ -9,8 +9,8 @@ import (
 // the first one's arguments are whole holds each of them, and a fragment
 // finds its own without reading every one held before it.
 func TestManyCallsHeldAreFoundAtOnce(t *testing.T) {
-	calls := 200_000
-	if raceOn { // each event costs some ten times as much there
+	calls := 60_000 // fewer than a reply may have (placesMost)
+	if raceOn {     // each event costs some ten times as much there
 		calls = 40_000
 	}
 	begins, goes := make([]string, calls), make([]string, calls)

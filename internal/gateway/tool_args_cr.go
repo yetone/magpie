@@ -242,6 +242,7 @@ type crTidy struct {
 	// looked is how many bytes were searched for a line's end or the
 	// escape, what a test bounds by the stream's length (#5282)
 	looked int
+	places *relayPlaces
 }
 
 func (t *crTidy) write(b []byte) []byte {
@@ -412,6 +413,7 @@ func (t *crTidy) stream(key string) func(string) string {
 	if d == nil {
 		d = &crDropper{}
 		t.calls[key] = d
+		t.places.saw(len(t.calls))
 	}
 	return t.counted(&d.pend, d.write)
 }
@@ -425,6 +427,7 @@ func (t *crTidy) rawText(key string) func(string) string {
 	if d == nil {
 		d = &crBytes{}
 		t.texts[key] = d
+		t.places.saw(len(t.texts))
 	}
 	return t.counted(&d.pend, d.write)
 }

@@ -2020,10 +2020,22 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 	if d.started {
 		if p, ok := chatDeltaInPlace(data); ok {
 			d.piece(p, emit)
-			return nil
+			return d.heldMany()
 		}
 	}
-	return d.decodeWhole(data, emit)
+	if err := d.decodeWhole(data, emit); err != nil {
+		return err
+	}
+	return d.heldMany()
+}
+
+// heldMany is the error of a reply holding more calls than one has: a call
+// held is no event yet, so replyKept hasn't counted it.
+func (d *chatDecoder) heldMany() error {
+	if len(d.held) > placesMost {
+		return errPlacesTooMany()
+	}
+	return nil
 }
 
 // decodeWhole is decode by decoding the chunk whole.

@@ -2091,6 +2091,10 @@ type anthropicDecoder struct {
 }
 
 func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
+	// a server tool's block is no event yet, so replyKept hasn't counted it
+	if max(d.marked, len(d.serverRaw)) > placesMost {
+		return errPlacesTooMany()
+	}
 	if d.plain() && !strings.Contains(data, "content_block_start") && !strings.Contains(data, `\u`) {
 		// no block of the server's or with its input whole is open, and
 		// this is no block's start: nothing below would act on it, and

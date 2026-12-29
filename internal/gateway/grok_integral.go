@@ -179,6 +179,8 @@ type intTidy struct {
 	sse   bool
 	buf   stageBuf
 	calls map[string]*wholeNums // a streamed call's arguments so far, by its index or item id
+
+	places *relayPlaces
 }
 
 func (t *intTidy) write(b []byte) []byte {
@@ -280,6 +282,7 @@ func (t *intTidy) stream(key string) *wholeNums {
 	if n == nil {
 		n = &wholeNums{}
 		t.calls[key] = n
+		t.places.saw(len(t.calls))
 	}
 	return n
 }

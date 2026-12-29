@@ -54,6 +54,9 @@ func gatherMessages(rd io.Reader) ([]byte, int, error) {
 			if message == nil || i != len(content) || e.Block == nil {
 				return fmt.Errorf("unexpected content block %d", i)
 			}
+			if i >= placesMost {
+				return errPlacesTooMany()
+			}
 			content = append(content, e.Block)
 			open[i] = &messageBlock{fields: e.Block}
 		case "content_block_delta":

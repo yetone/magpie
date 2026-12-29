@@ -594,6 +594,8 @@ type geminiTextCalls struct {
 	sse   bool
 	buf   []byte
 	holds map[int]*gemHold
+
+	places *relayPlaces
 }
 
 func (t *geminiTextCalls) hold(i int) *gemHold {
@@ -602,6 +604,7 @@ func (t *geminiTextCalls) hold(i int) *gemHold {
 	}
 	if t.holds[i] == nil {
 		t.holds[i] = &gemHold{}
+		t.places.saw(len(t.holds))
 	}
 	return t.holds[i]
 }

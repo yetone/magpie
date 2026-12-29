@@ -42,6 +42,7 @@ type unendedTidy struct {
 	// listed and cut: the items given that only the last event had, and
 	// the calls there that weren't, as they aren't whole
 	listed, cut int
+	places      *relayPlaces
 }
 
 // openItem is an output item whose output_item.done hasn't come.
@@ -234,6 +235,7 @@ func (t *unendedTidy) add(data []byte) {
 		o.clash, it.clash = true, true
 	}
 	t.open.add(it)
+	t.places.saw(t.open.n)
 }
 
 func (t *unendedTidy) done(data []byte) {
@@ -326,7 +328,11 @@ func (t *unendedTidy) completed(ev, data []byte) []byte {
 	if sq := topView(data, "sequence_number"); sq.Type == gjson.Number {
 		out.seq = sq.Int() + t.gave
 	}
-	output := res.Get("output").Array()
+	list := res.Get("output")
+	if t.places.tooMany(list.Raw) {
+		return t.numbered(ev, data)
+	}
+	output := list.Array()
 	if len(open) > 0 {
 		listed := listItems(output)
 		for _, it := range open {
@@ -362,6 +368,7 @@ func (t *unendedTidy) use(at int64) {
 		t.used, t.last = map[int64]bool{}, at
 	}
 	t.used[at], t.last = true, max(t.last, at)
+	t.places.saw(len(t.used))
 }
 
 // names says whether a response.completed may list an item of a kind the

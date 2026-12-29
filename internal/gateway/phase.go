@@ -118,7 +118,8 @@ type phaseTidy struct {
 	// heldSize is the bytes of held
 	heldSize int
 	// added is every item added so far that isn't reasoning
-	added addedItems
+	added  addedItems
+	places *relayPlaces
 }
 
 // place is where an output item is in a reply: its output_index (-1
@@ -634,6 +635,7 @@ func (t *phaseTidy) event(ev []byte) []byte {
 	case "response.output_item.added":
 		if topGet(data, "item").Get("type").String() != "reasoning" {
 			t.added.add(placeOf(data))
+			t.places.saw(len(t.added.first))
 		}
 	case "response.output_item.done":
 		if unphasedDone(data) {
