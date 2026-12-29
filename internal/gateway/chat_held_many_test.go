@@ -9,7 +9,10 @@ import (
 // the first one's arguments are whole holds each of them, and a fragment
 // finds its own without reading every one held before it.
 func TestManyCallsHeldAreFoundAtOnce(t *testing.T) {
-	const calls = 200_000
+	calls := 200_000
+	if raceOn { // each event costs some ten times as much there
+		calls = 40_000
+	}
 	begins, goes := make([]string, calls), make([]string, calls)
 	for i := range calls {
 		begins[i] = fmt.Sprintf(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":%d,"id":"c%d","function":{"name":"Read","arguments":"{"}}]}}]}`, i, i)
