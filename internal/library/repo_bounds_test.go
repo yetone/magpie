@@ -174,11 +174,13 @@ func TestDeepEntryOfAMarketplace(t *testing.T) {
 // name one calls with every skill, nor go over a line again for each time
 // it says "Skill tool".
 func TestCallsAmongManySkills(t *testing.T) {
-	most := 5 * time.Second
+	// comparing every name with every skill took over 20s where this takes
+	// one, and a busy CI Mac takes three times that
+	most := 10 * time.Second
 	if raceOn {
 		most *= 10
 	}
-	const skills, calls = 1500, 600
+	const skills, calls = 4000, 100
 	var all strings.Builder
 	for i := range calls {
 		fmt.Fprintf(&all, "Call the Skill tool with \"Skill-%d\".\n", i)

@@ -264,7 +264,7 @@ func TestReasoningIncludedOnSocketUpgrade(t *testing.T) {
 	var ctx atomic.Value
 	ctx.Store("all_turns")
 	sockUp(t, reasonedUp(&ctx))
-	_, ts := sockServer(t)
+	s, ts := sockServer(t)
 	h := http.Header{"User-Agent": {"codex_cli_rs/0.177.1"}, "originator": {"codex_cli_rs"},
 		"Openai-Beta": {"responses_websockets=2026-02-06"}, "thread-id": {"thread-s"}, "x-client-request-id": {"thread-s"}}
 	c, resp, err := dialSock(t, ts, "/v1/responses", h)
@@ -292,6 +292,15 @@ func TestReasoningIncludedOnSocketUpgrade(t *testing.T) {
 	if last(got).Get("type").String() != "response.completed" {
 		t.Fatalf("a socket whose upgrade said it as it is didn't go on: %v", got)
 	}
+	// what a turn heard is kept after its answer is out: this one's would
+	// come after the next turn's, and the model be one that counts every
+	// turn's again (#10659)
+	c.c.CloseNow()
+	soon(t, "the sockets' ends", func() bool {
+		s.sockets.mu.Lock()
+		defer s.sockets.mu.Unlock()
+		return len(s.sockets.m) == 0
+	})
 	// another thread is new: its upgrade says nothing
 	h.Set("thread-id", "thread-t")
 	h.Set("x-client-request-id", "thread-t")
