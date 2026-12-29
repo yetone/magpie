@@ -756,10 +756,15 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (t *tail) last() string {
+// text is all of the end kept.
+func (t *tail) text() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	lines := strings.Split(strings.TrimSpace(string(t.buf)), "\n")
+	return string(t.buf)
+}
+
+func (t *tail) last() string {
+	lines := strings.Split(strings.TrimSpace(t.text()), "\n")
 	l := strings.TrimSpace(lines[len(lines)-1])
 	if len(l) > 300 {
 		l = l[:300] + "…"

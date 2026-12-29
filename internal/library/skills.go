@@ -1559,15 +1559,16 @@ func downloadTimedOut(err error) bool {
 
 // untar unpacks a GitHub tarball, whose one top folder is dropped. A disk
 // that runs out of space is a NoRoomError with the whole tarball's size,
-// read on from its list of files without writing them; one over maxFetch
-// is errTooBig, as it would have been.
+// read on from its list of files without writing them; one over maxFetch,
+// or of more than maxFiles files and folders, is errTooBig, as it would
+// have been.
 func untar(r io.Reader, dst string) (err error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
 	tr := tar.NewReader(gz)
-	total := int64(0)
+	total, n := int64(0), 0
 	defer func() {
 		if err == nil || !noSpace(err) {
 			return
@@ -1599,6 +1600,9 @@ func untar(r io.Reader, dst string) (err error) {
 		}
 		if err != nil {
 			return err
+		}
+		if n++; n > maxFiles {
+			return errTooBig
 		}
 		_, rel, _ := strings.Cut(h.Name, "/")
 		if rel == "" {

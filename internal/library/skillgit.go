@@ -13,12 +13,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
 	slash "path" // a repository's paths, always with /
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -250,6 +251,20 @@ func gitEnv(git string) []string {
 // error saying plainly what went wrong for src. ctx ends (a timeout), and
 // what git started ends with it.
 func runGit(ctx context.Context, git string, env []string, dir string, src Source, args ...string) ([]byte, error) {
+	out := &gitSays{}
+	err := runGitTo(ctx, git, env, dir, src, out, args...)
+	if out.over {
+		return nil, fmt.Errorf("%s answered git with over %s", src.Repo, mb(int64(gitSaysMost)))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out.b, nil
+}
+
+// runGitTo is runGit with git's output written to out as it comes. An out
+// that fails ends git; it is out's to say why.
+func runGitTo(ctx context.Context, git string, env []string, dir string, src Source, out io.Writer, args ...string) error {
 	// A downloaded skill's scripts keep their LF bytes even when the
 	// Windows user's own checkouts use CRLF (#8490)
 	//
@@ -259,20 +274,22 @@ func runGit(ctx context.Context, git string, env []string, dir string, src Sourc
 	// helper waiting for a dialog no one sees among them.
 	cmd := proc.ProbeContext(ctx, git, append([]string{"-c", "protocol.ext.allow=never", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
 	cmd.Dir, cmd.Env = dir, env
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := proc.OutputOf(cmd)
+	// the end of it says what went wrong; the host can write there too
+	// ("remote: …"), for as long as git runs
+	stderr := &tail{}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	err := proc.RunOf(cmd)
 	if err == nil {
-		return out, nil
+		return nil
 	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("git took over %s to fetch %s and was stopped", gitTimeout, src.Repo)
+		return fmt.Errorf("git took over %s to fetch %s and was stopped", gitTimeout, src.Repo)
 	}
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) {
-		return nil, fmt.Errorf("couldn't run git: %w", err)
+		return fmt.Errorf("couldn't run git: %w", err)
 	}
-	return nil, gitError(src, stderr.String())
+	return gitError(src, stderr.text())
 }
 
 // errGitNoRoom is git's message that the disk it wrote on is full
@@ -401,7 +418,7 @@ func fetchGit(ctx context.Context, src Source, keep gitKeep) (string, error) {
 	defer cancel()
 	g := &gitFetch{ctx: ctx, git: git, env: env, src: src, keep: keep}
 	if tooBig.has(src) && keep.folder && src.Path == "" {
-		return "", g.wholeTooBig(0) // found so this run
+		return "", g.wholeTooBig(nil) // found so this run
 	}
 	if tooBig.has(src) {
 		dir, err := g.run(true)
@@ -497,31 +514,26 @@ func (g *gitFetch) run(filter bool) (string, error) {
 	}
 	g.fetched = true
 	narrow := filter
+	var listed *gitList
 	if !narrow {
 		// every file's size is in the fetched objects: a repository over
 		// the limit is never written out whole
-		out, err := git("ls-tree", "-r", "-l", "-z", "FETCH_HEAD")
-		if err != nil {
+		if listed, err = g.list(tmp, true); err != nil {
 			return fail(err)
 		}
-		size := int64(0)
-		for _, e := range gitEntries(out) {
-			if e.Type == "blob" {
-				size += e.Size
-			}
-		}
-		if size > maxFetch {
+		if listed.size > maxFetch || listed.files > maxFiles {
 			if g.keep.folder && src.Path == "" {
-				return fail(g.wholeTooBig(size))
+				return fail(g.wholeTooBig(listed))
 			}
 			tooBig.add(src)
 			narrow = true
 		}
 	}
 	if narrow {
-		err = g.narrow(tmp, git)
+		err = g.narrow(tmp, listed)
 	} else {
-		_, err = git("-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD")
+		listed = nil // not held while git writes the files
+		err = g.checkout(tmp)
 	}
 	if err != nil {
 		return fail(err)
@@ -540,32 +552,45 @@ func (g *gitFetch) run(filter bool) (string, error) {
 	return tmp, nil
 }
 
-func (g *gitFetch) wholeTooBig(size int64) error {
-	is := "is over"
-	if size > 0 {
-		is = "is " + mb(size) + ", over"
+func (g *gitFetch) wholeTooBig(l *gitList) error {
+	is := fmt.Sprintf("is over the %s or %d files", mb(maxFetch), maxFiles)
+	switch {
+	case l == nil: // found so earlier this run
+	case l.size > maxFetch:
+		is = "is " + mb(l.size) + ", over the " + mb(maxFetch)
+	default:
+		is = fmt.Sprintf("has %d files, over the %d", l.files, maxFiles)
 	}
-	return &keepError{fmt.Sprintf("%s %s the %s magpie fetches whole: give the address of the folder in it you want", g.src.Repo, is, mb(maxFetch))}
+	return &keepError{fmt.Sprintf("%s %s magpie fetches whole: give the address of the folder in it you want", g.src.Repo, is)}
 }
 
 // narrow checks out of the fetched commit only what g.keep keeps (git's
-// sparse checkout, its patterns read literally), and measures it.
-func (g *gitFetch) narrow(tmp string, git func(...string) ([]byte, error)) error {
+// sparse checkout, its patterns read literally), and measures it. listed
+// is what the commit holds, with the files' sizes: what is too big is
+// then never written. nil is a fetch that left the files' contents out,
+// whose sizes are known once they are there.
+func (g *gitFetch) narrow(tmp string, listed *gitList) error {
 	src := g.src
 	g.left = nil
 	if g.keep.folder && src.Path == "" {
-		return g.wholeTooBig(0)
+		return g.wholeTooBig(listed)
 	}
-	out, err := git("ls-tree", "-r", "-t", "-z", "FETCH_HEAD")
-	if err != nil {
-		return err
+	if listed == nil {
+		var err error
+		if listed, err = g.list(tmp, false); err != nil {
+			return err
+		}
 	}
-	entries := gitEntries(out)
+	entries := listed.entries
 	var sk skillFolders
-	var dirs []string
-	if g.keep.folder {
-		dirs = []string{src.Path}
-	} else {
+	dirs := []string{src.Path}
+	of := func(p string) string {
+		if inRepoDir(p, src.Path) {
+			return src.Path
+		}
+		return ""
+	}
+	if !g.keep.folder {
 		var mds []string
 		for _, e := range entries {
 			if e.Type == "blob" && slash.Base(e.Path) == "SKILL.md" {
@@ -573,15 +598,57 @@ func (g *gitFetch) narrow(tmp string, git func(...string) ([]byte, error)) error
 			}
 		}
 		sk = skillFoldersOf(mds, src.Path, g.keep.name)
-		dirs = sk.dirs
+		dirs, of = sk.dirs, sk.of
 	}
-	var patterns []string
-	for _, d := range dirs {
-		if p, ok := sparsePattern(d); ok {
-			patterns = append(patterns, p)
+	// the other folders there, empty, as fetchSkillFiles leaves them
+	empty := func(e gitEntry) bool {
+		return e.Type == "tree" && inRepoDir(e.Path, src.Path) && (!sk.named || sk.has(e.Path))
+	}
+	files, folders := map[string]int{}, 0
+	size := map[string]int64{}
+	for _, e := range entries {
+		if empty(e) {
+			folders++
+		}
+		if e.Type != "blob" {
+			continue
+		}
+		if d := of(e.Path); d != "" {
+			files[d]++
+			size[d] += max(e.Size, 0)
 		}
 	}
-	if len(patterns) > 0 {
+	left, err := g.fits(dirs, size)
+	if err != nil {
+		return err
+	}
+	out := map[string]bool{} // the skills left out
+	for _, l := range left {
+		out[dirOf(l)] = true
+	}
+	n := 0
+	for d, m := range files {
+		if !out[d] {
+			n += m
+		}
+	}
+	if most := max(n, folders); most > maxFiles {
+		return &keepError{fmt.Sprintf("what to install from %s has %d files, over the %d magpie fetches", src.Repo, most, maxFiles)}
+	}
+	// a folder's line comes after those of the folders it is in, and the
+	// last one that matches a file counts
+	dirs = slices.Clone(dirs)
+	slices.SortStableFunc(dirs, func(a, b string) int { return len(a) - len(b) })
+	var patterns []string
+	some := false
+	for _, d := range dirs {
+		if p, ok := sparsePattern(d); ok && out[d] {
+			patterns = append(patterns, "!"+p)
+		} else if ok {
+			patterns, some = append(patterns, p), true
+		}
+	}
+	if some {
 		info := filepath.Join(tmp, ".git", "info")
 		if err := os.MkdirAll(info, 0o755); err != nil {
 			return err
@@ -589,53 +656,32 @@ func (g *gitFetch) narrow(tmp string, git func(...string) ([]byte, error)) error
 		if err := os.WriteFile(filepath.Join(info, "sparse-checkout"), []byte(strings.Join(patterns, "\n")+"\n"), 0o644); err != nil {
 			return err
 		}
-		if _, err := git("-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false", "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"); err != nil {
+		if err := g.checkout(tmp, "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=false"); err != nil {
 			return err
 		}
 	}
 	// what was checked out, by the skill each file is in
-	size := map[string]int64{}
-	total := int64(0)
-	walkFiles(tmp, func(rel string, n int64) {
-		total += n
-		if !g.keep.folder {
-			size[sk.of(rel)] += n
-		}
-	})
-	if g.keep.folder {
-		if total > maxFetch {
-			return &keepError{fmt.Sprintf("%s in %s is %s, over the %s magpie fetches", src.Path, src.Repo, mb(total), mb(maxFetch))}
-		}
-		return nil
+	clear(size)
+	walkFiles(tmp, func(rel string, n int64) { size[of(rel)] += n })
+	for _, l := range left {
+		size[dirOf(l)] = l.Size // not there
 	}
-	left, err := bigSkills(src, sk.dirs, size)
-	if err != nil {
-		return &keepError{err.Error()}
+	if left, err = g.fits(dirs, size); err != nil {
+		return err
 	}
 	if len(left) > 0 {
-		out := map[string]bool{}
+		clear(out)
 		for _, l := range left {
-			p := l.Path
-			if p == "" {
-				p = "."
-			}
-			out[p] = true
+			out[dirOf(l)] = true
 		}
-		total = 0
-		walkFiles(tmp, func(rel string, n int64) {
-			if out[sk.of(rel)] {
+		walkFiles(tmp, func(rel string, _ int64) {
+			if out[of(rel)] {
 				os.Remove(filepath.Join(tmp, filepath.FromSlash(rel)))
-			} else {
-				total += n
 			}
 		})
 	}
-	if total > maxFetch {
-		return &keepError{skillsTooBig(src).Error()}
-	}
-	// the other folders there, empty, as fetchSkillFiles leaves them
 	for _, e := range entries {
-		if e.Type == "tree" && inRepoDir(e.Path, src.Path) && (!sk.named || sk.has(e.Path)) {
+		if empty(e) {
 			dst := filepath.Join(tmp, filepath.FromSlash(e.Path))
 			if strings.HasPrefix(dst, tmp+string(filepath.Separator)) && !strings.HasPrefix(e.Path, ".git/") && e.Path != ".git" {
 				if err := os.MkdirAll(dst, 0o755); err != nil {
@@ -646,6 +692,41 @@ func (g *gitFetch) narrow(tmp string, git func(...string) ([]byte, error)) error
 	}
 	g.left = left
 	return nil
+}
+
+// fits is the skills to leave out, of those in dirs, when size is what
+// each one's files come to, or what is wrong when the others are still
+// over maxFetch. A folder kept whole isn't left out, but refused.
+func (g *gitFetch) fits(dirs []string, size map[string]int64) ([]LeftOut, error) {
+	src := g.src
+	if g.keep.folder {
+		if n := size[src.Path]; n > maxFetch {
+			return nil, &keepError{fmt.Sprintf("%s in %s is %s, over the %s magpie fetches", src.Path, src.Repo, mb(n), mb(maxFetch))}
+		}
+		return nil, nil
+	}
+	left, err := bigSkills(src, dirs, size)
+	if err != nil {
+		return nil, &keepError{err.Error()}
+	}
+	total := int64(0)
+	for d, n := range size {
+		if d != "" && n <= maxFetch {
+			total += n
+		}
+	}
+	if total > maxFetch {
+		return nil, &keepError{skillsTooBig(src).Error()}
+	}
+	return left, nil
+}
+
+// dirOf is the folder of a skill left out, as skillFolders has it.
+func dirOf(l LeftOut) string {
+	if l.Path == "" {
+		return "."
+	}
+	return l.Path
 }
 
 // sparsePattern is the pattern of git's sparse checkout (gitignore's, not
@@ -667,27 +748,6 @@ func sparsePattern(d string) (string, bool) {
 		b.WriteRune(r)
 	}
 	return b.String(), true
-}
-
-// gitEntries reads git ls-tree -z's output, with -l or without: a Size
-// of -1 is one not asked for, or not a file's.
-func gitEntries(out []byte) []gitEntry {
-	var es []gitEntry
-	for _, rec := range strings.Split(string(out), "\x00") {
-		meta, path, ok := strings.Cut(rec, "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) < 3 || path == "" {
-			continue
-		}
-		e := gitEntry{Type: f[1], Path: path, Size: -1}
-		if len(f) > 3 {
-			if n, err := strconv.ParseInt(f[3], 10, 64); err == nil {
-				e.Size = n
-			}
-		}
-		es = append(es, e)
-	}
-	return es
 }
 
 // walkFiles calls fn with each file under dir, but git's own, by its path
