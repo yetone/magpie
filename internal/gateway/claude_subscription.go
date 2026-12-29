@@ -373,7 +373,9 @@ type subscriptionRun struct {
 	// here (historyKey): tool results are the run's while the client's
 	// conversation goes on from that one. toldRuns is it as lostMedia
 	// compares it, for a client that took its images out since (#1382).
+	// under is the system prompt that request asked under (systemKey).
 	told     string
+	under    string
 	toldRuns []heardRun
 	// opening is the first message of that conversation (historyKey):
 	// a client that compacted it begins it with its summary instead
@@ -480,6 +482,9 @@ type subscriptionRun struct {
 	// the client was told them: a client that names them by ids of its own
 	// (AmpCode) has its results paired with them by position (remap)
 	shown []shownCall
+	// saying is the key of the reply under way as far as its words came
+	// (replyKey): the line of its first call keeps it
+	saying hash.Hash
 	// shownArgs is where the last of them's arguments are joined
 	shownArgs growing
 	// unended is whether the segment's reply has begun (KStart) and not
@@ -531,11 +536,14 @@ const turnsMost = 256
 // callLine is the session line of an assistant message block calling a
 // client's tool: its uuid, its place among the run's lines, and the
 // conversation the reply answered (historyKey), set as the run parks on
-// the calls.
+// the calls. reply, for the first call of a reply, is the system prompt it
+// was asked under and its words before the call (replyKey); "" for a later
+// call, and for one kept by a magpie that didn't note it.
 type callLine struct {
-	uuid string
-	seq  int
-	told string
+	uuid  string
+	seq   int
+	told  string
+	reply string
 }
 
 // linesMost is how many call lines a run keeps (lines).
@@ -2922,7 +2930,7 @@ func (b *subscriptionBridge) supersede(req *Request, run *subscriptionRun) {
 			}
 		}
 	}
-	want := historyKey(req.Messages)
+	want, under := historyKey(req.Messages), systemKey(req)
 	b.mu.Lock()
 	var runs []*subscriptionRun
 	for _, r := range b.runs {
@@ -2945,7 +2953,7 @@ func (b *subscriptionBridge) supersede(req *Request, run *subscriptionRun) {
 		for id := range r.lines {
 			mine = mine || named[id]
 		}
-		again := !r.closed && r.told != "" && r.told == want
+		again := !r.closed && r.told != "" && r.told == want && r.under == under
 		if again {
 			r.resent = true
 		}
@@ -3234,9 +3242,11 @@ type savedSession struct {
 	backKey  string
 	backLine string
 	backMsg  string
-	// told is the history before its turn, and started when the run began:
-	// retryBranch uses them to choose the latest matching saved turn
+	// told is the history before its turn, under the system prompt it was
+	// asked under (systemKey), and started when the run began: retryBranch
+	// uses them to choose the latest matching saved turn
 	told    string
+	under   string
 	started time.Time
 	loose   *looseTurn
 	tools   map[string]bool // the tools its agent was told of
@@ -3425,7 +3435,7 @@ func (b *subscriptionBridge) shelveStopped(run *subscriptionRun, at time.Time, p
 	}
 	sid, sessions := run.sessionID, slices.Clone(run.sessions)
 	conv, backKey, backLine, backMsg := run.convKey, run.backKey, run.backLine, run.backMsg
-	told, started := run.told, run.started
+	told, under, started := run.told, run.under, run.started
 	tui, appended, lean, prefix := run.tui, run.appended, run.lean, run.cachePrefix
 	tools := maps.Clone(run.tools)
 	lines, seq := newestLines(run.lines, linesMost), run.lineSeq
@@ -3438,7 +3448,7 @@ func (b *subscriptionBridge) shelveStopped(run *subscriptionRun, at time.Time, p
 		go old.discard()
 	}
 	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: conv, key: key,
-		backKey: backKey, backLine: backLine, backMsg: backMsg, told: told, started: started,
+		backKey: backKey, backLine: backLine, backMsg: backMsg, told: told, under: under, started: started,
 		tools: tools, at: at, tui: tui, appended: appended, cachePrefix: prefix, lean: lean}
 	s.lines, s.lineSeq = lines, seq
 	b.shelf[key] = s
@@ -3630,9 +3640,11 @@ func (r *subscriptionRun) noteLines(uuid, model, msg string, ids []string) {
 	}
 	r.lineSeq++
 	for _, id := range ids {
-		// the conversation its reply answered, kept as the run parked on
-		// the call before its line was read (park)
-		r.lines[id] = callLine{uuid: uuid, seq: r.lineSeq, told: r.lines[id].told}
+		// the conversation its reply answered and the reply's key, kept as
+		// the call was shown before its line was read (emit, park)
+		l := r.lines[id]
+		l.uuid, l.seq = uuid, r.lineSeq
+		r.lines[id] = l
 	}
 	if len(r.lines) > linesMost {
 		for id, l := range r.lines {
@@ -3693,10 +3705,19 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 	// AgentSummary) drops the assistant messages whose calls have no
 	// result yet, and keeps the words before them: the last reply has no
 	// call to find a line by (#6128). It is the reply of a run that waits
-	// on its calls, found by the conversation before it, and the branch
-	// is cut before the reply's first call, after the words.
+	// on its calls, found by the conversation before it, the system prompt
+	// and those words, and the branch is cut before the reply's first
+	// call, after the words. By the conversation alone it was any reply
+	// with a call to the same conversation: a client that leaves its
+	// finished calls out lost its last reply, the session cut before the
+	// calls that led to it, and one of two conversations begun with the
+	// same message went on in the other's session, under its system prompt
+	// (#11896).
 	pending := len(calls) == 0
-	told := historyKey(msgs[:k])
+	told, reply := historyKey(msgs[:k]), ""
+	if pending {
+		reply = replyKey(req, msgs[k:i])
+	}
 	// what a gateway that ended left (#6292): the calls of a run it
 	// shelved are on the shelf with its session
 	b.loadShelf()
@@ -3731,7 +3752,7 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 		if pending {
 			for id, l := range lines {
 				switch {
-				case l.told != told:
+				case l.told != told || l.reply != reply:
 				case l.uuid == "":
 					unread = append(unread, id)
 					if seq == 0 || l.seq < seq {
@@ -3745,7 +3766,7 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 			// already read is a surer place.
 			slices.Sort(unread)
 			for _, l := range lines {
-				if l.uuid != "" && l.told == told && (at == "" || l.seq < seq) {
+				if l.uuid != "" && l.told == told && l.reply == reply && (at == "" || l.seq < seq) {
 					at, seq, said = l.uuid, l.seq, l.told
 					unread = nil
 				}
@@ -3853,7 +3874,8 @@ func endedLatestFirst(ended map[*subscriptionRun]time.Time) []*subscriptionRun {
 // cache has it, so the retry's own run reads the history from the cache
 // and is told only the turn, as a turn after an unshelve is. nil when no
 // busy run of the owner is answering this very turn (the request it heard
-// is this one, message for message), or the copy can't be
+// is this one, message for message, under the same system prompt: another
+// agent's conversation may begin with the same words), or the copy can't be
 // made: a client's own cache marks, a session taken back or being taken
 // back (rewound, rewinding), a run started for the turn (its session has
 // no line or reply from before it to cut at), or no session on disk.
@@ -3865,7 +3887,7 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 		return nil
 	}
 	b.loadShelf()
-	keys, want := conversationKeys(owner, req.Messages), historyKey(req.Messages)
+	keys, want, under := conversationKeys(owner, req.Messages), historyKey(req.Messages), systemKey(req)
 	b.mu.Lock()
 	runs := make([]*subscriptionRun, 0, len(b.runs))
 	for _, run := range b.runs {
@@ -3901,7 +3923,7 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 		// the very turn, not one that goes on from it (follows): a turn
 		// whose reply the client has is no retry of it
 		busy := (gone || !run.closed) && run.rewinding == nil && !run.rewound && run.lean == req.leanPrompt &&
-			!run.clientMarks && (run.tui || run.keepsPrint() || !wantTUI(req)) && run.told == want
+			!run.clientMarks && (run.tui || run.keepsPrint() || !wantTUI(req)) && run.told == want && run.under == under
 		sid, sessions, backLine, backMsg, appended, tui, prefix := run.sessionID, slices.Clone(run.sessions), run.backLine, run.backMsg, run.appended, run.tui, run.cachePrefix
 		unpasted := run.keepsPrint()
 		backKey := run.backKey
@@ -3935,14 +3957,14 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 		s.mu.Lock()
 		gone, sid, conv, sessions := s.gone, s.session, s.conv, slices.Clone(s.sessions)
 		backKey, backLine, backMsg := s.backKey, s.backLine, s.backMsg
-		started, told := s.started, s.told
+		started, told, saidUnder := s.started, s.told, s.under
 		tui, appended, lean, prefix := s.tui, s.appended, s.lean, s.cachePrefix
 		s.mu.Unlock()
 		if started.IsZero() {
 			started = s.at
 		}
 		if gone || sid == "" || conv == "" || !slices.Contains(keys, conv) || backLine == "" && backMsg == "" || len(sessions) == 0 ||
-			told != want || lean != req.leanPrompt || !tui && wantTUI(req) {
+			told != want || saidUnder != under || lean != req.leanPrompt || !tui && wantTUI(req) {
 			continue
 		}
 		if found != nil && !started.After(at) {
@@ -4815,15 +4837,17 @@ func historyKey(msgs []Message) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// heard keeps the conversation of the request the run now answers.
-func (r *subscriptionRun) heard(msgs []Message) {
-	key, runs := historyKey(msgs), heardRuns(msgs, true)
+// heard keeps the conversation of the request the run now answers, and the
+// system prompt it is asked under.
+func (r *subscriptionRun) heard(req *Request) {
+	msgs := req.Messages
+	key, runs, under := historyKey(msgs), heardRuns(msgs, true), systemKey(req)
 	opening := ""
 	if len(msgs) > 0 {
 		opening = historyKey(msgs[:1])
 	}
 	r.mu.Lock()
-	r.told, r.toldRuns, r.opening = key, runs, opening
+	r.told, r.toldRuns, r.opening, r.under = key, runs, opening, under
 	r.mu.Unlock()
 }
 
@@ -5305,13 +5329,18 @@ func (r *subscriptionRun) emit(ev Event) {
 		switch ev.Kind {
 		case KStart: // a reply begins
 			r.shown, r.unended = nil, true
+			r.saying = replySaid(r.under)
 		case KText:
+			if r.saying != nil {
+				sayWords(r.saying, ev.Text)
+			}
 			if r.adviceReq != nil {
 				r.adviceSaid = append(r.adviceSaid, ev.Text)
 			}
 		case KStop, KError:
 			r.unended = false
 		case KToolStart:
+			first := len(r.shown) == 0
 			r.shown = append(r.shown, shownCall{id: ev.ID, name: ev.Name})
 			// The call answers the conversation the run last heard from
 			// the moment it is shown, not from park: a side request that
@@ -5325,6 +5354,9 @@ func (r *subscriptionRun) emit(ev Event) {
 					l.seq = r.lineSeq
 				}
 				l.told = r.told
+				if first && r.saying != nil {
+					l.reply = replySum(r.saying)
+				}
 				r.lines[ev.ID] = l
 			}
 		case KToolArgs:
@@ -7700,7 +7732,7 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 			h := sha256.New()
 			hashMessages(h, req.Messages, func(int) { before[hex.EncodeToString(h.Sum(nil))] = true })
 		}
-		run, named, w := b.remap(req.Model, calls, fresh, before)
+		run, named, w := b.remap(req, calls, fresh, before)
 		if run != nil {
 			return run, named, byRemap
 		}
@@ -7720,8 +7752,9 @@ func (b *subscriptionBridge) match(req *Request) (*subscriptionRun, []Part, stri
 // turn's, one for one in the same order, each the same tool with the same
 // arguments. Only one may be: two conversations that are the same so far,
 // down to their calls, would have their results told to either, and a new
-// run is started instead. The results are returned named by the run's ids.
-func (b *subscriptionBridge) remap(model string, calls, fresh []Part, before map[string]bool) (*subscriptionRun, []Part, string) {
+// run is started instead, unless one alone of them was asked under the
+// request's system prompt (#11896). The results are returned named by the run's ids.
+func (b *subscriptionBridge) remap(req *Request, calls, fresh []Part, before map[string]bool) (*subscriptionRun, []Part, string) {
 	if len(calls) == 0 {
 		return nil, nil, noRunWaiting
 	}
@@ -7743,12 +7776,14 @@ func (b *subscriptionBridge) remap(model string, calls, fresh []Part, before map
 		runs = append(runs, run)
 	}
 	b.mu.Unlock()
+	model, under := req.Model, systemKey(req)
 	why := noRunWaiting
 	var found *subscriptionRun
-	var ids []string // the run's id for each of calls
+	var ids []string            // the run's id for each of calls
+	mine, twice := false, false // found is under the request's system prompt; another is found no less
 	for _, run := range runs {
 		run.mu.Lock()
-		shown, told := slices.Clone(run.shown), run.told
+		shown, told, own := slices.Clone(run.shown), run.told, run.under == under
 		waiting := !run.closed && !run.parkedAt.IsZero() && (run.model == "" || model == "" || run.model == model)
 		run.mu.Unlock()
 		if !waiting || len(shown) != len(calls) {
@@ -7767,13 +7802,21 @@ func (b *subscriptionBridge) remap(model string, calls, fresh []Part, before map
 			why = historyChanged
 			continue
 		}
-		if found != nil {
-			return nil, nil, ambiguousCalls
+		if found != nil && own == mine {
+			twice = true
+			continue
 		}
+		if found != nil && mine {
+			continue
+		}
+		mine, twice = own, false
 		found, ids = run, make([]string, len(shown))
 		for n, c := range shown {
 			ids[n] = c.id
 		}
+	}
+	if twice {
+		return nil, nil, ambiguousCalls
 	}
 	if found == nil {
 		return nil, nil, why
@@ -9840,7 +9883,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		return refuse(code, name+": "+err.Error()), err.Error()
 	}
 	cacheDropped(w, req)
-	run.heard(req.Messages)
+	run.heard(req)
 	// a caller gone before the reply is whole won't carry it on: its agent
 	// is stopped at once, not left to answer no one and wait on tool calls
 	// it never handed over

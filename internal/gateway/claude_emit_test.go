@@ -21,7 +21,7 @@ func TestEmitOnFullSegmentLeavesTheRunFree(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond) // the segment is full by now
 	heard := make(chan struct{})
-	go func() { r.heard(nil); close(heard) }()
+	go func() { r.heard(&Request{}); close(heard) }()
 	select {
 	case <-heard:
 	case <-time.After(5 * time.Second):

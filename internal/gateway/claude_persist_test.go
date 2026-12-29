@@ -135,6 +135,7 @@ func (h *resumeHarness) calledRead() (sid string) {
 	run.mu.Lock()
 	l := run.lines["toolu_1"]
 	l.told = run.told
+	l.reply = replySum(run.saying)
 	run.lines["toolu_1"] = l
 	run.mu.Unlock()
 	return sid
@@ -234,6 +235,44 @@ func TestClaudeCallsMadeBeforeARestartBranchOffTheSavedSession(t *testing.T) {
 			t.Fatalf("an entry with no lines wasn't told whole to a new run:\n%s", started)
 		}
 	})
+}
+
+// What a saved session's reply said before its calls comes back from the
+// file: without it a side request, which leaves the calls out, isn't known
+// to be this conversation's after a restart (#11896).
+func TestClaudeShelfKeepsWhoseReplyItIs(t *testing.T) {
+	h := newResumeHarness(t)
+	h.ask("rules A", "a1")
+	sid := h.calledRead()
+	b := h.s.subscription
+	b.mu.Lock()
+	var reply string
+	for _, r := range b.runs {
+		r.mu.Lock()
+		reply = r.lines["toolu_1"].reply
+		r.mu.Unlock()
+	}
+	b.mu.Unlock()
+	if reply == "" {
+		t.Fatal("the run's call has no key of its reply's")
+	}
+	b.abortAll()
+	h.s = New()
+	t.Cleanup(h.s.subscription.abortAll)
+	b = h.s.subscription
+	b.loadShelf()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, s := range b.shelf {
+		if s.session != sid {
+			continue
+		}
+		if got := s.lines["toolu_1"].reply; got != reply {
+			t.Fatalf("read back %q; want %q", got, reply)
+		}
+		return
+	}
+	t.Fatalf("session %s isn't on the shelf", sid)
 }
 
 // A saved session keeps its run's newest linesMost call lines, as the run

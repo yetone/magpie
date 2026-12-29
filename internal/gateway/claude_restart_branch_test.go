@@ -117,7 +117,7 @@ func TestClaudeRestartRetryBranches(t *testing.T) {
 	run := &subscriptionRun{
 		bridge: b, token: "restart-retry",
 		sessionID: sid, sessions: []string{dir},
-		convKey: convKey, told: historyKey(req.Messages), lean: req.leanPrompt,
+		convKey: convKey, told: historyKey(req.Messages), under: systemKey(req), lean: req.leanPrompt,
 		backLine: "a1", backMsg: "msg_1", started: time.Now(), tui: true,
 	}
 	run.owner.Store(&own)
@@ -138,8 +138,10 @@ func TestClaudeRestartRetryBranches(t *testing.T) {
 }
 
 // A shelf may hold another run of the same account, mode and history that
-// belongs to a different or empty conversation. A newer one must not take
-// the retry from the run whose conversation the request carries.
+// belongs to a different or empty conversation, or to one with the same
+// messages under another system prompt (#11896). A newer one must not take
+// the retry from the run whose conversation the request carries, saved by a
+// restart or still there.
 func TestClaudeRestartRetryKeepsConversationBoundary(t *testing.T) {
 	user := func(text string) Message {
 		return Message{Role: "user", Parts: []Part{{Kind: Text, Text: text}}}
@@ -160,16 +162,20 @@ func TestClaudeRestartRetryKeepsConversationBoundary(t *testing.T) {
 		otherConv = other[len(other)-1]
 	}
 	for _, c := range []struct {
-		name string
-		conv string
+		name  string
+		conv  string
+		under string // the newer run's system prompt
+		live  bool   // no restart between
 	}{
-		{"wrong", otherConv},
-		{"empty", ""},
+		{"wrong", otherConv, "", false},
+		{"empty", "", "", false},
+		{"another system prompt", validConv, "rules B", false},
+		{"another system prompt, still there", validConv, "rules B", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cleanShelfForTest(t)
 			b := newSubscriptionBridge()
-			makeSession := func(token, conv string, started time.Time) (*subscriptionRun, string) {
+			makeSession := func(token, conv, under string, started time.Time) (*subscriptionRun, string) {
 				t.Helper()
 				dir := filepath.Join(t.TempDir(), "projects", "p")
 				if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -185,7 +191,7 @@ func TestClaudeRestartRetryKeepsConversationBoundary(t *testing.T) {
 				}
 				run := &subscriptionRun{
 					bridge: b, token: token, sessionID: sid, sessions: []string{dir},
-					convKey: conv, told: historyKey(req.Messages), lean: req.leanPrompt,
+					convKey: conv, told: historyKey(req.Messages), under: systemKey(&Request{System: under}), lean: req.leanPrompt,
 					backLine: token + "-line", backMsg: token + "-msg", started: started, tui: true,
 				}
 				run.owner.Store(&own)
@@ -194,17 +200,19 @@ func TestClaudeRestartRetryKeepsConversationBoundary(t *testing.T) {
 			}
 
 			started := time.Now()
-			valid, validDir := makeSession("valid", validConv, started)
-			newer, _ := makeSession("newer", c.conv, started.Add(time.Minute))
+			valid, validDir := makeSession("valid", validConv, "", started)
+			newer, _ := makeSession("newer", c.conv, c.under, started.Add(time.Minute))
 			b.runs[valid.token] = valid
 			b.runs[newer.token] = newer
-			b.abortAll()
-
-			next := newSubscriptionBridge()
+			next := b
+			if !c.live {
+				b.abortAll()
+				next = newSubscriptionBridge()
+			}
 			t.Cleanup(next.abortAll)
 			got := next.retryBranch(req, own)
 			if got == nil {
-				t.Fatal("the retry found no saved branch after the restart")
+				t.Fatal("the retry found no branch")
 			}
 			if len(got.sessions) != 1 || got.sessions[0] != validDir {
 				t.Fatalf("the retry used sessions %v, want the request's conversation in %s", got.sessions, validDir)

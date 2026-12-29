@@ -34,7 +34,7 @@ func TestClaudeBranchForSummaryWithoutThePendingCall(t *testing.T) {
 	run := &subscriptionRun{sessionID: sid, sessions: []string{dir}, tui: true}
 	own := "claude\x00u"
 	run.owner.Store(&own)
-	run.lines = map[string]callLine{"toolu_1": {uuid: "a-call", seq: 1, told: historyKey(history)}}
+	run.lines = map[string]callLine{"toolu_1": {uuid: "a-call", seq: 1, told: historyKey(history), reply: replyKey(&Request{}, []Message{words})}}
 	b.runs["r"] = run
 
 	req := &Request{Messages: append(append(append([]Message{}, history...), words), user("Describe your progress in 3-5 words."))}
@@ -93,7 +93,7 @@ func TestClaudeBranchForSummaryBeforeTheCallLineIsRead(t *testing.T) {
 	run := &subscriptionRun{sessionID: sid, sessions: []string{dir}, tui: true}
 	own := "claude\x00u"
 	run.owner.Store(&own)
-	run.lines = map[string]callLine{"toolu_1": {seq: 1, told: historyKey(history)}} // parked, no uuid yet
+	run.lines = map[string]callLine{"toolu_1": {seq: 1, told: historyKey(history), reply: replyKey(&Request{}, []Message{words})}} // parked, no uuid yet
 	b.runs["r"] = run
 	req := &Request{Messages: append(append(append([]Message{}, history...), words), user("Describe your progress in 3-5 words."))}
 	got, why := b.branch(req, own)
@@ -136,12 +136,14 @@ func TestClaudeBranchForSummaryWhileTheReplyStreams(t *testing.T) {
 	words := Message{Role: "assistant", Parts: []Part{{Kind: Text, Text: "I will write the file."}}}
 	history := []Message{user("task")}
 	b := newSubscriptionBridge()
-	run := &subscriptionRun{sessionID: "lead-session", sessions: []string{t.TempDir()}, tui: true, told: historyKey(history)}
+	run := &subscriptionRun{sessionID: "lead-session", sessions: []string{t.TempDir()}, tui: true, told: historyKey(history), under: systemKey(&Request{})}
 	own := "claude\x00u"
 	run.owner.Store(&own)
 	b.runs["r"] = run
 	ch := run.attach()
 	run.emit(Event{Kind: KStart})
+	run.emit(Event{Kind: KText, Text: "I will write"})
+	run.emit(Event{Kind: KText, Text: " the file."})
 	run.emit(Event{Kind: KToolStart, ID: "toolu_1", Name: "Write"})
 	_ = ch // the reply goes on: no park yet
 	req := &Request{Messages: append(append(append([]Message{}, history...), words), user("Describe your progress in 3-5 words."))}

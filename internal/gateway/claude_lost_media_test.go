@@ -386,7 +386,7 @@ func TestClaudeToolResultsAfterTheImagesSentBackGoOn(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := &subscriptionRun{}
-			r.heard(piMessages(t, c.told...))
+			r.heard(&Request{Messages: piMessages(t, c.told...)})
 			if got := r.follows(piMessages(t, c.now...)); got != c.want {
 				t.Fatalf("follows: %t, want %t", got, c.want)
 			}

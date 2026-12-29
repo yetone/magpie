@@ -74,7 +74,16 @@ func (h *supersedeHarness) start(_ context.Context, req *Request) (*subscription
 
 func (h *supersedeHarness) ask(msgs string) string {
 	h.t.Helper()
-	body := `{"model":"claude-sonnet-5","max_tokens":100,"tools":[{"name":"read","input_schema":{"type":"object"}}],"messages":` + msgs + `}`
+	return h.askUnder("", msgs)
+}
+
+// askUnder asks msgs under a system prompt, none when "".
+func (h *supersedeHarness) askUnder(system, msgs string) string {
+	h.t.Helper()
+	if system != "" {
+		system = `"system":` + strconv.Quote(system) + `,`
+	}
+	body := `{"model":"claude-sonnet-5","max_tokens":100,` + system + `"tools":[{"name":"read","input_schema":{"type":"object"}}],"messages":` + msgs + `}`
 	rec := httptest.NewRecorder()
 	var u Usage
 	if code, msg := h.s.serveSubscription(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, "Claude Code", "claude-sonnet-5", "", []byte(body), &u, h.start); code != 200 {
@@ -239,5 +248,33 @@ func TestTurnSentAgainBoundsTheRunWaitingOnIt(t *testing.T) {
 	}
 	if closedRun(first) {
 		t.Fatal("the first run was ended though its results came")
+	}
+}
+
+// The same first message under another system prompt is another
+// conversation, not the turn sent again (#11896: three conversations begun
+// with one message): the run waiting on its calls keeps its whole wait. The
+// same prompt again cuts it, which shows the wait would have been cut.
+func TestSameWordsUnderAnotherSystemPromptLeaveAWaitingRunAlone(t *testing.T) {
+	h := newSupersedeHarness(t)
+	h.next = "call_1"
+	task := `[` + supUser("review the change") + `]`
+	if got := h.askUnder("You review Go.", task); got != "tool_use call_1" {
+		t.Fatalf("the first turn: %q", got)
+	}
+	first := h.started[0]
+	h.next = "call_2"
+	if got := h.askUnder("You review CSS.", task); got != "tool_use call_2" || len(h.started) != 2 {
+		t.Fatalf("another conversation: %q from %d runs", got, len(h.started))
+	}
+	if d := endsIn(first); d < runTimeout-time.Minute {
+		t.Fatalf("a run waiting on its calls was cut to %s by the same words under another system prompt", d.Round(time.Second))
+	}
+	h.next = "call_3"
+	if got := h.askUnder("You review Go.", task); got != "tool_use call_3" || len(h.started) != 3 {
+		t.Fatalf("the turn sent again: %q from %d runs", got, len(h.started))
+	}
+	if d := endsIn(first); d > parkLongest {
+		t.Fatalf("the run of a turn sent again waits %s more, past parkLongest (%s)", d.Round(time.Second), parkLongest)
 	}
 }

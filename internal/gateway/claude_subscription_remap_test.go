@@ -293,6 +293,22 @@ func TestRewrittenToolIDsNotCrossWired(t *testing.T) {
 	if run, _, why := h.b.match(req); run != nil || why != ambiguousCalls {
 		t.Fatalf("two conversations the same so far: %v, %q", run != nil, why)
 	}
+	// told apart by the system prompt one of them was asked under (#11896)
+	h.started[3].mu.Lock()
+	h.started[3].under = systemKey(&Request{System: "rules 3"})
+	h.started[3].mu.Unlock()
+	for _, c := range []struct {
+		system string
+		want   *subscriptionRun
+	}{{"rules 3", h.started[3]}, {"", h.started[2]}, {"rules 4", nil}} {
+		req.System = c.system
+		if run, _, why := h.b.match(req); run != c.want || (c.want == nil && why != ambiguousCalls) {
+			t.Fatalf("under %q: %v, %q", c.system, run == h.started[3], why)
+		}
+	}
+	h.started[3].mu.Lock()
+	h.started[3].under = h.started[2].under
+	h.started[3].mu.Unlock()
 	if got := h.ask(remapUser("conversation C"), remapCalls(`TU-9={"path":"x"}`), remapResults("TU-9=for C")); len(got) != 1 || got[0] != "text a run started anew" || h.runs() != 5 {
 		t.Fatalf("C: %v from %d runs", got, h.runs())
 	}
