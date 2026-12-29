@@ -64,6 +64,11 @@ const (
 	dsFilesBreak = 10 * time.Minute
 	// dsFilesAtOnce bounds the uploads one request makes at a time.
 	dsFilesAtOnce = 4
+	// dsFilesFlying bounds the uploads under way, every request's
+	// together. They go on after the request that began them, so one of
+	// very many small pictures left an upload waiting for each. A picture
+	// past it goes inline, and is uploaded on a later turn.
+	dsFilesFlying = 256
 	// dsFilesKept bounds the images remembered per file, the least
 	// lately used let go first. DeepSeek keeps 10000 a user.
 	dsFilesKept = 4000
@@ -105,6 +110,7 @@ type dsFileStore struct {
 	refs    map[string]dsFileRef
 	flights map[string]*dsFlight
 	broken  map[string]time.Time // a key's hash: when its uploads are tried again
+	held    int                  // the base64 the uploads under way hold
 }
 
 // dsFlight is an upload under way, which a request wanting the same
@@ -126,6 +132,10 @@ var dsNow = time.Now
 // dsWaitMax is the longest a request waits on its uploads before it
 // sends the images not up yet inline; a test shortens it.
 var dsWaitMax = 8 * time.Second
+
+// dsFilesHeld bounds the base64 the uploads under way hold together, a
+// picture alone let past it; a test lowers it.
+var dsFilesHeld = 256 << 20
 
 // dsJoined counts the requests that waited on another's upload, for a
 // test to wait on.
@@ -255,7 +265,10 @@ func dsInlineImage(to provider.Protocol, im imageAt) (mime, b64 string, ok bool)
 		return "", "", false
 	}
 	meta, data, found := strings.Cut(rest, ",")
-	if !found || !strings.HasSuffix(meta, ";base64") || data == "" || len(data)/4*3 > dsFilesMax {
+	// a media type is a few letters, held with the picture and written
+	// as a header line of its upload
+	if !found || !strings.HasSuffix(meta, ";base64") || len(meta) > 128 || strings.ContainsAny(meta, "\r\n") ||
+		data == "" || len(data)/4*3 > dsFilesMax {
 		return "", "", false
 	}
 	if to != provider.Anthropic {
@@ -397,7 +410,8 @@ func dsFileBlock(to provider.Protocol, raw json.RawMessage, id string) json.RawM
 // for the key: those known and not about to expire as they are, the
 // others uploaded, a few at a time, one upload for an image however many
 // requests want it at once. An image whose upload failed has none, and a
-// failure leaves the key's uploads alone for a while.
+// failure leaves the key's uploads alone for a while. One there was no
+// room to begin (dsFilesFlying, dsFilesHeld) has none this turn.
 func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider.Protocol, acct string, images []dsImage) map[string]string {
 	st := dsStore()
 	now := dsNow()
@@ -419,9 +433,10 @@ func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider
 			dsJoined.Add(1)
 			continue
 		}
-		if broken {
+		if broken || len(st.flights) >= dsFilesFlying || st.held > 0 && st.held+len(im.b64) > dsFilesHeld {
 			continue
 		}
+		st.held += len(im.b64)
 		f := &dsFlight{done: make(chan struct{})}
 		st.flights[im.key] = f
 		waits, waitKeys = append(waits, f), append(waitKeys, im.key)
@@ -434,6 +449,9 @@ func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider
 		up := context.WithoutCancel(p.Via(ctx))
 		slots := make(chan struct{}, dsFilesAtOnce)
 		for _, im := range starts {
+			// its own copy: a slice of the request's body kept all of it
+			// until the upload ended
+			im.mime, im.b64 = strings.Clone(im.mime), strings.Clone(im.b64)
 			go func() {
 				slots <- struct{}{}
 				var ref dsFileRef
@@ -443,8 +461,6 @@ func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider
 				})
 				<-slots
 				st.mu.Lock()
-				f := st.flights[im.key]
-				delete(st.flights, im.key)
 				if err == nil {
 					ref.Used = dsNow()
 					st.refs[im.key] = ref
@@ -455,6 +471,13 @@ func (s *Server) dsResolve(ctx context.Context, p provider.Provider, to provider
 				if err == nil {
 					st.save()
 				}
+				// under way until its save is written, so the saves waiting
+				// their turn are counted among dsFilesFlying too
+				st.mu.Lock()
+				f := st.flights[im.key]
+				delete(st.flights, im.key)
+				st.held -= len(im.b64)
+				st.mu.Unlock()
 				if f != nil {
 					f.ref, f.err = ref, err
 					close(f.done)
