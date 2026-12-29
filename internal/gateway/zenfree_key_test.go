@@ -48,6 +48,10 @@ func readZenCredentials(t *testing.T) zenCredentials {
 // nowhere, asked at Go first); without, models.dev's zenFreeCatalog.
 func zenKeyServer(t *testing.T, models []string, zen func(auth string) (int, string)) (*Server, func() []goAsk, func() []http.Header) {
 	t.Helper()
+	// The servers share a Go key and model. Two tests' 429s would
+	// make the gateway answer the next request without asking Zen.
+	noRests()
+	t.Cleanup(noRests)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := provider.Provider{ID: "go", Name: "OpenCode Go", Preset: "opencode-go", Key: "sk-go-users-own",
@@ -181,13 +185,23 @@ func TestZenFreeOnGoRefusedKeyAskedSignedOut(t *testing.T) {
 	s, asked, _ := zenKeyServer(t, nil, func(auth string) (int, string) {
 		return 429, `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached."}}`
 	})
-	if rec := askGo(s, "deepseek-v4.1-flash-free"); rec.Code == 200 {
-		t.Fatalf("429 answered 200 %s", rec.Body)
+	rec := askGo(s, "deepseek-v4.1-flash-free")
+	checkZenFreeRefusal(t, rec, asked(), "Free usage limit reached.")
+}
+
+func checkZenFreeRefusal(t *testing.T, rec *httptest.ResponseRecorder, a []goAsk, want string) {
+	t.Helper()
+	if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" {
+		t.Fatalf("asked %q, want one request to Zen with the Go key", askedWhere(a))
 	}
-	for _, a := range asked() {
-		if a.auth == "Bearer public" {
-			t.Fatalf("a 429 to the key was asked again signed out: %+v", asked())
-		}
+	if a[0].apiKey != "" {
+		t.Errorf("sent x-api-key %q to Zen", a[0].apiKey)
+	}
+	if !strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
+		t.Error("Zen request did not name deepseek-v4.1-flash-free")
+	}
+	if rec.Code != 429 || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("answered %d %s, want 429 with %q", rec.Code, rec.Body, want)
 	}
 }
 
@@ -242,18 +256,7 @@ func TestZenFreeOnGoThroughAGroup(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
 		strings.NewReader(`{"model":"group/deepseek-v4-1-flash","stream":true,"messages":[{"role":"user","content":"hello"}]}`)))
-	a := asked()
-	if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
-		!strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
-		var said []string
-		for _, x := range a {
-			said = append(said, x.url+" "+x.auth)
-		}
-		t.Fatalf("the group's member asked %q", said)
-	}
-	if rec.Code != 429 || !strings.Contains(rec.Body.String(), "Free usage limit reached. Free models work in OpenCode") {
-		t.Fatalf("answered %d %s", rec.Code, rec.Body)
-	}
+	checkZenFreeRefusal(t, rec, asked(), "Free usage limit reached. Free models work in OpenCode")
 }
 
 // consoleFake is OpenCode's Console answering GET /api/v2/config with
