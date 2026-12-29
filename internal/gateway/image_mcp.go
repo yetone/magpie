@@ -89,6 +89,7 @@ func ImageToolProps(images string) map[string]any {
 		"complexity":       map[string]any{"type": "string", "description": "low, medium or high: how much detail GPT Image 2.6 and later put in (default high)."},
 		"background":       map[string]any{"type": "string", "description": "transparent, opaque or auto, for models that take it."},
 		"resolution":       map[string]any{"type": "string", "enum": []string{"1K", "2K", "4K", "auto"}, "description": "How large to draw: 1K, 2K or 4K on the long side, with size's aspect ratio, for models that take it; auto for the model's own. Default: the user's setting."},
+		vendorArg:          map[string]any{"type": "object", "description": "Fields of the model vendor's own, sent to it as they are, for what the other arguments don't cover, such as {\"negative_prompt\": \"text\", \"seed\": 42}, or {\"output_format\": \"gif\", \"frame_count\": 9} for a model that draws GIFs: only those the user asks for or the vendor's docs name."},
 	}
 }
 
@@ -102,13 +103,13 @@ func VideoToolProps(image, images string) map[string]any {
 		"size":             map[string]any{"type": "string", "description": "An aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3) or WIDTHxHEIGHT (1280x720; its shorter side picks 480p, 720p or 1080p). Default: the model's. Leave it out unless a shape is asked for: some vendors refuse it."},
 		"image":            map[string]any{"type": "string", "description": "An image to animate, the video's first frame: " + image + "."},
 		"reference_images": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Images the video's subjects are drawn from: " + images + "."},
-		videoVendorArg:     map[string]any{"type": "object", "description": "Fields of the model vendor's own, sent to it as they are, for what the other arguments don't cover, such as {\"aspect_ratio\": \"16:9\"}: only those the user asks for or the vendor's docs name. For a model that takes aspect_ratio and no size, put it here and leave size out."},
+		vendorArg:          map[string]any{"type": "object", "description": "Fields of the model vendor's own, sent to it as they are, for what the other arguments don't cover, such as {\"aspect_ratio\": \"16:9\"}: only those the user asks for or the vendor's docs name. For a model that takes aspect_ratio and no size, put it here and leave size out."},
 	}
 }
 
-// videoVendorArg is generate_video's argument for the fields of a vendor's
-// own.
-const videoVendorArg = "vendor_params"
+// vendorArg is generate_image's and generate_video's argument for the
+// fields of a vendor's own.
+const vendorArg = "vendor_params"
 
 // videoVendorFields are the vendors' own names for what a video is to be,
 // which an agent also writes beside generate_video's arguments rather than
@@ -118,24 +119,56 @@ const videoVendorArg = "vendor_params"
 // wait_for_previous), which a vendor may refuse.
 var videoVendorFields = []string{"aspect_ratio", "ratio", "resolution", "duration", "fps", "seed", "mode", "negative_prompt", "watermark", "generate_audio", "enable_audio"}
 
+// imageVendorFields are those of an image. output_format is OpenAI's: a
+// GIF is asked for with it, and frame_count and frame_duration_ms.
+var imageVendorFields = []string{"aspect_ratio", "seed", "negative_prompt", "watermark", "prompt_extend", "output_format", "output_compression", "moderation", "style", "frame_count", "frame_duration_ms"}
+
 // VideoVendorParams is the vendor's own fields that generate_video's
 // arguments raw give, as the videos API takes them beside its own
-// (filming.Extra). One that is null isn't sent. vendor_params may be the
-// object or its JSON as text, as some models write an object. What the
-// videos API reads itself is refused there: the call would name it twice.
+// (filming.Extra).
 func VideoVendorParams(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	return vendorParams(raw, videoVendorFields, `{"aspect_ratio": "16:9"}`, func(k string) error {
+		if slices.Contains(filmingRead, k) {
+			return fmt.Errorf("%s can't hold %s: %s takes prompt, seconds, size, image and reference_images as arguments of their own", vendorArg, k, GenerateVideoTool)
+		}
+		return nil
+	})
+}
+
+// ImageVendorParams is VideoVendorParams for generate_image and the images
+// API (drawing.Extra). output_format, which that API reads itself, is no
+// argument of the tool's and is taken here.
+func ImageVendorParams(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	return vendorParams(raw, imageVendorFields, `{"negative_prompt": "text", "seed": 42}`, func(k string) error {
+		switch {
+		case k == "stream" || k == "partial_images" || k == "response_format":
+			return fmt.Errorf("%s can't hold %s: %s saves the finished images", vendorArg, k, GenerateImageTool)
+		case k != "output_format" && slices.Contains(drawingRead, k):
+			return fmt.Errorf("%s can't hold %s: %s takes prompt, size, n, reference_images, quality, complexity, background and resolution as arguments of their own", vendorArg, k, GenerateImageTool)
+		}
+		return nil
+	})
+}
+
+// vendorParams is the vendor's own fields that a tool's arguments raw
+// give: those of vendor_params, and those in beside that were written next
+// to the other arguments. One that is null isn't sent. vendor_params may be
+// the object or its JSON as text, as some models write an object; like is
+// one, for the error. What the API reads itself is refused there (refused,
+// asked with the name in lower case): the call would name it twice.
+func vendorParams(raw json.RawMessage, beside []string, like string, refused func(k string) error) (map[string]json.RawMessage, error) {
 	var all, own map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &all); err != nil {
 		return nil, err
 	}
-	given := all[videoVendorArg]
+	given := all[vendorArg]
 	var text string
 	if json.Unmarshal(given, &text) == nil {
 		given = json.RawMessage(text)
 	}
 	if len(bytes.TrimSpace(given)) > 0 {
 		if err := json.Unmarshal(given, &own); err != nil {
-			return nil, errors.New(videoVendorArg + ` is a JSON object of the vendor's own fields, such as {"aspect_ratio": "16:9"}`)
+			return nil, errors.New(vendorArg + ` is a JSON object of the vendor's own fields, such as ` + like)
 		}
 	}
 	params := map[string]json.RawMessage{}
@@ -144,12 +177,14 @@ func VideoVendorParams(raw json.RawMessage) (map[string]json.RawMessage, error) 
 			params[k] = v
 		}
 	}
-	for _, k := range videoVendorFields {
+	for _, k := range beside {
 		put(k, all[k])
 	}
 	for k, v := range own {
-		if string(bytes.TrimSpace(v)) != "null" && slices.ContainsFunc(filmingRead, func(read string) bool { return strings.EqualFold(read, k) }) {
-			return nil, fmt.Errorf("%s can't hold %s: %s takes prompt, seconds, size, image and reference_images as arguments of their own", videoVendorArg, k, GenerateVideoTool)
+		if string(bytes.TrimSpace(v)) != "null" {
+			if err := refused(strings.ToLower(k)); err != nil {
+				return nil, err
+			}
 		}
 		put(k, v)
 	}
@@ -412,7 +447,14 @@ func (s *Server) imageDraw(r *http.Request, raw json.RawMessage, base string) (*
 	if err != nil {
 		return nil, toolResult(err.Error(), true)
 	}
+	own, err := ImageVendorParams(raw)
+	if err != nil {
+		return nil, toolResult(err.Error(), true)
+	}
 	req := map[string]any{"prompt": a.Prompt, "n": max(1, min(a.N, maxDrawings)), "response_format": "b64_json"}
+	for k, v := range own {
+		req[k] = v
+	}
 	// a model named goes to the images API named, so a gateway key's
 	// models hold it there (#882)
 	if strings.TrimSpace(a.Model) != "" {

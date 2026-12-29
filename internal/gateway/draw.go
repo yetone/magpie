@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"mime"
 	"mime/multipart"
@@ -2132,7 +2133,11 @@ func (s *Server) drawImages(ctx context.Context, p provider.Provider, model stri
 		}
 		body, _ = json.Marshal(req)
 	} else if len(d.Images) == 0 {
-		req := map[string]any{"model": sent, "prompt": d.Prompt, "n": d.N}
+		req := map[string]any{}
+		if !senseNovaDrawer(m) { // which has a set of its own (senseNovaFields)
+			maps.Copy(req, d.ownFields(p, sent))
+		}
+		maps.Copy(req, map[string]any{"model": sent, "prompt": d.Prompt, "n": d.N})
 		fields := map[string]string{"size": size, "quality": d.Quality, "background": d.Background, "output_format": d.Format}
 		if drawsCopilot(p) {
 			// Copilot CLI sends model, prompt, size and quality
@@ -2198,6 +2203,9 @@ func (s *Server) drawImages(ctx context.Context, p provider.Provider, model stri
 		}
 		if p.IsRemoteMagpie() && d.Tier != "" {
 			mw.WriteField("resolution", d.Tier)
+		}
+		for k, v := range d.ownFields(p, sent) {
+			mw.WriteField(k, formText(v))
 		}
 		field := "image"
 		if len(d.Images) > 1 {
@@ -2297,7 +2305,8 @@ func (s *Server) drawOpenRouterImages(ctx context.Context, p provider.Provider, 
 
 // openRouterImagesReq is d as OpenRouter's Image API takes it.
 func openRouterImagesReq(model string, d drawing) map[string]any {
-	req := map[string]any{"model": model, "prompt": d.Prompt, "n": d.N}
+	req := d.fieldsWhere(func(k string) bool { return slices.Contains(openRouterOwn, k) })
+	maps.Copy(req, map[string]any{"model": model, "prompt": d.Prompt, "n": d.N})
 	for k, v := range map[string]string{"quality": d.Quality, "background": d.Background, "output_format": d.Format} {
 		if v != "" {
 			req[k] = v

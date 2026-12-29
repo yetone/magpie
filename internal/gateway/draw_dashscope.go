@@ -24,7 +24,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -58,6 +60,10 @@ func dashScopeSize(size string) (string, error) {
 	return strings.ReplaceAll(strings.ToLower(size), "x", "*"), nil
 }
 
+// dashScopeOwn are the parameters Model Studio documents for its image
+// models that a caller of OpenAI's shape can only send beside OpenAI's.
+var dashScopeOwn = []string{"watermark", "negative_prompt", "prompt_extend", "seed"}
+
 // dashScopeBody is d as the multimodal-generation API takes it.
 func dashScopeBody(model string, d drawing) ([]byte, error) {
 	if d.Mask != nil {
@@ -77,14 +83,11 @@ func dashScopeBody(model string, d drawing) ([]byte, error) {
 	content = append(content, map[string]string{"text": d.Prompt})
 	// no watermark unless the caller asks for one (watermark: true)
 	params := map[string]any{"watermark": false}
-	if v, ok := d.Extra["watermark"]; ok {
-		if d.Form {
-			v = formValue("watermark", v, nil)
-		}
-		if on, isBool := v.(bool); isBool {
-			params["watermark"] = on
-		}
+	own := d.fieldsWhere(func(k string) bool { return slices.Contains(dashScopeOwn, k) })
+	if _, isBool := own["watermark"].(bool); !isBool {
+		delete(own, "watermark")
 	}
+	maps.Copy(params, own)
 	if d.N > 1 {
 		params["n"] = d.N
 	}

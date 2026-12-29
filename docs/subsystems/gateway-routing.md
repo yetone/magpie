@@ -6162,6 +6162,22 @@ the tool dropped it without a word; `TestImageMCPVideoVendorParams`,
 the videos API reads itself is refused in `vendor_params`, and any other
 unknown argument is left out, as agents add words of their own.
 
+`generate_image` takes them the same way (`ImageVendorParams`,
+`imageVendorFields`; #11907), with `output_format` for a GIF. They, and any
+other field a caller of the images API sends that `readDrawing` doesn't
+read, are `drawing.Extra`, which each vendor's body takes from:
+`drawing.ownFields` for an OpenAI-shaped images API, generations and edits
+alike; `dashScopeOwn`; `openRouterOwn`; Volcengine's, MiniMax's and
+Cloudflare's own lists. Fields magpie builds itself stand over them, and
+`stream` and `partial_images` are never sent: the answer is read whole. A
+GPT Image or DALL·E model is sent only what OpenAI documents for it, at a
+relay too (`openAIImageOwn`): OpenAI refuses a request over a field it
+doesn't know, and those a client added used to be left out. Without this a
+GIF's `frame_count` was lost (#5329, #11249) and a relay's Seedream was
+never told `watermark` (#3914). `TestImagesAPIVendorFieldsReachTheVendor`,
+`TestDashScopeTakesItsOwnImageFields`, `TestOpenRouterTakesItsOwnImageFields`,
+`TestImageMCPImageVendorParams`, `TestGenerateImageSendsTheVendorsOwnFields`.
+
 Both say in `initialize`'s `instructions` what they are for. Codex 0.180
 defers an MCP server's tools and tells the model only the server's name and
 that text's first line, cut at 250 characters; the stdio server had none, so

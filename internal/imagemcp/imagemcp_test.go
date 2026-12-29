@@ -572,6 +572,32 @@ func TestGenerateVideoSendsTheVendorsOwnFields(t *testing.T) {
 	}
 }
 
+// The same for generate_image and /v1/images/generations (#11907).
+func TestGenerateImageSendsTheVendorsOwnFields(t *testing.T) {
+	g := &gw{}
+	c := start(t, g, t.TempDir())
+	draw := func(args map[string]any) map[string]any {
+		return c.call("tools/call", map[string]any{"name": "generate_image", "arguments": args})
+	}
+	for _, c2 := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"prompt": "x"}, `{"n":1,"prompt":"x","response_format":"b64_json"}`},
+		{map[string]any{"prompt": "x", "vendor_params": map[string]any{"negative_prompt": "text", "cfg": 7}}, `{"cfg":7,"n":1,"negative_prompt":"text","prompt":"x","response_format":"b64_json"}`},
+		{map[string]any{"prompt": "x", "seed": 42, "wait_for_previous": true}, `{"n":1,"prompt":"x","response_format":"b64_json","seed":42}`},
+	} {
+		n := len(g.body)
+		if r := draw(c2.args); r["isError"] == true || len(g.body) != n+1 || g.body[n] != c2.want {
+			t.Errorf("%v: asked %v, want %s (%v)", c2.args, g.body[n:], c2.want, r["isError"])
+		}
+	}
+	n := len(g.body)
+	if r := draw(map[string]any{"prompt": "x", "vendor_params": map[string]any{"size": "16:9"}}); r["isError"] != true || !strings.Contains(text(r), "vendor_params can't hold size") || len(g.body) != n {
+		t.Errorf("a size in vendor_params: %v", r)
+	}
+}
+
 func TestGenerateVideoChecksItsArguments(t *testing.T) {
 	c := startVideo(t, &vgw{}, t.TempDir())
 	for name, args := range map[string]map[string]any{
