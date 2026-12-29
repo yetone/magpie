@@ -5,9 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // CodexRelay is what serves Codex's own ChatGPT sign-in at the gateway's
@@ -21,9 +19,9 @@ import (
 // as the gateway does a turn on one of Codex's own models, signed by the
 // caller's own Authorization; it adds no credential of its own. What only
 // the running magpie could do is refused with a reason Codex shows: a
-// magpie model, a turn on one of magpie's accounts, masking (Settings ›
-// Privacy) that would have masked it. Its answer at "/" never says it is
-// magpie (ServedBy), so the next magpie starting asks it to leave.
+// magpie model, a turn on one of magpie's accounts, anything masking would
+// have masked (relayRefuses). Its answer at "/" never says it is magpie
+// (ServedBy), so the next magpie starting asks it to leave.
 func CodexRelay() http.Handler {
 	// the caller's sign-in goes to the ChatGPT backend's origin only
 	client := &http.Client{Transport: upstreamTransport(), CheckRedirect: provider.KeepsCredentials}
@@ -63,7 +61,10 @@ func CodexRelay() http.Handler {
 			relayError(w, status, err.Error())
 			return
 		}
-		if r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact") {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			// not a turn alone: codexBackend masks everything Codex posts,
+			// its web search's queries, a picture's prompt and the threads
+			// it makes memories from among them
 			if msg := relayRefuses(r, body); msg != "" {
 				// 400, not 503: Codex retries a 5xx five times over for
 				// a refusal that a retry doesn't change (seen with codex
@@ -71,6 +72,8 @@ func CodexRelay() http.Handler {
 				relayError(w, http.StatusBadRequest, msg)
 				return
 			}
+		}
+		if r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact") {
 			// as codexBackend sends a turn of Codex's own to its sign-in
 			body = plainItemIDs(boundCallIDs(callItemIDs(body)))
 			body, _ = codexInput(body, false)
@@ -128,9 +131,10 @@ const relayGone = "magpie isn't running: only Codex threads open when it quit ar
 // Codex's path, or one at a name other than this computer's.
 const relayNoPages = "magpie isn't running: only Codex threads on this computer that were open when it quit are passed on, never a web page's or a browser extension's call. Open magpie for everything else."
 
-// relayRefuses says why a turn can't be passed on with magpie gone, ""
-// when it can: what only the running gateway serves, and a turn masking
-// would have masked, which never goes unmasked.
+// relayRefuses says why a request can't be passed on with magpie gone, ""
+// when it can: what only the running gateway serves, and one masking would
+// have masked, as Settings › Privacy & Security says or as Codex's own page
+// does (agentRedacted), which never goes unmasked.
 func relayRefuses(r *http.Request, body []byte) string {
 	model := modelOf(body)
 	if strings.Contains(model, "/") {
@@ -139,8 +143,8 @@ func relayRefuses(r *http.Request, body []byte) string {
 	if r.Header.Get(AccountHeader) != "" {
 		return AccountHeader + " names one of magpie's Codex accounts, and magpie isn't running. Open magpie to go on with this thread."
 	}
-	if masking.WantedIn(settings.Ref()) {
-		return "magpie isn't running, and Settings › Privacy & Security masks what is sent: this turn is not sent unmasked. Open magpie to go on with this thread."
+	if redactionWantedFor(agentRedacted(r).Context()) {
+		return "magpie isn't running, and it is set to mask what Codex sends: this is not sent unmasked. Open magpie to go on with this thread."
 	}
 	return ""
 }
