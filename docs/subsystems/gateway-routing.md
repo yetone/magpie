@@ -5878,7 +5878,11 @@ recognition, else `AutoVision`'s) as an MCP server with an `analyze_image`
 tool (JonahFu on X); its other tool is `read_video`, below. `serveMCP` is shared with the web search server, so it
 is answered, guarded and Origin-checked the same way, with a 32 MB body so
 an image fits as a data URL, and each call reserves the calling key's limit
-(`budget.Reserve`). The tool takes `image` and an optional `prompt`. With no
+(`budget.Reserve`). A JSON-RPC batch, on every server `answerMCP` answers,
+holds at most 100 messages (400 past that, `mcpBatch`); its calls stop with
+its request, and once its answers are 64 MB together the calls left are
+answered with an error each instead of run (`TestMCPBatchOfVeryManyCalls`,
+`TestMCPBatchEndsWithItsClient`, `TestMCPBatchsAnswersAreBounded`). The tool takes `image` and an optional `prompt`. With no
 prompt it is described as a model's image is (`describe`, the same cache and
 `visionSystem`); with one, `describeWith` asks the prompt beside it under
 `visionAskSystem`, with the same fallback as a description (see "An image

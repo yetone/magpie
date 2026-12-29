@@ -136,6 +136,44 @@ func serveMCP(w http.ResponseWriter, r *http.Request, what, server string, limit
 	}
 }
 
+// mcpBatchMost is how many messages one JSON-RPC batch holds, and
+// mcpBatchHeld the most its answers are together before the calls left are
+// answered as not run: an answer is held until the last is made, and a call
+// of a few bytes may be answered with tens of MB of images.
+const (
+	mcpBatchMost = 100
+	mcpBatchHeld = 64 << 20
+)
+
+var errMCPBatchLong = fmt.Errorf("a batch of over %d messages: send them as several", mcpBatchMost)
+
+// mcpBatch is the messages of the batch body, read one at a time and no
+// further than mcpBatchMost.
+func mcpBatch(body []byte) ([]mcpMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if _, err := d.Token(); err != nil { // [
+		return nil, err
+	}
+	var msgs []mcpMessage
+	for d.More() {
+		if len(msgs) == mcpBatchMost {
+			return nil, errMCPBatchLong
+		}
+		var m mcpMessage
+		if err := d.Decode(&m); err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, m)
+	}
+	if _, err := d.Token(); err != nil { // ]
+		return nil, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errors.New("more after the batch")
+	}
+	return msgs, nil
+}
+
 // answerMCP is serveMCP for a request already known to be one the server
 // may answer.
 func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int64, call func(*http.Request, mcpMessage) (any, map[string]any)) {
@@ -154,11 +192,15 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 	var msgs []mcpMessage
 	var err error
 	if batch {
-		err = json.Unmarshal(body, &msgs)
+		msgs, err = mcpBatch(body)
 	} else {
 		var m mcpMessage
 		err = json.Unmarshal(body, &m)
 		msgs = []mcpMessage{m}
+	}
+	if err == errMCPBatchLong {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": err.Error()}})
+		return
 	}
 	if err != nil || len(msgs) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error: the body isn't a JSON-RPC message"}})
@@ -176,8 +218,9 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 	}
 	x := &mcpExchange{w: w, canStream: !batch && strings.Contains(r.Header.Get("Accept"), "text/event-stream")}
 	r = r.WithContext(context.WithValue(r.Context(), mcpExchangeKey{}, x))
-	var out []any
-	for _, m := range msgs {
+	var one any          // the answer of a message sent alone
+	var out bytes.Buffer // a batch's, as they are sent
+	for i, m := range msgs {
 		// a notification (no id) or a response to the server is answered
 		// with nothing; a response is handed to the request it answers
 		if m.Method == "" && len(m.ID) > 0 {
@@ -189,6 +232,10 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 		var result any
 		var rpcErr map[string]any
 		switch {
+		case i > 0 && r.Context().Err() != nil:
+			rpcErr = map[string]any{"code": -32000, "message": "not run: the request ended before this call's turn"}
+		case out.Len() > mcpBatchHeld:
+			rpcErr = map[string]any{"code": -32000, "message": fmt.Sprintf("not run: this batch's answers are over %d MB already: send the call on its own", mcpBatchHeld>>20)}
 		case m.Method == "tools/call":
 			if rpcErr = mcpKeyCall(r, server, m); rpcErr == nil {
 				result, rpcErr = callMCPTool(r, server, m, call)
@@ -206,21 +253,37 @@ func answerMCP(w http.ResponseWriter, r *http.Request, server string, limit int6
 		} else {
 			reply["result"] = result
 		}
-		out = append(out, untoldIn(r.Context()).rpcSaid(reply))
+		one = untoldIn(r.Context()).rpcSaid(reply)
+		if !batch {
+			continue
+		}
+		if out.Len() == 0 {
+			out.WriteByte('[')
+		} else {
+			out.WriteByte(',')
+		}
+		e := json.NewEncoder(&out)
+		e.SetEscapeHTML(false)
+		if err := e.Encode(one); err != nil {
+			e.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "the answer couldn't be written: " + err.Error()}})
+		}
 	}
 	if x.streamed {
-		x.send(out[0])
+		x.send(one)
 		return
 	}
-	if len(out) == 0 {
+	if one == nil {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 	if batch {
-		writeJSON(w, http.StatusOK, out)
+		out.WriteString("]\n")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write(out.Bytes())
 		return
 	}
-	writeReply(w, out[0])
+	writeReply(w, one)
 }
 
 // searchMCPCall answers one request: its result, or its JSON-RPC error.
