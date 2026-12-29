@@ -1766,8 +1766,13 @@ type codeAssistDecoder struct {
 	usage    *Usage
 	prompt   promptCount
 	// held is text that may be the start of a call the model wrote out as
-	// text (see textCall), kept back until it is one or isn't
-	held string
+	// text (see textCall), kept back until it is one or isn't; joined is
+	// where it is joined, look how far a call it begins with was read, and
+	// again what was read of calls that turned out to be none (againMost)
+	held   string
+	joined growing
+	look   callLook
+	again  int
 }
 
 func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
@@ -1876,7 +1881,7 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 				// Left alone the reply read as empty, though it had cost
 				// tokens, and was asked again for nothing (fwxkogaia on X)
 				if i := strings.Index(cand.FinishMessage, callMarker); i >= 0 {
-					if name, args, n := textCall(cand.FinishMessage[i:]); n > 0 {
+					if name, args, n := textCall(cand.FinishMessage[i:], new(callLook)); n > 0 {
 						d.tools = true
 						emit(Event{Kind: KToolStart, ID: "call_" + newID(), Name: toolOfCall(name)})
 						emit(Event{Kind: KToolArgs, Text: string(args)})
@@ -1980,10 +1985,18 @@ func toolOfCall(name string) string {
 // taken for text after all.
 const maxHeld = 256 << 10
 
+// againMost bounds what a reply has read of calls written out as text that
+// turned out to be none. What follows such a one's start is read again, as
+// it may hold one that is; past the bound it goes as text whole. Without
+// one, a text of many calls begun and not ended was read to its end for
+// each.
+const againMost = 16 << 20
+
 // text passes a text part on, making any call written out in it a call.
 func (d *codeAssistDecoder) text(s string, emit func(Event)) {
-	s = d.held + s
-	d.held = ""
+	s = d.joined.add(d.held, "", s)
+	look := d.look
+	d.held, d.look = "", callLook{}
 	say := func(t string) {
 		if t != "" {
 			emit(Event{Kind: KText, Text: t})
@@ -2003,14 +2016,20 @@ func (d *codeAssistDecoder) text(s string, emit func(Event)) {
 		}
 		say(s[:i])
 		s = s[i:]
-		name, args, n := textCall(s)
-		switch {
-		case n == 0 && len(s) < maxHeld: // not all here yet
-			d.held = s
+		name, args, n := textCall(s, &look)
+		if n == 0 && len(s) < maxHeld { // not all here yet
+			d.held, d.look = s, look
 			return
+		}
+		read := look.at
+		look = callLook{}
+		switch {
 		case n <= 0: // not a call
-			say(s[:len(callMarker)])
-			s = s[len(callMarker):]
+			if d.again += read; d.again <= againMost {
+				read = len(callMarker)
+			}
+			say(s[:read])
+			s = s[read:]
 		default:
 			d.tools = true
 			emit(Event{Kind: KToolStart, ID: "call_" + newID(), Name: name})
@@ -2031,62 +2050,84 @@ func (d *codeAssistDecoder) flush(emit func(Event)) {
 // ctrl46 quotes a string in the calls Gemini writes out as text.
 const ctrl46 = "<ctrl46>"
 
+// callLook is how far a call written out as text was read, so that one that
+// isn't all here yet is read on from there with the next piece, and not from
+// its start.
+type callLook struct {
+	at     int  // read up to here
+	open   int  // where its arguments open, 0 while its name goes on
+	depth  int  // the braces open at at
+	quoted bool // at is inside <ctrl46> quotes
+}
+
 // textCall reads a call written out as text at the start of s,
 // call:default_api:<tool>{<args>}: its tool, its arguments as JSON and its
 // length; a length of 0 where s may yet be one and isn't all here, -1
-// where it isn't one.
-func textCall(s string) (string, json.RawMessage, int) {
-	j := len(callMarker)
-	for j < len(s) && isIdent(s[j]) {
-		j++
+// where it isn't one. l is how far s was read before, a new one for a text
+// not looked at yet.
+func textCall(s string, l *callLook) (string, json.RawMessage, int) {
+	if l.open == 0 {
+		l.at = max(l.at, len(callMarker))
+		for l.at < len(s) && isIdent(s[l.at]) {
+			l.at++
+		}
+		if l.at == len(s) {
+			return "", nil, 0
+		}
+		if l.at == len(callMarker) || s[l.at] != '{' {
+			return "", nil, -1
+		}
+		l.open = l.at
 	}
-	if j == len(s) {
+	if !l.close(s) {
 		return "", nil, 0
 	}
-	name := s[len(callMarker):j]
-	if name == "" || s[j] != '{' {
-		return "", nil, -1
-	}
-	end := closeBrace(s, j)
-	if end < 0 {
-		return "", nil, 0
-	}
-	args, ok := textArgs(s[j+1 : end])
+	args, ok := textArgs(s[l.open+1 : l.at-1])
 	if !ok {
 		return "", nil, -1
 	}
-	return name, args, end + 1
+	return s[len(callMarker):l.open], args, l.at
 }
 
 func isIdent(c byte) bool {
 	return c == '_' || c == '-' || c == '.' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }
 
-// closeBrace is where the brace open at s[i] closes, with braces inside
-// <ctrl46> quotes left out; -1 where it doesn't in s.
-func closeBrace(s string, i int) int {
-	depth := 0
-	for i < len(s) {
-		if strings.HasPrefix(s[i:], ctrl46) {
-			k := strings.Index(s[i+len(ctrl46):], ctrl46)
+// close reads on to just past the brace that closes the one at l.open, with
+// braces inside <ctrl46> quotes left out; false where it isn't in s yet.
+func (l *callLook) close(s string) bool {
+	for l.at < len(s) {
+		if l.quoted {
+			k := strings.Index(s[l.at:], ctrl46)
 			if k < 0 {
-				return -1
+				// the quote's end may have begun
+				l.at = max(l.at, len(s)-len(ctrl46)+1)
+				return false
 			}
-			i += 2*len(ctrl46) + k
+			l.at, l.quoted = l.at+k+len(ctrl46), false
 			continue
 		}
-		switch s[i] {
+		switch s[l.at] {
+		case '<':
+			rest := s[l.at:]
+			if strings.HasPrefix(rest, ctrl46) {
+				l.at, l.quoted = l.at+len(ctrl46), true
+				continue
+			}
+			if strings.HasPrefix(ctrl46, rest) {
+				return false // a quote that may have begun
+			}
 		case '{':
-			depth++
+			l.depth++
 		case '}':
-			depth--
-			if depth == 0 {
-				return i
+			if l.depth--; l.depth == 0 {
+				l.at++
+				return true
 			}
 		}
-		i++
+		l.at++
 	}
-	return -1
+	return false
 }
 
 // textArgs makes a written-out call's arguments a JSON object. They come
