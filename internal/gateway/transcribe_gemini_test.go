@@ -320,3 +320,26 @@ func TestGeminiTranscribeVTTEscapesCueText(t *testing.T) {
 		t.Fatalf("verbose_json (%d): %s", code, vj)
 	}
 }
+
+// Words each placed over the whole transcript don't have it written again
+// for every one of them: a transcript's segments say it once.
+func TestGeminiSegmentsSayTheTextOnce(t *testing.T) {
+	text := strings.Repeat("magpie ", 10_000)
+	tr := geminiTranscript{text: text, blocks: []string{text, "Good. Night."}}
+	for i := range 1_000 {
+		tr.words = append(tr.words, geminiWord{text: "a.", start: float64(i), end: float64(i) + .5, from: 0, to: len(text)})
+	}
+	tr.words = append(tr.words,
+		geminiWord{text: "Good.", start: 1_001, end: 1_002, from: 0, to: 5, block: 1},
+		geminiWord{text: "Night.", start: 1_003, end: 1_004, from: 6, to: 12, block: 1})
+	segs, said := tr.segments(), 0
+	for _, s := range segs {
+		said += len(s.text)
+	}
+	if len(segs) != 1_002 || said > 2*len(text) {
+		t.Fatalf("%d segments of %d bytes, from a text of %d", len(segs), said, len(text))
+	}
+	if a, b, c := segs[1].text, segs[1_000].text, segs[1_001].text; a != "a." || b != "Good." || c != "Night." {
+		t.Fatalf("said %.20q, %q, %q", a, b, c)
+	}
+}

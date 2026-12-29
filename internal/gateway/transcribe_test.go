@@ -341,3 +341,60 @@ func TestTranscriptionPromptRedacted(t *testing.T) {
 		t.Fatalf("vendor's form %v, %d audio bytes", vals, len(audio))
 	}
 }
+
+// Every prompt of a form is masked, whichever of them the vendor reads, and
+// one too long to be looked through whole isn't sent on.
+func TestTranscriptionPromptsAllRedacted(t *testing.T) {
+	const path = "/v1/audio/transcriptions"
+	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
+	for _, c := range []struct {
+		name   string
+		fields []string
+		code   int
+	}{
+		{"the first of two", []string{"prompt", "key " + secret, "prompt", "Magpie"}, 200},
+		{"the last of two", []string{"prompt", "Magpie", "prompt", "key " + secret}, 200},
+		{"past the first megabyte", []string{"prompt", strings.Repeat("magpie ", 1<<20/7+1) + secret}, 400},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, sc := scribed(t)
+			if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+				t.Fatal(err)
+			}
+			body, ctype := audioFormBody(t, append([]string{"model", "whisper-1"}, c.fields...)...)
+			code, _, raw := postAudio(t, s, path, ctype, body)
+			if code != c.code {
+				t.Errorf("answered %d, want %d: %.200s", code, c.code, raw)
+			}
+			sent, types := sc.got(path)
+			for _, b := range sent {
+				if bytes.Contains(b, []byte(secret)) {
+					t.Error("the vendor was sent the secret")
+				}
+			}
+			if c.code != 200 {
+				if len(sent) != 0 {
+					t.Errorf("the vendor was asked %d times", len(sent))
+				}
+				return
+			}
+			vals, audio := formOf(t, types[0], sent[0])
+			if !bytes.Equal(audio, voice) || !strings.Contains(vals["prompt"], "Magpie") || !strings.Contains(vals["prompt"], "key ") {
+				t.Errorf("vendor's form %v, %d audio bytes", vals, len(audio))
+			}
+		})
+	}
+
+	// with nothing to mask, the form goes as it was sent
+	s, sc := scribed(t)
+	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+		t.Fatal(err)
+	}
+	body, ctype := audioFormBody(t, "model", "whisper-1", "prompt", "Magpie", "prompt", "Codex")
+	if code, _, raw := postAudio(t, s, path, ctype, body); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if sent, _ := sc.got(path); len(sent) != 1 || !bytes.Equal(sent[0], body) {
+		t.Errorf("a form of two harmless prompts went changed")
+	}
+}

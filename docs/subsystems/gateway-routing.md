@@ -320,6 +320,12 @@ member in none of its lists from there (`keptOf`)
 (`TestGroupMemberOfAnotherAPIIsReady`,
 `TestGroupsMemberOfAnotherAPIIsServed`, `group-api-member.test.cjs`).
 
+A speech-to-text form goes to its vendor byte for byte as sent when nothing
+in it is to change. Privacy masks every prompt it has as one text, and a
+field magpie reads (model, prompt, language, format) over 1 MB is refused
+([`transcribe.go`](../../internal/gateway/transcribe.go);
+`TestTranscriptionPromptsAllRedacted`).
+
 Every picker of a group's members offers these models too (cheez_ai on X):
 `gateway.MediaModels`, kept until a list or the config changes
 (`provider.Kept`), reads each provider's image, video, embedding, rerank,

@@ -253,10 +253,13 @@ type segment struct {
 // segments groups the words into segments, each ended by a sentence's
 // last word or a pause: its text the transcript's own between the first
 // word and the last when Google said where they are, else the words
-// joined.
+// joined. Places that go back into what an earlier segment took are not
+// said right: a few words at once, each placed over the whole transcript,
+// would have it written again for every one of them.
 func (t geminiTranscript) segments() []segment {
 	var out []segment
 	from := 0
+	block, taken := -1, 0 // up to where a block's text is in a segment
 	for i, w := range t.words {
 		last := i == len(t.words)-1
 		if !last {
@@ -267,8 +270,12 @@ func (t geminiTranscript) segments() []segment {
 		}
 		run := t.words[from : i+1]
 		s := segment{start: run[0].start, end: w.end}
-		if f, l := run[0], w; f.from >= 0 && l.to >= f.from && f.block == l.block {
+		if run[0].block != block {
+			block, taken = run[0].block, 0
+		}
+		if f, l := run[0], w; f.from >= taken && l.to >= f.from && f.block == l.block {
 			s.text = strings.TrimSpace(t.blocks[f.block][f.from:l.to])
+			taken = l.to
 		}
 		if s.text == "" || !utf8.ValidString(s.text) {
 			parts := make([]string, len(run))

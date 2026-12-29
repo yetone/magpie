@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -55,6 +56,10 @@ func (s *Server) transcribe(path, operation string) http.HandlerFunc {
 	}
 }
 
+// audioFieldMost bounds a field of the form magpie reads, a prompt in
+// several parts as one.
+const audioFieldMost = 1 << 20
+
 // audioForm is a speech-to-text request: its multipart body as sent, and
 // the fields magpie reads or may rewrite.
 type audioForm struct {
@@ -97,6 +102,7 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 	}
 	a := &audioForm{raw: body, ctype: ctype, boundary: params["boundary"]}
 	mr := multipart.NewReader(bytes.NewReader(body), a.boundary)
+	var prompts []string
 	for {
 		p, err := mr.NextRawPart()
 		if err == io.EOF {
@@ -115,15 +121,19 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 			if p.FileName() != "" {
 				continue
 			}
-			v, err := io.ReadAll(io.LimitReader(p, 1<<20))
+			v, err := io.ReadAll(io.LimitReader(p, audioFieldMost+1))
 			if err != nil {
 				return nil, errors.New("the multipart form doesn't parse: " + err.Error())
+			}
+			if len(v) > audioFieldMost {
+				// what is past it would go to the vendor unread, unmasked too
+				return nil, fmt.Errorf("the form's %s is over %d KB", p.FormName(), audioFieldMost>>10)
 			}
 			switch p.FormName() {
 			case "model":
 				a.model = strings.TrimSpace(string(v))
 			case "prompt":
-				a.prompt = string(v)
+				prompts = append(prompts, string(v))
 			case "language":
 				a.language = strings.TrimSpace(string(v))
 			case "timestamp_granularities[]", "timestamp_granularities":
@@ -136,6 +146,11 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 				a.format = strings.TrimSpace(string(v))
 			}
 		}
+	}
+	// Which of several prompts a vendor reads is its own affair, so they
+	// are masked as one, and go as one when that changed them (forModel).
+	if a.prompt = strings.Join(prompts, "\n"); len(a.prompt) > audioFieldMost {
+		return nil, fmt.Errorf("the form's prompt is over %d KB", audioFieldMost>>10)
 	}
 	return a, nil
 }
@@ -195,7 +210,7 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 	if model == a.model && a.masked == nil && a.pick == nil && a.named == 1 && a.held == nil && !many {
 		return a.raw, a.ctype, nil
 	}
-	named, spoken := false, a.languages
+	named, spoken, prompted := false, a.languages, false
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	if err := mw.SetBoundary(a.boundary); err != nil {
@@ -257,12 +272,17 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 			}
 			continue
 		}
+		prompt := p.FormName() == "prompt" && p.FileName() == "" && a.masked != nil
+		if prompt && prompted {
+			continue // it is in the first one's, masked
+		}
 		pw, err := mw.CreatePart(p.Header)
 		if err != nil {
 			return nil, "", err
 		}
 		switch {
-		case p.FormName() == "prompt" && p.FileName() == "" && a.masked != nil:
+		case prompt:
+			prompted = true
 			io.WriteString(pw, *a.masked)
 		default:
 			if _, err := io.Copy(pw, p); err != nil {
