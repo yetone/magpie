@@ -48,19 +48,28 @@ func TestRefusedCallLineOncePerHour(t *testing.T) {
 		t.Fatal("a provider failure 2 minutes later was held with the refusals' hour")
 	}
 
-	// a full map is trimmed of what is past its own wait only: the
-	// refusal's hour outlives the minute of 300 provider failures
+	// a full map is trimmed of what is past its own wait, then of the
+	// failures that wait a minute: the refusals' hour outlives 300 of them
 	clearFailedLog()
-	if _, ok := failedCallLine(refused, now); !ok {
-		t.Fatal("refusal after the reset")
+	unticked := func(i int) Call {
+		c := refused
+		c.Model = fmt.Sprintf("ai-studio/m%d", i)
+		return c
+	}
+	for i := range 20 {
+		if _, ok := failedCallLine(unticked(i), now); !ok {
+			t.Fatal("refusal after the reset")
+		}
 	}
 	for i := range 300 {
 		c := failed
 		c.Error = fmt.Sprintf("failure %d", i)
 		failedCallLine(c, now.Add(2*time.Minute))
 	}
-	if line, ok := failedCallLine(refused, now.Add(13*time.Minute)); ok {
-		t.Fatalf("the trim let the refusal be logged again within its hour: %q", line)
+	for i := range 20 {
+		if line, ok := failedCallLine(unticked(i), now.Add(13*time.Minute)); ok {
+			t.Fatalf("the trim let the refusal be logged again within its hour: %q", line)
+		}
 	}
 }
 

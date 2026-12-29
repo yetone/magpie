@@ -1063,13 +1063,18 @@ func failedCallLine(c Call, now time.Time) (string, bool) {
 				delete(failedLog.last, k)
 			}
 		}
-		// none old enough: a client asking for a new model each time. Any
-		// half goes, and at worst is logged once more
-		for k := range failedLog.last {
-			if len(failedLog.last) <= failedLogMost/2 {
-				break
+		// none old enough: a client asking for a new model each time. Half
+		// go, and at worst are logged once more: what waits a minute first,
+		// a refusal, which waits an hour, only when that isn't enough
+		for _, most := range []time.Duration{failedLogEvery, refusedLogEvery} {
+			for k, v := range failedLog.last {
+				if len(failedLog.last) <= failedLogMost/2 {
+					break
+				}
+				if v.every <= most {
+					delete(failedLog.last, k)
+				}
 			}
-			delete(failedLog.last, k)
 		}
 	}
 	failedLog.last[key] = failedSeen{at: now, every: every}
