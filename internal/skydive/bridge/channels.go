@@ -114,9 +114,9 @@ func (b *Bridge) pair(e *end, s *sctp.Stream) {
 	both.Add(2)
 	c.from[0].Add(1)
 	c.from[1].Add(1)
-	b.wg.Go(func() { defer both.Done(); defer c.from[0].Done(); b.tell(ch, true) })
-	b.wg.Go(func() { defer both.Done(); defer c.from[1].Done(); b.tell(ch, false) })
-	b.wg.Go(func() {
+	b.goes(func() { defer both.Done(); defer c.from[0].Done(); b.tell(ch, true) })
+	b.goes(func() { defer both.Done(); defer c.from[1].Done(); b.tell(ch, false) })
+	b.goes(func() {
 		both.Wait()
 		c.mu.Lock()
 		if c.on[id] == ch {
@@ -136,7 +136,7 @@ func (b *Bridge) tell(ch *channel, up bool) {
 	}
 	defer to.Close()
 	stream := func(l iter.Seq[[]byte]) {
-		b.wg.Go(func() {
+		b.goes(func() {
 			for p := range l {
 				for from.BufferedAmount() > aside {
 					if !pause(b.ctx, 5*time.Millisecond) {

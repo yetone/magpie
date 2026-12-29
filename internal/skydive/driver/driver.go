@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/skydive/contain"
 	"github.com/yetone/magpie/internal/skydive/memory"
 	"github.com/yetone/magpie/internal/skydive/turn"
 )
@@ -261,7 +262,9 @@ func (d *Driver) run() {
 			return
 		case <-d.wake:
 		}
-		d.task()
+		if contain.Try("a task", d.task) {
+			contain.Try("a task's end", func() { d.fail(Step{}, contain.ErrBroke) })
+		}
 	}
 }
 

@@ -49,8 +49,8 @@ func Host(offer string, o Options) (*Bridge, string, error) {
 	}
 	b.answerDoors(media)
 	b.begun.Store(true)
-	b.wg.Go(b.watch)
-	b.wg.Go(func() {
+	b.goes(b.watch)
+	b.goes(func() {
 		if err := b.joinClient(starts); err != nil {
 			b.over(&b.client, notThere(err))
 		}
@@ -76,7 +76,7 @@ func (b *Bridge) joinClient(starts bool) error {
 		return err
 	}
 	b.opened.Store(int64(max(time.Since(b.start), 1)))
-	b.wg.Go(func() { b.accept(&b.client) })
+	b.goes(func() { b.accept(&b.client) })
 	return nil
 }
 
@@ -125,7 +125,7 @@ func (b *Bridge) take(s *sctp.Stream) {
 	c.on[id] = ch
 	c.mu.Unlock()
 	c.from[0].Add(1)
-	b.wg.Go(func() {
+	b.goes(func() {
 		defer func() {
 			_ = s.Close()
 			c.mu.Lock()

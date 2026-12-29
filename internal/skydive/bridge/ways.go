@@ -277,7 +277,7 @@ func (b *Bridge) queue(f *far, p []byte) {
 			return
 		}
 		f.running = true
-		b.wg.Go(func() { b.connect(f) })
+		b.goes(func() { b.connect(f) })
 	}
 	f.mu.Unlock()
 	buf := framed.Get().(*[]byte)
@@ -323,7 +323,7 @@ func (b *Bridge) stream(f *far) error {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	defer conn.Close()
-	b.wg.Go(func() { end(b.framesFrom(f, conn)) })
+	b.goes(func() { end(b.framesFrom(f, conn)) })
 	w := bufio.NewWriterSize(conn, packet)
 	for {
 		select {

@@ -43,6 +43,7 @@ import (
 	"github.com/pion/srtp/v3"
 
 	"github.com/yetone/magpie/internal/netguard"
+	"github.com/yetone/magpie/internal/skydive/contain"
 	"github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -265,7 +266,7 @@ func (b *Bridge) Answer(answer string) (string, error) {
 	}
 	b.answerDoors(&b.up)
 	b.udp.each(func(c *net.UDPConn) {
-		b.wg.Go(func() {
+		b.goes(func() {
 			receive(b.ctx, c, func(p []byte, from netip.AddrPort) {
 				if f := b.byAddr[from]; f != nil {
 					b.fromFar(f, p)
@@ -275,8 +276,8 @@ func (b *Bridge) Answer(answer string) (string, error) {
 	})
 	b.start = time.Now()
 	b.begun.Store(true)
-	b.wg.Go(b.watch)
-	b.wg.Go(func() {
+	b.goes(b.watch)
+	b.goes(func() {
 		if who, err := b.join(p); err != nil {
 			b.over(who, err)
 		}
@@ -363,7 +364,7 @@ func (b *Bridge) openDoors() (cands []string, err error) {
 // media, nil for nowhere.
 func (b *Bridge) answerDoors(media *crossing) {
 	for _, d := range b.doors {
-		b.wg.Go(func() {
+		b.goes(func() {
 			receive(b.ctx, d.conn, func(p []byte, from netip.AddrPort) {
 				if b.o.From(d.at, from.Addr()) {
 					b.client.took(p, d.checks, from, media)
@@ -462,9 +463,10 @@ func (b *Bridge) join(theirs party) (*end, error) {
 	ctx, cancel := context.WithTimeout(b.ctx, openWait)
 	defer cancel()
 	came := make(chan error, 1)
-	b.wg.Go(func() {
-		_, err := b.client.agent.Accept(ctx, b.theirs.ufrag, b.theirs.pwd)
-		came <- err
+	b.goes(func() {
+		err := contain.ErrBroke
+		defer func() { came <- err }()
+		_, err = b.client.agent.Accept(ctx, b.theirs.ufrag, b.theirs.pwd)
 	})
 	if _, err := b.far.agent.Dial(ctx, theirs.ufrag, theirs.pwd); err != nil {
 		return &b.far, notThere(err)
@@ -487,7 +489,11 @@ func (b *Bridge) join(theirs party) (*end, error) {
 	b.down.ready(farOpen, clientSeal)
 	b.up.ready(clientOpen, farSeal)
 
-	b.wg.Go(func() { came <- b.client.associate(ctx, b, nil) })
+	b.goes(func() {
+		err := contain.ErrBroke
+		defer func() { came <- err }()
+		err = b.client.associate(ctx, b, nil)
+	})
 	err = b.far.associate(ctx, b, theirs.init)
 	if err := <-came; err != nil {
 		return &b.client, notThere(err)
@@ -496,8 +502,8 @@ func (b *Bridge) join(theirs party) (*end, error) {
 		return &b.far, notThere(err)
 	}
 	b.opened.Store(int64(max(time.Since(b.start), 1)))
-	b.wg.Go(func() { b.accept(&b.client) })
-	b.wg.Go(func() { b.accept(&b.far) })
+	b.goes(func() { b.accept(&b.client) })
+	b.goes(func() { b.accept(&b.far) })
 	return nil, nil
 }
 
@@ -648,7 +654,17 @@ func (b *Bridge) Close() {
 func (b *Bridge) end(left *end, why string) {
 	b.once.Do(func() {
 		st := Stats{Why: why, Opened: time.Duration(b.opened.Load()), Client: b.Came()}
-		go b.finish(left, st)
+		go contain.Try("a session's end", func() { b.finish(left, st) })
+	})
+}
+
+// goes starts do, which is over before the session is. It ends the session
+// when it panics, and no other.
+func (b *Bridge) goes(do func()) {
+	b.wg.Go(func() {
+		if contain.Try("a session", do) {
+			b.end(nil, "it broke")
+		}
 	})
 }
 
@@ -656,6 +672,7 @@ func (b *Bridge) end(left *end, why string) {
 // has what the one that left said last.
 func (b *Bridge) finish(left *end, st Stats) {
 	defer close(b.done)
+	defer b.cancel()
 	if left != nil {
 		b.channels.drained(left == &b.client, lastWords)
 	}

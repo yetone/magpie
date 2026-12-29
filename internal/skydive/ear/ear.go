@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/pion/opus"
+
+	"github.com/yetone/magpie/internal/skydive/contain"
 )
 
 const (
@@ -73,9 +75,17 @@ func New(o Options) (*Ear, error) {
 	}
 	e := &Ear{o: o, dec: dec, in: make(chan packet, 256), pieces: make(chan []int16, waits)}
 	e.ctx, e.stop = context.WithCancel(o.Context)
-	go e.listen()
-	go e.transcribe()
+	go e.goes(e.listen)
+	go e.goes(e.transcribe)
 	return e, nil
+}
+
+// goes does do. What it panics on ends the ear, and nothing else.
+func (e *Ear) goes(do func()) {
+	if contain.Try("an ear", do) {
+		e.stop()
+		contain.Try("an ear's end", func() { e.o.Failed(contain.ErrBroke) })
+	}
 }
 
 // Close stops listening. What was being said is let go.
@@ -206,7 +216,8 @@ func (e *Ear) transcribe() {
 			return
 		case p := <-e.pieces:
 			ctx, done := context.WithTimeout(e.ctx, answers)
-			text, err := e.o.Words(ctx, wav(p))
+			text, err := "", contain.ErrBroke
+			contain.Try("a transcription", func() { text, err = e.o.Words(ctx, wav(p)) })
 			done()
 			if e.ctx.Err() != nil {
 				return

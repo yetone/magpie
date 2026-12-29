@@ -142,6 +142,14 @@ beside them, then `ended`.
   that takes none wait for it, and nothing more of its is read until then
   (`answer`; `TestAnswersWaitForTheClient`). A channel is opened once
   (`TestChannelOpensOnce`).
+- What a session starts in the gateway's process outlives the request that
+  opened it, so net/http recovers none of it. A panic in the bridge or the
+  relay ends that session, one in a task or a transcription ends that, and
+  none ends magpie ([`internal/skydive/contain`](../../internal/skydive/contain);
+  `TestASessionThatPanicsEndsAlone`, `TestARelayThatPanicsEndsAlone`,
+  `TestAModelThatPanics`, `TestATranscriberThatPanics`,
+  `TestAnEarThatPanicsEnds`). `TestSessionsStartNothingLoose` fails when one
+  of these packages starts a goroutine without it.
 - `working` lasts while commands come and for 6s after (`atWork`).
 - Commands are done one after another. What came of them is told in events of
   up to 16 (`atOnce`): the server confirms each event with a failure in it and

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/netguard"
+	"github.com/yetone/magpie/internal/skydive/contain"
 )
 
 const (
@@ -238,9 +239,9 @@ func Open(answer string, o Options) (string, *Relay, error) {
 		return "", nil, failed
 	}
 	for _, d := range r.doors {
-		r.wg.Go(func() { r.serve(d) })
+		r.goes(func() { r.serve(d) })
 	}
-	r.wg.Go(r.watch)
+	r.goes(r.watch)
 	return strings.Join(out, "\n"), r, nil
 }
 
@@ -309,7 +310,7 @@ func (r *Relay) serve(d *door) {
 		if q == nil && len(d.flows) < maxFlows {
 			q = make(chan []byte, queued)
 			d.flows[src] = q
-			r.wg.Go(func() { r.carry(d, src, q) })
+			r.goes(func() { r.carry(d, src, q) })
 		}
 		d.mu.Unlock()
 		if q == nil {
@@ -342,7 +343,7 @@ func (r *Relay) carry(d *door, src netip.AddrPort, q chan []byte) {
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 	defer conn.Close()
 	defer end()
-	r.wg.Go(func() {
+	r.goes(func() {
 		defer end()
 		if err := r.back(ctx, d, src, conn, &count[1]); err != nil && ctx.Err() == nil {
 			r.failed(d.to, err)
@@ -470,6 +471,16 @@ func (r *Relay) watch() {
 func (r *Relay) Close() {
 	r.end("closed")
 	r.wg.Wait()
+}
+
+// goes starts do, which Close waits for. It ends the relay when it
+// panics, and nothing else.
+func (r *Relay) goes(do func()) {
+	r.wg.Go(func() {
+		if contain.Try("a relay", do) {
+			contain.Try("a relay's end", func() { r.end("it broke") })
+		}
+	})
 }
 
 func (r *Relay) end(why string) {
