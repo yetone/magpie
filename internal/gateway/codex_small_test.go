@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -183,6 +185,50 @@ func TestCodexSmallModelStandsInWithNoChatGPTAccount(t *testing.T) {
 		rec := codexSuggests(t, s, TokenFor("codex"), "gpt-6-luna", kind)
 		if a, b := big.asked(), cheap.asked(); rec.Code != 200 || len(a) != 0 || !slices.Equal(b, []string{"flash"}) {
 			t.Errorf("%s: %d %.200s: big was asked for %v, cheap for %v", kind, rec.Code, rec.Body, a, b)
+		}
+	}
+}
+
+// The same where gpt-6-luna is known for one of Codex's own, as it is
+// wherever Codex or models.dev has been read: both calls were answered 404,
+// to add Codex's ChatGPT account, before the stand-in was looked at. A
+// memory goes on its conversation's model with none set.
+func TestCodexSmallModelStandsInForCodexsOwn(t *testing.T) {
+	dshSetup(t)
+	dir := filepath.Join(os.Getenv("HOME"), ".codex")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models_cache.json"),
+		[]byte(`{"etag":"e1","models":[{"slug":"gpt-6-luna","display_name":"gpt-6-luna","priority":1}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	big := sideRelayOf(t, "big", "gpt-6-astra")
+	cheap := sideRelayOf(t, "cheap", "flash")
+	was := CodexSideSet
+	CodexSideSet = func(string) bool { return false }
+	t.Cleanup(func() { CodexSideSet = was })
+	if !codexOwnModel("gpt-6-luna") {
+		t.Fatal("gpt-6-luna isn't known for Codex's own: the test tests nothing")
+	}
+	s := New()
+	if rec := codexSuggests(t, s, TokenFor("codex"), "big/gpt-6-astra", "user"); rec.Code != 200 {
+		t.Fatalf("the turn: %d %s", rec.Code, rec.Body)
+	}
+	big.asked()
+	if rec := codexSuggests(t, s, TokenFor("codex"), "gpt-6-luna", "memory_consolidation"); rec.Code != 200 || !slices.Equal(big.asked(), []string{"gpt-6-astra"}) {
+		t.Errorf("a memory with no stand-in: %d %.300s", rec.Code, rec.Body)
+	}
+	if rec := codexSuggests(t, s, TokenFor("codex"), "gpt-6-luna", "ambient_suggestions"); rec.Code != 404 || !strings.Contains(rec.Body.String(), "ChatGPT account") {
+		t.Errorf("a suggestion with no stand-in: %d %.300s", rec.Code, rec.Body)
+	}
+	if err := provider.SetCodexSmallModel("cheap/flash"); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"memory_consolidation", "ambient_suggestions", "ambient_suggestion_safety"} {
+		rec := codexSuggests(t, s, TokenFor("codex"), "gpt-6-luna", kind)
+		if a, b := big.asked(), cheap.asked(); rec.Code != 200 || len(a) != 0 || !slices.Equal(b, []string{"flash"}) {
+			t.Errorf("%s: %d %.300s: big was asked for %v, cheap for %v", kind, rec.Code, rec.Body, a, b)
 		}
 	}
 }

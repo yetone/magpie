@@ -46,7 +46,8 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 	// 404 and Codex named the thread after its first message, whatever the
 	// settings said (#4590). With no setting magpie has nothing of its own
 	// to answer it with, and it goes on the sign-in as the thread's turns do.
-	if codexSideSet(requestCallKind(r.Header, requestSessionMetadata(r.Header, body))) {
+	kind := requestCallKind(r.Header, requestSessionMetadata(r.Header, body))
+	if codexSideSet(kind) {
 		return nil, ""
 	}
 	if !fromCodex(r.Header) && agentOf(r) != "codex" {
@@ -79,7 +80,7 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 	if !codexOwnModel(model) {
 		// one of OpenAI's that the sign-in's plan has not: said so, not
 		// put on the sign-in to be refused (codexOwnModel)
-		if openAIListed(model) && codexSignInLacks(model) {
+		if openAIListed(model) && codexSignInLacks(model) && !codexSideElsewhere(kind) {
 			return nil, fmt.Sprintf("%q is not one of the models ChatGPT lists for the account Codex is signed in to, and no ChatGPT account in magpie serves it. "+
 				"This Codex thread was started while magpie was Codex's model provider, so it is still sent to magpie, which puts Codex's own models on Codex's own sign-in. "+
 				"Pick a model that account's plan has, or add a ChatGPT account whose plan has %q in magpie (Providers)", model, model)
@@ -88,6 +89,9 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 	}
 	tok, acct, err := codexSignInToken()
 	if err != nil || tok == "" {
+		if codexSideElsewhere(kind) {
+			return nil, ""
+		}
 		if err == nil {
 			err = errors.New("Codex is signed out")
 		}
@@ -112,6 +116,15 @@ func codexOwnOffMagpie(r *http.Request, body []byte, model string) (to *http.Req
 		r2.Header.Set("Chatgpt-Account-Id", acct)
 	}
 	return r2, ""
+}
+
+// codexSideElsewhere: a side call on a model Codex's sign-in can't serve
+// has another place to go in magpie: a memory the stand-in set for Codex's
+// small model, or its conversation's own model, a prompt suggestion the
+// stand-in. With no ChatGPT account anywhere they were answered 404 here
+// before either was looked at, so the stand-in (#11705) never took one.
+func codexSideElsewhere(kind string) bool {
+	return isMemoryKind(kind) || usage.PurposeOf(kind) == "kind:ambient_suggestions" && provider.CodexSmallModel() != ""
 }
 
 // codexOwnModel: model is one of Codex's own, as the ChatGPT backend last
