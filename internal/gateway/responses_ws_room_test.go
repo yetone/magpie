@@ -191,7 +191,7 @@ func TestResponsesSocketsFramesShareTheRoom(t *testing.T) {
 	go over.c.Write(context.Background(), websocket.MessageText, []byte(big))
 	small.send(create("", userHi))
 	soon(t, "the small turn to reach the provider", func() bool { return u.calls() >= 3 })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_, _, err := over.c.Read(ctx)
 	if got := websocket.CloseStatus(err); got != websocket.StatusTryAgainLater {
@@ -310,5 +310,45 @@ func TestResponsesSocketManyReplyIDs(t *testing.T) {
 	}
 	if !run.interrupt(fmt.Sprintf("resp_%032d", ids-1)) {
 		t.Error("the reply isn't known by the id it gave last")
+	}
+}
+
+// A frame that comes as a turn ends waits for the room that turn gives
+// back, and is answered: its socket was closed at once, though the client
+// asked after it had read a whole reply.
+func TestResponsesSocketsFrameWaitsForRoom(t *testing.T) {
+	fresh(t)
+	u, open := waitingUp(t)
+	sockUp(t, u)
+	s, ts := sockServer(t)
+	s.requestLimits.body = 8 << 20
+	was := socketRoomWait
+	t.Cleanup(func() { socketRoomWait = was })
+	socketRoomWait = 30 * time.Second
+	dial := func() *sockClient {
+		t.Helper()
+		c, _, err := dialSock(t, ts, "/v1/responses", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	big := create("", strings.Replace(userHi, "hi", strings.Repeat("a", 6<<20), 1))
+	a, b, next := dial(), dial(), dial()
+	a.send(big)
+	b.send(big)
+	soon(t, "two turns to reach the provider", func() bool { return u.calls() == 2 })
+	go next.c.Write(context.Background(), websocket.MessageText, []byte(big))
+	soon(t, "the third to fill the room", func() bool {
+		s.sockets.mu.Lock()
+		defer s.sockets.mu.Unlock()
+		return s.sockets.held > 2*s.requestLimits.body-1<<20 // less than a frame's next step is left
+	})
+	time.Sleep(50 * time.Millisecond) // for the old code to close it
+	open()
+	for i, c := range []*sockClient{a, b, next} {
+		if got, err := c.until("response.completed", "error"); err != nil || last(got).Get("type").String() != "response.completed" {
+			t.Errorf("turn %d: %v", i, err)
+		}
 	}
 }

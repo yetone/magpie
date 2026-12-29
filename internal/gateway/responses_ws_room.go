@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"slices"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -20,8 +21,8 @@ import (
 // conversation until it is let go. Over the room, the conversations of
 // the sockets that kept theirs the longest ago go first: their clients
 // are told the reply isn't found, as for any other, and send the
-// conversation whole. A frame there is no room for even so closes its
-// own socket.
+// conversation whole. A frame there is no room for even so waits a moment
+// for some (socketRoomWait), then closes its own socket.
 
 const (
 	// socketQueued and socketQueuedBytes are the most a socket holds of
@@ -38,6 +39,11 @@ const (
 
 // errNoRoom ends the reading of a frame the sockets have no room for.
 var errNoRoom = errors.New("no room for the frame")
+
+// socketRoomWait is how long a frame waits for room. A turn's own is given
+// back just after its reply's last frame went out, so a client that asks
+// on at once found it taken.
+var socketRoomWait = time.Second
 
 // room is what the sockets hold together at most: two of the largest
 // frames, so that one always fits beside another.
@@ -59,6 +65,30 @@ func (cs *clientSockets) take(rs *responsesSocket, n int64) bool {
 	rs.inFlight += n
 	cs.held += n
 	return true
+}
+
+// takeSoon is take, asked again until there is room or socketRoomWait is
+// over.
+func (cs *clientSockets) takeSoon(ctx context.Context, rs *responsesSocket, n int64) bool {
+	if cs.take(rs, n) {
+		return true
+	}
+	over := time.NewTimer(socketRoomWait)
+	defer over.Stop()
+	again := time.NewTicker(10 * time.Millisecond)
+	defer again.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-over.C:
+			return cs.take(rs, n)
+		case <-again.C:
+			if cs.take(rs, n) {
+				return true
+			}
+		}
+	}
 }
 
 // give counts n bytes of rs's frames as gone.
@@ -121,7 +151,7 @@ func (cs *clientSockets) letGo(rs *responsesSocket, most int64) {
 // fits takes n more bytes for a frame that took took so far, and closes
 // the socket when there is no room for them.
 func (rs *responsesSocket) fits(ctx context.Context, n, took int64) bool {
-	if rs.s.sockets.take(rs, n) {
+	if rs.s.sockets.takeSoon(ctx, rs, n) {
 		return true
 	}
 	if ctx.Err() == nil {

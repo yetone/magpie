@@ -7029,10 +7029,12 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   conversations. With no room left, the conversations of the sockets not in
   a turn go first, the ones kept longest ago before the others (their next
   turn is answered `previous_response_not_found` and sent whole); a frame
-  that still doesn't fit closes its own socket 1013. Each socket has
-  `socketFree` (1 MiB) whatever the others hold
+  that still doesn't fit waits up to a second (`socketRoomWait`) for a turn
+  just answered to give its own back, then closes its own socket 1013. Each
+  socket has `socketFree` (1 MiB) whatever the others hold
   (`TestResponsesSocketsShareOneRoom`,
   `TestResponsesSocketsFramesShareTheRoom`,
+  `TestResponsesSocketsFrameWaitsForRoom`,
   `TestManySmallValuesOnASocketAreRefused`,
   `TestManySmallValuesShareTheSocketsRoom`). A reply longer than a
   conversation may be is passed on and not kept, so the turn after it is
