@@ -173,17 +173,20 @@ func Parse(schema json.RawMessage) Args {
 	for _, k := range []string{"allOf", "anyOf", "oneOf", "if", "$ref", "patternProperties"} {
 		out.Open = out.Open || root.Get(k).Exists()
 	}
-	required := map[string]bool{}
-	for _, r := range root.Get("required").Array() {
-		required[r.String()] = true
-	}
 	r := newReader(root)
+	placed := map[string]int{}
 	props.ForEach(func(k, v gjson.Result) bool {
 		if len(out.Args) == maxArgs {
 			out.Open = true
 			return false
 		}
-		a := Arg{Name: k.String(), Required: required[k.String()]}
+		name := strings.Clone(k.String()) // not a part of the whole schema
+		if utf8.RuneCountInString(name) > maxName {
+			// one no default can be set for (cleanName)
+			out.Open = true
+			return true
+		}
+		a := Arg{Name: name}
 		a.Types, a.Enum = r.takes(v, 0)
 		if len(a.Enum) > maxEnum {
 			a.Enum = nil
@@ -192,9 +195,17 @@ func Parse(schema json.RawMessage) Args {
 			a.Default = compact([]byte(d.Raw))
 		}
 		if h := v.Get("x-mcp-header"); h.Type == gjson.String {
-			a.Header = h.String()
+			a.Header = strings.Clone(h.String())
 		}
+		placed[name] = len(out.Args)
 		out.Args = append(out.Args, a)
+		return true
+	})
+	// looked up, not kept: a schema may list millions
+	root.Get("required").ForEach(func(_, v gjson.Result) bool {
+		if i, ok := placed[v.String()]; ok {
+			out.Args[i].Required = true
+		}
 		return true
 	})
 	return out
@@ -374,13 +385,16 @@ func (s *Server) RelaxSchema(tool string, schema json.RawMessage) (json.RawMessa
 	}
 	filled := usable(s.Defaults[tool], Parse(schema))
 	var left []string
-	all := req.Array()
-	for _, r := range all {
-		if !slices.Contains(filled, r.String()) {
+	dropped := false
+	req.ForEach(func(_, r gjson.Result) bool {
+		if slices.Contains(filled, r.String()) {
+			dropped = true
+		} else {
 			left = append(left, r.Raw)
 		}
-	}
-	if len(left) == len(all) {
+		return true
+	})
+	if !dropped {
 		return schema, false
 	}
 	if len(left) == 0 {

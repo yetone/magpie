@@ -743,6 +743,9 @@ func (c *runChild) runModern(ctx context.Context, s *runSession, id json.RawMess
 // initialize asked for, each under an id of magpie's, and is the answers
 // by the server's keys.
 func (c *runChild) askClient(ctx context.Context, s *runSession, r *inputRequired) (map[string]json.RawMessage, error) {
+	if err := r.tooMany(); err != nil {
+		return nil, err
+	}
 	keys := make([]string, 0, len(r.InputRequests))
 	for k := range r.InputRequests {
 		keys = append(keys, k)

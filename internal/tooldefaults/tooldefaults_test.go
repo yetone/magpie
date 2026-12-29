@@ -252,3 +252,20 @@ func TestChainedDefsAreReadOnce(t *testing.T) {
 		t.Errorf("y takes %s", b)
 	}
 }
+
+// A schema's list of what is required is looked through, not kept: four
+// million of them in 8 MB took 1.5 GB.
+func TestAVeryLongRequiredIsNotHeld(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"},"n":{"type":"integer"}},"required":[` +
+		strings.Repeat("1,", 4_000_000) + `"q"]}`)
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	got := Parse(schema)
+	runtime.ReadMemStats(&b)
+	if len(got.Args) != 2 || !got.Args[0].Required || got.Args[1].Required {
+		t.Errorf("got %+v", got)
+	}
+	if took := b.TotalAlloc - a.TotalAlloc; took > 64<<20 {
+		t.Errorf("%d MB were allocated for a schema of %d MB", took>>20, len(schema)>>20)
+	}
+}

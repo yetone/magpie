@@ -1171,7 +1171,7 @@ func (b *backend) listAll(ctx context.Context) ([]map[string]json.RawMessage, er
 	if err != nil {
 		return nil, err
 	}
-	var all []map[string]json.RawMessage
+	all := toolsHeld{left: toolsLeft{server: b.s.Name}}
 	cursor := ""
 	for page := 0; page < maxToolPages; page++ {
 		var params any
@@ -1188,20 +1188,16 @@ func (b *backend) listAll(ctx context.Context) ([]map[string]json.RawMessage, er
 			}
 			return nil, errors.New("tools/list: " + m.Error.Message)
 		}
-		var r struct {
-			Tools      []map[string]json.RawMessage `json:"tools"`
-			NextCursor string                       `json:"nextCursor"`
-		}
-		if err := json.Unmarshal(m.Result, &r); err != nil {
+		tools, next, err := toolsPageOf(m.Result)
+		if err != nil {
 			return nil, errors.New("tools/list: " + err.Error())
 		}
-		all = append(all, r.Tools...)
-		if r.NextCursor == "" || r.NextCursor == cursor {
+		if !all.add(tools) || next == "" || next == cursor {
 			break
 		}
-		cursor = r.NextCursor
+		cursor = next
 	}
-	return all, nil
+	return all.tools, nil
 }
 
 // call runs one tool, with meta as its _meta when there is one, and is its

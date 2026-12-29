@@ -369,6 +369,10 @@ func onlyNewer(named []string) *ServerHealth {
 // server asked for before magpie gives up on it.
 const maxInputRounds = 8
 
+// maxInputs is how many questions one round of a call may ask: each is put
+// to the user, one after another.
+const maxInputs = 32
+
 // inputRequired is a result that asks for input before the server goes
 // on: the requests to answer, by key, and the state to send back.
 type inputRequired struct {
@@ -378,6 +382,14 @@ type inputRequired struct {
 		Params json.RawMessage `json:"params"`
 	} `json:"inputRequests"`
 	RequestState *string `json:"requestState"`
+}
+
+// tooMany is why r isn't put to anyone, nil when it may be.
+func (r *inputRequired) tooMany() error {
+	if n := len(r.InputRequests); n > maxInputs {
+		return fmt.Errorf("it asks for %d things at once, and magpie asks for %d at most", n, maxInputs)
+	}
+	return nil
 }
 
 // inputRequiredOf is result's request for input, nil for a result that is
@@ -451,6 +463,9 @@ func (r *inputRequired) answer(ctx context.Context) (map[string]json.RawMessage,
 	if len(r.InputRequests) == 0 {
 		return nil, nil
 	}
+	if err := r.tooMany(); err != nil {
+		return nil, err
+	}
 	n := notesOf(ctx)
 	keys := make([]string, 0, len(r.InputRequests))
 	for k := range r.InputRequests {
@@ -512,6 +527,33 @@ var schemaMaps = map[string]bool{
 	"dependentSchemas": true, "dependencies": true,
 }
 
+// How far into a tool's schema an argument sent as a header too may be, how
+// many such one tool may have, what all of a server's may take (headersSize)
+// and how long a schema with any may be. A schema is the server's word: one
+// nested thousands deep with a header at each level was kept as the square
+// of its depth.
+const (
+	headerDeep       = 16
+	headersMost      = 64
+	headersMostHeld  = 4 << 20
+	headerSchemaMost = 1 << 20
+)
+
+// headersSize is about what a tool's headers take in memory.
+func headersSize(tool string, hp []headerParam) int {
+	if len(hp) == 0 {
+		return 0
+	}
+	n := 64 + len(tool)
+	for _, p := range hp {
+		n += 64 + len(p.name)
+		for _, k := range p.path {
+			n += 16 + len(k)
+		}
+	}
+	return n
+}
+
 // headerParamsOf are the x-mcp-header annotations of a tool's inputSchema,
 // or why the tool is invalid: "Clients using the Streamable HTTP transport
 // MUST reject tool definitions where any x-mcp-header value violates
@@ -519,6 +561,9 @@ var schemaMaps = map[string]bool{
 func headerParamsOf(schema json.RawMessage) ([]headerParam, error) {
 	if !bytes.Contains(schema, []byte("x-mcp-header")) {
 		return nil, nil
+	}
+	if len(schema) > headerSchemaMost {
+		return nil, fmt.Errorf("its inputSchema, with an x-mcp-header, is over %d KB", headerSchemaMost>>10)
 	}
 	var root any
 	if json.Unmarshal(schema, &root) != nil {
@@ -547,6 +592,9 @@ func headerParamsOf(schema json.RawMessage) ([]headerParam, error) {
 				if seen[strings.ToLower(name)] {
 					return fmt.Errorf("x-mcp-header %s is used twice", name)
 				}
+				if len(path) > headerDeep || len(out) == headersMost {
+					return fmt.Errorf("x-mcp-header %s is more than %d levels in, or one of more than %d", name, headerDeep, headersMost)
+				}
 				seen[strings.ToLower(name)] = true
 				if !headerType(n["type"]) {
 					return fmt.Errorf("x-mcp-header %s is on a property that isn't a string, an integer or a boolean", name)
@@ -569,7 +617,11 @@ func headerParamsOf(schema json.RawMessage) ([]headerParam, error) {
 					}
 					sort.Strings(names)
 					for _, p := range names {
-						if err := walk(props[p], append(slices.Clip(path), p), reached); err != nil {
+						to := path
+						if len(to) <= headerDeep {
+							to = append(slices.Clip(path), p)
+						}
+						if err := walk(props[p], to, reached); err != nil {
 							return err
 						}
 					}

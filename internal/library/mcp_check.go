@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -424,7 +423,14 @@ func checkServer(ctx context.Context, s *Server, own ownSignIns) ServerHealth {
 	return h
 }
 
+// detailMost is how much of what went wrong is kept and shown: it may be
+// the server's own words, and those as long as a message.
+const detailMost = 4 << 10
+
 func failed(why, detail string) ServerHealth {
+	if len(detail) > detailMost {
+		detail = strings.ToValidUTF8(detail[:detailMost], "") + "…"
+	}
 	return ServerHealth{State: "error", Why: why, Detail: detail}
 }
 
@@ -649,22 +655,23 @@ func toolsOf(m *rpcMsg) (ServerHealth, string) {
 		}
 		return failed("protocol", "tools/list: "+m.Error.Message), ""
 	}
-	var r struct {
-		Tools []struct {
+	tools, next, err := toolsPageOf(m.Result)
+	if err != nil {
+		return failed("protocol", "tools/list: "+err.Error()), ""
+	}
+	h := ServerHealth{State: "ok", Tools: len(tools)}
+	for _, raw := range tools {
+		if len(h.ToolList) == maxToolList {
+			break
+		}
+		var t struct {
 			Name        string          `json:"name"`
 			Title       string          `json:"title"`
 			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
-		} `json:"tools"`
-		NextCursor string `json:"nextCursor"`
-	}
-	if err := json.Unmarshal(m.Result, &r); err != nil {
-		return failed("protocol", "tools/list: "+err.Error()), ""
-	}
-	h := ServerHealth{State: "ok", Tools: len(r.Tools)}
-	for _, t := range r.Tools {
-		if len(h.ToolList) == maxToolList {
-			break
+		}
+		if err := json.Unmarshal(raw, &t); err != nil {
+			return failed("protocol", "tools/list: "+err.Error()), ""
 		}
 		d := toolDesc(t.Description)
 		if d == "" {
@@ -672,7 +679,7 @@ func toolsOf(m *rpcMsg) (ServerHealth, string) {
 		}
 		h.ToolList = append(h.ToolList, Tool{Name: clip(t.Name, maxToolName), Description: d, Takes: tooldefaults.Parse(t.InputSchema)})
 	}
-	return h, r.NextCursor
+	return h, next
 }
 
 // listTools asks for the server's tools, a page at a time while it names
@@ -680,7 +687,7 @@ func toolsOf(m *rpcMsg) (ServerHealth, string) {
 // to its id. A page after the first that is refused ends the list there.
 func listTools(ctx context.Context, ask func(id int, req []byte) (*rpcMsg, *ServerHealth)) ServerHealth {
 	var all ServerHealth
-	cursor := ""
+	cursor, read := "", 0
 	for page := 0; page < maxToolPages; page++ {
 		stepTo(ctx, "tools/list")
 		var params any
@@ -706,7 +713,8 @@ func listTools(ctx context.Context, ask func(id int, req []byte) (*rpcMsg, *Serv
 				all.ToolList = append(all.ToolList, t)
 			}
 		}
-		if next == "" || next == cursor {
+		read += len(m.Result)
+		if next == "" || next == cursor || read >= toolsMostHeld || all.Tools >= toolsMost {
 			break
 		}
 		cursor = next
@@ -1457,10 +1465,17 @@ func errorBody(res *http.Response) *rpcMsg {
 // HTTP client of its versions must; the others' are kept, for a call's
 // headers (streamable-http.mdx, "Custom Headers from Tool Parameters").
 func (c *httpSession) headerTools(body []byte, result json.RawMessage) json.RawMessage {
-	var r map[string]json.RawMessage
-	var tools []json.RawMessage
-	if json.Unmarshal(result, &r) != nil || json.Unmarshal(r["tools"], &tools) != nil {
+	tools, next, err := toolsPageOf(result)
+	if err != nil {
 		return result
+	}
+	r := membersOf(result, toolMembersMost)
+	if r == nil {
+		// as many members as no page has: the ones that are read
+		r = map[string]json.RawMessage{}
+		if next != "" {
+			r["nextCursor"], _ = json.Marshal(next)
+		}
 	}
 	var asked struct {
 		Params struct {
@@ -1470,9 +1485,15 @@ func (c *httpSession) headerTools(body []byte, result json.RawMessage) json.RawM
 	_ = json.Unmarshal(body, &asked)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if asked.Params.Cursor == "" || c.params == nil {
-		c.params = map[string][]headerParam{}
+	// a map of its own, as a call on its way reads the one before (post)
+	params, held := map[string][]headerParam{}, 0
+	if asked.Params.Cursor != "" {
+		for name, hp := range c.params {
+			params[name] = hp
+			held += headersSize(name, hp)
+		}
 	}
+	left := toolsLeft{server: c.s.Name}
 	kept := make([]json.RawMessage, 0, len(tools))
 	for _, t := range tools {
 		var tool struct {
@@ -1481,15 +1502,21 @@ func (c *httpSession) headerTools(body []byte, result json.RawMessage) json.RawM
 		}
 		_ = json.Unmarshal(t, &tool)
 		hp, err := headerParamsOf(tool.Schema)
+		size := headersSize(tool.Name, hp)
+		if err == nil && held+size > headersMostHeld {
+			err = errors.New("the tools before it take as many arguments as headers as are kept")
+		}
 		if err != nil {
-			log.Printf("library: %s's tool %s is left out: %v", c.s.Name, tool.Name, err)
+			left.out(tool.Name, err)
 			continue
 		}
 		if len(hp) > 0 {
-			c.params[tool.Name] = hp
+			params[tool.Name] = hp
+			held += size
 		}
 		kept = append(kept, t)
 	}
+	c.params = params
 	r["tools"], _ = json.Marshal(kept)
 	out, err := json.Marshal(r)
 	if err != nil {

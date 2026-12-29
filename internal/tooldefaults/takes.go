@@ -130,9 +130,16 @@ func (r *reader) look(s gjson.Result, depth int) (t taken) {
 		}
 	}
 	// a single one is how some generators put a description beside a $ref
-	if all.Exists() && t.types == nil && t.enum == nil {
-		if parts := all.Array(); len(parts) == 1 {
-			return r.look(parts[0], depth+1)
+	if all.IsArray() && t.types == nil && t.enum == nil {
+		var one gjson.Result
+		n := 0
+		all.ForEach(func(_, v gjson.Result) bool {
+			one = v
+			n++
+			return n < 2
+		})
+		if n == 1 {
+			return r.look(one, depth+1)
 		}
 	}
 	return t
