@@ -656,7 +656,9 @@ func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, ag
 			// (compactStays): read from that cache, the whole history
 			// costs a tenth of its input price, while the rule's member
 			// writes all of it afresh. A summary every later turn
-			// reads is then the stronger model's for nothing more
+			// reads is then the stronger model's for nothing more.
+			// The smart template's rule only: one of the user's own
+			// is followed
 			if keep, cost := compactStays(g, ms, ctx, tr, hit, q.Tokens, now); keep {
 				hit.Stay = &RuleStay{N: hit.N, Use: hit.Use, Tokens: max(tr.input, tr.size), Cost: cost}
 				r := g.Rules[tr.n-1]
@@ -1364,12 +1366,21 @@ const compactOut = 4000
 // history from the cache and writing the summary at the member's price
 // costs no more than the rule's member writing all of it to its own.
 // Unpriced, the rule decides, as it did before prices were looked at.
+//
+// Only for the smart template's own pair (smartPair): there the rule names
+// the cheap member to save money, and staying saves more. A compaction rule
+// that names a model of the user's choosing is followed whatever the cache
+// (cx2333 on Discord: a group's compactions, meant for a model of their
+// own, stayed in the group its turns went to).
 func compactStays(g provider.Group, ms []provider.Member, ctx map[string]int, tr turnRule, hit *RuleHit, tokens int, now time.Time) (bool, *RuleCost) {
 	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use {
 		return false, nil
 	}
 	if g.IsRuleOnly(tr.use) && !slices.Contains(hit.uses(), tr.use) {
 		return false, nil // kept for the rules that name it, and this one doesn't
+	}
+	if !smartPair(g.Rules, tr.use, hit.Use) {
+		return false, nil
 	}
 	if g.Affinity == provider.AffinityTurn || g.Affinity == provider.AffinityOff {
 		return false, nil
@@ -1382,6 +1393,15 @@ func compactStays(g provider.Group, ms []provider.Member, ctx map[string]int, tr
 	}
 	cost := compactCost(membersNamed(tr.use, ms), membersNamed(hit.Use, ms), tr, tokens, now)
 	return cost != nil && cost.Stay <= cost.Move, cost
+}
+
+// smartPair is whether a group's rules send its hard turns to strong and
+// its easy ones to cheap, as the smart template writes them.
+func smartPair(rules []provider.Rule, strong, cheap string) bool {
+	sends := func(intent, use string) bool {
+		return slices.ContainsFunc(rules, func(r provider.Rule) bool { return r.Intent == intent && r.Use == use })
+	}
+	return sends(provider.IntentHard, strong) && sends(provider.IntentEasy, cheap)
 }
 
 // compactCost is what a compaction tokens long costs staying on the member

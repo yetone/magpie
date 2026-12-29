@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +154,51 @@ func TestCompactionStaysWhereTheCacheIs(t *testing.T) {
 				t.Fatalf("left: %+v", r.Rule.Left)
 			}
 		})
+	}
+}
+
+// A compaction rule of the user's own is followed whatever the cache
+// (cx2333 on Discord): a group sends its turns to a group in it and its
+// compactions to a model of their own, and Codex's automatic compaction,
+// asked seconds after a turn with the conversation long and cached, is
+// written by that model as one asked for by hand later is, though the
+// member the conversation is on would write it for less.
+func TestUsersCompactionRuleIsFollowed(t *testing.T) {
+	const ask = "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task."
+	for _, wait := range []time.Duration{10 * time.Second, 2 * cacheCold} {
+		for _, stays := range []string{"", provider.AffinitySession} {
+			t.Run(fmt.Sprintf("after %s stays=%q", wait, stays), func(t *testing.T) {
+				fresh(t)
+				now := time.Date(2026, 12, 29, 10, 4, 0, 0, time.Local)
+				ruleClock = func() time.Time { return now }
+				t.Cleanup(func() { ruleClock = time.Now })
+				a, b, x := &sealer{name: "a"}, &sealer{name: "b"}, &sealer{name: "x"}
+				stayUpstreams(t, a, b, x)
+				stayGroup(t, provider.Group{ID: "sub", Members: []string{"a/m", "b/m"}, Routing: provider.Ordered})
+				stayGroup(t, provider.Group{ID: "r", Members: []string{"group/sub", "x/m"}, Routing: provider.Ordered, Affinity: stays,
+					Rules: []provider.Rule{{Use: "x/m", Compact: true}, {Use: "group/sub", Tokens: 1}}})
+				if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
+					"a/m": price(1.25, 10, 0.125, 1.25), "b/m": price(1.25, 10, 0.125, 1.25), "x/m": price(0.3, 2.5, 0.03, 0.3)}}); err != nil {
+					t.Fatal(err)
+				}
+				s := New()
+				items := []string{rUser("the parser deadlocks under load, find out why")}
+				if who, r := stayAsk(t, s, "cx", "You are Codex.", items...); who != "a" {
+					t.Fatalf("the turn on %s: %+v", who, r.Rule)
+				}
+				turnRules.Lock()
+				for k, tr := range turnRules.m {
+					tr.n, tr.use = 2, "group/sub"        // what the rule for the turns decided
+					tr.input, tr.size = 250_000, 250_000 // as the vendor counted a long conversation
+					turnRules.m[k] = tr
+				}
+				turnRules.Unlock()
+				now = now.Add(wait)
+				who, r := stayAsk(t, s, "cx", "You are Codex.", append(items, rSaid("a lock is taken twice"), rUser(ask))...)
+				if who != "x" || r.Rule == nil || !r.Rule.Compact || r.Rule.Use != "x/m" || r.Rule.Stay != nil || r.Rule.Left != nil {
+					t.Errorf("the compaction on %s: %+v", who, r.Rule)
+				}
+			})
+		}
 	}
 }
