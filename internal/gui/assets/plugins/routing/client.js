@@ -3397,22 +3397,9 @@ function routingPage(part) {
     } else if (p && w.kind === "key") i = keyRank(p, w.id);
     return i >= 0 ? i : (p ? 1000 : 0) + (w.rank || 0);
   }
-  // keyRank is where a key is in its provider's list, by an index made
-  // once for the list: a sort of a route's hundreds of keys asked it for
-  // each comparison, and each looked through every key (#3164). An index
-  // the list has moved under (a drag reorders it in place) is made again.
-  const keyRanks = new WeakMap(); // keyList → { n, at: key id → place }
-  function keyRank(p, id) {
-    const ks = p.keyList || [], pre = p.id + "#";
-    if (!id.startsWith(pre)) return -1;
-    const kid = id.slice(pre.length);
-    let x = keyRanks.get(ks), i = x?.n === ks.length ? x.at.get(kid) : undefined;
-    if (!x || x.n !== ks.length || (i !== undefined && ks[i]?.id !== kid)) {
-      keyRanks.set(ks, x = { n: ks.length, at: new Map(ks.map((k, j) => [k.id, j])) });
-      i = x.at.get(kid);
-    }
-    return i ?? -1;
-  }
+  // keyRank is where a key is in its provider's list: asked for by each
+  // comparison of a sort of a route's hundreds of keys (keyPlace, #3164)
+  function keyRank(p, id) { return id.startsWith(p.id + "#") ? keyPlace(p, id.slice(p.id.length + 1)) : -1; }
 
   // seated: a route's accounts and keys each in a place of its own, not in
   // the order routing weighed them this time — the group's members in the

@@ -212,10 +212,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // before, a sort of 800 keys looked through the 500 for each of
         // ~8000 comparisons, ~50k lookups a second
         assert(n.find < 50, `${name}: ${n.find} lookups through a list of hundreds in 3s`);
-        // a key on the stage is asked for its name once, not once for each
-        // request that lists it: before, 15 requests over 800 keys asked
-        // twice a poll, ~380k lookups in 3s
-        assert(n.names < 280000, `${name}: ${n.names} names looked up among a provider's keys in 3s`);
+        // a key's name is found by an index of its provider's keys: asked
+        // of the whole list, 15 requests over 800 keys made ~380k lookups
+        // in 3s, and ~180k asked once a key. What is left (~1900 with the
+        // folds open) finds the seat each try went to in its route's list
+        assert(n.names < 10000, `${name}: ${n.names} looked for by id in a list of hundreds in 3s`);
         // each time the trace says is parsed once: ~1M a second before
         assert(n.dates < 20000, `${name}: ${n.dates} times parsed in 3s`);
         // every box is read before a wire is drawn: before, each of the
@@ -229,6 +230,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // pieces of its curve: before, it was one cubic as tall as itself
       assert(tall.wire > 5000, `the tallest wire is ${tall.wire}px`);
       assert(tall.cubic <= 2000, `a wire is drawn with a cubic ${tall.cubic}px tall`);
+      // a list changed in place since is still answered by where each key is
+      assert.deepEqual(await page.evaluate(() => {
+        const p = { keyList: ["a", "b", "c"].map((id) => ({ id })) }, ks = p.keyList;
+        const said = () => ["a", "b", "c", "d"].map((id) => keyOf(p, id)?.id + "@" + keyPlace(p, id)).join(" ");
+        const all = [said()];
+        ks.reverse(); all.push(said());
+        ks[1] = { id: "d" }; all.push(said());
+        ks.shift(); all.push(said());
+        p.keyList = [{ id: "b" }]; all.push(said());
+        return all;
+      }), ["a@0 b@1 c@2 undefined@-1", "a@2 b@1 c@0 undefined@-1", "a@2 undefined@-1 c@0 d@1", "a@1 undefined@-1 undefined@-1 d@0", "undefined@-1 b@0 undefined@-1 undefined@-1"]);
       assert.deepEqual(errors, []);
     });
   }

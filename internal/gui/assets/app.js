@@ -13969,7 +13969,23 @@ function appendGroupRate(parent, p, key) {
   badge.title = t("Relay group rate");
   parent.append(badge);
 }
-function keyOf(p, id) { return id ? p?.keyList?.find((k) => k.id === id) : undefined; }
+// keyPlace: where the key of that id is in p's list, -1 for none, by an
+// index made once for the list. Routing asks for every key of every
+// request it draws, and with hundreds of keys each looked through the
+// whole list (#3164). A key that isn't where the index has it (a drag
+// reorders the list in place) is looked for, and the index made again.
+const keyPlaces = new WeakMap(); // keyList → key id → place
+function keyPlace(p, id) {
+  const ks = id && p?.keyList;
+  if (!ks) return -1;
+  let at = keyPlaces.get(ks);
+  if (!at) keyPlaces.set(ks, at = new Map(ks.map((k, i) => [k.id, i])));
+  if (ks[at.get(id)]?.id === id) return at.get(id);
+  const i = ks.findIndex((k) => k.id === id);
+  if (i >= 0) keyPlaces.delete(ks);
+  return i;
+}
+function keyOf(p, id) { return p?.keyList?.[keyPlace(p, id)]; }
 // shownOf: an account's user, or with key a key's id, of the provider
 // pid; kept, what the record kept, for a key no longer listed
 function shownOf(pid, user, key, kept) {
