@@ -460,20 +460,24 @@ func hubPhraseIn(w, text string) bool {
 // is written: MCP's names are 128 at most, and an agent's own has a word or
 // two before it. Each word asked for is compared with every tool's, and a
 // request can be 96 MB of them (hubBody): one that long kept a core busy
-// for hours, its caller long gone.
+// for hours, its caller long gone. hubKeysMost is how many key words are
+// looked for, the first ones: 2 KB of two-letter words took a second of a
+// core over 500 tools.
 const (
 	hubQueryMax = 2 << 10
 	hubNameMax  = 256
+	hubKeysMost = 64
 )
 
 // hubKeyWords are query's words that say what is wanted: hubWords but
 // the stop words and single letters, a spaceless word as
-// hubSpacelessKeys, each once, of its first hubQueryMax.
+// hubSpacelessKeys, each once, of its first hubQueryMax and hubKeysMost of
+// them at most.
 func hubKeyWords(query string) []string {
 	query = cutName(query, hubQueryMax)
 	var out []string
 	add := func(w string) {
-		if !slices.Contains(out, w) {
+		if len(out) < hubKeysMost && !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}
@@ -541,33 +545,55 @@ type hubMatch struct {
 	exact                         bool
 }
 
+// hubNames are the words of a tool's name, its server's with them, as key
+// words are looked for in them (hubWordIn).
+type hubNames struct {
+	name, tool           string
+	nameWords, toolWords []string
+}
+
+func hubNamesOf(t hubTool) hubNames {
+	n := hubNames{name: strings.ToLower(t.name + " " + t.Server), tool: strings.ToLower(t.Tool)}
+	n.nameWords, n.toolWords = hubWords(n.name), hubWords(n.tool)
+	return n
+}
+
+// has is whether key word w is in the tool's name or its server's, and
+// whether it is in the tool's own.
+func (n hubNames) has(w string) (named, tool bool) {
+	if hubWordIn(w, n.toolWords, n.tool) {
+		return true, true
+	}
+	return hubWordIn(w, n.nameWords, n.name), false
+}
+
+// hubExact is whether query is t's name, or its own.
+func hubExact(t hubTool, query string) bool {
+	q := strings.TrimSpace(query)
+	return q != "" && (strings.EqualFold(t.name, q) || strings.EqualFold(t.Tool, q))
+}
+
 // hubMatchOf is t's hubMatch for query, with keys its key words. A key
 // word not in ASCII counts only for a tool whose name, server or
 // description has such letters: an English description never has 截图,
 // and a query of 截图 screenshot is screenshot to it (Passings_z on X,
 // 11-19: an agent asking in Chinese found none of the tools there were).
 func hubMatchOf(t hubTool, query string, keys []string) hubMatch {
-	m := hubMatch{t: t}
-	q := strings.TrimSpace(query)
-	m.exact = q != "" && (strings.EqualFold(t.name, q) || strings.EqualFold(t.Tool, q))
-	name := strings.ToLower(t.name + " " + t.Server)
-	tool := strings.ToLower(t.Tool)
-	desc := strings.ToLower(hubDesc(t))
-	nw, dw := hubWords(name), hubWords(desc)
-	tw := hubWords(tool)
-	own := hubNonASCII(name) || hubNonASCII(desc)
+	m := hubMatch{t: t, exact: hubExact(t, query)}
+	names, desc := hubNamesOf(t), strings.ToLower(hubDesc(t))
+	dw := hubWords(desc)
+	own := hubNonASCII(names.name) || hubNonASCII(desc)
 	for _, w := range keys {
 		if !own && hubNonASCII(w) {
 			continue
 		}
 		m.keys++
-		switch {
-		case hubWordIn(w, tw, tool):
+		if named, tool := names.has(w); named {
 			m.names++
-			m.toolNames++
-		case hubWordIn(w, nw, name):
-			m.names++
-		case hubWordIn(w, dw, desc):
+			if tool {
+				m.toolNames++
+			}
+		} else if hubWordIn(w, dw, desc) {
 			m.descs++
 		}
 	}
@@ -621,6 +647,8 @@ func hubMatches(ts []hubTool, query string) []hubTool {
 // tools a mistyped name (create_isue) may have meant. A word counts less
 // the more names have it: of get_issue, a server's twenty get_ tools share
 // get and issue_read shares issue. None is near a name past hubNameMax.
+// Only the names are read, once for all the words: a name of 85 words read
+// every description 85 times, 1.6 s of a core over 500 tools.
 func hubNear(ts []hubTool, name string) []hubTool {
 	if len(name) > hubNameMax {
 		return nil
@@ -629,22 +657,27 @@ func hubNear(ts []hubTool, name string) []hubTool {
 		t     hubTool
 		score float64
 	}
-	all := make([]near, len(ts))
+	all, names := make([]near, len(ts)), make([]hubNames, len(ts))
 	for i, t := range ts {
-		all[i].t = t
-		if hubMatchOf(t, name, nil).exact {
+		all[i].t, names[i] = t, hubNamesOf(t)
+		if hubExact(t, name) {
 			all[i].score = 100
 		}
 	}
+	points := make([]int, len(ts))
 	for _, w := range hubKeyWords(name) {
-		ms, has := make([]hubMatch, len(ts)), 0
-		for i, t := range ts {
-			ms[i] = hubMatchOf(t, w, []string{w})
-			has += ms[i].names
+		has := 0
+		for i, n := range names {
+			points[i] = 0
+			if named, tool := n.has(w); tool {
+				points[i], has = 4, has+1
+			} else if named {
+				points[i], has = 3, has+1
+			}
 		}
-		for i, m := range ms {
-			if m.names > 0 {
-				all[i].score += float64(3*m.names+m.toolNames) / float64(has)
+		for i, p := range points {
+			if p > 0 {
+				all[i].score += float64(p) / float64(has)
 			}
 		}
 	}
@@ -846,15 +879,16 @@ func hubAgentNamed(ts []hubTool, name string) []hubTool {
 	if len(name) > hubNameMax {
 		return nil
 	}
-	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	apart := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	words := strings.FieldsFunc(strings.ToLower(name), apart)
+	ends := map[string]bool{}
+	for k := 1; k < len(words); k++ {
+		ends[strings.Join(words[k:], "")] = true
+	}
 	var found []hubTool
 	for _, t := range ts {
-		want := strings.Join(strings.FieldsFunc(strings.ToLower(t.name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), "")
-		for k := 1; k < len(words); k++ {
-			if strings.Join(words[k:], "") == want {
-				found = append(found, t)
-				break
-			}
+		if ends[strings.Join(strings.FieldsFunc(strings.ToLower(t.name), apart), "")] {
+			found = append(found, t)
 		}
 	}
 	return found
