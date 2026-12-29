@@ -238,3 +238,50 @@ func TestChatGPTAccountGetsEachCallAnsweredAfterIt(t *testing.T) {
 		}
 	}
 }
+
+// Results that come before the calls they belong to are kept by kind and
+// id: each call looked through all the results with its id, taken or not,
+// so 60,000 of each under one id were read 60,000 times over.
+func TestManyResultsBeforeTheirCalls(t *testing.T) {
+	const n = 60_000
+	for _, c := range []struct{ name, result, call string }{
+		{"of the calls' kind", "function_call_output", "function_call"},
+		{"of the other kind", "custom_tool_call_output", "function_call"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var b strings.Builder
+			b.WriteString(`{"model":"m1","input":[`)
+			for i := range n {
+				fmt.Fprintf(&b, `{"type":%q,"call_id":"c","output":"%d"},`, c.result, i)
+			}
+			for i := range n {
+				if i > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"type":%q,"call_id":"c","name":"f","arguments":"{}"}`, c.call)
+			}
+			b.WriteString(`]}`)
+			body := []byte(b.String())
+			var out []byte
+			inOneGo(t, fmt.Sprint(n, " results ", c.name), func() { out = pairToolItems(body) })
+			var q struct {
+				Input []struct {
+					Type   string `json:"type"`
+					Output string `json:"output"`
+				} `json:"input"`
+			}
+			if err := json.Unmarshal(out, &q); err != nil {
+				t.Fatal(err)
+			}
+			answers := q.Input[len(q.Input)-n:]
+			if c.result == "function_call_output" {
+				// the first call takes the latest result, and so on back
+				if len(q.Input) != 2*n || answers[0].Output != fmt.Sprint(n-1) || answers[n-1].Output != "0" {
+					t.Errorf("%d items, first answer %+v, last %+v", len(q.Input), answers[0], answers[n-1])
+				}
+			} else if len(q.Input) != 3*n || answers[0].Output != interruptedTool || answers[n-1].Type != "function_call_output" {
+				t.Errorf("%d items, first answer %+v, last %+v", len(q.Input), answers[0], answers[n-1])
+			}
+		})
+	}
+}

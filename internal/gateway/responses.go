@@ -1072,7 +1072,8 @@ func pairToolItemsIn(body []byte, t **toolItems) ([]byte, bool) {
 	}
 	isResult := func(t string) bool { return t == "function_call_output" || t == "custom_tool_call_output" }
 	// later[i]: a result after the call at i names its id; spare: the
-	// results, by id, that no call before them names
+	// results, by kind and id, that no call before them names and none
+	// after them took
 	later := make([]bool, len(items))
 	after := map[string]bool{}
 	for i := len(items) - 1; i >= 0; i-- {
@@ -1085,7 +1086,7 @@ func pairToolItemsIn(body []byte, t **toolItems) ([]byte, bool) {
 		}
 	}
 	called := map[string]bool{}
-	spare := map[string][]int{}
+	spare := map[item][]int{}
 	owed := map[int]json.RawMessage{} // a call's index → the result it takes
 	moved := map[int]bool{}           // results that go after their call
 	for i, it := range items {
@@ -1093,7 +1094,7 @@ func pairToolItemsIn(body []byte, t **toolItems) ([]byte, bool) {
 		case it.CallID == "":
 		case isResult(it.Type):
 			if !called[it.CallID] {
-				spare[it.CallID] = append(spare[it.CallID], i)
+				spare[it] = append(spare[it], i)
 			}
 		case resultOf(it.Type) != "":
 			called[it.CallID] = true
@@ -1101,13 +1102,10 @@ func pairToolItemsIn(body []byte, t **toolItems) ([]byte, bool) {
 				continue
 			}
 			kind := resultOf(it.Type)
-			taken := -1
-			for _, r := range spare[it.CallID] {
-				if !moved[r] && items[r].Type == kind {
-					taken = r
-				}
-			}
-			if taken >= 0 {
+			own := item{Type: kind, CallID: it.CallID}
+			if left := spare[own]; len(left) > 0 {
+				taken := left[len(left)-1]
+				spare[own] = left[:len(left)-1]
 				moved[taken] = true
 				owed[i] = input[taken]
 				continue
