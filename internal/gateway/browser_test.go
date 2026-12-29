@@ -94,11 +94,12 @@ func fakeExtensionVersion(t *testing.T, base, key string, hdr http.Header, agent
 	}()
 }
 
-// browserConnected waits until the gateway has the extension, as it adds
-// it on its hello.
+// browserConnected waits until the gateway has this computer's extension,
+// as it adds it on its hello: a gateway key's that is there already isn't
+// the one this computer's calls go to.
 func browserConnected(t *testing.T, s *Server) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); s.browser.current() == nil; {
+	for deadline := time.Now().Add(10 * time.Second); s.browser.forSession("") == nil; {
 		if time.Now().After(deadline) {
 			t.Fatal("the extension never connected")
 		}
