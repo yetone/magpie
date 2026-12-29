@@ -50,6 +50,9 @@ func blocksFrom(t *testing.T, n int, each string) (sent int) {
 // each block until its end. A provider that begins them one after another is
 // stopped, and whoever asked is told why.
 func TestRoundOfEndlessBlocksIsCut(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	n := 400_000
 	if raceOn {
 		n = 70_000

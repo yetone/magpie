@@ -43,6 +43,9 @@ func warmupOf(prev string, size int) string {
 // until magpie's memory was gone. Past what a socket holds of them, the
 // rest stay unread until the turn has ended, and are answered then.
 func TestResponsesSocketQueueIsBounded(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	fresh(t)
 	u, open := waitingUp(t)
 	sockUp(t, u)
@@ -221,6 +224,9 @@ func TestResponsesSocketsFramesShareTheRoom(t *testing.T) {
 // each reply whole on every socket. One longer than a conversation may be
 // is passed on, and not kept: the next turn is asked for whole.
 func TestResponsesSocketLongReplyIsNotKept(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	fresh(t)
 	items := 96
 	if raceOn {
