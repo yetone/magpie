@@ -36,6 +36,7 @@ import (
 const (
 	chatRounds    = 10     // a reply's rounds of reading links at most
 	chatReadChars = 40_000 // a page's characters a model is given
+	chatDrawsMost = 20     // the drawings one reply asks for at most
 	chatReadTool  = "read_url"
 	// the page's own system prompt, naming DeepSeek: another model is
 	// not told it is DeepSeek
@@ -355,6 +356,8 @@ type chatTurn struct {
 	started bool // the page was sent message_start
 	index   int  // the page's next block index
 	usage   [4]int
+	looked  int // the links asked for so far
+	drawn   int // the drawings asked for so far
 	failed  bool
 }
 
@@ -403,6 +406,24 @@ func (t *chatTurn) fail(msg string) {
 	t.failed = true
 }
 
+// call runs one call of the model's, or says why it isn't run: a reply may
+// hold tens of thousands, and a page it read may ask for them.
+func (t *chatTurn) call(c chatPageCall) map[string]any {
+	past := func(why string) map[string]any {
+		return map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": why, "is_error": true}
+	}
+	if c.name == GenerateImageTool {
+		if t.drawn++; t.drawn > chatDrawsMost {
+			return past(fmt.Sprintf("Not drawn: one reply draws at most %d times.", chatDrawsMost))
+		}
+		return t.draw(c)
+	}
+	if t.looked++; t.looked > lookupsMost {
+		return past(fmt.Sprintf("Not read: one reply reads at most %d links. Answer with what was read.", lookupsMost))
+	}
+	return t.read(c)
+}
+
 func (t *chatTurn) run() {
 	stop := "end_turn"
 	for n := 0; ; n++ {
@@ -416,11 +437,7 @@ func (t *chatTurn) run() {
 		}
 		results := []map[string]any{}
 		for _, c := range res.calls {
-			if c.name == GenerateImageTool {
-				results = append(results, t.draw(c))
-			} else {
-				results = append(results, t.read(c))
-			}
+			results = append(results, t.call(c))
 		}
 		if t.failed {
 			return
@@ -589,6 +606,9 @@ func (t *chatTurn) round() chatRound {
 		}
 		t.fail(msg)
 		return res
+	}
+	if tap.over != nil {
+		errMsg = tap.over.Error()
 	}
 	if errMsg != "" {
 		t.fail(errMsg)
@@ -850,7 +870,9 @@ func toolResultText(res map[string]any) string {
 
 // sseTap is the ResponseWriter a round is answered into: a stream's
 // events are handed to on as each is written whole, anything else is
-// kept to be read after.
+// kept to be read after. What reads the events keeps each block and its
+// words until the round's end, so a stream of more of them than one reply
+// has is given up on (over), as a translated one is (replyKept).
 type sseTap struct {
 	h       http.Header
 	status  int
@@ -860,6 +882,39 @@ type sseTap struct {
 	body    bytes.Buffer
 	on      func(name string, data []byte) bool
 	gone    bool
+
+	blocks, marks int   // the blocks begun, and the values they came with
+	kept          int64 // the bytes of what is kept
+	over          error // the stream has more than magpie holds
+}
+
+// tapMarks is the most values the events of a round's blocks have, and the
+// most any one event does: decoded, a value of three bytes takes a hundred.
+const tapMarks = 32 * placesMost
+
+// grow counts what the reader keeps of an event, before it is decoded.
+func (t *sseTap) grow(name string, data []byte) error {
+	marks := 0
+	if len(data) > placesMost || name == "content_block_start" {
+		for _, c := range []string{",", ":", "[", "{"} {
+			marks += bytes.Count(data, []byte(c))
+		}
+	}
+	switch name {
+	case "content_block_start":
+		t.blocks++
+		t.marks += marks
+		t.kept += int64(len(data)) + blockKept
+	case "content_block_delta":
+		t.kept += int64(len(data))
+	}
+	switch {
+	case t.blocks > placesMost, max(t.marks, marks) > tapMarks:
+		return errPlacesTooMany()
+	case t.kept > wholeMost:
+		return errWholeTooLong
+	}
+	return nil
 }
 
 func (t *sseTap) Header() http.Header { return t.h }
@@ -914,6 +969,10 @@ func (t *sseTap) Write(p []byte) (int, error) {
 			}
 			json.Unmarshal(data, &ev)
 			name = ev.Type
+		}
+		if t.over = t.grow(name, data); t.over != nil {
+			t.gone, t.buf = true, nil
+			return 0, http.ErrHandlerTimeout
 		}
 		if !t.on(name, data) {
 			t.gone = true

@@ -339,6 +339,9 @@ func (s *Server) runSessionTurn(ctx context.Context, cancel context.CancelFunc, 
 	}}
 
 	keepsSignIn(s.handle(provider.Anthropic))(tap, in)
+	if tap.over != nil {
+		errMsg = tap.over.Error()
+	}
 
 	finalText := text.String()
 	status := "done"

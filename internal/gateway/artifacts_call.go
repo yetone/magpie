@@ -846,6 +846,9 @@ func (s *Server) runCallModelTurn(r *http.Request, cs *callSession, userText, fr
 	}}
 
 	keepsSignIn(s.handle(provider.Anthropic))(tap, in)
+	if tap.over != nil {
+		errMsg = tap.over.Error()
+	}
 	if errMsg != "" {
 		return "", nil, callVoice{}, sampleRefuse(http.StatusBadGateway, sampleCode(tap.status, errType, errMsg), errMsg)
 	}

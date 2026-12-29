@@ -47,7 +47,13 @@ const searchRounds = 6
 // round, the batches seen there.
 const heldSearchRounds = 5 * searchRounds
 
-// searchLimitNote answers a search asked for past the rounds.
+// lookupsMost is how many searches and pages one reply gets of magpie at
+// most, whatever its rounds: a round's calls run at once, each asked of
+// the user's own accounts, and a reply may hold tens of thousands.
+const lookupsMost = 100
+
+// searchLimitNote answers a search asked for past the rounds, or past
+// lookupsMost.
 const searchLimitNote = "No more searches: answer with what was found."
 
 // searchSpentLine is added to the instructions of a provider that hands
@@ -1580,6 +1586,7 @@ func (s *Server) searchRounds(ctx context.Context, q *Request, tool, fetchName s
 		return name != "" && (name == tool || name == fetchName) || q.Advisor != "" && name == advisorTool
 	}
 	advised := 0 // the advisor's calls so far
+	looked := 0  // the searches and pages asked for so far
 	for n := 1; ; n++ {
 		var col collector
 		mine, theirs, gap := false, false, said
@@ -1682,6 +1689,10 @@ func (s *Server) searchRounds(ctx context.Context, q *Request, tool, fetchName s
 				results[i] = lateMaskedResult(ctx, results[i])
 				continue
 			}
+			if looked++; n > rounds || looked > lookupsMost {
+				results[i] = Part{Kind: ToolResult, CallID: c.ID, Text: searchLimitNote, IsError: true}
+				continue
+			}
 			if c.Name == fetchName && fetchName != "" && fetchFn != nil {
 				wg.Add(1)
 				go func() {
@@ -1693,10 +1704,6 @@ func (s *Server) searchRounds(ctx context.Context, q *Request, tool, fetchName s
 					}()
 					defer func() { results[i] = lateMaskedResult(ctx, results[i]) }()
 					results[i] = Part{Kind: ToolResult, CallID: c.ID}
-					if n > rounds {
-						results[i].Text, results[i].IsError = searchLimitNote, true
-						return
-					}
 					var a fetchArgs
 					if err := json.Unmarshal(c.Args, &a); err != nil {
 						results[i].Text, results[i].IsError = "web_fetch: invalid arguments", true
@@ -1731,10 +1738,6 @@ func (s *Server) searchRounds(ctx context.Context, q *Request, tool, fetchName s
 				// back, and q's vendor was sent none of them
 				defer func() { results[i] = lateMaskedResult(ctx, results[i]) }()
 				results[i] = Part{Kind: ToolResult, CallID: c.ID}
-				if n > rounds {
-					results[i].Text, results[i].IsError = searchLimitNote, true
-					return
-				}
 				var a struct {
 					Query string `json:"query"`
 				}

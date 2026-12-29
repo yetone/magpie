@@ -917,6 +917,9 @@ func (s *Server) sampleRound(w http.ResponseWriter, r *http.Request, body []byte
 		return true
 	}}
 	keepsSignIn(s.handle(provider.Anthropic))(tap, in)
+	if tap.over != nil {
+		errMsg = tap.over.Error()
+	}
 	if gone || r.Context().Err() != nil {
 		return nil
 	}
