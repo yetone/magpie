@@ -185,7 +185,7 @@ func TestHubHearsAnotherRouterChange(t *testing.T) {
 		t.Fatal("told its tools changed, the router wasn't listed again")
 	}
 	// the list it answered is in, compared with the one before: told, the
-	// hub forgot its list (relist) before asking, so it is listed again
+	// hub forgot its list (changed) before asking, so it is listed again
 	// only once the answer is stored (#8375: a fixed 50ms wait read the
 	// Version before a slow list was in, so a bump on a same list passed)
 	in := func() bool {

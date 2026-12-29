@@ -142,14 +142,37 @@ func (b *backend) setWatching(on bool) {
 }
 
 // changed is the server saying its tools changed: they are listed again
-// now, and the hub's clients are told if they did (tools).
+// now, and the hub's clients are told if they did (tools). One goroutine
+// asks for them however often the server says it (hear).
 func (b *backend) changed() {
-	b.relist()
-	go func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.listed = false
+	b.changes++
+	if !b.hearing {
+		b.hearing = true
+		go b.hear()
+	}
+}
+
+// hear asks for b's tools until they are the ones after the last change it
+// said, or that one was asked about and not answered.
+func (b *backend) hear() {
+	for {
+		b.mu.Lock()
+		at := b.changes
+		b.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), hubRelistWait)
-		defer cancel()
 		_, _ = b.tools(ctx)
-	}()
+		cancel()
+		b.mu.Lock()
+		if b.listed || b.changes == at {
+			b.hearing = false
+			b.mu.Unlock()
+			return
+		}
+		b.mu.Unlock()
+	}
 }
 
 // hubRelistWait is how long a list asked for after a server said its
@@ -244,7 +267,7 @@ func (c *httpSession) listen(ctx context.Context, opened, changed func()) error 
 		case m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null":
 			// a request of no call's: ping is answered, anything else
 			// isn't offered
-			answerServer(&m, func() *callNotes { return nil }, c.answerer(ctx))
+			c.asked.answer(&m, func() *callNotes { return nil }, c.answerer(ctx))
 		}
 	}
 	return ctx.Err()

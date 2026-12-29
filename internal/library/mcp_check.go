@@ -1087,7 +1087,7 @@ func checkStdioIn(ctx context.Context, s *Server, distro, dir string) ServerHeal
 		defer close(read)
 		before(exited)
 		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 64*1024), 16<<20)
+		sc.Buffer(make([]byte, 64*1024), messageMost)
 		for sc.Scan() {
 			var m rpcMsg
 			// a line that isn't JSON-RPC is a server logging to the wrong
@@ -1302,6 +1302,8 @@ type httpSession struct {
 	// hub: the session is the hub's, which says it answers what it asks
 	// of the agents (hubInitParamsAt)
 	hub bool
+	// asked is what the server asks of magpie, being answered
+	asked serverAsks
 	// md: the server speaks only versions with no initialize, and has no
 	// session (mcp_modern.go); params are its tools' arguments it takes
 	// as headers too, by tool (x-mcp-header)
@@ -1424,7 +1426,7 @@ func (c *httpSession) call(ctx context.Context, id int, body []byte) (*rpcMsg, *
 		c.session = sid
 		c.mu.Unlock()
 	}
-	m, err := replyOf(res, id, notesOf(ctx), c.answerer(ctx))
+	m, err := replyOf(res, id, notesOf(ctx), &c.asked, c.answerer(ctx))
 	if err != nil {
 		if ctx.Err() != nil {
 			h := timedOut(ctx)
@@ -1584,7 +1586,7 @@ func endSession(u string, hdr http.Header, session string) {
 
 // replyOf is the reply to id in a response: its JSON body, or the event
 // stream's message that carries it.
-func replyOf(res *http.Response, id int, notes *callNotes, answer func(context.Context, []byte) error) (*rpcMsg, error) {
+func replyOf(res *http.Response, id int, notes *callNotes, asked *serverAsks, answer func(context.Context, []byte) error) (*rpcMsg, error) {
 	ct := res.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "text/event-stream") {
 		done := make(chan struct{})
@@ -1607,12 +1609,12 @@ func replyOf(res *http.Response, id int, notes *callNotes, answer func(context.C
 			if m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null" {
 				// a question on this request's stream: of its call, POSTed
 				// back (mcp_hub_notes.go)
-				answerServer(&m, func() *callNotes { return notes }, answer)
+				asked.answer(&m, func() *callNotes { return notes }, answer)
 			}
 		}
 		return nil, errors.New("the event stream ended without a reply")
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, messageMost))
 	if err != nil {
 		return nil, err
 	}
@@ -1633,22 +1635,28 @@ func snippet(b []byte) string {
 
 type sseEvent struct{ name, data string }
 
-// sseEvents reads an event stream's events until it ends.
-// done ends the reading once the events are no longer wanted.
+// messageMost is how long one message of a server's may be: a line of a
+// command's output, a reply's body, an event of a stream.
+const messageMost = 16 << 20
+
+// sseEvents reads an event stream's events until it ends, or one is longer
+// than messageMost over all its lines: a server could send the lines of one
+// without end. done ends the reading once the events are no longer wanted.
 func sseEvents(r io.Reader, done <-chan struct{}) <-chan sseEvent {
 	out := make(chan sseEvent)
 	go func() {
 		defer close(out)
 		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 64*1024), 16<<20)
+		sc.Buffer(make([]byte, 64*1024), messageMost)
 		var e sseEvent
-		var data []string
+		// data is the event's data lines, each ended with a \n
+		var data []byte
 		for sc.Scan() {
 			l := strings.TrimSuffix(sc.Text(), "\r")
 			switch {
 			case l == "":
 				if len(data) > 0 {
-					e.data = strings.Join(data, "\n")
+					e.data = string(data[:len(data)-1])
 					select {
 					case out <- e:
 					case <-done:
@@ -1659,7 +1667,11 @@ func sseEvents(r io.Reader, done <-chan struct{}) <-chan sseEvent {
 			case strings.HasPrefix(l, "event:"):
 				e.name = strings.TrimSpace(l[6:])
 			case strings.HasPrefix(l, "data:"):
-				data = append(data, strings.TrimPrefix(l[5:], " "))
+				l = strings.TrimPrefix(l[5:], " ")
+				if len(data)+len(l) > messageMost {
+					return
+				}
+				data = append(append(data, l...), '\n')
 			}
 		}
 	}()

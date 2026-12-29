@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -84,19 +86,60 @@ func (n *callNotes) take(m *rpcMsg) {
 	n.note(m.Method, m.Params)
 }
 
-// answerServer answers a request the server made of magpie, m, with send,
+// A server's requests being answered at once, and the bytes of them: past
+// either, one isn't answered. The server decides how many it sends, and
+// each has a goroutine, and over HTTP a connection, of its own.
+const (
+	serverAsksMost     = 256
+	serverAsksMostHeld = 4 * messageMost
+)
+
+// serverAsks is the requests one server made of magpie that are being
+// answered now.
+type serverAsks struct {
+	mu      sync.Mutex
+	n, held int
+}
+
+// take is room for a request of size bytes, and whether there is any.
+func (a *serverAsks) take(size int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.n >= serverAsksMost || a.held+size > serverAsksMostHeld {
+		return false
+	}
+	a.n++
+	a.held += size
+	return true
+}
+
+func (a *serverAsks) free(size int) {
+	a.mu.Lock()
+	a.n--
+	a.held -= size
+	a.mu.Unlock()
+}
+
+// answer answers a request the server made of magpie, m, with send,
 // off the goroutine that reads the server: ping, and a question for the
 // user (gateway.HubAsked) asked of the agent of the call it is about
 // (whose; nil when it can't be told), when it can be asked. Anything else
 // is a method magpie doesn't offer, as before (#6137).
-func answerServer(m *rpcMsg, whose func() *callNotes, send func(context.Context, []byte) error) {
-	id := json.RawMessage(bytes.TrimSpace(m.ID))
-	method, params := m.Method, m.Params
+func (a *serverAsks) answer(m *rpcMsg, whose func() *callNotes, send func(context.Context, []byte) error) {
+	id, method := json.RawMessage(bytes.TrimSpace(m.ID)), m.Method
+	var params json.RawMessage
 	var n *callNotes
 	if slices.Contains(gateway.HubAsked, method) {
-		n = whose()
+		n, params = whose(), m.Params
 	}
+	size := len(id) + len(method) + len(params)
+	if !a.take(size) {
+		return
+	}
+	// not the whole message, whose bytes these may be (rpcMsg.view)
+	id, method, params = bytes.Clone(id), strings.Clone(method), bytes.Clone(params)
 	go func() {
+		defer a.free(size)
 		reply := map[string]any{"jsonrpc": "2.0", "id": id}
 		refuse := func(why string) {
 			reply["error"] = map[string]any{"code": -32601, "message": why}

@@ -210,6 +210,26 @@ func (s *stuckWriter) Header() http.Header         { return s.h }
 func (s *stuckWriter) WriteHeader(int)             {}
 func (s *stuckWriter) Write(b []byte) (int, error) { <-s.hold; return len(b), nil }
 
+// 64 notes wait for a slow agent, so one a server makes very long isn't
+// kept: it is dropped, and the ones after it are relayed.
+func TestHubRelayDropsALongNote(t *testing.T) {
+	fresh(t)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, HubMCPPath+"claude", nil)
+	r = r.WithContext(context.WithValue(r.Context(), mcpExchangeKey{}, &mcpExchange{w: w, canStream: true}))
+	h := newHubRelay(r, "claude", json.RawMessage(`"t"`), true)
+	if h == nil {
+		t.Fatal("no relay")
+	}
+	long := strings.Repeat("x", 2<<20)
+	h.note("notifications/progress", json.RawMessage(`{"progressToken":"magpie-1","progress":1,"message":"`+long+`"}`))
+	h.note("notifications/progress", json.RawMessage(`{"progressToken":"magpie-1","progress":2,"message":"short"}`))
+	h.end()
+	if n := w.Body.Len(); n > 1<<20 || !strings.Contains(w.Body.String(), `"short"`) {
+		t.Errorf("%d bytes were relayed, the short note among them: %v", n, strings.Contains(w.Body.String(), `"short"`))
+	}
+}
+
 // The note is handed on from the server's reader: an agent that reads
 // nothing never holds it up; what can't wait is dropped.
 func TestHubRelayNeverBlocks(t *testing.T) {

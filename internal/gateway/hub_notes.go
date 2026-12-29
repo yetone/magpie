@@ -126,6 +126,10 @@ func hubProgressToken(t json.RawMessage) json.RawMessage {
 // the newest are dropped, never the server's reader held up.
 const hubRelayQueue = 64
 
+// hubNoteMost is how long a notification relayed may be: a longer one is
+// dropped, as hubRelayQueue of them are held for each call.
+const hubNoteMost = 1 << 20
+
 // hubRelay tells one agent's call the notifications of the servers it
 // runs on, on the call's own event stream.
 type hubRelay struct {
@@ -174,7 +178,7 @@ func newHubRelay(r *http.Request, agent string, token json.RawMessage, progress 
 // note is the relay's HubNote.
 func (h *hubRelay) note(method string, params json.RawMessage) {
 	var p map[string]json.RawMessage
-	if json.Unmarshal(params, &p) != nil || p == nil {
+	if len(params) > hubNoteMost || json.Unmarshal(params, &p) != nil || p == nil {
 		return
 	}
 	switch method {

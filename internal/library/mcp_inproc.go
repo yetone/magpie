@@ -79,7 +79,7 @@ func dialInProcess(run func(io.Reader, io.Writer, string) error, changed func())
 	}
 	go func() {
 		sc := bufio.NewScanner(outR)
-		sc.Buffer(make([]byte, 64*1024), 16<<20)
+		sc.Buffer(make([]byte, 64*1024), messageMost)
 		for sc.Scan() {
 			c.read(sc.Bytes(), changed)
 		}
