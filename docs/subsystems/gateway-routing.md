@@ -5991,7 +5991,12 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   no dot, a local-network name or private address, the user's domain
   (`USERDNSDOMAIN`) and the computer their home folder is on are opened; a
   public name or address, a WebDAV host (`host@SSL@443`), and a device path
-  that isn't a drive's (`\\.\pipe`, `\\?\GLOBALROOT`) are refused. The
+  that isn't a drive's (`\\.\pipe`, `\\?\GLOBALROOT`) are refused. A
+  path that a folder's own git files name (a `.git` file's gitdir, a
+  commondir, a worktree's gitdir) asks `uncpath.LedAway` first, wherever
+  magpie reads one, and one refused makes the repository unknown, never
+  "none" (`TestNoGitLeadsToAStrangersComputer`,
+  `TestClaudeTrustFollowsNoGitToAStrangersComputer`). The
   folder an artifact's `files` names is judged the same, unless the agent
   itself works on that computer. An artifact's page is held closer: below
   Full Computer Access its desktop calls open no path on any other computer

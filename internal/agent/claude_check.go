@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 const (
@@ -489,7 +490,11 @@ func claudeAsker(dir, cwd, tool string) string {
 	for d := filepath.Clean(cwd); ; d = filepath.Dir(d) {
 		project(d)
 		// a git worktree's settings.local.json is the main checkout's
-		if main := worktreeOf(d); main != "" {
+		main, away := worktreeOf(d)
+		if away {
+			return filepath.Join(d, ".git") // not looked at: as one that can't be read
+		}
+		if main != "" {
 			project(main)
 		}
 		if d == filepath.Dir(d) {
@@ -529,24 +534,28 @@ func claudeAsker(dir, cwd, tool string) string {
 }
 
 // worktreeOf is the main checkout of the git worktree at dir, "" when dir is
-// none: its .git is a file naming <main>/.git/worktrees/<name>.
-func worktreeOf(dir string) string {
+// none: its .git is a file naming <main>/.git/worktrees/<name>. away is
+// whether that is on a stranger's computer (uncpath.LedAway).
+func worktreeOf(dir string) (main string, away bool) {
 	f := filepath.Join(dir, ".git")
 	if fi, err := os.Lstat(f); err != nil || !fi.Mode().IsRegular() || fi.Size() > 4096 {
-		return ""
+		return "", false
 	}
 	b, _ := os.ReadFile(f)
 	to, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
 	if !ok {
-		return ""
+		return "", false
 	}
-	if to = filepath.FromSlash(strings.TrimSpace(to)); !filepath.IsAbs(to) {
+	if to = strings.TrimSpace(to); uncpath.LedAway(to, dir) != "" {
+		return "", true
+	}
+	if to = filepath.FromSlash(to); !filepath.IsAbs(to) {
 		to = filepath.Join(dir, to)
 	}
 	if trees := filepath.Dir(to); filepath.Base(trees) == "worktrees" && filepath.Base(filepath.Dir(trees)) == ".git" {
-		return filepath.Dir(filepath.Dir(trees))
+		return filepath.Dir(filepath.Dir(trees)), false
 	}
-	return ""
+	return "", false
 }
 
 // claudePluginAsks says the plugin in dir has a PermissionRequest hook for

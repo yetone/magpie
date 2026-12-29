@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // ProjectSkillTakeOver takes the project's own skill at rel (a path under
@@ -157,6 +158,9 @@ func projectReaders(p *Project, folder string) []string {
 // the project in dir, or when that can't be told: a folder outside git is
 // no one's but this computer's.
 func gitKeeps(dir, rel, name string) error {
+	if why := uncpath.GitLedAway(dir); why != "" {
+		return fmt.Errorf("couldn't tell whether the project's git keeps it (magpie %s): magpie leaves it as it is", why)
+	}
 	if _, ok := gitOf(dir); !ok {
 		return nil
 	}

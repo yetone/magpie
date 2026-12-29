@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -117,7 +118,7 @@ func GitOnDisk(dir string) string {
 // the repository's config, objects and refs; "no" for any other file,
 // where git stops with "not a git repository"; "" for nothing to go by,
 // no .git or a folder git passes over. An error is a .git it couldn't
-// read.
+// read, or one that leads to a stranger's computer (uncpath.LedAway).
 func GitAt(path string) (git, common string, err error) {
 	fi, err := os.Stat(path)
 	if absent(err) {
@@ -142,6 +143,9 @@ func GitAt(path string) (git, common string, err error) {
 	to, ok := strings.CutPrefix(strings.TrimRight(string(b), "\r\n"), "gitdir: ")
 	if !ok || to == "" {
 		return "no", "", nil
+	}
+	if why := uncpath.LedAway(to, path); why != "" {
+		return "", "", fmt.Errorf("%s: magpie %s", path, why)
 	}
 	if !filepath.IsAbs(to) {
 		to = filepath.Join(filepath.Dir(path), to)
@@ -168,6 +172,9 @@ func gitDir(dir string) (string, error) {
 	switch b, err := os.ReadFile(filepath.Join(dir, "commondir")); {
 	case err == nil:
 		common = strings.TrimRight(string(b), "\r\n")
+		if why := uncpath.LedAway(common, dir); why != "" {
+			return "", fmt.Errorf("%s: magpie %s", filepath.Join(dir, "commondir"), why)
+		}
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(dir, common)
 		}

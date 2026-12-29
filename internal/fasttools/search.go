@@ -480,8 +480,8 @@ var skipDirs = []string{".git", "node_modules", ".hg", ".svn", ".venv", "venv", 
 func listFiles(dir string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := gitCommand(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	if out, err := proc.OutputOf(cmd); err == nil {
+	out, err := gitOutput(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err == nil {
 		var files []string
 		for _, f := range bytes.Split(out, []byte{0}) {
 			if len(f) > 0 {
@@ -495,7 +495,7 @@ func listFiles(dir string) ([]string, error) {
 		return slices.Compact(files), nil
 	}
 	var files []string
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == dir {
 				return err
@@ -758,6 +758,9 @@ func gitQuery(dir, args string) (string, error) {
 	full = append(full, listed(sub, words[1:])...)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if why := uncpath.GitLedAway(dir); why != "" {
+		return "", fmt.Errorf("the folder's .git leads elsewhere: magpie %s", why)
+	}
 	out, err := proc.CombinedOutputOf(gitCommand(ctx, dir, full...))
 	s := strings.TrimRight(string(out), "\n")
 	if err != nil {
@@ -782,6 +785,15 @@ func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := proc.CommandContext(ctx, "git", append([]string{"--no-pager", "-c", "safe.bareRepository=explicit", "-C", dir}, args...)...)
 	cmd.Env = gitEnv()
 	return cmd
+}
+
+// gitOutput is what gitCommand prints. git isn't started where the folder's
+// .git leads to a stranger's computer (uncpath.GitLedAway).
+func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	if why := uncpath.GitLedAway(dir); why != "" {
+		return nil, fmt.Errorf("the folder's .git leads elsewhere: magpie %s", why)
+	}
+	return proc.OutputOf(gitCommand(ctx, dir, args...))
 }
 
 // gitEnv is git's environment with nothing that would run a program.

@@ -4,7 +4,10 @@ package repotest
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // Put writes s to the file p, making its folder.
@@ -60,4 +63,55 @@ func Unreadable(t testing.TB, dir string) {
 		t.Fatal(err)
 	}
 	Put(t, filepath.Join(p, "x"), "")
+}
+
+// Judged has paths judged as on Windows, or as elsewhere, for the rest of the
+// test.
+func Judged(t testing.TB, windows bool) {
+	t.Helper()
+	was := uncpath.GOOS
+	t.Cleanup(func() { uncpath.GOOS = was })
+	if uncpath.GOOS = "linux"; windows {
+		uncpath.GOOS = "windows"
+	}
+}
+
+// Away is a name of dir that is taken for a stranger's computer's on Windows
+// and yet leads to dir, so that a reader that looks there finds it.
+func Away(t testing.TB, dir string) string {
+	t.Helper()
+	at := "//./"
+	drive := filepath.VolumeName(dir)
+	if drive != "" {
+		at += drive + "/Windows/../"
+	}
+	at += strings.TrimLeft(filepath.ToSlash(strings.TrimPrefix(dir, drive)), "/")
+	if _, err := os.Stat(at); err != nil {
+		t.Fatalf("%s doesn't lead to %s: %v", at, dir, err)
+	}
+	return at
+}
+
+// The ways a .git leads elsewhere.
+const (
+	AwayFile   = "a .git file"
+	AwayShared = "the commondir of the folder a .git file names"
+	AwayFolder = "a .git folder's commondir"
+)
+
+// LedAway lays out under root a folder for each way a .git leads elsewhere, each to
+// the repository at main, whose remote is url, by a name that is Away's.
+func LedAway(t testing.TB, root, url string) (main string, led map[string]string) {
+	t.Helper()
+	main = filepath.Join(root, "main")
+	Clone(t, main, url)
+	a, b, c := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "c")
+	led = map[string]string{AwayFile: a, AwayShared: b, AwayFolder: c}
+	Worktree(t, main, a)
+	Put(t, filepath.Join(a, ".git"), "gitdir: "+Away(t, filepath.Join(main, ".git", "worktrees", "a"))+"\n")
+	Worktree(t, main, b)
+	Put(t, filepath.Join(main, ".git", "worktrees", "b", "commondir"), Away(t, filepath.Join(main, ".git"))+"\n")
+	Put(t, filepath.Join(c, ".git", "HEAD"), "ref: refs/heads/x\n")
+	Put(t, filepath.Join(c, ".git", "commondir"), Away(t, filepath.Join(main, ".git"))+"\n")
+	return main, led
 }

@@ -11,8 +11,10 @@
 package uncpath
 
 import (
+	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -125,6 +127,74 @@ func Elsewhere(p string, own ...string) bool {
 		h, network, ok := hostOf(dir)
 		return ok && network && named(h) == named(host)
 	})
+}
+
+// LedAway is why p isn't opened when a file in the folder from names it (a
+// .git file's gitdir, a git folder's commondir): "" when it may be. The
+// folder is one someone else may have made and the user only unpacked, so p
+// is held to what Refusal is, but for one on the computer from is on. p is
+// given as the file has it: cleaned or joined, a path can lose what tells it.
+func LedAway(p, from string) string {
+	if why := Refusal(p); why != "" && Elsewhere(p, from) {
+		return why
+	}
+	return ""
+}
+
+// GitLedAway is LedAway for what git, started in dir, would open to find its
+// repository: the folder that the nearest .git names when it is a file, and
+// the one that folder shares with other worktrees. "" too for what can't be
+// read, which git can't follow either.
+func GitLedAway(dir string) string {
+	if GOOS != "windows" {
+		return ""
+	}
+	for d := filepath.Clean(dir); ; {
+		own := filepath.Join(d, ".git")
+		fi, err := os.Stat(own)
+		if err == nil && !fi.IsDir() {
+			to, ok := strings.CutPrefix(line(own), "gitdir: ")
+			if !ok {
+				return ""
+			}
+			if why := LedAway(to, d); why != "" {
+				return why
+			}
+			if own = to; !filepath.IsAbs(own) {
+				own = filepath.Join(d, own)
+			}
+		}
+		if err == nil {
+			if why := LedAway(line(filepath.Join(own, "commondir")), d); why != "" || !fi.IsDir() {
+				return why
+			}
+			if _, err := os.Lstat(filepath.Join(own, "HEAD")); err == nil {
+				return ""
+			}
+			// a .git folder that is no repository: git looks further up
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return ""
+		}
+		d = up
+	}
+}
+
+// line is what the file at path holds, less the line ends it ends in, as git
+// reads a .git file and a commondir; "" when it can't be read or is too long
+// to be a path.
+func line(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<16))
+	if err != nil || len(b) == 1<<16 {
+		return ""
+	}
+	return strings.TrimRight(string(b), "\r\n")
 }
 
 // named is host as it is compared: WSL's shares have two names.

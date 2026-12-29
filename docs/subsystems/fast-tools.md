@@ -106,7 +106,9 @@ the mark is above 0 and plugin.json is there.
   The user's own config and the workspace's `.git/config` do count.
 - On Windows a path on a stranger's computer (`uncpath`) is refused before
   anything looks at it: a call's `cwd`, a file's path, and any word of a git
-  query (`strangersIn`).
+  query (`strangersIn`). Git isn't started where the folder's `.git` file or
+  commondir leads to one (`uncpath.GitLedAway`,
+  `TestGitIsNotLedToAStrangersComputer`).
 - Package-level regexps are `lazyre`, because this package's init runs on
   every magpie launch.
 - When `rules` or what `Write` writes changes, raise `rulesVersion` so `Keep`

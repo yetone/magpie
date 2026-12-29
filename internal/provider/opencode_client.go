@@ -531,12 +531,18 @@ func openCodeRepository(dir string) (root, remote string, ok bool) {
 					return "", "", false
 				}
 				own := strings.TrimSpace(m[1])
+				if uncpath.LedAway(own, d) != "" {
+					return d, "", true // as one whose config can't be read
+				}
 				if !filepath.IsAbs(own) {
 					own = filepath.Join(d, own)
 				}
 				common = own
 				if c, err := os.ReadFile(filepath.Join(own, "commondir")); err == nil {
 					shared := strings.TrimSpace(string(c))
+					if uncpath.LedAway(shared, own) != "" {
+						return d, "", true
+					}
 					if !filepath.IsAbs(shared) {
 						shared = filepath.Join(own, shared)
 					}

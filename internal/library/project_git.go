@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/uncpath"
 )
 
 // A project in a git repository keeps what magpie places in it out of git
@@ -31,7 +32,8 @@ type gitWhere struct {
 // gitOf is the repository dir is in, by the nearest .git above it: a
 // folder (the main worktree's), or a file naming the worktree's own
 // folder under the main .git (git worktree add), whose commondir names
-// the shared one. ok is false outside a repository.
+// the shared one. ok is false outside a repository, and in one whose .git
+// leads to a stranger's computer, which isn't looked at (uncpath.LedAway).
 func gitOf(dir string) (gitWhere, bool) {
 	for d := dir; ; {
 		g := filepath.Join(d, ".git")
@@ -40,9 +42,15 @@ func gitOf(dir string) (gitWhere, bool) {
 				return gitWhere{Top: d, Common: g}, true
 			}
 			if own, ok := gitdirOf(g); ok {
-				common := own
+				if uncpath.LedAway(own, d) != "" {
+					return gitWhere{}, false
+				}
+				common := filepath.Clean(own)
 				if b, err := os.ReadFile(filepath.Join(own, "commondir")); err == nil {
 					c := strings.TrimSpace(string(b))
+					if uncpath.LedAway(c, own) != "" {
+						return gitWhere{}, false
+					}
 					if !filepath.IsAbs(c) {
 						c = filepath.Join(own, c)
 					}
@@ -59,7 +67,8 @@ func gitOf(dir string) (gitWhere, bool) {
 	}
 }
 
-// gitdirOf is the folder a .git file names ("gitdir: <path>").
+// gitdirOf is the folder a .git file names ("gitdir: <path>"), as it is
+// written when it is a whole path: the caller asks before opening it.
 func gitdirOf(file string) (string, bool) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -74,7 +83,7 @@ func gitdirOf(file string) (string, bool) {
 	if !filepath.IsAbs(g) {
 		g = filepath.Join(filepath.Dir(file), g)
 	}
-	return filepath.Clean(g), true
+	return g, true
 }
 
 // mainTop is the main worktree's top folder: the folder the shared .git is
@@ -101,7 +110,7 @@ func (g gitWhere) tops() []string {
 			continue
 		}
 		p := strings.TrimSpace(string(b))
-		if p == "" {
+		if p == "" || uncpath.LedAway(p, g.Common) != "" {
 			continue
 		}
 		if !filepath.IsAbs(p) {
