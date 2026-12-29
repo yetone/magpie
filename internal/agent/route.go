@@ -527,7 +527,26 @@ func buildModels(agent string) []catalog.Model {
 	// the providers built once for all the models' prices, not for each:
 	// dsh's round at every start built them for each of hundreds
 	defer provider.Hold()()
-	agent, shown := catalogShown(agent)
+	return modelsShown(catalogShown(agent))
+}
+
+// codexCatalogModels are the models agent is shown, for the catalog of a
+// Codex that agent runs (T3 Code's): with the levels Codex alone has, Ultra
+// and Persistent, which magpieModels leaves out of every other agent's list
+// (provider.CodexLevelsFor). Which models are in it stays agent's own pick.
+func codexCatalogModels(agent string) []catalog.Model {
+	return builtModels.get(agent+codexListMark, func() []catalog.Model {
+		defer provider.Hold()()
+		return modelsShown(agent, provider.CatalogWithCodexLevels(agent))
+	})
+}
+
+// codexListMark, after an agent's id, is codexCatalogModels' key among
+// builtModels'.
+const codexListMark = "\x00codex"
+
+// modelsShown are the entries agent is shown, as catalog.Models.
+func modelsShown(agent string, shown []provider.Entry) []catalog.Model {
 	labels := provider.LabelsFor(agent, shown)
 	return modelsOfEntries(agent, shown, labels, provider.VendorLabels(agent, shown, labels))
 }
