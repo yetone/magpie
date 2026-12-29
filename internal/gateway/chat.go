@@ -310,6 +310,7 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	}
 	r.System = strings.Join(sys, "\n\n")
 	r.WebSearch = len(c.WebSearchOptions) > 0 && string(c.WebSearchOptions) != "null"
+	var google map[int]chatGoogle // read at the first tool with no name
 	for i, t := range c.Tools {
 		if strings.HasPrefix(t.Type, "web_search") {
 			r.WebSearch = true
@@ -321,9 +322,12 @@ func readChat(body []byte, facts bool) (*Request, error) {
 			// type, {"type":"url_context"}: googleSearch is the web
 			// search, the rest go on to a Gemini upstream (GoogleTools).
 			// Read as functions, they went out as tools with no name.
-			if search, kept, ok := chatGoogleTool(gjson.GetBytes(body, "tools."+strconv.Itoa(i))); ok {
-				r.WebSearch = r.WebSearch || search
-				r.GoogleTools = append(r.GoogleTools, kept...)
+			if google == nil {
+				google = chatGoogleTools(body, func(i int) bool { return i < len(c.Tools) && c.Tools[i].Function.Name == "" })
+			}
+			if g, ok := google[i]; ok {
+				r.WebSearch = r.WebSearch || g.search
+				r.GoogleTools = append(r.GoogleTools, g.kept...)
 				continue
 			}
 		}
@@ -2594,6 +2598,30 @@ func renderChat(res Result, model string, named map[string]nsTool) []byte {
 		"choices": []map[string]any{{"index": 0, "message": msg, "finish_reason": stopToChat(res.Stop)}},
 		"usage":   res.Usage.chat()})
 	return b
+}
+
+// chatGoogle is one of a Chat request's tools that is Google's own.
+type chatGoogle struct {
+	search bool
+	kept   []json.RawMessage
+}
+
+// chatGoogleTools is which of body's tools are Google's own, by their place,
+// of those unnamed says to look at. The list is walked once: each tool asked
+// for by its place was found from the body's start, and a request of 100,000
+// tools with no name kept a core busy for minutes.
+func chatGoogleTools(body []byte, unnamed func(i int) bool) map[int]chatGoogle {
+	out, i := map[int]chatGoogle{}, -1
+	gjson.GetBytes(body, "tools").ForEach(func(_, t gjson.Result) bool {
+		i++
+		if unnamed(i) {
+			if search, kept, ok := chatGoogleTool(t); ok {
+				out[i] = chatGoogle{search, kept}
+			}
+		}
+		return true
+	})
+	return out
 }
 
 // chatGoogleTool reads a Chat request's tool that is one of Google's own,

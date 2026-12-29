@@ -2778,12 +2778,15 @@ func (b *subscriptionBridge) rewritten(req *Request, owner string) (*subscriptio
 // toolsCover says tools has every one of names: a session resumed with
 // them has no call of a tool it isn't told of.
 func toolsCover(tools []Tool, names map[string]bool) bool {
-	for name := range names {
-		if !slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }) {
-			return false
+	left := len(names)
+	had := make(map[string]bool, min(left, len(tools)))
+	for _, t := range tools {
+		if names[t.Name] && !had[t.Name] {
+			had[t.Name] = true
+			left--
 		}
 	}
-	return true
+	return left == 0
 }
 
 // callsTool says m calls a tool.
