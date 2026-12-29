@@ -10665,6 +10665,12 @@ magpie.plugin("library", (ctx) => {
   let folds = {};              // group → true when folded, false when opened by hand
   try { folds = JSON.parse(localStorage.getItem("magpie.libSkillFolds") || "{}") || {}; } catch {}
   function saveFolds() { try { localStorage.setItem("magpie.libSkillFolds", JSON.stringify(folds)); } catch {} }
+  // A project card's groups keep their folds apart from the Library's list
+  // (a folder has the Library's groups as well): dir + "\n" + group key.
+  let projFolds = {};
+  try { projFolds = JSON.parse(localStorage.getItem("magpie.libProjectFolds") || "{}") || {}; } catch {}
+  function saveProjFolds() { try { localStorage.setItem("magpie.libProjectFolds", JSON.stringify(projFolds)); } catch {} }
+  function setProjFold(dir, key, on) { projFolds[dir + "\n" + key] = on; saveProjFolds(); }
   const repoOf = (u) => (u || "").replace(/^https:\/\/github\.com\//, "").split("/").slice(0, 2).join("/");
   // the repository a skill from another git host (kind "git") came from,
   // as the page names it: its address, without https:// or a folder in it
@@ -12221,7 +12227,7 @@ magpie.plugin("library", (ctx) => {
     const single = groups.length === 1;
     const row = (s) => projectSkillRow(p, s, all);
     for (const g of groups) {
-      const folded = !single && (folds[g.key] ?? listed.length > MANY);
+      const folded = !single && (projFolds[p.dir + "\n" + g.key] ?? listed.length > MANY);
       if (!single) box.append(projectGroupHead(p, g, all, folded));
       if (folded) continue;
       if (!g.parts) {
@@ -12230,7 +12236,7 @@ magpie.plugin("library", (ctx) => {
       }
       for (const part of g.parts) {
         const fk = g.key + "\n" + part.key;
-        const pFolded = folds[fk] ?? g.skills.length > MANY;
+        const pFolded = projFolds[p.dir + "\n" + fk] ?? g.skills.length > MANY;
         box.append(projectPartHead(p, g, part, all, pFolded, fk));
         if (!pFolded) for (const s of part.skills) box.append(row(s));
       }
@@ -12261,7 +12267,7 @@ magpie.plugin("library", (ctx) => {
     chev.append(svg(CHEV_R, 11, 1.7));
     head.append(chev);
     head.title = folded ? t("Show its skills") : t("Hide its skills");
-    head.onclick = () => { folds[g.key] = !folded; saveFolds(); render(); };
+    head.onclick = () => { setProjFold(p.dir, g.key, !folded); render(); };
     return head;
   }
 
@@ -12275,7 +12281,7 @@ magpie.plugin("library", (ctx) => {
     head.append(chev, el("span", "name" + (part.mono && part.key ? " mono" : ""), part.label), el("span", "sub", String(n)), el("span", "grow"));
     if (all.length) head.append(projectGroupPick(p, part.skills, all, part.label), projectGroupChips(p, part.skills, all, "projgroup\n" + p.dir + "\n" + fk));
     head.title = folded ? t("Show its skills") : t("Hide its skills");
-    head.onclick = () => { folds[fk] = !folded; saveFolds(); render(); };
+    head.onclick = () => { setProjFold(p.dir, fk, !folded); render(); };
     return head;
   }
 

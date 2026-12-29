@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A project's own skills list is grouped by source as the Library's list is:
-// a heading for each repository the project's skills come from and this
-// computer's, a big group again by the folder its skills sit in, with each
-// heading's count, its agents' chips and its fold. One group alone is flat.
+  // A project's own skills list is grouped by source as the Library's list is:
+  // a heading for each repository the project's skills come from and this
+  // computer's, a big group again by the folder its skills sit in, with each
+  // heading's count, its agents' chips and its fold — its own, not the
+  // Library's list's, which has the same groups. One group alone is flat.
 // In every language at phone width, on Chromium and WebKit. No backend: the
 // API is faked.
 const assert = require("node:assert/strict");
@@ -117,11 +118,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await card.locator(".lib-projagents-label").textContent(), /\b11\b/);
         assert.ok(await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth), "the page doesn't scroll sideways");
 
-        // a group's heading folds and opens its skills
+        // a group's heading folds and opens its skills, apart from the
+        // Library's own group of the same source
+        const libKit = page.locator('#view-library .lib-group[data-group="gh:acme/kit"]');
         await kit.click();
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-project .lib-projskill").length === 2);
         assert.equal(await kit.locator(".lib-projparthead").count(), 0, "a folded group hides its parts");
-        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("magpie.libSkillFolds")))["gh:acme/kit"], true);
+        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("magpie.libProjectFolds")))[APP + "\ngh:acme/kit"], true, "the project card keeps its fold of the group");
+        assert.equal(await page.evaluate(() => localStorage.getItem("magpie.libSkillFolds")), null, "the Library's list has no fold of it");
+        assert.equal(await libKit.locator(".lib-subhead").count(), 3, "the Library's group stays open");
         await card.locator(".lib-projgrouphead").filter({ hasText: "acme/kit" }).click();
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-project .lib-projskill").length === 11);
 
@@ -129,8 +134,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const hls = card.locator(".lib-projparthead").filter({ hasText: "hls" });
         await hls.click();
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-project .lib-projskill").length === 9);
+        assert.equal(await page.evaluate(() => localStorage.getItem("magpie.libSkillFolds")), null, "nor a part's");
+        assert.equal(await libKit.locator(".lib-subhead").count(), 3, "the Library's part stays open");
         await card.locator(".lib-projparthead").filter({ hasText: "hls" }).click();
         await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-project .lib-projskill").length === 11);
+
+        // and folding it in the Library leaves the project card's list alone
+        await libKit.locator(":scope > .lib-grouphead > .chev").click();
+        await page.waitForFunction(() => document.querySelectorAll('#view-library .lib-group[data-group="gh:acme/kit"] .lib-subhead').length === 0);
+        assert.equal(await card.locator(".lib-projskill").count(), 11, "the project card's group stays open");
+        await libKit.locator(":scope > .lib-grouphead > .chev").click();
+        await page.waitForFunction(() => document.querySelectorAll('#view-library .lib-group[data-group="gh:acme/kit"] .lib-subhead').length === 3);
 
         // a group heading's chips turn the whole group on for an agent at once
         posts.length = 0;
