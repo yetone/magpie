@@ -119,7 +119,9 @@ func TestArtifactOutDirStaysInTheAgentsFolder(t *testing.T) {
 		}
 		fileIs(t, filepath.Join(c.at, "a", "b.css"), "p{}")
 	}
-	for _, out := range []string{other, filepath.Join(other, "new"), "../other", top, "/", ".git", ".git/hooks", filepath.Join(proj, "out", ".x"), filepath.Join(tmp, ".y")} {
+	// a bare / is the folder itself on Windows, where it isn't absolute
+	disk := filepath.VolumeName(top) + string(filepath.Separator)
+	for _, out := range []string{other, filepath.Join(other, "new"), "../other", top, disk, ".git", ".git/hooks", filepath.Join(proj, "out", ".x"), filepath.Join(tmp, ".y")} {
 		if said, isErr := read(out); !isErr || !strings.Contains(said, "out_dir") {
 			t.Errorf("out_dir %s was written to: %s", out, said)
 		}
