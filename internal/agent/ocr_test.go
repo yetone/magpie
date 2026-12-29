@@ -98,6 +98,14 @@ func TestOCRWiring(t *testing.T) {
 	if d := a.Drift(); d == nil {
 		t.Fatal("a url that no longer reaches the gateway reads as fine")
 	}
+	// the gateway's own address without the /v1 still is magpie: it
+	// answers there too (Hexguu on X)
+	if err := edit.SetJSON(path, edit.KV{Path: "custom_providers.magpie.url", Value: gateway.URL()}); err != nil {
+		t.Fatal(err)
+	}
+	if d := a.Drift(); d != nil {
+		t.Fatalf("the gateway's address without /v1 reads as not through magpie: %+v", d)
+	}
 	if err := a.Apply("model", "magpie/fake/m2"); err != nil {
 		t.Fatal(err)
 	}

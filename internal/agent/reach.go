@@ -143,7 +143,7 @@ func loopbackWithPath(base string) bool {
 // magpie, as an address not yet tried isn't unreachable either: telling
 // drift first would offer Reconnect, which writes the proxy away.
 func reachesMagpie(v, want string) bool {
-	if chainsToGateway(v, want) {
+	if chainsToGateway(v, want) || gatewaySpelled(v, want) {
 		return true
 	}
 	base, ok := proxyBase(v, want)
@@ -152,6 +152,22 @@ func reachesMagpie(v, want string) bool {
 	}
 	ok, known := magpieAt(base)
 	return ok || !known
+}
+
+// gatewaySpelled says v is want, magpie's gateway, spelled another way:
+// without the /v1 magpie writes, or with localhost for 127.0.0.1. The
+// gateway answers a model's calls with and without /v1, so requests sent
+// there are magpie's already: the Agents page told a user whose Open Code
+// Review had the address without it that it no longer went through magpie
+// (Hexguu on X). On another port it is another gateway's, or an older one.
+func gatewaySpelled(v, want string) bool {
+	norm := func(u string) string {
+		u = strings.TrimRight(strings.TrimSpace(u), "/")
+		return strings.Replace(u, "://localhost:", "://127.0.0.1:", 1)
+	}
+	v, want = norm(v), norm(want)
+	bare, ok := strings.CutSuffix(want, "/v1")
+	return v != "" && (sameAddress(v, want) || ok && sameAddress(v, bare))
 }
 
 // surelyMagpie is reachesMagpie once magpie has answered there: what a
