@@ -7174,7 +7174,9 @@ To have what is said written down, the key needs that model as well
 session which model was left out. What was said (an `item`) goes as it
 came, an event in a binary frame is read as one in a text frame, and a text
 frame that isn't a JSON object ends the session
-(`TestRealtimeHeldKeyNamesNoOtherModel`). Each `response.done` with `usage` is a row
+(`TestRealtimeHeldKeyNamesNoOtherModel`), as does an event of more than
+`valuesMost` JSON values from a key held to some models or thinking levels
+(`TestRealtimeHeldKeysFrameOfManyValues`). Each `response.done` with `usage` is a row
 in the usage ledger, operation `realtime`, its cached input as
 `CacheRead`; the session is one call on the Routing page with the sum. A
 vendor's protocol without `response.done` (Inworld's by the character,

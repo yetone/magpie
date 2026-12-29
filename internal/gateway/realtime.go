@@ -745,6 +745,9 @@ func (rs *realtimeSession) pipe(ctx context.Context, client, up *websocket.Conn)
 		if errors.Is(held.err, errRealtimeNotJSON) {
 			status = http.StatusBadRequest
 		}
+		if errors.Is(held.err, errRealtimeMany) {
+			status = http.StatusRequestEntityTooLarge
+		}
 		code, reason = websocket.StatusPolicyViolation, trimReason(why)
 		if rs.heldBack != nil {
 			rs.heldBack.Store(true)
@@ -811,6 +814,10 @@ type realtimeHold struct {
 // be held.
 var errRealtimeNotJSON = errors.New("a gateway key held to some models sends JSON events only in a realtime session")
 
+// errRealtimeMany ends a held key's session: an event is taken apart to be
+// held, which costs many times its bytes when it is all tiny values.
+var errRealtimeMany = fmt.Errorf("a realtime event holds more than %d JSON values, over magpie's gateway limit", valuesMost)
+
 // out is a client's frame without the models its key may not use
 // (heldFrame), or the error to hold it back for. An event in a binary
 // frame is read as one in a text frame; any other is audio.
@@ -859,6 +866,9 @@ func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, f
 		typ, b, err := from.Read(ctx)
 		if err != nil {
 			return err
+		}
+		if fromClient && (rs.hold != nil || rs.levels != nil) && tooManyValues(b, valuesMost) != nil {
+			return realtimeHeld{errRealtimeMany}
 		}
 		if fromClient && rs.hold != nil {
 			if b, err = rs.hold.out(typ, b); err != nil {
