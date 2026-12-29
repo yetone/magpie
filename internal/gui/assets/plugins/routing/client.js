@@ -3994,10 +3994,22 @@ function routingPage(part) {
     if (!shown()) return;
     const rs = staged();
     if (!rs.length) return;
+    // A name is looked for among all its provider's keys, and the requests
+    // on the stage mostly have the same seats: asked once a seat, not once
+    // a request, or fifteen requests over 800 keys take five million steps
+    // a poll
+    const names = new Map();
+    const named = (w) => {
+      const was = names.get(w.id);
+      if (was && was.w.kind === w.kind && was.w.provider === w.provider && was.w.who === w.who && was.w.name === w.name) return was.name;
+      const name = who(w);
+      names.set(w.id, { w, name });
+      return name;
+    };
     const from = () => [cur, pinned, day, rp, purpose.join(), document.documentElement.lang, ...rs,
-      ...rs.flatMap((r) => [...r.order, ...(r.left || [])].map(who))];
-    const now = from(), same = now.length === builtFrom.length && now.every((x, i) => x === builtFrom[i]);
-    if (force === "back" ? !same : force) steady(() => rebuild(rs, true));
+      ...rs.flatMap((r) => [...r.order, ...(r.left || [])].map(named))];
+    const same = () => { const now = from(); return now.length === builtFrom.length && now.every((x, i) => x === builtFrom[i]); };
+    if (force === "back" ? !same() : force) steady(() => rebuild(rs, true));
     else rebuild(rs, false);
     builtFrom = from(); // as built: rebuild takes cur from the routes
   }

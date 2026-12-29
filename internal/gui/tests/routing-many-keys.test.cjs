@@ -74,9 +74,12 @@ function serve(lang, feed) {
 // what the page does, counted: lookups through a list, times parsed, and
 // the times a box read laid the stage out again after a wire was drawn
 const init = () => {
-  const n = window.__n = { find: 0, dates: 0, thrash: 0, boxes: 0 };
+  const n = window.__n = { find: 0, names: 0, dates: 0, thrash: 0, boxes: 0 };
   const find = Array.prototype.findIndex;
   Array.prototype.findIndex = function (...a) { if (this.length > 100) n.find++; return find.apply(this, a); };
+  // a key's name is found by its id in its provider's list (shownOf)
+  const byId = Array.prototype.find;
+  Array.prototype.find = function (...a) { if (this.length > 100 && this[0]?.id) n.names++; return byId.apply(this, a); };
   const D = Date;
   window.Date = new Proxy(D, { construct(T, a) { if (typeof a[0] === "string") n.dates++; return Reflect.construct(T, a); } });
   // a wire drawn leaves the stage to lay out again: the next box read
@@ -209,6 +212,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // before, a sort of 800 keys looked through the 500 for each of
         // ~8000 comparisons, ~50k lookups a second
         assert(n.find < 50, `${name}: ${n.find} lookups through a list of hundreds in 3s`);
+        // a key on the stage is asked for its name once, not once for each
+        // request that lists it: before, 15 requests over 800 keys asked
+        // twice a poll, ~380k lookups in 3s
+        assert(n.names < 280000, `${name}: ${n.names} names looked up among a provider's keys in 3s`);
         // each time the trace says is parsed once: ~1M a second before
         assert(n.dates < 20000, `${name}: ${n.dates} times parsed in 3s`);
         // every box is read before a wire is drawn: before, each of the
