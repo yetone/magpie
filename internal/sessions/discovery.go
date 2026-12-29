@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/dirent"
 )
 
 // Directory membership changes with the directory's mtime; file contents don't.
@@ -126,6 +127,57 @@ func unreadDirectory(path string, err error) []os.DirEntry {
 	directoryCache.Lock()
 	defer directoryCache.Unlock()
 	return directoryCache.entries[path].entries
+}
+
+// folder is one a session listing walks. linked is whether it, or one it
+// was reached through, is a link: a change in it is made elsewhere, where
+// the watch of the agent's folder hears nothing, so it is read each time.
+type folder struct {
+	path   string
+	linked bool
+}
+
+// folderAt is dir as a listing starts from it.
+func folderAt(dir string) folder {
+	fi, err := os.Lstat(dir)
+	return folder{dir, err == nil && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0}
+}
+
+// entriesOf gives f each entry of dir in name order, with what os.Lstat
+// says of it where the system lists a folder with it (dirent.Stats, which
+// asks nothing for a watched folder that hasn't changed), nil elsewhere.
+func entriesOf(dir folder, f func(name string, s *dirent.Stat)) {
+	if !dir.linked {
+		if l, ok := dirent.Stats(dir.path); ok {
+			defer l.Done(dir.path)
+			for i := range l {
+				f(l[i].Name, &l[i].Stat)
+			}
+			return
+		}
+	}
+	for _, e := range readDirectory(dir.path) {
+		f(e.Name(), nil)
+	}
+}
+
+// foldersIn are the folders in dir, and the links to one, in name order.
+func foldersIn(dir folder) []folder {
+	var out []folder
+	entriesOf(dir, func(name string, s *dirent.Stat) {
+		p := filepath.Join(dir.path, name)
+		if s != nil && s.Mode != fs.ModeSymlink && s.Mode != fs.ModeIrregular {
+			if s.Mode == fs.ModeDir {
+				out = append(out, folder{p, dir.linked})
+			}
+			return
+		}
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			at := folderAt(p)
+			out = append(out, folder{p, dir.linked || at.linked})
+		}
+	})
+	return out
 }
 
 // SessionGlob is filepath.Glob for session discovery, with directory listings

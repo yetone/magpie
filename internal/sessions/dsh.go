@@ -18,6 +18,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -132,35 +133,26 @@ func dshFiles() []file {
 	if !Reads("dsh") {
 		return nil
 	}
-	dirs, _ := filepath.Glob(filepath.Join(DshDir(), "sessions", "*", "*"))
+	dir := DshDir()
+	return heldFiles("dsh\x00"+dir, func() []file { return listDshFiles(dir) })
+}
+
+func listDshFiles(dir string) []file {
+	watch(dir) // entriesOf reads only the folders that changed
+	var picked []file
+	for _, project := range foldersIn(folderAt(filepath.Join(dir, "sessions"))) {
+		for _, d := range foldersIn(project) {
+			if f, ok := dshPick(d); ok {
+				picked = append(picked, f)
+			}
+		}
+	}
 	var out []file
 	parent := map[string]string{}
 	seen := map[string]bool{}
 	dshMu.Lock()
 	defer dshMu.Unlock()
-	for _, d := range dirs {
-		es, err := os.ReadDir(d)
-		if err != nil {
-			continue
-		}
-		// the latest format's file, the one written last of its two kinds
-		var f file
-		gen := -1
-		for _, e := range es {
-			m := dshName.FindStringSubmatch(e.Name())
-			if m == nil {
-				continue
-			}
-			n, _ := strconv.Atoi(m[1])
-			c := file{agent: "dsh", path: filepath.Join(d, e.Name()), main: true}
-			if !stat(&c) || n < gen || n == gen && !c.mod.After(f.mod) {
-				continue
-			}
-			f, gen = c, n
-		}
-		if gen < 0 {
-			continue
-		}
+	for _, f := range picked {
 		h, ok := dshHeads[f.path]
 		if !ok {
 			if h, ok = dshReadHead(f.path); !ok {
@@ -189,6 +181,29 @@ func dshFiles() []file {
 		out[i].main = parent[out[i].m().sid] == ""
 	}
 	return out
+}
+
+// dshPick is session folder d's file: the latest format's, the one written
+// last of its two kinds.
+func dshPick(d folder) (f file, ok bool) {
+	gen := -1
+	entriesOf(d, func(name string, s *dirent.Stat) {
+		m := dshName.FindStringSubmatch(name)
+		if m == nil {
+			return
+		}
+		n, _ := strconv.Atoi(m[1])
+		c := file{agent: "dsh", path: filepath.Join(d.path, name), main: true}
+		if s != nil && s.Mode == 0 {
+			c.size, c.mod, c.changedDelta = s.Size, modOf(s.ModTime()), s.ChangedDelta()
+		} else if !stat(&c) {
+			return
+		}
+		if n > gen || n == gen && c.mod.After(f.mod) {
+			f, gen = c, n
+		}
+	})
+	return f, gen >= 0
 }
 
 // dshSessionDir is the folder dsh keeps a session file's session in, all

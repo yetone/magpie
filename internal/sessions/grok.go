@@ -92,13 +92,18 @@ func grokFiles() []file {
 	if !Reads("grok") {
 		return nil
 	}
+	dir := GrokDir()
+	return heldFiles("grok\x00"+dir, func() []file { return listGrokFiles(dir) })
+}
+
+func listGrokFiles(grokDir string) []file {
 	kinds := grokKinds.round()
 	defer kinds.done()
-	root := filepath.Join(GrokDir(), "sessions")
-	paths, _ := filepath.Glob(filepath.Join(root, "*", "*", "updates.jsonl"))
+	root := filepath.Join(grokDir, "sessions")
+	paths, _ := SessionGlob(filepath.Join(root, "*", "*", "updates.jsonl"))
 	// a session's subagents are named in its subagents/ folder too
 	parentOf := map[string]string{}
-	subs, _ := filepath.Glob(filepath.Join(root, "*", "*", "subagents", "*"))
+	subs, _ := SessionGlob(filepath.Join(root, "*", "*", "subagents", "*"))
 	for _, p := range subs {
 		child := strings.TrimSuffix(filepath.Base(p), ".json")
 		parentOf[child] = filepath.Base(filepath.Dir(filepath.Dir(p)))
