@@ -148,7 +148,7 @@ function routingPage(part) {
   const hubSub = el("small"), chip = el("i");
   hub.append(logo, el("b", "", "magpie"), hubSub, chip);
   const list = el("ol", "rt-accts");
-  const listHold = { key: "", hs: [], t: 0, f: 0, on: false, ways: "", wayAt: 0, go: 0 }; // its room held (holdList)
+  const listHold = { key: "", hs: [], t: 0, f: 0, on: false, ways: "", wayAt: 0, go: 0, low: null }; // its room held (holdList)
   // the magpies fly over the nodes, the wires run under them
   const sky = document.createElementNS(NS, "svg");
   sky.setAttribute("class", "rt-sky");
@@ -2566,7 +2566,7 @@ function routingPage(part) {
   const isOpen = (k, dflt) => keysShut.has(k) ? false : keysOpen.has(k) ? true : dflt;
   function keepOpen(k, open) {
     // the reader's own fold: the list's held room goes (holdList)
-    listHold.hs = [];
+    listHold.hs = []; listHold.low = null;
     list.style.minHeight = "";
     if (open) { keysOpen.add(k); keysShut.delete(k); } else { keysOpen.delete(k); keysShut.add(k); }
     keepFolds();
@@ -4407,8 +4407,8 @@ function routingPage(part) {
     // a route gone from the stage took its rows with it: the list keeps its
     // room, read with the rows just read, before anything is moved (once
     // what it reads is there: storyW is declared further down)
-    const room = [listHold.key, listHold.hs];
-    if (listHold.on) holdList();
+    const room = [listHold.key, listHold.hs, listHold.low];
+    if (listHold.on) holdList(true);
     // each slides from there by its transform's transition (routing.css),
     // which says how far it has come (slid) without the page being laid
     // out to read it. A slide made with li.animate() instead painted the
@@ -4485,7 +4485,7 @@ function routingPage(part) {
     // reads them once the stage's width is known, which a trace
     // answering late, on a loaded machine, lets come first)
     if (again) {
-      listHold.hs = listHold.key === m.room[0] ? m.room[1] : [];
+      [listHold.hs, listHold.low] = listHold.key === m.room[0] ? m.room.slice(1) : [[], null];
       list.style.minHeight = "";
       steady(() => rebuild(m.rs, false));
       render();
@@ -5061,7 +5061,7 @@ function routingPage(part) {
     // its bar, and what the one picked did on a line under that, shown
     // while folded (open, that one's own row says it). A group in the
     // group heading them (no lines of its own) says it all in one.
-    const together = (f, ms, sum) => {
+    const together = (f, ms, sum, most = Infinity) => {
       const has = (m, c) => m.li.classList.contains(c);
       const on = ms.find((m) => has(m, "now")) || ms.find((m) => has(m, "on")), resting = ms.filter((m) => has(m, "rest")).length;
       const held = ms.filter((m) => !has(m, "rest") && has(m, "left")).length; // at a cap, or used up (#2129)
@@ -5069,7 +5069,7 @@ function routingPage(part) {
       // a fold's head says how many it has: "4 available" beside "4
       // accounts" says it again, so it counts them only when some can't
       // take requests
-      if (resting + held < ms.length && (!f.wn || resting + held)) counts.push(t("{n} available", { n: ms.length - resting - held }));
+      if (resting + held < ms.length && (!f.wn || resting + held)) counts.push(t("{n} available", { n: Math.min(ms.length - resting - held, most) }));
       if (resting) counts.push(t("{n} resting", { n: resting }));
       if (held) counts.push(t("{n} held", { n: held }));
       const did = on ? on.pick?.textContent || (f.wn ? "" : on.st.textContent) : "";
@@ -5119,13 +5119,35 @@ function routingPage(part) {
       f.li.classList.toggle("rest", all);
       f.wire.classList.toggle("rest", all);
     }
+    // onUnder: a group's members on under a heading, its own or a group's
+    // in it, as the head counts them. The rows are keys and accounts, so a
+    // member with several has several: one group read "26 on" in the head
+    // and "43 on" on its heading (#11825)
+    const onUnder = (key) => {
+      const own = key.startsWith("\u0002"), way = own ? key.split(">")[0] : "", sub = own ? key.slice(way.length + 1) : key;
+      const g = rs.findLast((x) => !own || wayOf(x) === way)?.group, via = g?.via || [];
+      return (g?.members || []).filter((_, i) => !sub || via[i] === sub || via[i]?.startsWith(sub + ">"));
+    };
+    // asMembers: of ms, as many rows of a model as members are of it: the
+    // one answering first, then those that can, then what holds the rest
+    const asMembers = (ms, on) => {
+      const has = (m, c) => m.li.classList.contains(c), left = new Map();
+      const rank = (m) => has(m, "now") ? 0 : has(m, "on") ? 1 : has(m, "rest") ? 4 : has(m, "left") ? 3 : 2;
+      return [...ms].sort((a, b) => rank(a) - rank(b)).filter((m) => {
+        const k = m.w.provider + "/" + m.w.model;
+        const n = left.get(k) ?? (on.filter((id) => id === k || id.startsWith(k + ":") || id.startsWith(k + "#")).length || 1);
+        left.set(k, n - 1);
+        return n > 0;
+      });
+    };
     // a group in the group lights while one it routes to answers; folded,
     // it tells of them together, as a fold does
     for (const s of subs.values()) {
       const ms = [...rows.values()].filter((row) => row.up === s.key || row.up?.startsWith(s.key + ">"));
       if (!s.open) {
-        setText(s.n, t(ms.length === 1 ? "one on" : "{n} on", { n: ms.length }));
-        const all = together(s, ms);
+        const on = onUnder(s.key), n = on.length || ms.length;
+        setText(s.n, t(n === 1 ? "one on" : "{n} on", { n }));
+        const all = together(s, n < ms.length ? asMembers(ms, on) : ms, null, n);
         s.li.classList.toggle("rest", all);
         continue;
       }
@@ -5185,17 +5207,18 @@ function routingPage(part) {
   // rebuild puts the rows in, where they are read anyway (read in the next
   // frame instead, WebKit painted the list shrunk for a frame first), and
   // in the frame after a render, whose lines change the cards' heights
-  function holdList() {
+  function holdList(now) {
     clearTimeout(listHold.t);
     listHold.f = 0;
     if (!list.isConnected || !list.offsetParent) return;
     if (!cur || rp || day || win || !storyW) {
       if (list.style.minHeight) list.style.minHeight = "";
-      listHold.hs = [];
+      listHold.hs = []; listHold.low = null;
+      if (midUp(0) && now !== true) layout();
       return;
     }
     const key = JSON.stringify([storyW, document.documentElement.lang, openTo]);
-    if (key !== listHold.key) { listHold.key = key; listHold.hs = []; }
+    if (key !== listHold.key) { listHold.key = key; listHold.hs = []; listHold.low = null; }
     const last = list.lastElementChild, own = last ? last.offsetTop + last.offsetHeight : 0;
     const at = performance.now();
     // the routes on the stage, and since when they are these
@@ -5206,12 +5229,40 @@ function routingPage(part) {
     // one now is let go after it, so it need not be kept
     const hs = listHold.hs = quiet ? [] : listHold.hs.filter((h) => h[0] > own && at - h[1] < MODE_HELD);
     hs.push([own, at]);
-    const min = hs[0][0] > own + .5 ? hs[0][0] + "px" : "";
-    if (quiet && parseFloat(list.style.minHeight) > own + .5) letRoomGo(own);
+    // magpie and the agents stand in the middle of that height. Taller than
+    // the window (several routes' open lists gone to a card or two) it left
+    // them off screen, and only blank with their wires running out of it in
+    // sight (#11825): they stand in the middle of what of it the window
+    // shows then, and stay there as long as the room is held, so that a
+    // route back on the stage doesn't send them down again
+    const tall = hs[0][0], mid = Math.max(own, Math.min(tall, viewH ? viewH - listAt : tall));
+    if (mid < tall) listHold.low = { h: Math.min(mid, listHold.low?.h ?? mid), at };
+    else if (listHold.low && at - listHold.low.at >= MODE_HELD) listHold.low = null;
+    const min = tall > own + .5 ? tall + "px" : "", go = quiet && parseFloat(list.style.minHeight) > own + .5;
+    // (while the room slides shut they come along with it)
+    const moved = (go || !listHold.go) && midUp(listHold.low ? tall - listHold.low.h : 0, tall, go);
+    if (go) letRoomGo(own);
     else if (list.style.minHeight !== min && !listHold.go) list.style.minHeight = min;
     // let go when it lapses or the routes stay, even if nothing is drawn
     // until then
-    if (min) listHold.t = setTimeout(holdList, Math.min(hs[0][1] + MODE_HELD, listHold.wayAt + ROOM_QUIET) - at + 50);
+    const till = Math.min(min ? Math.min(hs[0][1] + MODE_HELD, listHold.wayAt + ROOM_QUIET) : Infinity, listHold.low ? listHold.low.at + MODE_HELD : Infinity);
+    if (till < Infinity) listHold.t = setTimeout(holdList, till - at + 50);
+    if (moved && now !== true) layout();
+  }
+  // midUp: magpie and the agents over px higher than the middle of a stage
+  // tall high, by half of it each as they are centred, none out of its top;
+  // says whether one moved. Under each other (a narrow window) they are over
+  // the list, and stay. slide: with the room as it is let go (letRoomGo)
+  function midUp(over, tall, slide) {
+    const under = list.offsetTop >= hub.offsetTop + hub.offsetHeight;
+    const ups = [srcs, hub].map((e) => over > 0 && !under ? Math.max(0, Math.min(over, tall - e.offsetHeight)) / 2 : 0);
+    let moved = false;
+    [srcs, hub].forEach((e, i) => {
+      if (slide) e.style.transition = ROOM_GO.replace("min-height", "top");
+      const top = ups[i] > .5 ? -ups[i] + "px" : "";
+      if (e.style.top !== top) { e.style.top = top; moved = true; }
+    });
+    return moved;
   }
   const ROOM_QUIET = 8e3;
   // letRoomGo: the list's held room slides shut to the list as it is,
@@ -5219,15 +5270,17 @@ function routingPage(part) {
   function letRoomGo(own) {
     clearTimeout(listHold.go);
     listHold.go = 0;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { list.style.minHeight = ""; return; }
-    list.style.transition = "min-height .24s cubic-bezier(.23, 1, .32, 1)";
-    list.style.minHeight = own + "px";
-    listHold.go = setTimeout(() => {
+    const done = () => {
       listHold.go = 0;
-      list.style.transition = "";
+      for (const e of [list, srcs, hub]) e.style.transition = "";
       list.style.minHeight = "";
-    }, 260);
+    };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+    list.style.transition = ROOM_GO;
+    list.style.minHeight = own + "px";
+    listHold.go = setTimeout(() => { done(); holdList(); }, 260);
   }
+  const ROOM_GO = "min-height .24s cubic-bezier(.23, 1, .32, 1)";
   // the room held for lines gone, given back together once no line has
   // moved for HOLD ms and no request is under way: one slide when the
   // requests stop, none while they come. A pause between an agent's

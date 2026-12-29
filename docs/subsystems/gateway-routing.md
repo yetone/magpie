@@ -4309,6 +4309,15 @@ keeps them put); `routing-card-rows.test.cjs` checks no card but the
 picked one, and the one the line just left until the lines are still,
 holds a row for the line.
 
+The accounts' list on a live stage keeps the tallest height of its last
+minute (`holdList`), so what is under it holds still when a route leaves.
+The agents and magpie stand in the middle of that room, but no lower than
+the middle of what the window shows of it (`midUp`; #11825,
+`routing-room-in-sight.test.cjs`). A folded route heading counts the
+group's members on under it, as the page's head does, not its rows, which
+are keys and accounts (`onUnder`, `asMembers`;
+`routing-heading-on-count.test.cjs`).
+
 The requests and accounts below the stage (`#rtMore` in `routing.css`)
 contain layout and style, so a flight's frame need not lay out that list
 again (#9157). They keep their natural size and visible overflow; there
