@@ -1592,26 +1592,36 @@ func rawToolsPaired(body []byte) (paired, ok bool) {
 // assistant messages into the first, as joinSplitCalls does for the
 // translations (#1275): the second message's calls follow the first's,
 // its text and thinking join the first's where both are strings, and
-// stand in for the first's when that has none.
+// stand in for the first's when that has none. A turn may be split over
+// any number of them, so the text joined so far is neither copied nor
+// looked through again for each.
 func joinSplitChatCalls(msgs []map[string]any) []map[string]any {
 	out := make([]map[string]any, 0, len(msgs))
+	type joined struct {
+		text growing
+		some bool // it says something
+	}
+	var texts [2]joined // of the message out ends with
 	for _, m := range msgs {
 		n := len(out)
 		if n == 0 || m["role"] != "assistant" || out[n-1]["role"] != "assistant" || len(chatCalls(out[n-1])) == 0 || len(chatCalls(m)) == 0 {
 			out = append(out, m)
+			texts = [2]joined{}
 			continue
 		}
 		prev := out[n-1]
 		prev["tool_calls"] = append(chatCalls(prev), chatCalls(m)...)
-		for _, k := range []string{"content", "reasoning_content"} {
+		for i, k := range []string{"content", "reasoning_content"} {
 			was, isText := prev[k].(string)
 			add, _ := m[k].(string)
 			if strings.TrimSpace(add) == "" || prev[k] != nil && !isText {
 				continue
 			}
-			if strings.TrimSpace(was) != "" {
-				add = was + "\n\n" + add
+			t := &texts[i]
+			if t.some || strings.TrimSpace(was) != "" {
+				add = t.text.add(was, "\n\n", add)
 			}
+			t.some = true
 			prev[k] = add
 		}
 	}
