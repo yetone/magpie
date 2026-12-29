@@ -104,6 +104,10 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 		chatError(w, http.StatusRequestEntityTooLarge, "the request is too large")
 		return
 	}
+	if err := tooManyValues(body, valuesMost); err != nil {
+		chatError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
 	var in chatRequest
 	if err := json.Unmarshal(body, &in); err != nil {
 		chatError(w, http.StatusBadRequest, "the body isn't the chat page's JSON: "+err.Error())

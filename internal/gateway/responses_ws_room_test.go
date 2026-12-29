@@ -203,9 +203,12 @@ func TestResponsesSocketsFramesShareTheRoom(t *testing.T) {
 			t.Errorf("turn %d: %v", i, err)
 		}
 	}
-	// and there is room again
-	c := dial()
-	if got := last(c.turn(big)); got.Get("type").String() != "response.completed" {
-		t.Errorf("a big turn after: %.300s", got.Raw)
-	}
+	// and there is room again, once the turns' ends are noted here, which is
+	// after their clients have them
+	soon(t, "room for a big turn", func() bool {
+		c := dial()
+		c.send(big)
+		got, err := c.until("response.completed", "error")
+		return err == nil && last(got).Get("type").String() == "response.completed"
+	})
 }

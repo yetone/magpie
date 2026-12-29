@@ -135,6 +135,10 @@ func (s *Server) usageIngest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, http.StatusBadRequest, "the body could not be read")
 		return
 	}
+	if err := tooManyValues(body, valuesMost); err != nil {
+		writeError(w, provider.Chat, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
 	recs, fault := parseIngest(body, time.Now())
 	if fault != nil {
 		v := map[string]any{"message": fault.Error(), "type": "invalid_request_error", "param": fault.field}

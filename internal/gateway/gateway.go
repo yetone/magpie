@@ -16796,7 +16796,7 @@ func writeErrorSaid(w http.ResponseWriter, proto provider.Protocol, status int, 
 		}
 	}
 	if h, held := w.(*holdWriter); status == http.StatusRequestEntityTooLarge && (!held || !h.hold) {
-		if !strings.Contains(msg, requestBytesHint) {
+		if !strings.Contains(msg, requestBytesHint) && !strings.Contains(msg, valuesHint) {
 			msg += " — " + requestBytesHint
 		}
 	}

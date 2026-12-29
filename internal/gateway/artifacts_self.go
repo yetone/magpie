@@ -123,6 +123,10 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("a publish carries at most %d MiB: save big files over several publishes; a version holds up to %d GiB", artifactInlineMost>>20, artifact.MaxVersion>>30))
 		return
 	}
+	if err := tooManyValues(body, valuesMost); err != nil {
+		artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", err.Error())
+		return
+	}
 	var c artifactPublishCall
 	if err := json.Unmarshal(body, &c); err != nil {
 		artifactAPIError(w, http.StatusBadRequest, "transform_error", "the call isn't JSON: "+err.Error())

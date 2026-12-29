@@ -1532,6 +1532,18 @@ the size of every buffer on the way, so it doesn't cover that;
   bytes earn nothing, and a fast upload cannot bank time for a later
   internal hold. The 60s wire-idle deadline and decoded size cap (512 MiB, more on
   Codex's own path: `codexBodyLimit`) still apply ([`request_bounds.go`](../../internal/gateway/request_bounds.go)).
+  A body is also held to its number of JSON values, whatever its bytes,
+  since each element of a conversation costs a few hundred bytes of memory
+  on its way (`"input":[0,0,…]` of 32 MiB held 12.5 GiB): more than
+  `valuesMost` (524,288; `retrievedMost`, 8,388,608, for embeddings and
+  rerank, which may send token ids) is a 413 before anything parses it, and
+  a body of many values takes body room by their number, 64 bytes each
+  (`bodyCost`, [`request_values.go`](../../internal/gateway/request_values.go);
+  `TestManySmallValuesAreRefused`, `TestManySmallValuesWaitForRoom`). A
+  request that finds after reading that it needs more room than its
+  Content-Length said waits for it ahead of those holding none
+  (`TestBodyRoomGrowthWaits`). A reader of a client's body that doesn't go
+  through `requestBody` asks `tooManyValues` itself.
   An upload that exhausts its allowance is answered 408 with its received
   byte count and advice to check the link or proxy, compact the conversation
   or reduce inline images. The message gives the allowance (two minutes,
@@ -7011,14 +7023,18 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
 - What the sockets hold is counted over all of them, in a room of two of
   the largest Codex requests (`clientSockets.take`, `keeps`;
   `responses_ws_room.go`): a frame from its first byte until its turn is
-  over, by what it reads as rather than its compressed size, and the kept
+  over, by what it reads as rather than its compressed size (a frame of
+  many small values by their number, `bodyCost`; one of more than
+  `valuesMost` is answered an `error` frame, 413), and the kept
   conversations. With no room left, the conversations of the sockets not in
   a turn go first, the ones kept longest ago before the others (their next
   turn is answered `previous_response_not_found` and sent whole); a frame
   that still doesn't fit closes its own socket 1013. Each socket has
   `socketFree` (1 MiB) whatever the others hold
   (`TestResponsesSocketsShareOneRoom`,
-  `TestResponsesSocketsFramesShareTheRoom`).
+  `TestResponsesSocketsFramesShareTheRoom`,
+  `TestManySmallValuesOnASocketAreRefused`,
+  `TestManySmallValuesShareTheSocketsRoom`).
 - An upstream cut the gateway tells as `response.failed` goes back as
   that frame, and the reply isn't kept; a stream that still ends with no
   terminal event closes the socket 1011, as an HTTP stream would be cut

@@ -548,6 +548,10 @@ func ownItems(items []json.RawMessage) []json.RawMessage {
 func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []byte) {
 	rs.frames++
 	rs.got += int64(len(frame))
+	if err := tooManyValues(frame, valuesMost); err != nil {
+		rs.writeError(ctx, http.StatusRequestEntityTooLarge, errorTypeFor(http.StatusRequestEntityTooLarge), "", err.Error(), "input")
+		return
+	}
 	var q map[string]json.RawMessage
 	if decodeJSONView(frame, &q) != nil {
 		rs.writeError(ctx, http.StatusBadRequest, "invalid_request_error", "invalid_json", "response.create is not a JSON object", "")

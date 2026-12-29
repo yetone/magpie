@@ -119,7 +119,7 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 		writeError(w, from, status, err.Error())
 		return nil, false
 	}
-	if err := bodyRoom.take(r.Context(), int64(len(body))); err != nil {
+	if err := bodyRoom.take(r.Context(), bodyCost(body)); err != nil {
 		writeError(w, from, http.StatusServiceUnavailable, err.Error())
 		return nil, false
 	}
@@ -295,7 +295,11 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 	}
 	// text that isn't, as U+FFFD, before anything routes or forwards it
 	// (textBody, laincatx on X)
-	return textBody(r.Header, body), 0, nil
+	body = textBody(r.Header, body)
+	if err := tooManyValues(body, valuesMostOf(r)); err != nil {
+		return reject(http.StatusRequestEntityTooLarge, err)
+	}
+	return body, 0, nil
 }
 
 // sizedReadFirst is the most readSized sets aside before a byte has come:

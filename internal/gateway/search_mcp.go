@@ -436,5 +436,9 @@ func readMCPBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, b
 	if int64(len(body)) > limit {
 		return tooLarge()
 	}
+	if err := tooManyValues(body, valuesMost); err != nil {
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
 	return body, true
 }

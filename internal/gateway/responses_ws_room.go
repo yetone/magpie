@@ -118,6 +118,20 @@ func (cs *clientSockets) letGo(rs *responsesSocket, most int64) {
 	}
 }
 
+// fits takes n more bytes for a frame that took took so far, and closes
+// the socket when there is no room for them.
+func (rs *responsesSocket) fits(ctx context.Context, n, took int64) bool {
+	if rs.s.sockets.take(rs, n) {
+		return true
+	}
+	if ctx.Err() == nil {
+		log.Printf("responses socket from %s: closed, no room for a frame of over %d MiB: the sockets hold %d MiB at most",
+			rs.o.req.RemoteAddr, took>>20, rs.room()>>20)
+	}
+	rs.c.Close(websocket.StatusTryAgainLater, "magpie holds as much of its clients' requests as it can; try again")
+	return false
+}
+
 // read is the next frame, counted as it comes: a compressed one is a
 // thousandth of what it reads as. What it took is given back by give.
 func (rs *responsesSocket) read(ctx context.Context) (data []byte, took int64, err error) {
@@ -133,12 +147,7 @@ func (rs *responsesSocket) read(ctx context.Context) (data []byte, took int64, e
 		if len(data) == cap(data) {
 			// doubled up to 1 MiB, then by that much or a quarter
 			more := max(4<<10, min(cap(data), 1<<20), cap(data)/4)
-			if !rs.s.sockets.take(rs, int64(more)) {
-				if ctx.Err() == nil {
-					log.Printf("responses socket from %s: closed, no room for a frame of over %d MiB: the sockets hold %d MiB at most",
-						rs.o.req.RemoteAddr, cap(data)>>20, rs.room()>>20)
-				}
-				rs.c.Close(websocket.StatusTryAgainLater, "magpie holds as much of its clients' requests as it can; try again")
+			if !rs.fits(ctx, int64(more), took) {
 				return nil, took, errNoRoom
 			}
 			took += int64(more)
@@ -149,6 +158,14 @@ func (rs *responsesSocket) read(ctx context.Context) (data []byte, took int64, e
 		n, err := r.Read(data[len(data):cap(data)])
 		data = data[:len(data)+n]
 		if err == io.EOF {
+			// one of many small values takes more than its bytes; of too
+			// many it is refused unread (turn)
+			if more := bodyCost(data) - took; more > 0 && tooManyValues(data, valuesMost) == nil {
+				if !rs.fits(ctx, more, took) {
+					return nil, took, errNoRoom
+				}
+				took += more
+			}
 			return data, took, nil
 		}
 		if err != nil {
