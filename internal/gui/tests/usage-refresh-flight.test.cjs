@@ -110,6 +110,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     // the timer starts a read that is held; a second must not start behind it
     await p.clock.fastForward(6e3);
     await gate.waitFor("usage", 2);
+    const sessions = log.filter((r) => r.key === "usage").map((r) => new URLSearchParams(r.q).get("sessions"));
+    assert.deepEqual(sessions, ["0", "0"], "neither opening nor refreshing Overview needs session rows");
     const before = gate.count("usage");
     await p.waitForTimeout(150);
     assert.equal(gate.count("usage"), before, "no overlapping request while one is in flight");

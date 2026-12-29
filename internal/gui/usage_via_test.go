@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -48,11 +49,32 @@ func TestUsageRouteViaAllIncludesDirectSessionCalls(t *testing.T) {
 		return out
 	}
 
-	gw := get("/api/usage?period=today&tz=UTC")
+	// The Overview needs the count, not the per-session rows. Its read
+	// must leave every other figure and the next ordinary read alone.
+	overview := func(path string) usageJSON {
+		t.Helper()
+		full := get(path)
+		if len(full.Sessions) == 0 || full.SessionCount == 0 {
+			t.Fatalf("%s: no sessions in the ordinary summary", path)
+		}
+		brief := get(path + "&sessions=0")
+		if n := len(brief.Sessions); n != 0 {
+			t.Errorf("%s: Overview received %d session rows, want none", path, n)
+		}
+		if !reflect.DeepEqual(get(path), full) {
+			t.Errorf("%s: the ordinary summary changed", path)
+		}
+		full.Sessions = nil
+		if !reflect.DeepEqual(brief, full) {
+			t.Errorf("%s: Overview differs from the summary without session rows", path)
+		}
+		return brief
+	}
+	gw := overview("/api/usage?period=today&tz=UTC")
 	if gw.Calls != 1 || gw.Input != 500 {
 		t.Fatalf("gateway /api/usage: calls=%d input=%d, want 1 and 500", gw.Calls, gw.Input)
 	}
-	all := get("/api/usage?period=today&tz=UTC&via=all")
+	all := overview("/api/usage?period=today&tz=UTC&via=all")
 	if all.Calls != 2 || all.Input != 1500 || all.Output != 150 {
 		t.Fatalf("unified /api/usage?via=all: calls=%d input=%d output=%d, want 2, 1500, 150", all.Calls, all.Input, all.Output)
 	}

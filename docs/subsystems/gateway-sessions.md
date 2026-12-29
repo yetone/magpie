@@ -2645,6 +2645,13 @@ writes rebuilt the whole ledger, and the app grew to 85 GB. Verification:
 `TestCodexModelEffort*` in `codex_effort_shared_test.go` (the codex-only
 answer equals the whole ledger's), and `sessions-overview-once.test.cjs`.
 
+The Overview asks `/api/usage` for `sessions=0` on open and refresh
+(#11900). For gateway calls alone and with `via=all`, that reply has
+`sessions: null` but keeps `sessionCount` and the other figures. The
+cached summary and ordinary replies keep their rows. See
+`TestUsageRouteViaAllIncludesDirectSessionCalls` and
+`usage-refresh-flight.test.cjs`.
+
 The same holds for every long read the Usage page makes (`readOnce`):
 the sessions, their stats and the Overview's `/api/usage`. A Sessions
 first read under way is joined, not started again (`loadSessions`), so

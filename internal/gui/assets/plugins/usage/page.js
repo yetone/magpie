@@ -198,7 +198,8 @@ const usageZoneQ = () => (usageZone() ? "&tz=" + encodeURIComponent(usageZone())
 const USAGE_VIAS = [["all", "All"], ["through", "Through magpie"]];
 let usageVia = "all";
 try { const v = localStorage.getItem("magpie.usageVia"); if (v === "all" || v === "through") usageVia = v; } catch {}
-const usageViaQ = () => (usageVia === "all" ? "&via=all" : "");
+// Neither opening nor refreshing the Overview uses per-session rows.
+const usageViaQ = () => (usageVia === "all" ? "&via=all" : "") + "&sessions=0";
 
 // rangeSignal is the signal of the reads made for a range or period that
 // kind's page shows. The page's pickers stay live while it loads, and a
