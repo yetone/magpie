@@ -50,6 +50,8 @@ func TestCallerWordsStayAsWritten(t *testing.T) {
 	if runtime.GOOS != "windows" { // where these can be paths
 		asWritten(t, w, `NSLog(@"hello, %@\n", @"Loading..."); s = @"\n"; thanks @someone...`)
 		asWritten(t, w, "git show @{u}..HEAD")
+		asWritten(t, w, "@media(min-width:1px){.a{b:url(../c.png)}"+strings.Repeat("a{b:c}", 9000)+"}")
+		asWritten(t, w, "@...")
 	}
 	for _, s := range []string{
 		"no sign at all",
@@ -60,13 +62,13 @@ func TestCallerWordsStayAsWritten(t *testing.T) {
 		"@SuppressWarnings(\"unchecked\")\n@app.route(\"/users/<int:id>\", methods=[\"GET\"])\ndef users(id): ...",
 		"import { Button } from \"@/components/ui/button\"",
 		"@media (max-width: 420px) { }",
-		"@media(min-width:1px){.a{b:url(../c.png)}" + strings.Repeat("a{b:c}", 9000) + "}",
+		"@media(min-width:1px){.a{b:url(c.png)}" + strings.Repeat("a{b:c}", 9000) + "}",
 		"git@github.com:yetone/magpie.git",
 		"thanks @someone, and @someone-else! @…",
 		"@", "a @ b", "@@", "@@types/node", "@ notes.txt", "x@notes.txt", "'@notes.txt'",
 		"npx @agent-infra/mcp-server-browser, and @agent-client-protocol/sdk", "@agents", "@agent", "@agent-", "@agent-/x", "@agent_x and @reagent-x", "x@agent-Plan",
 		`@"Plan"`, `@"Plan(agent)"`, `@"Plan (agent) "`,
-		"@.", "@...", "@()", "@source/main.go", "@notes.txt2", "@notes", "@src-utils/x", "@src/gone.txt", "@src2/#L1",
+		"@.", "@()", "@source/main.go", "@notes.txt2", "@notes", "@src-utils/x", "@src/gone.txt", "@src2/#L1",
 		`NSString *s = @"text";`, `x = @"";`, `c = @"#ff0000";`,
 		"s = @\"on two\nlines\"", `s = @"a \"quoted\" word"`, `s = @"notes.txt2"`, `s = @"src/gone.txt"`, `s = @"my"`,
 		"@Override\npublic String toString() { return name; }",
@@ -98,7 +100,9 @@ func TestCallerWordsOfTheFolder(t *testing.T) {
 		"s = @\"on two\nlines\"":        "s = @ \"on two\nlines\"",
 		"thanks @someone, and":          "thanks @ someone, and",
 	} {
-		asWritten(t, bare, s)
+		if runtime.GOOS != "windows" || !strings.Contains(s, "..") { // a path out of the folder there
+			asWritten(t, bare, s)
+		}
 		if !slices.ContainsFunc(names, func(name string) bool { return strings.Contains(s, name) }) {
 			continue // it can't be a name there
 		}
