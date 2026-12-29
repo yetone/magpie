@@ -125,7 +125,9 @@ func TestGeminiFreeObjectsWhich(t *testing.T) {
 		t.Fatalf("a free root counted: %v", spots)
 	}
 	// only a string that is a JSON object is read back
-	paths2 := []freeArgPath{{keys: []string{"free"}}, {keys: []string{"list", "[]"}}}
+	paths2 := &freePaths{}
+	paths2.add([]string{"free"}, false)
+	paths2.add([]string{"list", "[]"}, false)
 	in := `{"free":"{\"a\":1}","list":["{\"b\":[2]}","plain",{"c":3},"{bad"],"other":"{\"x\":1}"}`
 	out := freeArgs(in, paths2)
 	if wantOut := `{"free":{"a":1},"list":[{"b":[2]},"plain",{"c":3},"{bad"],"other":"{\"x\":1}"}`; out != wantOut {

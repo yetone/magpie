@@ -652,7 +652,7 @@ type Request struct {
 	// back with their original value kind (gemini_free_objects.go, #7363,
 	// #9073). nil once the reply comes from Gemini's own API or Code Assist,
 	// which are sent the schema whole.
-	Free map[string][]freeArgPath
+	Free map[string]*freePaths
 }
 
 // nsTool is a tool as a Responses client knows it: by its namespace and its
