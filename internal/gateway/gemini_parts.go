@@ -310,7 +310,7 @@ func sortedJSON(raw json.RawMessage) json.RawMessage {
 func appendSortedJSON(dst []byte, raw json.RawMessage) []byte {
 	t := tidy{html: true}
 	from := len(dst)
-	out, _, ok := t.value(dst, raw, skipJSONSpace(raw, 0), 0)
+	out, _, ok := t.whole(dst, raw, skipJSONSpace(raw, 0), nil)
 	if !ok {
 		return appendCompactJSON(dst[:from], raw, true)
 	}

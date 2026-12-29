@@ -23,7 +23,30 @@ type tidy struct {
 	escaped bool   // text met a character that isn't written as it is
 	kept    []byte // members put aside while an object is put in order
 	bare    bool   // null members, empty lists, annotations and logprobs are left out, at any depth
+
+	room  int          // how many more bytes may be moved to put objects in order
+	later []tidyObject // those that are put in order once all is written
+	runs  []tidyRun    // of all of later
 }
+
+// tidyMoves is how many times over the bytes of a value may be moved while
+// it is written. An object out of order has the largest of its members
+// moved, with all that one holds, so a text 9,000 objects deep, each out of
+// order, was moved 9,000 times: a request with 32 MB of it kept a core busy
+// for 5 s. Past this nothing more is moved, and the objects still out of
+// order are put in it in one go at the end. A conversation moves about once.
+const tidyMoves = 8
+
+// tidySmall is what is moved even so: few objects fit in each other there,
+// and keeping the place of each takes more than it.
+const tidySmall = 256
+
+// tidyObject is an object whose members were left as they came: they were
+// written from from to end, and are to be runs[run:last].
+type tidyObject struct{ from, end, run, last int }
+
+// tidyRun is members written one after another that stay so.
+type tidyRun struct{ at, end int }
 
 // tidyMember is a member of an object as it was written: its key, quoted,
 // from at to colon, its value to end.
@@ -37,6 +60,50 @@ func (m tidyMember) key(dst []byte, escaped bool) []byte {
 		return k
 	}
 	return dst[m.at+1 : m.colon-1]
+}
+
+// whole appends the value that starts at src[i], an object whose own members
+// are changed as top says when there is one, and returns where it ends;
+// false when it isn't valid JSON.
+func (t *tidy) whole(dst, src []byte, i int, top *tidyTop) ([]byte, int, bool) {
+	t.room = tidyMoves * (len(src) + 1<<10)
+	start, ok := len(dst), false
+	if top != nil {
+		dst, i, ok = t.object(dst, src, i, 0, top)
+	} else {
+		dst, i, ok = t.value(dst, src, i, 0)
+	}
+	if len(t.later) == 0 {
+		return dst, i, ok
+	}
+	if ok {
+		slices.SortFunc(t.later, func(a, b tidyObject) int { return a.from - b.from })
+		t.kept = t.inOrder(slices.Grow(t.kept[:0], len(dst)-start), dst, start, len(dst))
+		dst = append(dst[:start], t.kept...)
+	}
+	t.later, t.runs = nil, nil
+	return dst, i, ok
+}
+
+// inOrder appends dst[at:end] to out, the objects of later in it with their
+// members in order.
+func (t *tidy) inOrder(out, dst []byte, at, end int) []byte {
+	for {
+		// the one at at is the object whose members these are
+		n, _ := slices.BinarySearchFunc(t.later, at+1, func(o tidyObject, at int) int { return o.from - at })
+		if n == len(t.later) || t.later[n].from >= end {
+			return append(out, dst[at:end]...)
+		}
+		o := t.later[n]
+		out = append(out, dst[at:o.from]...)
+		for i, r := range t.runs[o.run:o.last] {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = t.inOrder(out, dst, r.at, r.end)
+		}
+		at = o.end
+	}
 }
 
 // value appends the value that starts at src[i], depth levels down, and
@@ -175,7 +242,7 @@ func (t *tidy) leaves(top *tidyTop, key []byte) bool {
 // empty is whether m holds null or an empty list.
 func (m tidyMember) empty(dst []byte) bool {
 	v := dst[m.colon+1 : m.end]
-	return string(v) == "null" || string(v) == "[]"
+	return len(v) <= len("null") && (string(v) == "null" || string(v) == "[]")
 }
 
 // after is whether m's key comes after that of the last of ms.
@@ -185,7 +252,8 @@ func (m tidyMember) after(dst []byte, ms []tidyMember, escaped bool) bool {
 
 // order puts the members ms, written from dst[from] on, in the order of
 // their keys, the last of those with one key alone. The largest of them, a
-// conversation in a request, is moved once and the others are put aside.
+// conversation in a request, is moved once and the others are put aside;
+// with no room left for that, they stay where they are until all is written.
 func (t *tidy) order(dst []byte, from int, ms []tidyMember, escaped bool) []byte {
 	slices.SortStableFunc(ms, func(a, b tidyMember) int { return bytes.Compare(a.key(dst, escaped), b.key(dst, escaped)) })
 	n, large := 0, 0
@@ -201,17 +269,35 @@ func (t *tidy) order(dst []byte, from int, ms []tidyMember, escaped bool) []byte
 		}
 		n++
 	}
+	ms = ms[:n]
+	// an object that holds one of later can't be moved: its place is told
+	holds := len(t.later) > 0 && t.later[len(t.later)-1].from > from
+	if holds || n > 0 && ms[large].end-ms[large].at > max(t.room, tidySmall) {
+		o := tidyObject{from: from, end: len(dst), run: len(t.runs)}
+		for i, m := range ms {
+			if i > 0 && m.at == ms[i-1].end+1 {
+				t.runs[len(t.runs)-1].end = m.end
+			} else {
+				t.runs = append(t.runs, tidyRun{m.at, m.end})
+			}
+		}
+		o.last = len(t.runs)
+		t.later = append(t.later, o)
+		return dst
+	}
 	if n == 0 {
 		return dst[:from]
 	}
-	ms = ms[:n]
 	big := ms[large]
 	t.kept = append(append(t.kept[:0], dst[from:big.at]...), dst[big.end:]...)
 	to := from
 	for _, m := range ms[:large] {
 		to += m.end - m.at + 1
 	}
-	copy(dst[to:], dst[big.at:big.end])
+	if to != big.at {
+		copy(dst[to:], dst[big.at:big.end])
+		t.room -= big.end - big.at
+	}
 	dst = dst[:from]
 	for i, m := range ms {
 		if i > 0 {
@@ -385,7 +471,7 @@ func tidyBody(body []byte, top *tidyTop, html bool) ([]byte, bool) {
 		n += 5 * (bytes.Count(body, []byte("<")) + bytes.Count(body, []byte(">")) + bytes.Count(body, []byte("&")))
 	}
 	t := tidy{html: html}
-	out, _, ok := t.object(make([]byte, 0, n), body, i, 0, top)
+	out, _, ok := t.whole(make([]byte, 0, n), body, i, top)
 	return out, ok
 }
 

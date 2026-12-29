@@ -361,7 +361,7 @@ func (d *itemDigest) write(raw []byte) (ok bool) {
 	if i >= len(raw) || raw[i] != '{' {
 		return false
 	}
-	d.buf, _, ok = d.t.object(d.buf[:0], raw, i, 0, &codexItemOwn)
+	d.buf, _, ok = d.t.whole(d.buf[:0], raw, i, &codexItemOwn)
 	return ok
 }
 
