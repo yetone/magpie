@@ -1214,8 +1214,14 @@ type titleShape struct {
 	Required []string `json:"required"`
 }
 
+// shapeFieldsMost is the most fields a side answer is filled in for: Codex's
+// schemas require one or two. Each one the model left out is given the title,
+// so the answer grew by the title's length for every name the caller wrote.
+const shapeFieldsMost = 16
+
 // titleShapeOf is the shape a Responses request's text.format.schema asks
-// for, the zero shape (a title) when it names none.
+// for, the zero shape (a title) when it names none. Of the fields it requires
+// the first shapeFieldsMost are in it, each once.
 func titleShapeOf(body []byte) titleShape {
 	var q struct {
 		Text struct {
@@ -1225,7 +1231,18 @@ func titleShapeOf(body []byte) titleShape {
 		} `json:"text"`
 	}
 	decodeJSONView(body, &q)
-	return q.Text.Format.Schema
+	shape := q.Text.Format.Schema
+	var names []string
+	for _, name := range shape.Required {
+		if len(names) == shapeFieldsMost {
+			break
+		}
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	shape.Required = names
+	return shape
 }
 
 // The labels a model may put its answer under, as a key of its JSON or
