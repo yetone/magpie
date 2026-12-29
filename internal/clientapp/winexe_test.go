@@ -97,6 +97,14 @@ func TestLnkTarget(t *testing.T) {
 	for i := range full {
 		lnkTarget(full[:i])
 	}
+	// nor does one whose LinkInfo says it is shorter than its own header:
+	// every call of an app named by its shortcut would have ended there
+	at := bytes.Index(full, []byte{0x24, 0, 0, 0}) - 4
+	for size := range uint32(0x30) {
+		b := bytes.Clone(full)
+		binary.LittleEndian.PutUint32(b[at:], size)
+		lnkTarget(b)
+	}
 }
 
 func TestStartMenu(t *testing.T) {

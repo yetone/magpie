@@ -41,7 +41,7 @@ func lnkTarget(b []byte) string {
 		return ""
 	}
 	info = info[:size]
-	if head >= 0x24 {
+	if head >= 0x24 && size >= 0x24 { // a file may say a header longer than what it holds
 		if p := utf16z(info, int(binary.LittleEndian.Uint32(info[0x1C:]))); p != "" {
 			return p + utf16z(info, int(binary.LittleEndian.Uint32(info[0x20:])))
 		}
