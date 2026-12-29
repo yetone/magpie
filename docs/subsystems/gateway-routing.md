@@ -2474,6 +2474,15 @@ every pattern but the extension's, by each method, from loopback and from
 the network, and checks no upstream is reached; `TestScopeBrowser` in
 [`internal/access/browser_test.go`](../../internal/access/browser_test.go).
 
+A connected extension answers the calls it was handed and no others
+(`browserRelay.answered`, [`browser.go`](../../internal/gateway/browser.go)):
+the ids of calls are counted, so a browser connected with a gateway key
+could name one of this computer's, and what it made up would be read as the
+user's own page (`TestBrowserAnswersItsOwnCallsOnly`). Its `hello` counts
+once, its version and browser cut to a name's length
+(`TestBrowserSaysWhatItIsOnce`), and an answer of more than `valuesMost`
+JSON values is told of, not read (`TestBrowserAnswerOfManyValues`).
+
 `POST /v1/magpie/quotas/codex-reset` (`Server.codexReset` in
 [`gateway.go`](../../internal/gateway/gateway.go), #3850) spends one of a
 Codex account's resets, which can't be undone, so its admission is

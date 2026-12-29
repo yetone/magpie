@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/browserext"
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/uncpath"
 )
@@ -80,11 +81,20 @@ type browserRelay struct {
 	mu      sync.Mutex
 	conns   []*browserConn
 	chosen  map[string]*browserConn // session → the browser it picked
-	pending map[string]chan json.RawMessage
+	pending map[string]browserAsked
 	next    uint64
 	ids     uint64
 }
 
+// browserAsked is a call waiting for its result, and the browser it was
+// handed to: no other's answer is its result.
+type browserAsked struct {
+	of *browserConn
+	ch chan json.RawMessage
+}
+
+// browserConn is a connected extension, its version and agent as its hello
+// said them.
 type browserConn struct {
 	c       *websocket.Conn
 	id      string // b1, b2: in the order they connected, while magpie runs
@@ -374,13 +384,20 @@ func (b *browserRelay) remove(c *browserConn) {
 	b.mu.Unlock()
 }
 
-func (b *browserRelay) answered(id string, result json.RawMessage) {
+// answered hands c's result to the call that waits for it. The ids are
+// counted, so a browser connected with someone's gateway key can name
+// another's call: that one isn't its to answer, or what it said would be
+// read as the user's own page by the user's agent.
+func (b *browserRelay) answered(c *browserConn, id string, result json.RawMessage) {
 	b.mu.Lock()
-	ch := b.pending[id]
-	delete(b.pending, id)
+	asked, ok := b.pending[id]
+	ok = ok && asked.of == c
+	if ok {
+		delete(b.pending, id)
+	}
 	b.mu.Unlock()
-	if ch != nil {
-		ch <- result
+	if ok {
+		asked.ch <- result
 	}
 }
 
@@ -440,12 +457,12 @@ func (b *browserRelay) call(ctx context.Context, session, tool string, args json
 	}
 	b.mu.Lock()
 	if b.pending == nil {
-		b.pending = map[string]chan json.RawMessage{}
+		b.pending = map[string]browserAsked{}
 	}
 	b.next++
 	id := strconv.FormatUint(b.next, 10)
 	ch := make(chan json.RawMessage, 1)
-	b.pending[id] = ch
+	b.pending[id] = browserAsked{c, ch}
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -462,6 +479,9 @@ func (b *browserRelay) call(ctx context.Context, session, tool string, args json
 	defer t.Stop()
 	select {
 	case r := <-ch:
+		if tooManyValues(r, valuesMost) != nil {
+			return nil, fmt.Errorf("Magpie Browser's answer holds more than %d JSON values, so it isn't read", valuesMost)
+		}
 		return r, nil
 	case <-t.C:
 		return nil, errors.New("Magpie Browser didn't answer in " + browserCallWait.String() + ": the page may be stuck; take a snapshot or a screenshot to see where it is")
@@ -600,17 +620,18 @@ func (s *Server) browserExtension(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case m.Type == "hello":
-			c.version, c.agent = m.Version, m.Agent
-			if !added {
-				s.browser.add(c)
-				added = true
-				if key != "" {
-					log.Printf("Magpie Browser %s connected with gateway key %s", m.Version, key)
-				} else {
-					log.Printf("Magpie Browser %s connected", m.Version)
-				}
+			if added {
+				continue // said once: other calls read them from here on
 			}
-			if browserext.Older(m.Version, browserext.Version()) {
+			c.version, c.agent = strings.Clone(budget.Name(m.Version)), strings.Clone(budget.Name(m.Agent))
+			s.browser.add(c)
+			added = true
+			if key != "" {
+				log.Printf("Magpie Browser %q connected with gateway key %s", c.version, key)
+			} else {
+				log.Printf("Magpie Browser %q connected", c.version)
+			}
+			if browserext.Older(c.version, browserext.Version()) {
 				// an older extension: its folder gets this magpie's, which
 				// the browser reads when it starts again (or the extension's
 				// reload on chrome://extensions). The extension isn't told
@@ -622,7 +643,7 @@ func (s *Server) browserExtension(w http.ResponseWriter, r *http.Request) {
 		case m.Type == "ping":
 			c.send(ctx, map[string]string{"type": "pong"})
 		case m.ID != "":
-			s.browser.answered(m.ID, m.Result)
+			s.browser.answered(c, m.ID, m.Result)
 		}
 	}
 }
