@@ -43,6 +43,10 @@ func sandboxHome(t *testing.T) string {
 	// test's first listing, and the Reset that sent (ownTurned) dropped
 	// the parses that listing was making
 	ownWas.Store(0)
+	// nor is this magpie a web page: a test before that mounted the page's
+	// API left it one (api.go), and with no agent in this HOME gateway mode
+	// then read no session at all (sessions.OwnOff)
+	webPage.Store(false)
 	return h
 }
 
