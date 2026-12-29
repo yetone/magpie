@@ -364,13 +364,25 @@ const codexImageMaxBytes = 320 << 20
 // declared size no int holds still counts as too large.
 const holdsMost = codexImageMaxBytes + 1
 
+// pictureSideMost is the longest side of an image magpie decodes: a
+// JPEG's, a GIF's and a WebP's own end here, a PNG's at two thousand
+// million. One pixel tall and a hundred million wide, 94 KB, its pixels
+// are within codexImageMaxBytes, but scaling it takes four bytes of its
+// row and eight of what each of them weighs for every column: 1.3 GB
+// (triangleResize).
+const pictureSideMost = 1 << 16
+
 // imageHolds is what decoding an image of this header config holds: its
 // pixels in the image its format makes of them. That's the format's own
 // check above, so that the bytes a request holds follow the size it
-// declares and the bits each channel costs, not the pixels alone.
+// declares and the bits each channel costs, not the pixels alone. One with
+// a side past pictureSideMost counts as too large.
 func imageHolds(cfg image.Config, format string) (int, bool) {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return 0, false
+	}
+	if max(cfg.Width, cfg.Height) > pictureSideMost {
+		return holdsMost, true
 	}
 	// 4 bytes a pixel for RGBA, which anything with colour or alpha is
 	// decoded into; 1 for grey; 2 for grey with 16 bits a channel and 8

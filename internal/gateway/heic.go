@@ -231,7 +231,7 @@ func heicKeep(k [32]byte, r heicResult) {
 // as JPEG, or as PNG when it has transparency; "", nil when it can't.
 func encodeHEIC(raw []byte) (string, []byte) {
 	cfg, err := heic.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > heicMaxPixels {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || max(cfg.Width, cfg.Height) > pictureSideMost || int64(cfg.Width)*int64(cfg.Height) > heicMaxPixels {
 		return "", nil
 	}
 	defer picturesHeld(cfg, "heic", raw)()

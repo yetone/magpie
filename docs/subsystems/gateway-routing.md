@@ -2484,7 +2484,11 @@ once, its version and browser cut to a name's length
 JSON values is told of, not read (`TestBrowserAnswerOfManyValues`).
 A picture it answers with is measured before it is decoded or scaled
 (`browserHeld`, [`browser_one.go`](../../internal/gateway/browser_one.go);
-`TestBrowserPicturesAreMeasured`). What recordings nobody stops keep is
+`TestBrowserPicturesAreMeasured`). As with every picture magpie scales,
+one with a side past `pictureSideMost` (65,536 pixels) counts as too large
+and goes as it came (`imageHolds`,
+[`codex_images.go`](../../internal/gateway/codex_images.go);
+`TestLineOfPixelsIsNotScaled`). What recordings nobody stops keep is
 bounded for each key and for this computer (`browserRecBytes`,
 `browserRecsMost`; `TestBrowserRecordingsAreBounded`), as is the page kept
 to tell what changed (`TestBrowserTreeKeptIsBounded`).
