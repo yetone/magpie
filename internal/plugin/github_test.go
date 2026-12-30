@@ -339,6 +339,10 @@ func TestTaggedReposSlowRead(t *testing.T) {
 	if l := taggedList(ctx); len(l) != 7 {
 		t.Fatalf("%d repos", len(l))
 	}
+	// what one ask of nothing read before reads, and what of it is kept
+	readMu.Lock()
+	allReads, allKept := reads.Load(), len(readRepo)
+	readMu.Unlock()
 
 	// magpie started again eleven minutes on, word-guard's package.json
 	// slow to come
@@ -390,22 +394,23 @@ func TestTaggedReposSlowRead(t *testing.T) {
 		t.Fatalf("the copy on disk stands till %v", fi.ModTime().Add(taggedTTL))
 	}
 
-	// the read comes in after the page stopped waiting, and is kept
+	// the read comes in after the page stopped waiting, and is kept; so is
+	// any other the 300ms cut on a loaded machine, or the reads counted
+	// below would be its too
 	let()
-	key := ""
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		guard := false
 		readMu.Lock()
 		for k, v := range readRepo {
-			if strings.HasPrefix(k, "someone/word-guard@") && v != nil {
-				key = k
-			}
+			guard = guard || strings.HasPrefix(k, "someone/word-guard@") && v != nil
 		}
+		kept := len(readRepo)
 		readMu.Unlock()
-		if key != "" {
+		if guard && kept == allKept && reads.Load() == 2*allReads {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("word-guard's late read was never kept")
+			t.Fatalf("late reads: word-guard's kept %v, %d of %d kept, %d of %d read", guard, kept, allKept, reads.Load()-allReads, allReads)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -425,7 +430,10 @@ func TestTaggedReposSlowRead(t *testing.T) {
 		t.Fatalf("asked again at once: %d", n)
 	}
 	time.Sleep(taggedRetry + 100*time.Millisecond)
-	before := reads.Load()
+	// nothing is held now: this ask waits as the page does, as 300ms cut
+	// flaky-entry's four reads short on a loaded runner (#1889)
+	taggedWait = wait
+	before, again := reads.Load(), time.Now()
 	l = taggedList(ctx)
 	if n := asked.Load(); n != 3 {
 		t.Fatalf("a list cut short kept: asked %d times", n)
@@ -441,7 +449,7 @@ func TestTaggedReposSlowRead(t *testing.T) {
 	taggedMu.Lock()
 	at := taggedAt
 	taggedMu.Unlock()
-	if time.Since(at) > time.Second {
+	if at.Before(again) {
 		t.Fatalf("a whole list kept only till %v", at.Add(taggedTTL))
 	}
 }
