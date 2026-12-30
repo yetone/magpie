@@ -3998,7 +3998,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	case "vision":
 		call.For = describedFor(r.Context())
 	}
-	sawAgent(agent)
+	sawRequest(r, agent)
 	finishCapture := func() {
 		call.ResponseBody = capture.body.text()
 		call.ResponseTruncated = capture.body.truncated

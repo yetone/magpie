@@ -139,7 +139,7 @@ func (s *Server) codexVoice(w http.ResponseWriter, r *http.Request) {
 	id, _ := r.Context().Value(voiceCallCtx{}).(string)
 	who := callerOf(r)
 	call := Call{Time: start, From: provider.Chat, To: provider.Chat, Agent: who.agent, Via: who.via, Model: "realtime", headers: headerLogOf(r.Context())}
-	sawAgent(agentOf(r))
+	sawRequest(r, agentOf(r))
 	refuse := func(code int, msg string) {
 		call.Status, call.Error, call.Millis = code, msg, time.Since(start).Milliseconds()
 		writeError(w, provider.Chat, code, msg)

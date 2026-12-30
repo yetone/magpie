@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"net/http"
+
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -30,6 +32,19 @@ func agentKept(a string) string {
 func sawAgent(agent string) {
 	if usage.IsAgent(agent) {
 		usage.Saw(agent)
+	}
+}
+
+// sawRequest notes r, a request counted as agent's, and Codex too when the
+// Codex binary sent it under the name of the app that runs it (codexRuns:
+// Verre's `codex app-server` is "verre/0.180.0 …"). It is Codex's config
+// that brought it here, and Codex's own log says it was answered here, so
+// unnoted the Codex row said something else had answered it (惜萱 on
+// Discord).
+func sawRequest(r *http.Request, agent string) {
+	sawAgent(agent)
+	if agent != "codex" && codexRuns(r) {
+		sawAgent("codex")
 	}
 }
 
