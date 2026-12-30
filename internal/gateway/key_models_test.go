@@ -317,7 +317,9 @@ func TestGatewayKeyModelsHoldCountTokensAndSystemOne(t *testing.T) {
 		t.Fatalf("gemini counting allowed: %d %s", w.Code, w.Body.String())
 	}
 	if plan.calls != 0 || spare.calls != 0 || decided != 0 {
-		t.Fatal("a held count or decision reached a provider", plan.calls, spare.calls, decided)
+		// what arrived tells this test's request from a stray (#11960)
+		t.Fatalf("a held count or decision reached a provider: decided %d; plan %d, last %s %v %.300s; spare %d, last %s %v %.300s",
+			decided, plan.calls, plan.path, plan.head, plan.got, spare.calls, spare.path, spare.head, spare.got)
 	}
 	// System One's decision model is a model: the held key is refused it,
 	// a free key asks, and one given the decider asks too
