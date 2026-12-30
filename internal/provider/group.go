@@ -117,10 +117,10 @@ func (g Group) routes() []string {
 // IsOff is whether the group's member id is switched off.
 func (g Group) IsOff(id string) bool { return slices.Contains(g.Off, id) }
 
-// Live is the group as the gateway routes it: a manual group's rules
-// wait (the member picked is all it sends to), though they are kept.
+// Live is the group as the gateway routes it: a manual or dynamic group's
+// hand-authored rules wait, though they are kept if the user switches back.
 func (g Group) Live() Group {
-	if g.Routing == Manual {
+	if g.Routing == Manual || g.Routing == Dynamic {
 		g.Rules = nil
 	}
 	return g
@@ -143,7 +143,7 @@ func (g Group) Within(in Group) Group {
 // pools: a group routed so weighs its members' keys and accounts as one
 // pool, a provider left on the default among them.
 func pools(routing string) bool {
-	return routing != "" && routing != Ordered && routing != Weighted && routing != Manual
+	return routing != "" && routing != Ordered && routing != Weighted && routing != Manual && routing != Dynamic
 }
 
 // PatienceOff, PatienceDefault and PatienceLongest are a group's
@@ -248,9 +248,13 @@ type Group struct {
 	// matched drops out (placedIn). Empty when it is the order the group
 	// has unasked, its own members first, then the matched. Saved, it
 	// places the matched; the named go in Members' order (placedOver).
-	Placed   []string `json:"placed,omitempty"`
-	Routing  string   `json:"routing,omitempty"`  // as Provider.Routing, over all the members' keys and accounts; or Manual
-	Affinity string   `json:"affinity,omitempty"` // as Provider.Affinity
+	Placed  []string `json:"placed,omitempty"`
+	Routing string   `json:"routing,omitempty"` // as Provider.Routing, over all the members' keys and accounts; or Manual / Dynamic
+	// Dynamic holds the objective preset and guardrails when Routing is
+	// Dynamic (group_dynamic.go). Kept while the group routes otherwise,
+	// for when it is dynamic again.
+	Dynamic  *DynamicConfig `json:"dynamic,omitempty"`
+	Affinity string         `json:"affinity,omitempty"` // as Provider.Affinity
 	// NoReroute is, under Stays: Strict, that a conversation whose key or
 	// account is gone (switched off, removed, taken out of the group, or,
 	// for a member that pins one account on another magpie by its own
@@ -734,6 +738,7 @@ func cloneGroups(gs []Group) []Group {
 			v := *g.IntentSure
 			g.IntentSure = &v
 		}
+		g.Dynamic = g.Dynamic.Clone()
 		if g.Rules != nil {
 			rs := make([]Rule, len(g.Rules))
 			for j, r := range g.Rules {
@@ -964,6 +969,7 @@ func (g Group) own() Group {
 	g.Caps = maps.Clone(g.Caps)
 	g.GroupEfforts = maps.Clone(g.GroupEfforts)
 	g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string { return m })
+	g.Dynamic = g.Dynamic.Clone()
 	g.Rules = slices.Clone(g.Rules)
 	for i, r := range g.Rules {
 		g.Rules[i].Agents = slices.Clone(r.Agents)
@@ -3185,6 +3191,9 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	if !GroupRouting(g.Routing) {
 		g.Routing = ""
 	}
+	if g.Dynamic, err = cleanDynamic(g.Dynamic); err != nil {
+		return Group{}, err
+	}
 	if !slices.Contains(Affinities, g.Affinity) {
 		g.Affinity = ""
 	}
@@ -3223,17 +3232,23 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	g.MapClassifiers(cleanClassifier)
 	g.Effort = strings.ToLower(strings.TrimSpace(g.Effort))
 	intents := slices.ContainsFunc(g.Rules, func(r Rule) bool { return r.Intent != "" })
+	dynamic := g.Routing == Dynamic
 	switch {
 	case g.Effort != "" && g.Effort != EffortAuto:
 		return Group{}, fmt.Errorf("a group's effort is %q or left to the agent, not %q", EffortAuto, g.Effort)
 	case g.ClassifiesWith(GroupPrefix + g.ID):
 		return Group{}, fmt.Errorf("%s can't be its own classifier: asking it would ask it again", g.Name)
+	case dynamic && g.Classifier == "":
+		return Group{}, errors.New("dynamic routing needs the group's classifier: pick a decision model (such as Jev) or a small, fast model")
 	case intents && g.Classifier == "":
 		return Group{}, errors.New("a rule with an intent needs the group's classifier: the model that tells which intent a message is")
 	case g.Effort == EffortAuto && g.Classifier == "":
 		return Group{}, errors.New("effort picked per turn needs the group's classifier: the model that rates how hard a turn is")
-	case !intents && g.Effort == "":
+	case !intents && g.Effort == "" && !dynamic:
 		g.SetClassifiers(nil) // nothing to ask them
+	}
+	if err := classifierCycle(entries, groupsIn(entries), g); err != nil {
+		return Group{}, err
 	}
 	kept := wasClassifiers(f.Groups, g.ID)
 	for _, cl := range g.Classifiers() {

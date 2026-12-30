@@ -103,6 +103,9 @@ type groupsJSON struct {
 	// name (provider.NamesListed), so the editor's "Agents' lists show"
 	// says the "· routing group" a group named as a model keeps under Off
 	Names map[string]provider.NameCount `json:"names"`
+	// SuggestedClassifier: the default lightweight classifier auto-picked
+	// when creating or switching to a Dynamic routing group
+	SuggestedClassifier string `json:"suggestedClassifier,omitempty"`
 }
 
 type groupKeyJSON struct {
@@ -198,6 +201,9 @@ type groupJSON struct {
 	// still finds, so its menu can give it back to magpie
 	// (provider.RefindGroup)
 	Refind bool `json:"refind,omitempty"`
+	// DynamicLanes: live virtual tier leaders (Frontier / Workhorse / Fast)
+	// compiled dry-run for a Dynamic routing group's card
+	DynamicLanes *gateway.DynamicLanesSnapshot `json:"dynamicLanes,omitempty"`
 }
 
 type classifierFailedJSON struct {
@@ -547,6 +553,7 @@ func groupsState() groupsJSON {
 		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
 	out.JSRoutings = middleware.Routings()
 	out.Names = provider.NamesListed("")
+	out.SuggestedClassifier = provider.SuggestedClassifier("")
 	out.Links, out.From = map[string]linkJSON{}, groupshare.Sources()
 	links := groupshare.Shared()
 	def := settings.Load()
@@ -699,11 +706,14 @@ func groupsState() groupsJSON {
 				gj.Deciding = &d
 			}
 		}
-		if g.Ruled() {
+		if g.Ruled() || g.Routing == provider.Dynamic {
 			gj.Corrections = groupCorrections(g.ID, time.Now())
 			if m, ok := groupMoves(g.ID, time.Now()); ok {
 				gj.Moves = &m
 			}
+		}
+		if g.Routing == provider.Dynamic {
+			gj.DynamicLanes = gateway.DynamicLanesOf(g)
 		}
 		for _, e := range served {
 			if e.Group == g.ID {

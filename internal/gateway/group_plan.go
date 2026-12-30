@@ -68,6 +68,8 @@ func PlanGroup(g provider.Group) GroupPlan {
 		out.Depends = "fit"
 	case g.Routing == provider.Manual:
 		out.Depends = "manual"
+	case g.Routing == provider.Dynamic:
+		out.Depends = "dynamic"
 	case g.Routing != "" && routes.Served(g.Routing) && !builtinRouting(g.Routing):
 		out.Depends = "plugin"
 	}

@@ -16,7 +16,7 @@ import (
 // of the group sends it. A Manual group has no rules at work and sends to
 // the member picked, so none of its members is.
 func (g Group) IsRuleOnly(id string) bool {
-	return g.Routing != Manual && slices.Contains(g.RuleOnly, id)
+	return g.Routing != Manual && g.Routing != Dynamic && slices.Contains(g.RuleOnly, id)
 }
 
 // Unruled are the members kept for the group's rules that no rule names:
@@ -56,7 +56,7 @@ func NoRules([]string) ([]string, bool) { return nil, true }
 // HasRuleOnly reports whether g, or a group in it on the way to one of ms,
 // keeps a member for its rules.
 func HasRuleOnly(g Group, ms []Member) bool {
-	keeps := func(x Group) bool { return len(x.RuleOnly) > 0 && x.Routing != Manual }
+	keeps := func(x Group) bool { return len(x.RuleOnly) > 0 && x.Routing != Manual && x.Routing != Dynamic }
 	return keeps(g) || slices.ContainsFunc(ms, func(m Member) bool { return slices.ContainsFunc(m.Via, keeps) })
 }
 

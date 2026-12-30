@@ -57,6 +57,10 @@ const groupUsage = `usage:
                                           request waiting for it, within its queue size and wait, rather than
                                           the next member taking it; wait-full=no, the default, moves it on),
                                           pick=<model> (routing=manual, every request to that one of its models),
+                                          goal=balanced|quality|saver|speed (routing=dynamic: how turns balance capability, speed, quota and health),
+                                          floor=auto|fast|workhorse|frontier (routing=dynamic: minimum tier for main turns),
+                                          escalate=on|off (routing=dynamic: auto-upgrade on stuck loops or rethink cues; on by default),
+                                          offload=on|off (routing=dynamic: route compaction, titles and light subagents to Fast; on by default),
                                           review=<model> (the member that checks the others' final answers before
                                           the agent has them, and answers again one it finds wrong; those answers
                                           don't stream; none turns it off),
@@ -224,6 +228,7 @@ var routingNames = []struct {
 	{provider.FreeCheapest, "free-cheap", []string{"free-cheapest", "free-then-cheapest", "free-then-cheap"}},
 	{provider.SmallFirst, "fit", []string{"small-first", "smallest-first", "small-context-first", "context"}},
 	{provider.Manual, "manual", []string{"pick", "picked", "pinned"}},
+	{provider.Dynamic, "dynamic", []string{"autopilot", "adaptive"}},
 }
 
 var staysNames = []struct {
@@ -631,6 +636,56 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			}
 		case "routing", "strategy":
 			g.Routing, err = parseRouting(v)
+		case "goal", "dynamic-goal":
+			goal := strings.ToLower(strings.TrimSpace(v))
+			if goal == "" || goal == "default" {
+				goal = provider.DynamicGoalBalanced
+			}
+			if !slices.Contains(provider.DynamicGoals, goal) {
+				err = fmt.Errorf("goal=%q is not one magpie has: %s", v, strings.Join(provider.DynamicGoals, ", "))
+				break
+			}
+			if g.Dynamic == nil {
+				g.Dynamic = &provider.DynamicConfig{}
+			}
+			g.Dynamic.Goal = goal
+		case "floor", "min-tier", "dynamic-floor":
+			floor := strings.ToLower(strings.TrimSpace(v))
+			if floor == "auto" || floor == "none" {
+				floor = ""
+			}
+			if floor != "" && !slices.Contains(provider.DynamicTiers, floor) {
+				err = fmt.Errorf("floor=%q is not one magpie has: auto, %s", v, strings.Join(provider.DynamicTiers, ", "))
+				break
+			}
+			if g.Dynamic == nil {
+				g.Dynamic = &provider.DynamicConfig{}
+			}
+			g.Dynamic.Floor = floor
+		case "escalate", "auto-escalate":
+			if g.Dynamic == nil {
+				g.Dynamic = &provider.DynamicConfig{}
+			}
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "yes", "on", "true", "":
+				g.Dynamic.NoEscalate = false
+			case "no", "off", "false":
+				g.Dynamic.NoEscalate = true
+			default:
+				err = fmt.Errorf("escalate=on or escalate=off, not %q", v)
+			}
+		case "offload", "side-offload":
+			if g.Dynamic == nil {
+				g.Dynamic = &provider.DynamicConfig{}
+			}
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "yes", "on", "true", "":
+				g.Dynamic.NoOffload = false
+			case "no", "off", "false":
+				g.Dynamic.NoOffload = true
+			default:
+				err = fmt.Errorf("offload=on or offload=off, not %q", v)
+			}
 		case "stays", "stay", "affinity":
 			g.Affinity, err = parseStays(v)
 		case "context":
@@ -1093,6 +1148,12 @@ func addGroup(name string, pairs []string) (provider.Group, error) {
 	if len(g.Members) == 0 && len(g.Match) == 0 {
 		return g, fmt.Errorf("a group needs a model in it: models=<provider/model>[,…] (magpie models lists them), or a pattern: models='openrouter/*:free'")
 	}
+	if g.Routing == provider.Dynamic && g.Classifier == "" {
+		if pick := provider.SuggestedClassifier(g.ID, g.Members...); pick != "" {
+			g.Classifier = pick
+			fmt.Println(" ", muted.Render("classifier auto-picked: "+pick+" · classifier=<model> changes it"))
+		}
+	}
 	if err := provider.SaveGroup(g); err != nil {
 		return g, err
 	}
@@ -1120,6 +1181,12 @@ func setGroup(ref string, pairs []string) (provider.Group, error) {
 		return g, fmt.Errorf("a group's id must be lowercase letters, digits, dots and dashes, not %q", g.ID)
 	}
 	g.ID = from
+	if g.Routing == provider.Dynamic && g.Classifier == "" {
+		if pick := provider.SuggestedClassifier(g.ID, g.Members...); pick != "" {
+			g.Classifier = pick
+			fmt.Println(" ", muted.Render("classifier auto-picked: "+pick+" · classifier=<model> changes it"))
+		}
+	}
 	if err := provider.SaveGroup(g); err != nil { // one magpie found is the user's now
 		return g, err
 	}
@@ -1489,6 +1556,9 @@ func groups() error {
 			r.name += " " + faint.Render("found")
 		}
 		r.how = routingName(g.Routing)
+		if g.Routing == provider.Dynamic {
+			r.how += muted.Render(" (" + g.Dynamic.EffectiveGoal() + ")")
+		}
 		if g.Affinity != "" {
 			r.how += muted.Render(" · stays " + staysName(g.Affinity))
 		}
@@ -1577,6 +1647,36 @@ func showGroup(g provider.Group) error {
 	}
 	if g.Routing == provider.Manual {
 		kv("routing", "manual"+muted.Render("  every request to "+g.Picked()+"; magpie group pick "+g.ID+" <model> picks another"))
+	} else if g.Routing == provider.Dynamic {
+		bits := []string{"goal=" + g.Dynamic.EffectiveGoal()}
+		if f := g.Dynamic.EffectiveFloor(); f != "" {
+			bits = append(bits, "floor="+f)
+		}
+		if !g.Dynamic.Escalates() {
+			bits = append(bits, "escalate=off")
+		}
+		if !g.Dynamic.Offloads() {
+			bits = append(bits, "offload=off")
+		}
+		kv("routing", "dynamic"+muted.Render("  "+strings.Join(bits, " · ")))
+		if lanes := gateway.DynamicLanesOf(g); lanes != nil && lanes.Total > 0 {
+			var parts []string
+			for _, item := range []struct {
+				name string
+				l    *gateway.DynamicLaneLeader
+			}{
+				{"frontier", lanes.Frontier},
+				{"workhorse", lanes.Workhorse},
+				{"fast", lanes.Fast},
+			} {
+				if item.l != nil {
+					parts = append(parts, fmt.Sprintf("%s=%s (%d)", item.name, item.l.Model, item.l.Count))
+				}
+			}
+			if len(parts) > 0 {
+				kv("lanes", strings.Join(parts, muted.Render(" · ")))
+			}
+		}
 	} else {
 		kv("routing", routingName(g.Routing))
 	}
@@ -1655,6 +1755,8 @@ func showGroup(g provider.Group) error {
 		line := fmt.Sprintf("%d %s", i+1, ruleLine(r))
 		if g.Routing == provider.Manual {
 			line = faint.Render(line + "  (waits: routing is manual)")
+		} else if g.Routing == provider.Dynamic {
+			line = faint.Render(line + "  (waits: routing is dynamic)")
 		}
 		kv(k, line)
 	}
@@ -1666,7 +1768,9 @@ func showGroup(g provider.Group) error {
 	}
 	if g.Classifier != "" {
 		what := "  tells which intent a message is"
-		if !slices.ContainsFunc(g.Rules, func(r provider.Rule) bool { return r.Intent != "" }) {
+		if g.Routing == provider.Dynamic {
+			what = "  rates each turn for dynamic routing"
+		} else if !slices.ContainsFunc(g.Rules, func(r provider.Rule) bool { return r.Intent != "" }) {
 			what = "  rates how hard each turn is"
 		}
 		kv("classifier", strings.Join(g.Classifiers(), ", ")+muted.Render(what))

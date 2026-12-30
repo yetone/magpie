@@ -1647,6 +1647,7 @@ function routingPage(part) {
     const told = new Set(); // the members told as behind by weight or order
     const aff = affWhy(r, true) ? null : affWhy(r, false);
     if (aff) out.push(aff);
+    for (const dline of dynamicAsides(r)) out.push(dline);
     const cls = classWhy(r.rule);
     if (cls) out.push(cls);
     for (const n of r.nested || []) {
@@ -1841,6 +1842,52 @@ function routingPage(part) {
     if (x.held) return t("No rule matched as turn {turn} began, so the rules wait for the next one.", { turn: x.turn });
     return t("No rule matches turn {turn} (about {n} tokens{img}).", { turn: x.turn, n: tokens(x.tokens), img: x.images ? t(", with an image") : "" }) + dir;
   }
+  const DYN_GOALS = { balanced: "Balanced", quality: "Quality first", saver: "Quota saver", speed: "Speed first" };
+  const DYN_TIERS = { fast: "Fast", workhorse: "Workhorse", frontier: "Frontier" };
+  const dynGoalWord = (g) => t(DYN_GOALS[g || "balanced"] || "Balanced");
+  const dynTierWord = (k) => t(DYN_TIERS[k] || k || "Auto");
+  function dynamicWhy(r, lead) {
+    const d = r.dynamic;
+    if (!d || !lead) return null;
+    const goal = dynGoalWord(d.goal), model = d.pickedModel ? useName(r, d.pickedModel) : (r.order?.[0] ? who(r.order[0]) : "");
+    switch (d.phase) {
+      case "offload_compact": return t("Dynamic routing ({goal}) offloaded compaction to {model}.", { goal, model });
+      case "offload_side": return t("Dynamic routing ({goal}) offloaded this side request to {model}.", { goal, model });
+      case "offload_subagent": return t("Dynamic routing ({goal}) offloaded this lightweight subagent to {model}.", { goal, model });
+      case "within_turn": return t("Dynamic routing kept {model} for this tool round within the turn.", { model });
+      case "outgrown": return t("Dynamic routing moved this turn to {model} after the conversation outgrew the previous model's context window.", { model });
+      case "strict": return t("Dynamic routing kept {model} because Stays is Strict.", { model });
+    }
+    const diff = Number.isFinite(d.difficulty) ? d.difficulty.toFixed(1) : "1.0";
+    const tier = dynTierWord(d.pickedTier || d.targetTier);
+    const bits = [d.pickedEffort
+      ? t("Dynamic routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}, {effort} reasoning).", { goal, task: d.task || "general", diff, tier, model, effort: d.pickedEffort })
+      : t("Dynamic routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}).", { goal, task: d.task || "general", diff, tier, model })];
+    if (d.escalated) bits.push(t("Escalated ({why}).", { why: d.escalateWhy || "auto" }));
+    if (d.cacheKept && d.cacheTokens > 0) bits.push(t("Kept warm prompt cache ({tokens} tokens).", { tokens: tokens(d.cacheTokens) }));
+    if (d.classifierFallback && d.classifierError) bits.push(t("Classifier unavailable ({error}); fell back to local heuristics.", { error: d.classifierError }));
+    return bits.join(" ");
+  }
+  function dynamicAsides(r) {
+    const d = r.dynamic;
+    if (!d) return [];
+    const out = [];
+    if (d.classifierBy && !d.classifierFallback) {
+      out.push(d.classifierCached
+        ? t("Classified by {by} ({via}, cached).", { by: d.classifierBy, via: d.classifierVia || "classifier" })
+        : t("Classified by {by} ({via}, {ms} ms).", { by: d.classifierBy, via: d.classifierVia || "classifier", ms: d.classifierMs || 0 }));
+    }
+    if (Array.isArray(d.top) && d.top.length) {
+      const list = d.top.map((c) => {
+        const parts = [`Q ${(c.quality || 0).toFixed(2)}`, `S ${(c.speed || 0).toFixed(2)}`, `C ${(c.cost || 0).toFixed(2)}`, `H ${(c.health || 0).toFixed(2)}`];
+        if (c.cache > 0) parts.push(`+${(c.cache).toFixed(2)}`);
+        return `${useName(r, c.model)} (${(c.total || 0).toFixed(2)}: ${parts.join(" · ")})`;
+      }).join(", ");
+      out.push(t("Dynamic top candidates: {list}", { list }));
+    }
+    return out;
+  }
+  const leadWhy = (r) => (r.dynamic && r.dynamic.phase !== "strict" ? dynamicWhy(r, true) : null) || affWhy(r, true) || dynamicWhy(r, true) || ruleWhy(r, true) || firstWhy(r);
   // stuckText is why a turn's tool rounds were taken to be stuck
   function stuckText(st) {
     switch (st.why) {
@@ -5769,7 +5816,7 @@ function routingPage(part) {
     if (r.sealedTask) items.push([t(r.group
       ? "This subagent task is encrypted. Only ChatGPT accounts can read it; other providers (such as Claude) are excluded regardless of quota."
       : "This subagent task is encrypted. Only ChatGPT accounts can read it."), "aside"]);
-    items.push([affWhy(r, true) || ruleWhy(r, true) || firstWhy(r), "why"]);
+    items.push([leadWhy(r), "why"]);
     for (const s of nestedWhy(r)) items.push([s, "why"]);
     // the member a line is about, where it is one: a skipped one's line,
     // an order member's, a try's
@@ -5783,7 +5830,7 @@ function routingPage(part) {
       if (tr.wire) items.push([t("Sent to the vendor as {model}", { model: tr.wire }), "aside wire-said"]);
       // where its time went, once it is done: the first try's has the
       // request's masking and its classifiers' wait before it
-      const dec = i === 0 ? decidingMs(r) : 0;
+      const dec = i === 0 ? decidingMs(r) + (r.dynamic && !r.dynamic.classifierCached ? (r.dynamic.classifierMs || 0) : 0) : 0;
       const timed = i === 0 && (r.masking > 0 || dec > 0) ? { ...tr, masking: r.masking, deciding: dec } : tr;
       const when = tr.done && timeSaid(timed);
       if (when) items.push([when, "aside time", timed]);
@@ -6014,7 +6061,7 @@ function routingPage(part) {
     stopPlays();
     cur = r;
     sync(true); renderAll();
-    say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r)));
+    say(toldOf(r, leadWhy(r)));
   }
 
   // names.js's routeOf looks among this window's routes first
@@ -6310,7 +6357,7 @@ function routingPage(part) {
     cur = pinned || newest();
     if (day) pinned = cur;
     capQ = [];
-    if (cur) { sync(true); say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); }
+    if (cur) { sync(true); say(toldOf(cur, leadWhy(cur))); }
     else empty();
     renderAll();
   }
@@ -8309,7 +8356,7 @@ function routingPage(part) {
     cur = rp ? r : told() || r;
     if (!synced) sync();
     if (cur.id === r.id) {
-      say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r)));
+      say(toldOf(r, leadWhy(r)));
       const aside = asides(r).find((s) => s);
       if (aside) say(toldOf(r, aside), true);
     }
@@ -8936,7 +8983,7 @@ function routingPage(part) {
           const asked = wanted && routes.get(wanted), r = pinned || asked || newest();
           if (wanted) { wanted = 0; params.delete("req"); history.replaceState(null, "", params.size ? "?" + params : location.pathname); }
           if (asked && asked.id !== newest().id) pinned = asked;
-          if (r) { cur = r; sync(true); say(toldOf(r, affWhy(r, true) || ruleWhy(r, true) || firstWhy(r))); renderAll(); } else empty();
+          if (r) { cur = r; sync(true); say(toldOf(r, leadWhy(r))); renderAll(); } else empty();
           // the page's first frame came before the trace did, and found
           // nothing to fly: the requests under way fly now, not never
           if (seen && shown()) for (const u of underWay()) if (!playing.has(u.id)) play(u.id);
@@ -8951,7 +8998,7 @@ function routingPage(part) {
           else if (pinned && !day) {
             pinned = null;
             cur = newest();
-            if (cur) { sync(true); say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); }
+            if (cur) { sync(true); say(toldOf(cur, leadWhy(cur))); }
           }
           // only replies' numbers moved: those numbers are painted where
           // they are shown, and nothing else is drawn again. With requests
@@ -9006,7 +9053,7 @@ function routingPage(part) {
     for (const s of stats.children) s.lastChild.textContent = t(s.dataset.label);
     hubText();
     // the caption said before, said again in these words: it was set as text
-    if (loaded) { if (cur) { sync(true); renderAll(); capQ = []; say(toldOf(cur, affWhy(cur, true) || ruleWhy(cur, true) || firstWhy(cur))); } else empty(); }
+    if (loaded) { if (cur) { sync(true); renderAll(); capQ = []; say(toldOf(cur, leadWhy(cur))); } else empty(); }
     renderGroups();
     renderPanel();
   }
@@ -9266,7 +9313,7 @@ function routingPage(part) {
   // a group may also be routed by hand: every request to the member the
   // user picks on its card (provider.Manual, #317) — a provider's keys can't
   // and by its members' weights, as a provider's keys are (#1910)
-  const GROUP_ROUTE_OPTS = [...ROUTE_OPTS, ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"], ["free-cheap", "Free, then cheapest"], ["fit", "Small context first"], ["weight", "By weight"], ["manual", "Manual"]];
+  const GROUP_ROUTE_OPTS = [...ROUTE_OPTS, ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"], ["free-cheap", "Free, then cheapest"], ["fit", "Small context first"], ["weight", "By weight"], ["manual", "Manual"], ["dynamic", "Dynamic"]];
   // the group's own built-in plugin rotation routings (app.js ROTATION)
   for (const id of ["cheap", "expiring", "free-cheap", "fit"]) ROTATION.add(id);
   const AFF_OPTS = [["", "Auto"], ["session", "Session"], ["turn", "Within a turn"], ["off", "Off"], ["strict", "Strict"]];
@@ -9337,6 +9384,7 @@ function routingPage(part) {
     "free-cheap": MODES["free-cheap"][1],
     fit: "Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; a member whose window the request is longer than is left out. Members of one size go as Quota first orders them, and one whose window isn't known goes last.",
     manual: "Manual: every request goes to the model you pick on the group's card, over its own accounts or keys; the others, and the rules, wait until you pick another — none takes over when it fails.",
+    dynamic: "Dynamic: Magpie compiles your model pool into live Frontier, Workhorse, and Fast lanes, classifies each new turn, and picks the best model and reasoning effort from task difficulty, live speed, health, quota pace, and prompt cache. Saved rules wait while Dynamic routing is active.",
   };
   // a group no chat goes to is ordered by what is known of such requests
   // (GroupPlan.Media): their count, behind an account or key whose
@@ -9545,9 +9593,12 @@ function routingPage(part) {
     const group = (g) => ({ ...g, id: String(g.id ?? ""), name: typeof g.name === "string" && g.name ? g.name : String(g.id ?? ""), first: typeof g.first === "string" ? g.first : "",
       members: ids(g.members), memberInfo: objs(g.memberInfo), holds: ids(g.holds), offers: ids(g.offers), shared: ids(g.shared), patterns: objs(g.patterns),
       match: opt(g.match, ids), matched: opt(g.matched, ids), off: opt(g.off, ids), ruleOnly: opt(g.ruleOnly, ids), fast: opt(g.fast, ids), ultra: opt(g.ultra, ids), standard: opt(g.standard, ids), levels: opt(g.levels, ids), weights: g.weights || g.weightTenths ? joinWeights(g.weights, g.weightTenths) : undefined, weightTenths: undefined, caps: opt(g.caps, capsOf), effortMaps: opt(g.effortMaps, effortMapsOf), groupEfforts: opt(g.groupEfforts, groupEffortsOf), keys: opt(g.keys, ids),
+      dynamic: isObj(g.dynamic) ? { goal: g.dynamic.goal || "", floor: g.dynamic.floor || "", noEscalate: !!g.dynamic.noEscalate, noOffload: !!g.dynamic.noOffload } : undefined,
+      dynamicLanes: isObj(g.dynamicLanes) ? g.dynamicLanes : undefined,
       rules: opt(g.rules, (rs) => objs(rs).map(ruleIn).map((r) => ({ ...r, agents: opt(r.agents, ids), folders: opt(r.folders, ids), exceptFolders: opt(r.exceptFolders, ids), where: opt(r.where, objs) }))) });
     const refs = (v) => objs(v).filter((m) => typeof m.id === "string");
     return { ...x, groups: objs(x.groups).filter((g) => typeof g.id === "string" && g.id).map(group),
+      suggestedClassifier: typeof x.suggestedClassifier === "string" ? x.suggestedClassifier : "",
       models: refs(x.models), media: refs(x.media), deciders: refs(x.deciders), decisions: refs(x.decisions), pools: objs(x.pools), gatewayKeys: x.gatewayKeys == null ? null : refs(x.gatewayKeys),
       templates: objs(x.templates).filter((tp) => tp.group && typeof tp.group === "object").map((tp) => ({ ...tp, group: group(tp.group) })) };
   }
@@ -9838,7 +9889,7 @@ function routingPage(part) {
   const namedOf = (g) => (g.members || []).filter((x) => !(g.matched || []).includes(x));
   // savedOf: a group as groups/save takes it, as it is now: what a change
   // made outside the editor spreads its own over
-  const savedOf = (g) => ({ id: g.id, name: g.name, note: g.note || "", members: namedOf(g), match: g.match || [], routing: g.routing || "", pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: !!g.sink, noSink: !!g.noSink, waitFull: !!g.waitFull, firstToken: g.firstToken || 0, patience: g.patience || 0, rules: g.rules || [], effort: g.effort || "", classifier: g.classifier || "", classifierMore: g.classifierMore || [], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, levels: g.levels || [], family: g.family || "", fast: g.fast || [], ultra: g.ultra || [], speed: g.speed || "", standard: g.standard || [], off: g.off || [], ruleOnly: g.ruleOnly || [], weights: g.weights || {}, caps: g.caps || {}, effortMaps: g.effortMaps || {}, groupEfforts: g.groupEfforts || {}, accounts: g.accounts || [], unlists: !!g.unlists, listedAs: g.listedAs || "" });
+  const savedOf = (g) => ({ id: g.id, name: g.name, note: g.note || "", members: namedOf(g), match: g.match || [], routing: g.routing || "", dynamic: g.dynamic ? { ...g.dynamic } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: !!g.sink, noSink: !!g.noSink, waitFull: !!g.waitFull, firstToken: g.firstToken || 0, patience: g.patience || 0, rules: g.rules || [], effort: g.effort || "", classifier: g.classifier || "", classifierMore: g.classifierMore || [], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, levels: g.levels || [], family: g.family || "", fast: g.fast || [], ultra: g.ultra || [], speed: g.speed || "", standard: g.standard || [], off: g.off || [], ruleOnly: g.ruleOnly || [], weights: g.weights || {}, caps: g.caps || {}, effortMaps: g.effortMaps || {}, groupEfforts: g.groupEfforts || {}, accounts: g.accounts || [], unlists: !!g.unlists, listedAs: g.listedAs || "" });
   const fixedOf = (id) => subOf(id) ? "" : splitMember(id)[1];
   const fixedWords = (level) => t("{level} reasoning", { level: level.split("+").join(" / ") });
   // a routing group among a group's members: group/<id>
@@ -9854,7 +9905,7 @@ function routingPage(part) {
     return true;
   };
   // editDraftOf: the editor's draft of g as it is now
-  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], ruleOnly: [...(g.ruleOnly || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
+  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], ruleOnly: [...(g.ruleOnly || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", dynamic: g.dynamic ? { goal: g.dynamic.goal || "", floor: g.dynamic.floor || "", noEscalate: !!g.dynamic.noEscalate, noOffload: !!g.dynamic.noOffload } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
   // offIn: the members of a group magpie found whose provider is switched
   // off (XYenon on Discord). magpie keeps them in the group so agents on it
   // aren't moved while one is off (#2671), but the gateway skips them, so a
@@ -12035,6 +12086,7 @@ function routingPage(part) {
   const PLAN_DEPENDS = {
     fit: "The request's length decides: the smallest window that holds it goes first.",
     manual: "Every request goes to the member picked.",
+    dynamic: "Dynamic routing picks the tier and model on each turn from difficulty, live speed, health, quota pace, and prompt cache.",
     plugin: "The plugin orders each request as it comes.",
   };
   function planRow(g, r, i, routing, out, onRow) {
@@ -13874,6 +13926,7 @@ function routingPage(part) {
     plan: ["Plan first", "Subscriptions and token plans first, pay-as-you-go keys only after them"],
     fast: ["Fastest first", "Whichever provider has answered fastest lately goes first"],
     even: ["Spread evenly", "The strongest model, taken in turn over every provider and account that serves it"],
+    dynamic: ["Dynamic pool", "Put every chat model into one pool; Magpie classifies each turn and adapts live by difficulty, speed, health, and quota"],
   };
   const tplName = (tp) => t(TPL[tp.kind]?.[0] || tp.group.name);
   // what a template that can't be made is missing (provider.Need*)
@@ -13881,7 +13934,9 @@ function routingPage(part) {
     : tp.need === "cheap" ? t("Needs a model cheap beside {name}", { name: tp.of })
     : tp.need === "plan" ? t("Needs a subscription or token plan")
     : tp.need ? t("Add a provider first") : "";
-  const tplMembers = (tp) => tp.group.members.map((id) => memberName(id)).join(" → ");
+  const tplMembers = (tp) => tp.group.members?.length ? tp.group.members.map((id) => memberName(id)).join(" → ")
+    : tp.group.match?.length === 1 && tp.group.match[0] === "*" ? t("All models (*)")
+    : (tp.group.match || []).join(", ");
   async function addTemplate(tp) {
     if (groupDirty() && !(await confirmDiscard())) return;
     const name = tplName(tp);
@@ -13893,9 +13948,10 @@ function routingPage(part) {
   // than the window, and centred it opens halfway down the form
   async function editTemplate(tp, ev) {
     if (groupDirty() && !(await confirmDiscard())) return;
-    const g = tp.group;
+    const g = tp.group, match = [...(g.match || [])], matched = matchedBy(match, g.members || []);
+    const members = [...(g.members || []), ...matched.filter((x) => !(g.members || []).includes(x))];
     gSel = null;
-    gEdit = { id: "", draft: { name: tplName(tp), slug: g.id, members: [...g.members], match: [], matched: [], fast: [], ultra: [], off: [], routing: g.routing || "", affinity: "", rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [], exceptFolders: [], where: (r.where || []).map((c) => ({ ...c })), time: null })), classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], effort: "", levels: [], template: tp.kind } };
+    gEdit = { id: "", draft: { name: tplName(tp), slug: g.id, members, match, matched, fast: [], ultra: [], off: [], routing: g.routing || "", dynamic: g.dynamic ? { goal: g.dynamic.goal || "", floor: g.dynamic.floor || "", noEscalate: !!g.dynamic.noEscalate, noOffload: !!g.dynamic.noOffload } : (g.routing === "dynamic" ? { goal: "balanced", floor: "", noEscalate: false, noOffload: false } : null), affinity: "", rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [], exceptFolders: [], where: (r.where || []).map((c) => ({ ...c })), time: null })), classifier: g.classifier || (g.routing === "dynamic" ? groups?.suggestedClassifier || "" : ""), classifierMore: [...(g.classifierMore || [])], effort: "", levels: [], template: tp.kind } };
     renderGroups();
     const ed = gList.querySelector(".rt-gedit");
     if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -14239,10 +14295,27 @@ function routingPage(part) {
     }
     const up = gUpdates[g.id];
     if (up) main.append(updateLine(g, up));
-    const manual = g.routing === "manual";
+    const manual = g.routing === "manual", dyn = g.routing === "dynamic";
     const bars = g.decides ? [] : groupQuota(g);
     const mem = manual ? pickRow(g) : memberLine(g, shownMembers(g), true, true);
     main.append(mem);
+    if (dyn && g.dynamicLanes?.total > 0) {
+      const lanes = el("div", "mem rt-dynlanes");
+      lanes.title = t("Live lanes · {n} models", { n: g.dynamicLanes.total });
+      for (const [k, l] of [["frontier", g.dynamicLanes.frontier], ["workhorse", g.dynamicLanes.workhorse], ["fast", g.dynamicLanes.fast]]) {
+        if (!l) continue;
+        const chip = el("span", "rt-dynlane " + k + (l.resting ? " resting" : ""));
+        chip.append(el("i", "dot"), el("span", "tier", dynTierWord(k)), el("span", "mdl", memberName(l.model)));
+        const tip = [`${dynTierWord(k)}: ${l.model} (${l.count || 1})`];
+        if (l.ttftMs > 0) tip.push(`TTFT ${l.ttftMs} ms`);
+        if (l.tps > 0) tip.push(`${l.tps} tok/s`);
+        if (l.usedPct > 0) tip.push(`${Math.round(l.usedPct)}%`);
+        if (l.health > 0) tip.push(`H ${(l.health * 100).toFixed(0)}%`);
+        chip.title = tip.join(" · ");
+        lanes.append(chip);
+      }
+      if (lanes.childNodes.length) main.append(lanes);
+    }
     // with the plans shown, the members a bar of their provider's already
     // stands for are not said again (chen on Discord): the line lists the
     // rest (planRest), and none when every member has its bar; with the
@@ -14282,6 +14355,10 @@ function routingPage(part) {
     const m = withJS(GROUP_ROUTE_OPTS, g.routing).find(([id]) => id === (g.routing || "")) || ROUTE_OPTS[0];
     const tags = el("span", "tags");
     tags.append(routeTag(g, m));
+    if (dyn) {
+      tags.append(el("span", "tag rt-dyngoal", dynGoalWord(g.dynamic?.goal)));
+      if (g.dynamic?.floor) tags.append(el("span", "tag rt-dynfloor", t("Floor: {tier}", { tier: dynTierWord(g.dynamic.floor) })));
+    }
     if (g.affinity) tags.append(el("span", "tag", t(AFF_OPTS.find(([id]) => id === g.affinity)?.[1] || "")));
     if (g.sink && sinkable(g.routing || "")) {
       const k = el("span", "tag sink", t("Rate limited to the back"));
@@ -14300,8 +14377,9 @@ function routingPage(part) {
     }
     if (g.firstToken > 0 && !manual) tags.append(el("span", "tag", t("Next after {n} without a first token", { n: took(g.firstToken * 1000) })));
     if (g.rules?.length) {
-      const r = el("span", "tag" + (manual ? " idle" : ""), t(g.rules.length === 1 ? "1 rule" : "{n} rules", { n: g.rules.length }));
-      r.title = (manual ? t("The rules wait while you pick the model by hand.") + "\n" : "") + g.rules.map((x, i) => `${i + 1}. ${ruleLine(x, (u) => memberLabel(g, u))}`).join("\n");
+      const wait = manual || dyn;
+      const r = el("span", "tag" + (wait ? " idle" : ""), t(g.rules.length === 1 ? "1 rule" : "{n} rules", { n: g.rules.length }));
+      r.title = (manual ? t("The rules wait while you pick the model by hand.") + "\n" : dyn ? t("The rules wait while Dynamic routing is active.") + "\n" : "") + g.rules.map((x, i) => `${i + 1}. ${ruleLine(x, (u) => memberLabel(g, u))}`).join("\n");
       tags.append(r);
     }
     const offs = manual ? [] : offIn(g);
@@ -14381,7 +14459,24 @@ function routingPage(part) {
         closeProtoMenu();
         if (v === cur || (groupDirty() && !(await confirmDiscard()))) return b.focus({ preventScroll: true });
         const n = opts.find(([id]) => id === v)?.[1] || v;
-        await groupAction("save", { ...savedOf(g), routing: v, sink: !!g.sink && sinkable(v) },
+        const body = { ...savedOf(g), routing: v, sink: !!g.sink && sinkable(v) };
+        if (v === "dynamic") {
+          body.dynamic = body.dynamic || { goal: "balanced" };
+          if (!body.classifier) {
+            const pick = groups?.suggestedClassifier || groups?.deciders?.[0]?.id || "";
+            if (pick && pick !== "group/" + g.id) body.classifier = pick;
+            else {
+              if (await openGroupEditor(g)) {
+                gEdit.draft.routing = "dynamic";
+                gEdit.draft.dynamic ||= { goal: "balanced", floor: "", noEscalate: false, noOffload: false };
+                renderGroups();
+                status(t("Choose a classifier model before saving Dynamic routing"), "warn");
+              }
+              return;
+            }
+          }
+        }
+        await groupAction("save", body,
           t("{name}: {routing}", { name: g.name, routing: t(n) }));
         // the rows were drawn anew: the keyboard stays on this one's routing
         gList.querySelector(`.rt-group[data-id="${CSS.escape(g.id)}"] .rt-groute`)?.focus({ preventScroll: true });
@@ -14916,7 +15011,7 @@ function routingPage(part) {
     // finds it there (provider.Member.In, #625). By hand, the rules wait.
     const offInRule = (u) => {
       const s = subOf(u);
-      if (d.routing === "manual" || notHere(u) || !(d.off.includes(u) || s?.disabled) || !s && !modelOf(u) && offOf(u)) return false;
+      if (d.routing === "manual" || d.routing === "dynamic" || notHere(u) || !(d.off.includes(u) || s?.disabled) || !s && !modelOf(u) && offOf(u)) return false;
       const seen = new Set();
       const has = (ids) => ids.some((id) => {
         const in_ = subOf(id);
@@ -15408,7 +15503,7 @@ function routingPage(part) {
         let at = i; // where it is after an act of its menu
         const step = (to) => { at = to; moveMember(i, to); };
         modelMenu(row, row.querySelector(".rt-mhandle"), () => [
-          ...(d.routing === "manual" ? [] : [onlyByRuleItem(id)]),
+          ...(d.routing === "manual" || d.routing === "dynamic" ? [] : [onlyByRuleItem(id)]),
           { name: off ? "Switch on" : "Switch off", icon: "M8 3.25v4.5M4.6 4.7a4.75 4.75 0 1 0 6.8 0", run: flip },
           { name: "Move up", icon: MOVE_UP, sep: true, off: i === 0, run: () => step(i - 1) },
           { name: "Move down", icon: MOVE_DOWN, off: i === d.members.length - 1, run: () => step(i + 1) },
@@ -15605,7 +15700,15 @@ function routingPage(part) {
     const pin = keys(input(gEdit.patDraft || "", t("e.g. openrouter/*:free or re:…")));
     pin.oninput = () => { if (gEdit) gEdit.patDraft = pin.value; };
     const pAdd = el("button", "text", t("Add pattern"));
+    const pAddAll = el("button", "text rt-allbtn", t("All models (*)"));
+    pAddAll.type = "button";
+    pAddAll.title = t("Include every model (*)");
+    pAddAll.onclick = () => {
+      if (!d.match.includes("*")) d.match.push("*");
+      redrawPats();
+    };
     const drawPats = () => {
+      pAddAll.hidden = d.match.includes("*");
       plist.replaceChildren(...d.match.map((p) => {
         const row = el("div", "fbrow"), n = patternCount(p);
         const c = el("span", "n");
@@ -15682,7 +15785,7 @@ function routingPage(part) {
       gEdit.was = JSON.stringify(was);
     });
     const padd = el("div", "rt-patadd");
-    padd.append(pin, pAdd);
+    padd.append(pin, pAdd, pAddAll);
     pbox.append(plist, padd);
     drawPats();
     const pw = el("div");
@@ -15739,9 +15842,50 @@ function routingPage(part) {
     const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), fast: d.fast.filter((x) => groupHolds(x, d)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo, (res) => { planned = res; sayHint(); });
     planSoon = gPlan.soon;
     gPlanRefresh = gPlan.refresh;
-    rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => { d.routing = v; sayHint(); drawFig(); draw(); drawRules(); drawSink(); drawWaitFull(); }), rHint, rFig, gPlan.box);
+    const DYN_GOAL_HINTS = {
+      "": "Balances capability fit, live speed, quota pace, and health across all lanes.",
+      balanced: "Balances capability fit, live speed, quota pace, and health across all lanes.",
+      quality: "Prefers stronger models and upgrades quickly for coding, debugging, and design.",
+      saver: "Maximizes free models, cheap tiers, and warm prompt cache unless the turn needs Frontier.",
+      speed: "Prioritizes the lowest time-to-first-token and highest throughput while keeping quality safe.",
+    };
+    const ensureDynamic = () => (d.dynamic ||= { goal: "", floor: "", noEscalate: false, noOffload: false });
+    const pickSuggestedClassifier = () => {
+      if (d.classifier) return;
+      const cand = [groups?.suggestedClassifier, groups?.deciders?.[0]?.id].find((id) => id && id !== (g?.id ? "group/" + g.id : ""));
+      if (cand) d.classifier = cand;
+    };
+    const dynLab = el("label", "rt-dynlab", t("Dynamic policy")), dynBox = el("div", "rt-dynbox");
+    const drawDyn = () => {
+      const on = d.routing === "dynamic";
+      dynLab.hidden = dynBox.hidden = !on;
+      if (!on) return;
+      const cfg = ensureDynamic();
+      const gCur = cfg.goal === "balanced" ? "" : (cfg.goal || "");
+      const gHint = el("div", "hint", t(DYN_GOAL_HINTS[gCur] || DYN_GOAL_HINTS[""]));
+      const rGoal = el("div", "rt-dynrow");
+      rGoal.append(el("small", "", t("Objective")), segs([["", t("Balanced")], ["quality", t("Quality first")], ["saver", t("Quota saver")], ["speed", t("Speed first")]], gCur, (v) => {
+        cfg.goal = v || "balanced";
+        gHint.textContent = t(DYN_GOAL_HINTS[v] || DYN_GOAL_HINTS[""]);
+      }));
+      const rFloor = el("div", "rt-dynrow");
+      rFloor.append(el("small", "", t("Minimum tier")), segs([["", t("Auto")], ["fast", t("Fast")], ["workhorse", t("Workhorse")], ["frontier", t("Frontier")]], cfg.floor || "", (v) => { cfg.floor = v; }));
+      const rEsc = el("div", "rt-dynrow rt-pickrow");
+      rEsc.append(el("small", "", t("Auto-escalate")), segs([["on", t("On")], ["off", t("Off")]], cfg.noEscalate ? "off" : "on", (v) => { cfg.noEscalate = v === "off"; }),
+        infoTip(t("Automatically upgrades to a stronger model and higher reasoning when a turn loops, stalls, or you ask to rethink.")));
+      const rOff = el("div", "rt-dynrow rt-pickrow");
+      rOff.append(el("small", "", t("Side-call offload")), segs([["on", t("On")], ["off", t("Off")]], cfg.noOffload ? "off" : "on", (v) => { cfg.noOffload = v === "off"; }),
+        infoTip(t("Sends conversation compaction, titles, and lightweight subagent calls directly to the Fast lane without spending classifier calls.")));
+      dynBox.replaceChildren(rGoal, gHint, rFloor, rEsc, rOff);
+    };
+    rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => {
+      d.routing = v;
+      if (v === "dynamic") { ensureDynamic(); pickSuggestedClassifier(); }
+      sayHint(); drawFig(); drawDyn(); draw(); drawRules(); drawSink(); drawWaitFull();
+    }), rHint, rFig, gPlan.box);
     rw.append(el("div", "hint", t(GROUP_NEST)));
-    advIn.append(el("label", "", t("Routing")), rw);
+    advIn.append(el("label", "", t("Routing")), rw, dynLab, dynBox);
+    drawDyn();
     // one rate limited with quota left: its place, or the back
     const kHint = el("div", "hint"), kw = el("div", "sink-wrap"), kLab = el("label", "", t("Rate limited"));
     // Default follows the setting for every group, under the list
@@ -16171,12 +16315,15 @@ function routingPage(part) {
       // the rules drawn before are let go, not watched on while unseen
       condsSeen.disconnect();
       condsSeen.observe(rlist);
-      rAdd.hidden = rTip.hidden = d.members.length < 2;
-      const none = d.members.length > 1 && d.routing !== "manual" && !d.rules.length;
+      const dyn = d.routing === "dynamic";
+      rAdd.hidden = rTip.hidden = dyn || d.members.length < 2;
+      rlist.hidden = dyn;
+      const none = d.members.length > 1 && d.routing !== "manual" && !dyn && !d.rules.length;
       rTry.hidden = !none;
       // only what holds the rules back is said in a line: how they work is
       // under the ⓘ beside Add a rule
-      rHint2.textContent = d.members.length < 2 ? t("With two models or more, a rule can send some turns to one of them first.")
+      rHint2.textContent = dyn ? t("The rules wait while Dynamic routing is active.")
+        : d.members.length < 2 ? t("With two models or more, a rule can send some turns to one of them first.")
         : d.routing === "manual" ? t("The rules wait while you pick the model by hand.")
         : none ? (d.routing ? t("No rules: the members go by the routing set under Advanced, {mode}; if one fails, the next takes over.", { mode: t((GROUP_ROUTE_OPTS.find((o) => o[0] === d.routing) || ["", d.routing])[1]) })
           : t("No rules: Quota first, which doesn't judge how hard a task is. The member whose allowance renews soonest goes first, ties in the listed order; if it fails, the next takes over.")) : "";
@@ -16678,7 +16825,7 @@ function routingPage(part) {
             const step = (to) => { at = to; moveUse(k, to); };
             // a pause is of its one model, so there is nothing to choose
             modelMenu(w, b, () => r.pause ? [] : [
-              ...(d.routing === "manual" ? [] : [onlyByRuleItem(u)]),
+              ...(d.routing === "manual" || d.routing === "dynamic" ? [] : [onlyByRuleItem(u)]),
               ...(many ? [
                 { name: "Move earlier", icon: MOVE_UP, sep: true, off: k === 0, run: () => step(k - 1) },
                 { name: "Move later", icon: MOVE_DOWN, off: k === uses.length - 1, run: () => step(k + 1) },
@@ -16820,7 +16967,7 @@ function routingPage(part) {
             { name: "Move down", icon: MOVE_DOWN, off: i === d.rules.length - 1, run: () => move(i + 1) },
             ...(r.pause ? [] : [{ name: r.useEffort ? "Change its reasoning" : "Set its reasoning", icon: RULE_EFFORT, sep: true, run: (ev) => pickEffort(more, ev) }]),
             // a model of it kept for the rules, or let take any request again
-            ...(r.pause || d.routing === "manual" ? [] : rUses(r).map((u) => {
+            ...(r.pause || d.routing === "manual" || d.routing === "dynamic" ? [] : rUses(r).map((u) => {
               const on = onlyByRule(u), many = rUses(r).length > 1;
               // a rule may send to several: each has its own, by its name
               return { name: many ? t(on ? "Let {model} take any request" : "Keep {model} for its rules", { model: memberName(u) }) : on ? "Let the model take any request" : "Keep the model for its rules", literal: many, icon: RULE_ONLY, run: () => setOnlyByRule(u, !on) };
@@ -16935,15 +17082,16 @@ function routingPage(part) {
       return m?.sub ? `${m.name || m.id} · ${m.providerName}` : "";
     };
     const drawClassifier = () => {
+      const dyn = d.routing === "dynamic";
       const auto = d.effort === "auto";
-      const intents = d.rules.some((r) => r.intent?.trim() || (!r.pause && opened.get(r)?.has("intent")));
-      const on = auto || intents;
+      const intents = !dyn && d.rules.some((r) => r.intent?.trim() || (!r.pause && opened.get(r)?.has("intent")));
+      const on = auto || intents || dyn;
       cls.hidden = cw.hidden = clabel.hidden = !on;
       cpLabel.hidden = cpW.hidden = !intents;
       ciLabel.hidden = ciW.hidden = !on;
       isLabel.hidden = isW.hidden = !intents || !(clsOf(d).some(asksSO) || d.intentSure != null);
       if (!on) return;
-      clabel.textContent = t(auto && !intents ? "Decided by" : "Intent told by");
+      clabel.textContent = t(dyn ? "Turn classifier" : auto && !intents ? "Decided by" : "Intent told by");
       // a model, or another group: its models are asked in turn, failing
       // over as any request to it does (never this group: it would ask
       // itself)
@@ -17014,7 +17162,9 @@ function routingPage(part) {
       const how = [...(sg ? [t("A routing group classifies as any request to it goes: if its first model fails, the next is asked.")] : []),
         ...(list.length > 1 ? [t("If one fails or doesn't answer in time, the next is asked; one that answers but can't say isn't passed over.")] : []),
         // the first one asked: on System One, or in a chat request
-        t(asksSO(d.classifier) && !intents
+        t(dyn
+          ? "As each new turn begins, {name} rates difficulty, task type, and whether to escalate once. If it fails or times out, Dynamic routing falls back to local heuristics so turns are never blocked."
+          : asksSO(d.classifier) && !intents
           ? "{name} is asked on System One once as each turn begins, with the message and what it said of the turn before. Its calls show in the usage as magpie’s own."
           : asksSO(d.classifier)
           ? "As a turn begins, {name} is asked on System One once which of the intents the message is, and how hard the turn is when it picks the effort. An intent it is less sure of than Intent confidence, under Advanced, matches no rule. Its calls show in the usage as magpie’s own."
@@ -17040,7 +17190,7 @@ function routingPage(part) {
           : "Every turn starts with a request to {name}, a subscription: it counts against its allowance as the agent's own do. A free model or one on an API key leaves the subscription to the agents.", { name: subWarn })));
       }
       // picking the effort alone, the classifier can pick the model too
-      if (!intents && d.members.length > 1) {
+      if (!dyn && !intents && d.members.length > 1) {
         const more = el("button", "text rt-cls-more", t("It can pick the model too: add a rule with an intent"));
         more.onclick = addIntentRule;
         cls.append(more);
@@ -17183,12 +17333,14 @@ function routingPage(part) {
         drawRules();
         return status(t("Rule {n}: a token limit is a count above 0, as 500K, 100M or 2B", { n: unsaid + 1 }), "warn");
       }
-      if (d.rules.some((r) => r.intent) && !d.classifier) return status(t("Choose the model that tells which intent a message is"), "warn");
+      if (d.routing === "dynamic" && !d.classifier) return status(t("Choose the classifier model for Dynamic routing"), "warn");
+      if (d.routing !== "dynamic" && d.rules.some((r) => r.intent) && !d.classifier) return status(t("Choose the model that tells which intent a message is"), "warn");
       if (d.effort === "auto" && !d.classifier) return status(t("Choose the model that rates how hard a turn is"), "warn");
       if (own && !d.levels.length) return status(t("Pick a level to offer, or leave them to its models"), "warn");
+      const needCls = d.routing === "dynamic" || d.rules.some((r) => r.intent) || d.effort === "auto";
       saveBtn.classList.add("busy");
       // refused, Add can be pressed again (busy, it takes no clicks)
-      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), sharedAt: gEdit?.sharedAt, name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && groupHolds(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifier : "", classifierMore: d.rules.some((r) => r.intent) || d.effort === "auto" ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => groupHolds(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && groupHolds(x, d)), speed: d.speed, standard: d.standard.filter((x) => groupHolds(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => groupHolds(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => groupHolds(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
+      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), sharedAt: gEdit?.sharedAt, name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, dynamic: d.routing === "dynamic" ? { goal: d.dynamic?.goal || "balanced", floor: d.dynamic?.floor || "", noEscalate: !!d.dynamic?.noEscalate, noOffload: !!d.dynamic?.noOffload } : (d.dynamic || null), pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && groupHolds(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: needCls ? d.classifier : "", classifierMore: needCls ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => groupHolds(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && groupHolds(x, d)), speed: d.speed, standard: d.standard.filter((x) => groupHolds(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => groupHolds(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => groupHolds(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
         .then(() => saveBtn.classList.remove("busy"));
     };
     // what goes wrong is said where it is seen, never a click that does nothing

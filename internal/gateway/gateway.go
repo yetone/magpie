@@ -795,6 +795,8 @@ type Server struct {
 	sessionsSaved   chan struct{} // closed after the predecessor has persisted its Claude sessions
 	// imageStore is the image MCP server's jobs and images (image_mcp.go)
 	imageStore imageMCPStore
+	// askDynamic overrides the Dynamic routing classifier in tests.
+	askDynamic dynamicAsker
 	// browser is the Magpie Browser extensions connected (browser.go)
 	browser      browserRelay
 	debug        bool
@@ -4575,9 +4577,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// on with the turn once it has the summary. Read here: the body is let
 	// go of while its reply streams
 	compacts := factsOf(from, plain).compact
-	if isGroup && slices.ContainsFunc(ms, func(m provider.Member) bool {
+	if isGroup && (g.Routing == provider.Dynamic || slices.ContainsFunc(ms, func(m provider.Member) bool {
 		return g.Ruled() || slices.ContainsFunc(m.Via, provider.Group.Ruled)
-	}) {
+	})) {
 		if req, err := parse(from, body); err == nil {
 			ruleReq, ruleAt, words = req, ruleKey(g, r.Header, req), firstWords(req)
 			underWay.hold(ruleAt)
@@ -5321,6 +5323,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// grown conversation is refused again, and the member that answered
 	// is asked first (#3453)
 	cands, pl = behindOverflow(stuck, cands, pl, len(body))
+	var dyn dynamicResult
+	if isGroup && g.Routing == provider.Dynamic {
+		dyn = s.planDynamic(r.Context(), g, ms, ruleReq, r.Header, call.Kind, compacts, stuck, aff, cands, pl, ask == nil)
+		cands, pl = dyn.cands, dyn.pl
+		if dyn.sentAway {
+			sentAway = true
+		}
+		if effort == "" && dyn.effort != "" {
+			effort, wanted = dyn.effort, dyn.wanted
+		}
+	}
 	// requests that came together go to as many keys or accounts as are
 	// alike for them, each counted where it goes until it ends (#5242);
 	// one kept, pinned, sealed to its account, or a new conversation
@@ -5331,7 +5344,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	leastHeldIt := aff.Why == "first" && (rotate || spread)
 	reorder := !aff.Kept && aff.Why != "strict" && pin == "" && leadAccount == "" && checkpoint == nil && !leastHeldIt
-	cands, pl, unburst := burstSpread(poolRouting, poolGroup, hit != nil && hit.Use != "", reorder, cands, pl)
+	cands, pl, unburst := burstSpread(poolRouting, poolGroup, hit != nil && hit.Use != "" || dyn.decision != nil, reorder, cands, pl)
 	defer unburst()
 	// of those resting, only the one back soonest is asked (#1799); the
 	// whole list still finds a Codex account to spend a reset on
@@ -5367,7 +5380,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	tierAsked := bodyTier(from, body)        // the service tier the client asked for (#1784)
 	effortAsked := requestEffort(from, body) // as the body asked it, for the route and its row
-	tr := s.trace.beginFor(r, Route{turn: turn, dirOf: dirOf(from, plain), tools: tools, imageTurn: drawingTurnID(metadata.Turn), imageCaller: codexTurnKey(r, call.Agent), TitleLink: link, Pinned: pinnedName(pin), Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Conv: convOfBy(r.Header, call.Agent, plain, convID), LastConvs: dshLastConvs(call.Agent, body), ParentSession: titleParentSession(r.Header, metadata, call.Kind), Kind: call.Kind, For: call.For, Model: call.Model, Effort: effortAsked, Tier: tierAsked, Provider: p.ID, Group: group, Rule: hit, Nested: nested, SealedTask: sealedTask, LeadAccount: leadAccount, Compaction: compactionWho(checkpoint), Subagent: subagent, Moved: moved, SubagentEffort: subagentEffort, Sub: subOf(r.Header), SubagentID: subagentID, Affinity: shown, Order: pl.order, Left: append(slices.Clip(pl.left), smallW...)})
+	tr := s.trace.beginFor(r, Route{turn: turn, dirOf: dirOf(from, plain), tools: tools, imageTurn: drawingTurnID(metadata.Turn), imageCaller: codexTurnKey(r, call.Agent), TitleLink: link, Pinned: pinnedName(pin), Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Conv: convOfBy(r.Header, call.Agent, plain, convID), LastConvs: dshLastConvs(call.Agent, body), ParentSession: titleParentSession(r.Header, metadata, call.Kind), Kind: call.Kind, For: call.For, Model: call.Model, Effort: effortAsked, Tier: tierAsked, Provider: p.ID, Group: group, Rule: hit, Dynamic: dyn.decision, Nested: nested, SealedTask: sealedTask, LeadAccount: leadAccount, Compaction: compactionWho(checkpoint), Subagent: subagent, Moved: moved, SubagentEffort: subagentEffort, Sub: subOf(r.Header), SubagentID: subagentID, Affinity: shown, Order: pl.order, Left: append(slices.Clip(pl.left), smallW...)})
 	if watched != nil {
 		watched.routeID = tr.ID
 	}
@@ -9060,12 +9073,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		window = toldWindow(lastTried, model)
 	}
 	tries := 0 // the request's tries, as its route lists them
+	var dynTries []Try
+	var dynOrder, dynLeft []Weighed
 	s.trace.update(tr, func(t *Route) {
 		t.Done, t.Status, t.Error, t.Millis, t.CapHeld = true, call.Status, call.Error, call.Millis, call.CapHeld
 		// the id the agent reads beside the reply, so the session that
 		// keeps it can be found after the fact (dsh's replays)
 		t.ResponseID = call.Usage.ResponseID
 		tries = len(t.Tries) + reasked
+		dynTries = slices.Clone(t.Tries)
+		dynOrder = slices.Clone(t.Order)
+		dynLeft = slices.Clone(t.Left)
 		if t.TitleLink != nil && isTitleKind(t.Kind) && call.Status < 400 && call.Error == "" && !call.ResponseTruncated {
 			link := *t.TitleLink
 			link.Reply = replyDigest
@@ -9088,6 +9106,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		t.Archive = call.archiveName()
 	})
+	recordDynamicTries(dynTries, dynOrder, dynLeft, p.ID, dyn.sessionKey, dyn.pickedUnit, dynamicClock())
 	call.Route = tr.ID
 	call.Masked = s.trace.maskedOf(tr)
 	s.record(call)

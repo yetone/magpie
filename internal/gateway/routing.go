@@ -4494,7 +4494,7 @@ func weighAs(p *provider.Provider, cs []candidate, model string, from provider.P
 // turn's mark, spreading a group's sessions, sending the rate limited back
 // and a group's heads.
 func routingOf(routing string) string {
-	if routing == "" || routing == provider.Manual || routes.Served(routing) {
+	if routing == "" || routing == provider.Manual || routing == provider.Dynamic || routes.Served(routing) {
 		return routing
 	}
 	return provider.Ordered

@@ -8087,9 +8087,70 @@ classifier) get none. `TestModelSystemAfterTheAgentsPrompt`,
 `TestModelSystemReachesAPluginsModel` in
 [`model_system_test.go`](../../internal/gateway/model_system_test.go).
 
+## Dynamic routing groups
+
+A routing group may route dynamically (`Group.Routing = provider.Dynamic`,
+`"dynamic"`). Dynamic routing is group-only: `Provider.Routing`, decision
+groups (`cleanDecisionGroup`), and gateway key routing overrides
+(`access.CleanRouting`, `keyRouted`) refuse or never override it. A group on
+Dynamic routing requires a configured `Classifier` (`cleanGroup` checks for
+direct and indirect cycles via `classifierCycle`); `provider.SuggestedClassifier`
+auto-picks a lightweight classifier (Jev / System One / OpenAI Decisions /
+small chat model) when creating from `TemplateDynamic` (`"dynamic"`,
+`Match: ["*"]`), switching modes in the GUI/CLI/TUI, or importing a shared
+group.
+
+Policy controls live in `Group.Dynamic` (`*provider.DynamicConfig` in
+[`group_dynamic.go`](../../internal/provider/group_dynamic.go)): `Goal`
+(`balanced`, `quality`, `saver`, `speed`), optional minimum-tier `Floor`
+(`""` / `fast` / `workhorse` / `frontier`), `NoEscalate` (default false:
+auto-escalate on loops, classifier dissatisfaction, or abort-retry), and
+`NoOffload` (default false: send compaction, side calls, and lightweight
+subagents directly to Fast without spending a classifier call). As with
+`Manual`, `Group.Live()` suspends saved `Rules` while `Routing == Dynamic`
+(preserving them on disk when toggling modes) and `IsRuleOnly` ignores
+`RuleOnly` members.
+
+The runtime engine lives in `internal/gateway`:
+
+- **Capability profiling & live virtual lanes** ([`dynamic_profile.go`](../../internal/gateway/dynamic_profile.go)):
+  `profileModel` classifies every pool member into Frontier, Workhorse, or Fast
+  purely from catalog metadata, maker/seat prices, reasoning capability, and
+  model-size hints — never a hardcoded model allowlist. `DynamicLanesOf`
+  compiles a TTL-cached dry-run snapshot of live tier leaders for `/api/groups`
+  and `magpie group <id>`, invalidated lazily by `dynamicVersion` (no
+  background goroutines).
+- **Reliability telemetry** ([`dynamic_telemetry.go`](../../internal/gateway/dynamic_telemetry.go)):
+  Per `(provider, model)` EWMA reliability (success, 429 pressure, reasoning
+  loops, >3s cancellations) with 30m idle half-life decay, Bayesian cold-start
+  shrinkage, and client-fault exclusion (`isClientFault`). Latency (TTFT/TPS)
+  reuses `speedOf` in [`speed.go`](../../internal/gateway/speed.go).
+- **Semantic turn classifier** ([`dynamic_classify.go`](../../internal/gateway/dynamic_classify.go)):
+  `classifyDynamic` asks `Group.Classifiers()` once per new main turn for
+  `(difficulty 0..3, task, escalate 0..1)` via a single System One / Jev
+  3-question request (through `maskedState` fail-closed redaction) or a single
+  compact chat JSON request, with 10m singleflight caching, 30s failure rest,
+  and deterministic fail-open heuristics (`heuristicDynamicVerdict`) so turns
+  are never blocked by classifier outages.
+- **Fast-loop planner & trace contract** ([`dynamic_route.go`](../../internal/gateway/dynamic_route.go)):
+  `Server.planDynamic` runs after hard capability/security filters and before
+  `burstSpread` (preserving single-model spreading). It handles Strict affinity,
+  zero-classifier side/compaction offloading, within-turn model locking with
+  context-outgrown promotion, auto-escalation, Floor guardrails, prompt-cache
+  hysteresis (5m `cacheCold` and 1h `hourCache`), cache-safe effort updates,
+  and cross-provider failover diversity. Nested groups (`group/<id>`) are
+  scored as single logical units preserving their internal failover order.
+  Every decision is attached as `Route.Dynamic` / `SessionRoute.Dynamic`
+  (`*DynamicDecision`) with top candidate score breakdowns.
+
 ## Verification
 
 ```sh
+go test -tags nogui ./internal/provider -run 'TestDynamic|TestTemplates|TestRecipeTemplates|TestRuleOnly|TestDecisionGroup'
+go test -tags nogui ./internal/access -run 'TestRouting'
+go test -tags nogui -race ./internal/gateway -run 'TestDynamic|TestManualGroup|TestPlanGroup|TestKeyGroupRouting'
+go test -tags nogui ./internal/gui ./internal/cli ./internal/tui -run 'TestGroupsDynamic|TestDynamicRouting'
+node --test internal/gui/tests/routing-dynamic.test.cjs internal/gui/tests/i18n-keys.test.cjs internal/gui/tests/i18n-en-no-cjk.test.cjs
 go test -tags nogui ./internal/gateway -run 'TestGroupAsksOneRestingMemberNotEach|TestLoneRestingMemberStillAsked|TestRetrievalGroupAsksOneRestingMember|TestProbeOne|TestLoop|TestLongReplyThatDoesNotLoop|TestQuiet|TestSilentHeld|TestRotateSpreadsSessions|TestRouting|TestSmartRouting|TestFallback|TestNoFallbackForOtherErrors|TestLastFallbackErrorReachesTheAgent|TestRateLimitedSinksToTheBack|TestTryNow|TestRenewedToldToTheRoutingPage|TestGroupRateLimitedSinks|TestAffinity|TestSeveralKeysOnTakeOverFromEachOther|TestModelNotInPlanRestsTheModelNotTheKey|TestSubscriptionAccountsTakeOver|TestGroup|TestTrace|TestImageTool|TestCodexNoCredits|TestCodexCredits|TestWindowCapsHoldTheAccount|TestAccountCap|TestClaudeGoesOnMessagesWhereTheRelayHasThem|TestAutoRelaysOnTheClientsOwnAPI|TestSearchOfferedStaysOnTheClientsAPI|TestSearchFollowsTheSearchersProxy|TestCodexSearchAnsweredOnResponses|TestAgentEffortOnCursorLocal|TestAzureCompactionWithoutMagpiesReasoning|TestCodexCompact|TestProtection|TestSearchedConversation|TestUnsearchedConversationUnchanged|TestNotAnAPIReply|TestAPIReplyUntouched|TestCodexBackendWebPage|TestSub2APIKeyLimitIsQuota|TestKeysWeighedByTheirWindows|TestGroupWeighsKeyWindows|TestKeyOutOfItsWindowRestsUntilReset|TestKeyPoolErrorDoesNotRestForWindow|TestKeyBackOnceItsWindowIsNotFull|TestRestingKeyReadAgainInAnOrderedGroup|TestClaudeAccountBackOnceItsWindowRenews|TestThinkingStreams|TestHeldThinkingKeepsTheAgentAlive|TestCodexHeardWithinItsIdleTimeout|TestRefusalAfterThinkingFailsOver|TestGeminiEmptyRepliesAskedAgain|TestLocalUnredacted|TestMaskedRequestGoesToTheModelSet|TestCodexSigninTurnGoesToTheModelSet|TestMaskRoute|TestCORS|TestForeignPagesRefused|TestAIStudioThinking|TestGeminiThoughtsThroughLocalProxy|TestGeminiRefusedLevel|TestGeminiThinkingOffAtItsLowest|TestThinkingOff|TestTranslatedEffortLoggedAsSent|TestTranslatedThinkingOffRefused|TestSub2APIThinkingOffRefused|TestRefusesThinkingOff|TestClaudeFiveFiveThinkingOffOnTheWire|TestSamplingAsTheModelTakesIt|TestHaikuFiveFiveSamplingOnTheWire|TestGeminiThoughtsMarkedInExtraContent|TestGeminiThinkingLevelRefused|TestGeminiMinimalRefusedTwiceAtOnce|TestPassthroughGeminiMinimalRefused|TestPassthroughEffortNoneRefused|TestPassthroughMinimalRefusedNoneTaken|TestOtherOffNamed|TestClaudeSignInNotToldItsSignInFailed|TestSignInWriterReleasesA403|TestSignInBetaStaysWithMagpie|TestStructuredOutput|TestResponsesTextKeepsVerbosityBesideFormat|TestRefusedFormatToldInWords|RPM|TestQueued|TestCustomGeminiUpstream|TestWholeNums|TestGrokCalls|TestOnlyGrokCalls|TestGrokModel|TestGrokPluginCalls'
 go test -tags nogui ./internal/gateway -run 'TestMemberTooSmallIsNotAsked|TestMemberTooSmallIsTheLastResort|TestClaudeAccountsSpentFallBackToCodex|TestConversationOutgrowingItsMemberMoves|TestRoomyLeavesWhatItCantJudge|TestPayloadTooLarge|TestOverflow|TestContextOverflow|TestRelayInputCap|TestEveryVendorsOverflow'
 go test -tags nogui ./internal/gateway -run 'TestPlain403|TestOrderedKeepsAnAccountAt98|TestPromptRefusalRestsNobody'

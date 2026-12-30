@@ -1265,8 +1265,8 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 			return out
 		}
 		routing := g.Routing
-		if routing == provider.Manual {
-			routing = "" // the member picked, its keys or accounts weighed smartly
+		if routing == provider.Manual || routing == provider.Dynamic {
+			routing = "" // manual's pick or dynamic's underlying pool: accounts/keys weighed smartly
 		}
 		weighedHeads, wg := weighAs(&provider.Provider{ID: provider.GroupPrefix + g.ID, Routing: routing}, heads, "", from, pl.dry)
 		var out []candidate

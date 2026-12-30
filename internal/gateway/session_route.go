@@ -27,17 +27,18 @@ const routeWaitMax = 60 * time.Second
 
 // SessionRoute is a session's latest request as routing has it so far.
 type SessionRoute struct {
-	ID          int64        `json:"id"`
-	Time        time.Time    `json:"time"`
-	Kind        string       `json:"kind,omitempty"`         // a side call's: a title, a subagent…
-	Asked       string       `json:"asked"`                  // the model as the agent asked
-	AskedEffort string       `json:"asked_effort,omitempty"` // the reasoning it asked for
-	AskedTier   string       `json:"asked_tier,omitempty"`   // the service tier it asked for
-	Group       string       `json:"group,omitempty"`        // the routing group's id, when it asked one
-	GroupName   string       `json:"group_name,omitempty"`   // and its name
-	Routing     string       `json:"routing,omitempty"`      // how the group, or else the provider first in its order, routes (Weighed.Routing)
-	Rule        *RuleHit     `json:"rule,omitempty"`         // the group's rules, as the Routing page has them
-	Nested      []NestedRule `json:"nested,omitempty"`
+	ID          int64            `json:"id"`
+	Time        time.Time        `json:"time"`
+	Kind        string           `json:"kind,omitempty"`         // a side call's: a title, a subagent…
+	Asked       string           `json:"asked"`                  // the model as the agent asked
+	AskedEffort string           `json:"asked_effort,omitempty"` // the reasoning it asked for
+	AskedTier   string           `json:"asked_tier,omitempty"`   // the service tier it asked for
+	Group       string           `json:"group,omitempty"`        // the routing group's id, when it asked one
+	GroupName   string           `json:"group_name,omitempty"`   // and its name
+	Routing     string           `json:"routing,omitempty"`      // how the group, or else the provider first in its order, routes (Weighed.Routing)
+	Rule        *RuleHit         `json:"rule,omitempty"`         // the group's rules, as the Routing page has them
+	Dynamic     *DynamicDecision `json:"dynamic,omitempty"`      // dynamic routing decision, when the group routes dynamically
+	Nested      []NestedRule     `json:"nested,omitempty"`
 	// Model and Effort: the try under way, or the last, as provider/model
 	// and the reasoning it was sent at
 	Model  string `json:"model,omitempty"`
@@ -103,7 +104,7 @@ type RouteTry struct {
 
 func sessionRouteOf(r Route) SessionRoute {
 	r = r.NamedLevels()
-	out := SessionRoute{ID: r.ID, Time: r.Time, Kind: r.Kind, Asked: r.Model, AskedEffort: r.Effort, AskedTier: r.Tier, Rule: r.Rule, Nested: r.Nested,
+	out := SessionRoute{ID: r.ID, Time: r.Time, Kind: r.Kind, Asked: r.Model, AskedEffort: r.Effort, AskedTier: r.Tier, Rule: r.Rule, Dynamic: r.Dynamic, Nested: r.Nested,
 		Served: r.Served, Tries: []RouteTry{}, Done: r.Done, Status: r.Status, Error: r.Error, Millis: r.Millis, TTFT: r.TTFT,
 		Sent: r.Sent, Queued: r.Queued, Retried: r.Retried, Own: r.Own, Masking: r.Masking}
 	if a := r.Affinity; a != nil {

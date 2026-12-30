@@ -27,7 +27,7 @@ func TestKeyRouting(t *testing.T) {
 		}
 	}
 	Update("routing-key", Change{Key: id, Routing: "rotate"})
-	for _, bad := range []string{"manual", "sideways", "a/b/c"} {
+	for _, bad := range []string{"manual", "dynamic", "sideways", "a/b/c"} {
 		if _, err := Update("routing-key", Change{Key: id, Routing: bad}); err == nil {
 			t.Fatalf("%q was taken", bad)
 		}

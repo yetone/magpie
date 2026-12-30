@@ -102,10 +102,10 @@ var pluginRouting = lazyre.New(`^[A-Za-z0-9._-]+/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 func PluginRouting(routing string) bool { return pluginRouting.MatchString(routing) }
 
 // GroupRouting says whether routing is one a routing group can be routed
-// by besides Smart (""): a built-in one, Manual, or a plugin's.
+// by besides Smart (""): a built-in one, Manual, Dynamic, or a plugin's.
 func GroupRouting(routing string) bool {
 	switch routing {
-	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, FreeCheapest, SmallFirst, Manual:
+	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, FreeCheapest, SmallFirst, Manual, Dynamic:
 		return true
 	}
 	return PluginRouting(routing)

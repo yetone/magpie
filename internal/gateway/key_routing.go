@@ -13,7 +13,7 @@ import (
 // the key's routing, as the group's, picks between them.
 func keyRouted(who access.Identity, g provider.Group) provider.Group {
 	switch {
-	case who.Routing == "" || g.Routing == provider.Manual:
+	case who.Routing == "" || g.Routing == provider.Manual || g.Routing == provider.Dynamic:
 	case who.Routing == access.RoutingSmart:
 		g.Routing = ""
 	default:

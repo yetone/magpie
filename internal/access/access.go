@@ -333,7 +333,7 @@ func CleanRouting(v string) (string, error) {
 		return "", nil
 	case RoutingSmart:
 		return RoutingSmart, nil
-	case provider.Manual: // a group's own pick: a key has none to send to
+	case provider.Manual, provider.Dynamic: // group-only modes: a key has none to send to
 	default:
 		if l := strings.ToLower(r); provider.GroupRouting(l) {
 			return l, nil

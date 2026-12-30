@@ -81,27 +81,28 @@ type Route struct {
 	// known as it goes out, so a request still answering shows how full
 	// its window is (livePrompt) and not only once it is done
 	window        int
-	Seq           int64        `json:"seq"` // the trace's count when it last changed
-	ID            int64        `json:"id"`
-	Time          time.Time    `json:"time"`
-	Agent         string       `json:"agent"`
-	AgentHost     string       `json:"agentHost,omitempty"`     // the app that ran this Codex turn (codexHostOf): t3code, claude
-	ParentSession string       `json:"parentSession,omitempty"` // title helper's explicit originating chat; does not affect routing
-	Session       string       `json:"session,omitempty"`       // the client's session id, never inferred from its model or account
-	TitleLink     *TitleLink   `json:"titleLink,omitempty"`     // digests only; display evidence, never account affinity
-	ParentMatched bool         `json:"parentMatched,omitempty"` // parent inferred for this view, not supplied by Codex
-	Usage         []RouteUsage `json:"usage,omitempty"`         // token tiers of billable tries; priced when read
-	Kind          string       `json:"kind,omitempty"`          // what the call is for, as Call's
-	For           *CallFor     `json:"for,omitempty"`           // the request it was made for, as Call's
-	Model         string       `json:"model"`                   // as the agent asked
-	Effort        string       `json:"effort,omitempty"`        // the reasoning the agent asked for; "" for none
-	Persistent    bool         `json:"persistent,omitempty"`    // Effort's "disabled" was asked on Responses: Codex's Persistent (NamedLevels)
-	Tier          string       `json:"tier,omitempty"`          // the service tier the agent asked for (bodyTier); "" for none
-	Provider      string       `json:"provider"`                // the provider the model resolved to
-	Group         *GroupRef    `json:"group,omitempty"`         // the routing group the agent asked for
-	Rule          *RuleHit     `json:"rule,omitempty"`          // the group's rules for it, when it has any
-	SealedTask    bool         `json:"sealedTask,omitempty"`    // only ChatGPT accounts can read this subagent's task
-	LeadAccount   string       `json:"leadAccount,omitempty"`   // the parent account put first for a sealed task
+	Seq           int64            `json:"seq"` // the trace's count when it last changed
+	ID            int64            `json:"id"`
+	Time          time.Time        `json:"time"`
+	Agent         string           `json:"agent"`
+	AgentHost     string           `json:"agentHost,omitempty"`     // the app that ran this Codex turn (codexHostOf): t3code, claude
+	ParentSession string           `json:"parentSession,omitempty"` // title helper's explicit originating chat; does not affect routing
+	Session       string           `json:"session,omitempty"`       // the client's session id, never inferred from its model or account
+	TitleLink     *TitleLink       `json:"titleLink,omitempty"`     // digests only; display evidence, never account affinity
+	ParentMatched bool             `json:"parentMatched,omitempty"` // parent inferred for this view, not supplied by Codex
+	Usage         []RouteUsage     `json:"usage,omitempty"`         // token tiers of billable tries; priced when read
+	Kind          string           `json:"kind,omitempty"`          // what the call is for, as Call's
+	For           *CallFor         `json:"for,omitempty"`           // the request it was made for, as Call's
+	Model         string           `json:"model"`                   // as the agent asked
+	Effort        string           `json:"effort,omitempty"`        // the reasoning the agent asked for; "" for none
+	Persistent    bool             `json:"persistent,omitempty"`    // Effort's "disabled" was asked on Responses: Codex's Persistent (NamedLevels)
+	Tier          string           `json:"tier,omitempty"`          // the service tier the agent asked for (bodyTier); "" for none
+	Provider      string           `json:"provider"`                // the provider the model resolved to
+	Group         *GroupRef        `json:"group,omitempty"`         // the routing group the agent asked for
+	Rule          *RuleHit         `json:"rule,omitempty"`          // the group's rules for it, when it has any
+	Dynamic       *DynamicDecision `json:"dynamic,omitempty"`       // dynamic routing decision, when the group routes dynamically
+	SealedTask    bool             `json:"sealedTask,omitempty"`    // only ChatGPT accounts can read this subagent's task
+	LeadAccount   string           `json:"leadAccount,omitempty"`   // the parent account put first for a sealed task
 	// Compaction: the key or account that sealed the native compaction
 	// the request carries (#1099); it goes to that one alone, or with a
 	// ChatGPT account's, to the subscription's other ChatGPT accounts too

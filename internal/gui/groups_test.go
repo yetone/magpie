@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // The Routing view's save with another id than the group had (from)
@@ -341,5 +342,66 @@ func TestGroupsPick(t *testing.T) {
 	}
 	if g, _, _ := provider.FindGroup("group/hand"); g.Pick != "b/gpt-6-astra" {
 		t.Fatalf("%+v", g)
+	}
+}
+
+func TestGroupsDynamicStateAndLanes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{
+		ID: "pa", Name: "PA", Key: "ka", Chat: "http://127.0.0.1:1/v1",
+		Models: []string{"claude-opus-4-6", "claude-sonnet-4-6", "gpt-5-mini"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fp := func(v float64) *float64 { return &v }
+	mp := func(in, out float64) settings.ModelPrice {
+		return settings.ModelPrice{Input: fp(in), Output: fp(out), CacheRead: fp(0), CacheWrite: fp(0)}
+	}
+	if err := settings.Save(settings.Settings{
+		ModelPrices: map[string]settings.ModelPrice{
+			"pa/claude-opus-4-6":   mp(5, 25),
+			"pa/claude-sonnet-4-6": mp(3, 15),
+			"pa/gpt-5-mini":        mp(0.15, 0.6),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(`{
+		"id":"dyn-pool","name":"Dynamic Pool","match":["*"],"routing":"dynamic",
+		"classifier":"pa/gpt-5-mini",
+		"dynamic":{"goal":"saver","floor":"workhorse","noEscalate":false,"noOffload":true}
+	}`)))
+	if w.Code != 200 {
+		t.Fatalf("save dynamic group: %d %s", w.Code, w.Body)
+	}
+	var st groupsJSON
+	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.SuggestedClassifier == "" {
+		t.Fatal("expected non-empty suggestedClassifier")
+	}
+	var found *groupJSON
+	for i := range st.Groups {
+		if st.Groups[i].ID == "dyn-pool" {
+			found = &st.Groups[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("dyn-pool missing from groups response")
+	}
+	if found.Routing != provider.Dynamic || found.Dynamic == nil || found.Dynamic.Goal != provider.DynamicGoalSaver || found.Dynamic.Floor != provider.DynamicTierWorkhorse || !found.Dynamic.NoOffload {
+		t.Fatalf("unexpected saved dynamic group: %+v", found)
+	}
+	if found.DynamicLanes == nil || found.DynamicLanes.Total != 3 || found.DynamicLanes.Frontier == nil || found.DynamicLanes.Fast == nil {
+		t.Fatalf("unexpected dynamicLanes: %+v", found.DynamicLanes)
 	}
 }
