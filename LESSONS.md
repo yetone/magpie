@@ -2418,7 +2418,7 @@ each one.
   (5571d8bc6f, 12-23), then TestSecondSyncWritesNothing (d01dda16af,
   12-27, whose body names the first as a sibling), then
   TestGenerateIsTheAdapters after it went red on CI on 12-30 (#11970,
-  5a3ae87074). When a test excuses a file that something in the
+  c67a343c95). When a test excuses a file that something in the
   background writes, grep every test that walks the same folder and fix
   them in the same commit.
 - **A change re-derives everything built on what it changes** (10-05,
