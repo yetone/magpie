@@ -50,6 +50,9 @@ func TestActivityThroughAgyBranch(t *testing.T) {
 	}
 	defer db.Close()
 	stamp := time.Now()
+	// both reads are within 2s of the write, however slow the machine
+	stampNow = func() time.Time { return stamp }
+	t.Cleanup(func() { stampNow = time.Now })
 	day := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	i := day.YearDay() - 1
 	read := func(parent string) YearActivity {
