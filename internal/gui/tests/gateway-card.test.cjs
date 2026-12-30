@@ -107,9 +107,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the settings its row has no room for are in it too (gateway-keys-names-and-badges)
         const left = await row.locator(".amodels:not(.set)").evaluateAll((bs) => bs.filter((b) => b.getBoundingClientRect().width < 2).map((b) => b.textContent));
         const items = (await menu.getByRole("menuitem").allTextContents()).map((s) => s.trim()).filter((s) => !left.includes(s));
-        assert.equal(items.length, 10);
+        assert.equal(items.length, 11);
         if (w.rotate) assert.deepEqual(items.filter((s) => [w.off, w.readOnly, w.rotate, w.remove].includes(s)), [w.off, w.readOnly, w.rotate, w.remove]);
-        assert.deepEqual(items, await page.evaluate(() => [t("Disable key"), t("Make read-only"), t("MCP servers"), t("Model names"), t("Keep accounts out"), t("Sessions at once"), t("Key group"), t("Rotate key"), t("Advanced"), t("Remove")]));
+        assert.deepEqual(items, await page.evaluate(() => [t("Disable key"), t("Make read-only"), t("Icon"), t("MCP servers"), t("Model names"), t("Keep accounts out"), t("Sessions at once"), t("Key group"), t("Rotate key"), t("Advanced"), t("Remove")]));
         // off from the menu, then on again: the key stays, only its switch moves
         await menu.getByRole("menuitem").first().click();
         await menu.waitFor({ state: "detached" });
