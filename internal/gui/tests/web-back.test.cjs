@@ -105,6 +105,7 @@ async function go(p, v) {
     }
   }
   await on(p, v);
+  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r()))); // the page before is noted in the next frame
   await rests(p, 1);
 }
 
@@ -134,6 +135,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await go(p, "usage");
       await back(p);
       await on(p, "providers");
+      await back(p);
+      await on(p, "agents");
+      await leaves(p);
+      assert.deepEqual(p.errors, []);
+    });
+
+    // a busy magpie draws no frame between two presses: each entry says where
+    // it is all the same, and Forward isn't taken for a Back
+    run("two Backs and a Forward within a frame", async (start) => {
+      const p = await start();
+      for (const v of ["providers", "sessions", "settings"]) await go(p, v);
+      await p.evaluate(() => { window.testFrames = []; window.testDraws = requestAnimationFrame; window.requestAnimationFrame = (f) => testFrames.push(f); });
+      await back(p);
+      await on(p, "sessions");
+      await back(p);
+      await on(p, "providers");
+      await p.goForward();
+      await p.waitForTimeout(300);
+      await on(p, "providers");
+      await p.evaluate(() => { window.requestAnimationFrame = testDraws; testFrames.forEach((f) => testDraws(f)); });
+      await rests(p, 1);
       await back(p);
       await on(p, "agents");
       await leaves(p);
