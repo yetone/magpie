@@ -1,6 +1,7 @@
 // All projections of one immutable response. Calendar coordinates are
 // civil dates: subtracting two local midnights would lose a day at DST.
 import { TAU, clamp, pad, sum } from "./common.js";
+import { routeTotals, routingFor } from "./routing.js";
 
 const D = 86400000;
 export const categories = ["models", "agents", "providers"];
@@ -116,6 +117,7 @@ export function reportFor(raw, view) {
   d.peak = d.busiest.i;
   d.high = d.busiest.calls;
   d.cache = d.read + d.write;
+  d.routing = routingFor(raw);
   d.sums = daily.map((v) => [v.input, v.output, v.cacheRead, v.cacheWrite]);
   d.months = Array.from({ length: 12 }, (_, j) => {
     const list = dates.slice(mStart[j], mStart[j + 1]);
@@ -123,6 +125,7 @@ export function reportFor(raw, view) {
     return {
       ...m,
       j,
+      routing: routeTotals(d.routing.days.slice(mStart[j], mStart[j + 1])),
       list,
       days: list.filter((a) => a.calls).length,
       totals: [m.calls, m.in, m.out, m.read, m.write],

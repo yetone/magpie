@@ -1,4 +1,5 @@
 import { clamp, escaped, fmt, icon, pad } from "./common.js";
+import { dollars } from "./routing.js";
 
 export function controls(player) {
   const { $, $$, art, close, raw, reduce, root, seriesNames, show, signal, ui, view } = player;
@@ -138,11 +139,22 @@ export function controls(player) {
     if (k >= 0 && k < view.stepList.length) go(view.stepList[k]);
   }
   function writeCounts() {
+    const r = profile.routing;
+    $("#routeNote").hidden = !raw.routing;
     const parts = [
       ...(player.composition.costKnown()
         ? [[t("Estimated cost") + " (USD)", player.composition.money(profile.billing.cents, true, locale)]]
         : []),
       ...(profile.billing.unpriced ? [[t("Unpriced calls"), fmt(profile.billing.unpriced)]] : []),
+      ...(r.calls
+        ? [
+            [t("Comparable calls"), fmt(r.calls)],
+            [t("Priciest model in group"), dollars(r.alone)],
+            [t("With routing"), dollars(r.cost)],
+            [t("Routing savings"), dollars(r.net)],
+          ]
+        : []),
+      ...(r.unpriced ? [[t("Unpriced routed calls"), fmt(r.unpriced)]] : []),
       [t("Token usage") + (view.withCache ? " · " + t("incl. cache") : ""), fmt(total())],
       [t("Active days"), fmt(profile.days)],
       [t("Model calls"), fmt(profile.calls)],
@@ -287,7 +299,7 @@ export function controls(player) {
     "touchstart",
     (e) => {
       if (
-        (e.target === art && ["cover", "days", "calls", "tools", "memory", "habits"].includes(view.page)) ||
+        (e.target === art && ["cover", "days", "calls", "routing", "tools", "memory", "habits"].includes(view.page)) ||
         e.touches.length !== 1 ||
         e.target.closest('button,dialog,input,select,[role="switch"]')
       ) {

@@ -1,5 +1,6 @@
 import { TAU, callsText, clamp, fmt, mix, pad, portion, smooth } from "./common.js";
 import { waveformRange } from "./report.js";
+import { dollars, routingChart } from "./routing.js";
 
 export function drawing(player) {
   const { $, $$, art, ctx, seriesNames, signal, ui, view } = player;
@@ -19,6 +20,7 @@ export function drawing(player) {
     ink = "#f6f6f6",
     paper = "#0b0b0b";
   const SIZE = 556;
+  const routing = profile.routing.show ? routingChart(player) : null;
   function updateTheme() {
     ui.dataset.mode = view.dark ? "dark" : "light";
     ink = view.dark ? "#f6f6f6" : "#101010";
@@ -115,7 +117,7 @@ export function drawing(player) {
     pen.globalAlpha = 1;
   }
   function applyHighlight(f, t) {
-    if (["rank", "tokens", "ledger", "tools", "memory", "habits"].includes(view.page)) return;
+    if (["rank", "tokens", "routing", "ledger", "tools", "memory", "habits"].includes(view.page)) return;
     const active = player.calendar.litMonth();
     for (let i = 0; i < N; i++) {
       if (active >= 0 && active !== dates[i].month - 1)
@@ -180,6 +182,9 @@ export function drawing(player) {
         break;
       case "tokens":
         player.figures.ridges(next, t);
+        break;
+      case "routing":
+        routing.draw(next, view.still || (cursor < 0 && player.figures.frameAge > 2.1) ? 1 : cursor);
         break;
       case "rank":
         player.figures.weave(next, t);
@@ -261,6 +266,7 @@ export function drawing(player) {
       if (view.page === "days") player.figures.dialLabels(head);
       if (view.page === "calls") player.figures.waveLabels();
       if (view.page === "tokens") player.figures.ridgeLabels();
+      if (view.page === "routing") routing.labels();
       if (view.page === "rank") player.figures.flowLabels();
       if (view.page === "tools") player.figures.toolLabels();
       if (view.page === "memory") player.figures.memoryLabels();
@@ -313,6 +319,8 @@ export function drawing(player) {
         hand.xx = x / 1200;
         hand.yy = y / 1500;
       }
+    } else if (view.page === "routing") {
+      view.focusDay = abs(x) <= 241 && abs(y) <= 192 ? routing.dayAt(x) : -1;
     } else if (player.activity.logPage() || view.page === "habits") {
       player.figures.activityHit(x, y);
     } else if (view.page === "days") {
@@ -347,7 +355,7 @@ export function drawing(player) {
     const [x, y] = locate(e);
     if (Math.hypot(x - hand.startX, y - hand.startY) > 14) return;
     let h = hitMonth(x, y);
-    if ((view.page === "days" || player.activity.logPage()) && view.focusDay >= 0)
+    if ((view.page === "days" || view.page === "routing" || player.activity.logPage()) && view.focusDay >= 0)
       player.calendar.openMonth(dates[view.focusDay].month - 1, view.focusDay);
     else if (view.page === "calls") {
       const span = waveformRange(profile),
@@ -368,7 +376,7 @@ export function drawing(player) {
     wake();
   };
   art.onkeydown = (e) => {
-    if (!["days", "calls", "memory", "tools", "habits"].includes(view.page)) return;
+    if (!["days", "calls", "routing", "memory", "tools", "habits"].includes(view.page)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -395,6 +403,16 @@ export function drawing(player) {
           "aria-label",
           pad(player.activity.focusHour) + ":00 · " + portion(hourTotal[player.activity.focusHour] / annualClock.total)
         );
+        wake();
+        return;
+      }
+      if (view.page === "routing") {
+        const { first, last, days } = profile.routing;
+        const next = e.key === "ArrowRight";
+        view.focusDay = view.focusDay < 0 ? (next ? first : last) : clamp(view.focusDay + (next ? 1 : -1), first, last);
+        const d = days[view.focusDay];
+        const value = d?.calls ? t("Routing savings") + " " + dollars(d.alone - d.cost) : t("No records");
+        art.setAttribute("aria-label", shortDate(view.focusDay) + " · " + value);
         wake();
         return;
       }

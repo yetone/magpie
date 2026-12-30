@@ -159,6 +159,7 @@ export function studio(player) {
           : player.composition.statLabels[player.composition.statSet];
       const short = {
         cost: t("Cost"),
+        savings: t("Net savings"),
         tokens: t("Tokens"),
         recalled: t("Recalls"),
         created: t("Stored"),
@@ -196,7 +197,7 @@ export function studio(player) {
     }
     $$("[data-field]").forEach((b) => b.setAttribute("aria-checked", String(!b.disabled && player.composition.sharePrefs[b.dataset.field])));
     const card = player.composition.compose();
-    const empty = front ? !card.lead.length && !card.people.length && !card.badge : !card.rows.length;
+    const empty = front ? !card.lead.length && !card.savings && !card.people.length && !card.badge : !card.rows.length;
     for (const e of $$("#expand,.exports button,.videoTools button")) e.disabled = empty;
     const prefs = $("#customize"),
       expanded = prefs.getAttribute("aria-expanded") === "true";
@@ -211,8 +212,8 @@ export function studio(player) {
     const includesCost =
       player.composition.sharePrefs.cost && player.composition.costKnown() && (front || player.composition.statSet === "usage");
     const note = $("#privacyNote");
-    if (includesCost) {
-      const missing = profile.billing.unpriced;
+    if (includesCost || card.savings) {
+      const missing = includesCost ? profile.billing.unpriced : profile.routing.unpriced;
       const price = missing ? unpricedText(missing) : t("Estimate based on model prices");
       note.innerHTML = icon("info", 13) + "<span>" + escaped(price) + "</span>";
     } else note.innerHTML = icon("lock", 13) + "<span>" + escaped(t("Only the selected fields are exported")) + "</span>";

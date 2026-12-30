@@ -76,8 +76,10 @@ func (m mcpTally) yearTools() YearTools {
 
 // YearThrough uses one pairing for all dates and both cache choices. Asking
 // for a page per month would pair the same sessions twelve times, and a
-// refresh in between could make the months disagree with the total.
-func YearThrough(ctx context.Context, through time.Time) (YearLedger, error) {
+// refresh in between could make the months disagree with the total. When
+// supplied, route sees the final gateway calls of that same read, with
+// the zero-based day in the reader's calendar. The record is lent.
+func YearThrough(ctx context.Context, through time.Time, route func(int, Record)) (YearLedger, error) {
 	let, err := queryTurn(ctx)
 	if err != nil {
 		return YearLedger{}, err
@@ -95,6 +97,7 @@ func YearThrough(ctx context.Context, through time.Time) (YearLedger, error) {
 	zone := through.Location()
 	now := Clock().In(zone)
 	keys := newKeyer()
+	keep := keptStrings{}
 	all := mcpTally{}
 	var months [12]mcpTally
 	calls := 0
@@ -130,6 +133,9 @@ func YearThrough(ctx context.Context, through time.Time) (YearLedger, error) {
 				day.Sources[2]++
 			default:
 				day.Sources[0]++
+				if route != nil && r.Requested != "" {
+					route(at.YearDay()-1, r.Record.forYearPrice(keep))
+				}
 			}
 		}
 		day.Input += r.Input
@@ -169,4 +175,17 @@ func YearThrough(ctx context.Context, through time.Time) (YearLedger, error) {
 		out.Via.Months[i] = m.yearTools()
 	}
 	return out, nil
+}
+
+// The request index lends a block's text only until the next block.
+// Keep just the fields a group lookup and Pricer can use as cache keys,
+// once per spelling, even for a year with millions of calls.
+func (r Record) forYearPrice(keep keptStrings) Record {
+	r.Requested = keep.of(r.Requested)
+	r.Provider, r.pricedAs = keep.of(r.Provider), keep.of(r.pricedAs)
+	r.Model, r.Served = keep.of(r.Model), keep.of(r.Served)
+	r.Effort, r.ProviderKeyID = keep.of(r.Effort), keep.of(r.ProviderKeyID)
+	r.SessionProvider, r.Endpoint = keep.of(r.SessionProvider), keep.of(r.Endpoint)
+	r.TierSent, r.TierServed = keep.of(r.TierSent), keep.of(r.TierServed)
+	return r
 }

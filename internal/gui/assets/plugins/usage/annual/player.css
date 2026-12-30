@@ -71,6 +71,11 @@ header,footer{display:flex;align-items:center;position:relative;z-index:3}
 .copy .fine{color:var(--soft);font-size:13px;margin-top:18px}
 .wide .number{font-size:clamp(63px,min(8.45vw,calc(15 * var(--vh))),126px)}
 .wide .unit{font-size:clamp(18px,1.7vw,28px)}
+[data-page=routing] .wide .number{font-size:min(8.45vw,calc(15 * var(--vh)),126px,calc(67vw / var(--amount-width)))}
+[data-page=routing] .copy .fine{line-height:1.65;max-width:38em}
+[data-page=routing] #art{cursor:crosshair;touch-action:pinch-zoom}
+[data-page=routing] .sheetStats b{font-size:clamp(12px,3vw,20px)}
+[data-page=routing] .sheetStats>div{text-align:center;min-width:0}
 #listen{gap:10px;margin-top:clamp(20px,calc(4.3 * var(--vh)),38px);padding:0 16px;height:42px;border:1px solid var(--edgeLine);border-radius:10px;font-size:14px;font-weight:calc(520 + var(--ui-shift, 0))}
 #listen:hover{background:var(--hover)}
 #listen .sec{font-size:12px;letter-spacing:.01em;font-variant-numeric:tabular-nums;color:var(--soft)}
@@ -801,10 +806,12 @@ summary{font-size:14px;cursor:pointer}
 #studio .privacy button,#themeRow button{white-space:nowrap}
 @media(min-width:801px) and (max-width:1100px){
  #studio .privacy button{gap:7px;font-size:13px}
+ [data-page=routing] #copy .fine{max-width:86%}
 }
 @media(max-width:800px),(max-aspect-ratio:9/11){
  #themeRow button,#metricRow button{font-size:12px}
  #studio #sharePicks button{gap:6px}
+ [data-page=routing] .wide .number{font-size:min(14vw,calc(8 * var(--vh)),calc(136vw / var(--amount-width)))}
 }
 @media(max-width:373px){
  #themeRow button,#metricRow button{font-size:11px}

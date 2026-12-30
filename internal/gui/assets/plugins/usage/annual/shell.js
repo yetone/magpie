@@ -50,6 +50,7 @@ export function shell(ui, birdPath) {
   <details><summary>${escaped(t("How the figures are counted"))}</summary>
   <p>${escaped(t("Usage follows your time zone. Sessions and memories use the dates recorded on the host."))}</p>
   <p>${escaped(t("Estimated cost uses known prices in USD. Subscriptions, credits and discounts can change what you pay."))}</p>
+  <p id="routeNote" hidden>${escaped(t("Model Routing compares the same tokens at the selected model’s price and at the group’s highest list price. It uses current groups, accounts for cache and peak rates, and excludes calls without prices."))}</p>
   <p>${escaped(t("Tokens include input and output. Including cache adds reads and writes without changing the cost."))}</p>
   <p>${escaped(t("Tools and skills come from sessions. MCP includes failed calls through magpie and may overlap with the tool count."))}</p>
   <p>${escaped(t("Each returned memory counts as a recall. Saving it again counts as an update."))}</p>

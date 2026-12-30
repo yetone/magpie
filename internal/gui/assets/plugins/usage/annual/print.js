@@ -273,6 +273,10 @@ export function print(player) {
     if (count < 4) end += tall ? 128 : sq ? 70 : 117;
     if (!count) end += tall ? 166 : sq ? 125 : 170;
     if (!data.lead.length) start = tall ? 300 : sq ? 158 : 188;
+    if (data.savings) {
+      if (wide) return { cx: 282, cy: 248, w: 429, h: 284 };
+      return { cx: 778, cy: (start + end) * 0.5, w: 492, h: min(492, end - start) };
+    }
     if (wide) return { cx: 282, cy: 343, w: 483, h: 452 };
     return { cx: 540, cy: (start + end) * 0.5, w: tall ? 926 : 934, h: end - start };
   }
@@ -284,7 +288,7 @@ export function print(player) {
     const grid = paperGrid();
     const { w, h, side, head, wide, sq, tall, hero, label, foot } = grid;
     const data = player.composition.compose(),
-      { lead, people, rows, year, note, badge } = data;
+      { lead, savings, people, rows, year, note, badge } = data;
     const cw = round(w * scale),
       ch = round(h * scale);
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -430,7 +434,17 @@ export function print(player) {
         text(badge, x, head, wide ? 23 : tall ? 31 : 29, 461, "right", x - side - logoSize * 5.8, dim, -0.015);
       }
       headline();
-      drawSculpture(c, player.composition.look, surfaceGrid(grid, data), phase, fg);
+      const box = surfaceGrid(grid, data);
+      drawSculpture(c, player.composition.look, box, phase, fg);
+      if (savings) {
+        const x = wide ? box.cx : side,
+          y = wide ? 495 : box.cy,
+          align = wide ? "center" : "left",
+          span = wide ? 451 : 404;
+        text(savings.name, x, y - (wide ? 52 : 87), wide ? 24 : 36, 480, align, span, dim, -0.016);
+        text(savings.n, x, y + (wide ? 15 : 39), wide ? 69 : 114, 550, align, span, fg, -0.054);
+        text(savings.basis, x, y + (wide ? 55 : 112), wide ? 20 : 27, 460, align, span, dim, -0.012);
+      }
       signatures();
     }
     function bars(values, x, y, width, height, loop) {
@@ -438,22 +452,23 @@ export function print(player) {
       const bin = values.length > 100 ? 4 : 1;
       const reduced = Math.ceil(values.length / bin);
       const data = Array.from({ length: reduced }, (_, i) => sum(values.slice(i * bin, (i + 1) * bin)));
-      const peak = max(1, ...data),
+      const signed = data.some((v) => v < 0);
+      const peak = max(1, ...data.map(abs)),
         dx = width / reduced;
       const beat = (((phase * 3) % 1) * 1.45 - 0.22) * reduced;
       c.save();
       c.lineCap = "round";
       c.strokeStyle = fg;
       for (let i = 0; i < reduced; i++) {
-        const v = sqrt(data[i] / peak);
+        const v = sqrt(abs(data[i]) / peak);
         const focus = loop ? smooth(1 - abs(i - beat) / max(2.5, reduced * 0.13)) : 0;
         const len = max(1.5, v * height * 0.43);
         c.lineWidth = min(dx * 0.49, 6) * (1 + 0.65 * focus);
         c.globalAlpha = clamp(v ? 0.46 + 0.54 * v + focus * 0.47 : 0.18 + focus * 0.42);
         c.beginPath();
         const X = x + (i + 0.5) * dx;
-        c.moveTo(X, y - len);
-        c.lineTo(X, y + len);
+        c.moveTo(X, y - (signed && data[i] < 0 ? 0 : len));
+        c.lineTo(X, y + (signed && data[i] > 0 ? 0 : len));
         c.stroke();
       }
       c.restore();
@@ -462,6 +477,7 @@ export function print(player) {
       if (key === "time") return hourTotal;
       if (favs[key]) return favs[key].series;
       if (key === "cost") return profile.billing.months.map((m) => m.cost);
+      if (key === "savings") return profile.months.map((m) => m.routing.net);
       if (key === "tokens") return profile.months.map((m) => monthToken(m));
       if (key === "calls" || key === "days") return profile.months.map((m) => m[key]);
       const start = player.values.memoryKeys.includes(key) ? memoryFirst : firstOf[key];

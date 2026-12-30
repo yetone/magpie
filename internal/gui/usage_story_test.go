@@ -2,12 +2,14 @@ package gui
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -75,6 +77,65 @@ func TestYearStory(t *testing.T) {
 	body = do("year=2023&story=1")
 	if err := json.Unmarshal([]byte(body), &page); err != nil || page.Year != 2023 || len(page.Daily) != 365 || page.Daily[59].Input != 2 {
 		t.Errorf("previous year: year %d, %d days, error %v", page.Year, len(page.Daily), err)
+	}
+}
+
+// Routing compares only the same final gateway calls that survived the
+// calendar cut and the user's clears. One day in Shanghai spans two UTC
+// dates. No group or member names belong in the result.
+func TestYearStoryRouting(t *testing.T) {
+	now := time.Date(2026, 1, 1, 17, 0, 0, 0, time.UTC)
+	old := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = old })
+	savingsFixtureAt(t, now)
+	at := time.Date(2025, 12, 31, 16, 0, 0, 0, time.UTC)
+	r := usage.Record{Time: at, Requested: "group/mix:high[1m]", Provider: "cheap", Model: "m-cheap", CacheRead: 1_000_000, Input: 1_000_000, Status: 200}
+	usage.Append(r)
+	r.Rejected = true
+	usage.Append(r)
+	r.Rejected, r.Source = false, usage.SourceReported
+	usage.Append(r)
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	read := func(query string) map[int]*storySaving {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/recap?story=1&"+query, nil))
+		var story usageStory
+		if err := json.Unmarshal(w.Body.Bytes(), &story); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("yearly savings: %d %v", w.Code, err)
+		}
+		if strings.Contains(w.Body.String(), "group/mix") || strings.Contains(w.Body.String(), "dear/m-dear") {
+			t.Fatal("private routing labels in the story")
+		}
+		return story.Routing
+	}
+	const here = "year=2026&tz=Asia%2FShanghai"
+	s := read(here)
+	check := func(d *storySaving, calls, unpriced int, cost, alone float64) {
+		t.Helper()
+		if d == nil || d.Calls != calls || d.Unpriced != unpriced || math.Abs(d.Cost-cost) > 1e-8 || math.Abs(d.Alone-alone) > 1e-8 {
+			t.Fatalf("got %+v, want %d priced, %d skipped, %f vs %f", d, calls, unpriced, cost, alone)
+		}
+	}
+	check(s[0], 1, 0, 1.1, 5.5)
+	check(s[1], 2, 1, 1.95, 8.25)
+	check(read("year=2026&tz=UTC")[0], 2, 1, 1.95, 8.25)
+	check(read("year=2025&tz=UTC")[364], 1, 0, 1.1, 5.5)
+	if err := settings.ClearUsage("cheap", "m-cheap", at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if r := read(here); len(r) != 1 || r[0] != nil {
+		t.Error("cleared calls contributed to the comparison")
+	}
+	cfg := settings.Load()
+	cfg.NoSavings = true
+	if err := settings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if read(here) != nil {
+		t.Error("routing savings were turned off")
 	}
 }
 

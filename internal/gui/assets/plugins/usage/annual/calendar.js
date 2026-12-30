@@ -1,5 +1,6 @@
-import { activeDaysText, callsText, compact, escaped, fmt, fraction, icon, pad, portion, toolsText } from "./common.js";
+import { activeDaysText, callsText, compact, escaped, fmt, fraction, icon, pad, portion, toolsText, unpricedText } from "./common.js";
 import { preferenceKeys } from "./report.js";
+import { dollars } from "./routing.js";
 
 export function calendar(player) {
   const { $, $$, raw, seriesNames, view } = player;
@@ -18,10 +19,12 @@ export function calendar(player) {
     sheetDay = -1,
     hoverPanel = -1;
   function railSignal(i) {
+    if (view.page === "routing") return profile.routing.days[i]?.calls || 0;
     const k = player.activity.metricName();
     return k ? book[k][i] || 0 : view.page === "tokens" ? dayToken(i) : profile.year[i].calls;
   }
   function hasRail(m) {
+    if (view.page === "routing") return m.routing.calls > 0;
     const k = player.activity.metricName();
     return k
       ? mStart[m.j + 1] > player.activity.countRange(k) &&
@@ -31,6 +34,7 @@ export function calendar(player) {
   }
   function railValue(m) {
     if (!hasRail(m)) return "—";
+    if (view.page === "routing") return fmt(m.routing.calls);
     if (view.page === "habits") return localClocks[m.j] ? pad(localClocks[m.j].best) + ":00" : "—";
     if (player.activity.logPage()) return fmt(byMonth(player.activity.metricName(), m.j));
     if (view.page === "rank") return raw[view.kind].months[m.j].count;
@@ -41,6 +45,10 @@ export function calendar(player) {
   function logDescription(j) {
     const names = view.page === "tools" ? player.activity.toolKeys : view.page === "memory" ? memoryColumns : ["messages", "sessionDays"];
     return names.map((k) => seriesNames[k] + " " + fmt(byMonth(k, j))).join(" · ");
+  }
+  function routeDescription(r) {
+    if (!r?.calls) return t("No records");
+    return callsText(r.calls) + " · " + t("Net savings") + " " + dollars(r.alone - r.cost);
   }
   function populateRail() {
     railLast = -2;
@@ -59,7 +67,9 @@ export function calendar(player) {
               ? player.pages.categoryText[view.kind]
               : view.page === "tokens"
                 ? t("Token usage")
-                : t("Model calls");
+                : view.page === "routing"
+                  ? t("Comparable calls")
+                  : t("Model calls");
     railHint = mark + " · " + t("Pick a month for details");
     rail.innerHTML =
       '<div class="railTitles"><span id="railTitle">' +
@@ -120,6 +130,10 @@ export function calendar(player) {
     railLast = i;
     for (const b of $$(".cell")) b.classList.toggle("active", +b.dataset.month === i);
     const m = profile.months[i];
+    if (m && view.page === "routing") {
+      $("#railTitle").textContent = monthName(i) + " · " + routeDescription(m.routing);
+      return;
+    }
     if ($("#railTitle"))
       $("#railTitle").textContent = !m
         ? railHint
@@ -164,6 +178,14 @@ export function calendar(player) {
     if (!a || sheetMonth !== a.month - 1) return;
     sheetDay = i;
     $$("#month [data-day]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.day === i)));
+    if (view.page === "routing") {
+      const d = profile.routing.days[i];
+      $("#dateStat").innerHTML = "<b>" + stamp(i) + "</b><span>" + escaped(routeDescription(d)) + "</span>";
+      const extra = d?.calls ? [dollars(d.alone) + " → " + dollars(d.cost)] : [];
+      if (d?.unpriced) extra.push(unpricedText(d.unpriced));
+      $("#dateExtra").textContent = extra.join(" · ");
+      return;
+    }
     const k = player.activity.metricName();
     const visible = k ? i >= player.activity.countRange(k) && a.passed : a.calls > 0;
     const value = k
@@ -227,6 +249,21 @@ export function calendar(player) {
       : '<div class="noUsage">' + t("No records") + "</div>";
     const metric = player.activity.metricName(),
       fn = (i) => railSignal(i);
+    const routing = view.page === "routing";
+    if (routing) {
+      const r = m.routing;
+      summary = !r.calls
+        ? '<div class="noUsage">' + t("No records") + "</div>"
+        : '<div class="sheetStats">' +
+          [
+            [t("Priciest model in group"), r.alone],
+            [t("With routing"), r.cost],
+            [t("Net savings"), r.net],
+          ]
+            .map(([name, n]) => "<div><b>" + dollars(n) + "</b>" + name + "</div>")
+            .join("") +
+          "</div>";
+    }
     if (metric) {
       const keys = view.page === "tools" ? player.activity.toolKeys : view.page === "memory" ? memoryColumns : ["messages", "tool", "skill"];
       summary = !hasRail(m)
@@ -251,7 +288,7 @@ export function calendar(player) {
       const n = fn(a.i);
       const value = a.passed
         ? n
-          ? fmt(n) + " " + (metric ? seriesNames[metric] : t("Model calls"))
+          ? fmt(n) + " " + (routing ? t("Comparable calls") : metric ? seriesNames[metric] : t("Model calls"))
           : metric && a.i >= player.activity.countRange(metric)
             ? "0"
             : t("No records")
@@ -287,6 +324,11 @@ export function calendar(player) {
       : "";
     let source = m.calls ? player.pages.sourceList(m.sources, true) : "";
     let foot = m.calls ? (view.withCache ? t("Including cached tokens") : t("Excluding cached tokens")) : "";
+    if (routing) {
+      source = leader = "";
+      const r = m.routing;
+      foot = [r.calls ? t("Comparable calls") + " " + fmt(r.calls) : "", r.unpriced ? unpricedText(r.unpriced) : ""].filter(Boolean).join(" · ");
+    }
     if (metric) {
       const extra =
         view.page === "habits"

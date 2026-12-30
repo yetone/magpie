@@ -299,6 +299,10 @@ export function sound(player) {
         cue("spool", 0.38, 1.42, 0, -0.22, 0.06, 0.53);
         seq("assemble", 0.25, 1.48, 0.28, 0.28);
         break;
+      case "routing":
+        seq("sweep", 0, 1.14, 0.24, -0.24);
+        seq("anchor", 1.5, 1.12, 0.22, 0.21);
+        break;
       case "rank":
         seq("wheel", 0, 1.2, 0.47, -0.28);
         seq("sweep", 0.375, 1.28, 0.2, 0.22);

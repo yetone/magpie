@@ -14,6 +14,17 @@ const tot = (calls, input, output, cost, unpriced = 0) => ({ calls, errors: 0, i
 
 const twelve = (fn) => Array.from({ length: 12 }, (_, j) => fn(j));
 function story(year, mode) {
+  if (mode === "routing") {
+    const data = story(year, "full");
+    // January saved $9 and February cost $0.75 more. The unpriced
+    // call is separate and neither price includes it.
+    data.routing = {
+      0: { calls: 1, cost: 3, alone: 12 },
+      1: { calls: 0, unpriced: 1, cost: 0, alone: 0 },
+      31: { calls: 2, cost: 4.75, alone: 4 },
+    };
+    return data;
+  }
   if (mode === "search" || mode === "sessions") {
     const data = story(year, "empty");
     if (mode === "search") data.memory = [{ day: data.to, searches: 11 }];
@@ -201,7 +212,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       return { p, box, asked, images, movies, errors, hosts, shot };
     };
     await t.test("the Mac window keeps the recap controls beside its traffic lights at every text size", async () => {
-      const { p, box, shot, errors } = await open("full", "zh", 1194, 932);
+      const { p, box, shot, errors } = await open("routing", "zh", 1194, 932);
       await box.locator("#toEntry").click();
       await p.evaluate(() => document.body.classList.add("mac"));
       await p.locator("#usageStory").click();
@@ -274,6 +285,76 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         assert.ok(close.x > card.x + card.width || close.y + close.height < card.y);
       }
       await at("#closeLarge").click();
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
+    await t.test("Model Routing uses the net difference, one calendar, and one share choice", async () => {
+      const { p, box, shot, errors } = await open("routing", "en", 1152, 720);
+      const at = (s) => box.locator(s);
+      await at("#manual").click();
+      assert.equal(await at('[data-goto="routing"]').count(), 1, "a priced gain has a Model Routing chapter");
+      await at('[data-goto="routing"]').click();
+      await at('#review[data-page="routing"]').waitFor();
+      assert.match(await at("#copy").innerText(), /Model Routing[\s\S]*\$8\.25[\s\S]*Comparable calls 3[\s\S]*51\.56%[\s\S]*1 unpriced/);
+      await shot("routing");
+      // With focus coming from the chapter controls, the first arrow
+      // starts on the first comparable day.
+      await at("#art").focus();
+      await at("#art").press("ArrowRight");
+      assert.match(await at("#art").getAttribute("aria-label"), /\$9\.00/);
+      await at("#art").press("Enter");
+      await at('#month [data-day="0"][aria-pressed="true"]').waitFor();
+      await at("#monthX").click();
+      await at('[data-month="1"]').click();
+      await at('#month [data-day="31"]').click();
+      assert.match(await at(".sheetStats").innerText(), /\$4\.00[\s\S]*\$4\.75[\s\S]*−\$0\.75/);
+      assert.match(await at("#dateExtra").textContent(), /\$4\.00 → \$4\.75/);
+      await at("#monthX").click();
+      await at('[data-goto="share"]').click();
+      const caption = () => at("#card").getAttribute("aria-label");
+      const toggle = () => at('[data-field="savings"]').click();
+      assert.match(await caption(), /Model Routing.*\$8\.25.*51\.56%.*priciest model/);
+      await shot("routing-card");
+      await toggle();
+      assert.doesNotMatch(await caption(), /Routing|8\.25|51\.56%|priciest/);
+      await at('[data-val="data"]').click();
+      assert.doesNotMatch(await caption(), /Routing|8\.25/);
+      await toggle();
+      assert.match(await caption(), /Model Routing.*8\.25/);
+      await at('[data-val="art"]').click();
+      for (const format of ["wide", "square", "story", "portrait"]) {
+        await at('[data-val="' + format + '"]').click();
+        assert.match(await caption(), /Model Routing.*8\.25/);
+      }
+      await at("#language").click();
+      await at("#languages button[lang=de]").click();
+      assert.match(await caption(), /Model Routing.*8,25 \$.*51,56%/);
+      await at('[data-field="cost"]').click();
+      assert.match(await caption(), /8,25 \$/);
+      await toggle();
+      assert.doesNotMatch(await caption(), /\$|Model Routing/);
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
+    await t.test("no savings claim for an incomplete year, no comparison or a net loss", async () => {
+      const data = story(Y, "routing");
+      const { p, box, errors } = await open("full", "en", 390, 812, (route) => route.fulfill({ json: data }), true);
+      const { routing } = data;
+      for (const sample of [
+        { partial: true, routing },
+        { partial: false, routing: { 31: routing[31] } },
+        { partial: false, routing: { 1: routing[1] } },
+        { partial: false, routing: { 0: { calls: 1, cost: 2, alone: 2.009 } } },
+      ]) {
+        Object.assign(data, sample);
+        await box.locator("#toEntry").click();
+        await p.locator("#usageStory").click();
+        await box.locator("#manual").click();
+        assert.equal(await box.locator('[data-goto="routing"]').count(), 0);
+        await box.locator('[data-goto="share"]').click();
+        await box.locator("#card").waitFor();
+        assert.doesNotMatch(await box.locator("#card").getAttribute("aria-label"), /Model Routing/);
+      }
       assert.deepEqual(errors, []);
       await p.close();
     });

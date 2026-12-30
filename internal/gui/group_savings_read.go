@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -136,36 +137,59 @@ func (s *savedSum) clone() *savedSum {
 	return c
 }
 
-// add counts r in s when it is a call to weigh: made before the period's
-// end (one stamped ahead of it is not in it, #10031), for a group of a
-// priciest member. One of no known price is counted as that alone.
+// A comparison is the same tokens priced both ways. An empty id means
+// the call doesn't qualify. A missing price leaves it out of both sums.
+type savedComparison struct {
+	id          string
+	price       *catalog.Price
+	cost, alone float64
+	own         bool
+}
+
+// compare is shared by the Routing page and the year in review. Neither
+// drops a call whose cache made it cost more than the comparison.
+func (w *savedWeigh) compare(r usage.Record) savedComparison {
+	if r.HandedOn || r.IsRejected() || r.Input+r.Output+r.CacheRead+r.CacheWrite == 0 {
+		// a try another took over, one never sent, or one that
+		// spent nothing (cancelled, refused): no call to weigh
+		return savedComparison{}
+	}
+	id, ok := w.group.of(r.Requested)
+	d, dear := w.dearest[id]
+	if !ok || !dear {
+		return savedComparison{}
+	}
+	c := savedComparison{id: id, price: w.own.price(r)}
+	if c.price != nil {
+		c.cost = r.CostAt(*c.price)
+		c.alone, c.own = d.weigh(r, *c.price)
+	}
+	return c
+}
+
+// add counts r in s when it is a call to weigh made before the period's
+// end (one stamped ahead of it is not in it, #10031).
 func (w *savedWeigh) add(s *savedSum, r usage.Record) {
 	w.seen++
 	if !w.until.IsZero() && !r.Time.Before(w.until) {
 		return
 	}
-	if r.HandedOn || r.IsRejected() || r.Input+r.Output+r.CacheRead+r.CacheWrite == 0 {
-		// a try another took over, one never sent, or one that
-		// spent nothing (cancelled, refused): no call to weigh
+	c := w.compare(r)
+	id, p := c.id, c.price
+	if id == "" {
 		return
 	}
-	id, ok := w.group.of(r.Requested)
-	d, dear := w.dearest[id]
-	if !ok || !dear {
-		return
-	}
+	d := w.dearest[id]
 	g := s.groups[id]
 	g.Member = d.member
-	p := w.own.price(r)
 	if p == nil {
 		g.Unpriced++
 		s.groups[id] = g
 		s.proofs[id] = s.proofs[id].add(r, nil, 0, 0)
 		return
 	}
-	cost := r.CostAt(*p)
-	alone, own := d.weigh(r, *p)
-	if own {
+	cost, alone := c.cost, c.alone
+	if c.own {
 		g.Own++
 	}
 	lost := d.lost(r, *p, cost, alone)

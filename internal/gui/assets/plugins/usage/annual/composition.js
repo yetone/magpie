@@ -1,5 +1,6 @@
 import { callsText, compact, portion, unpricedText } from "./common.js";
 import { preferenceKeys } from "./report.js";
+import { dollars, savedPercent } from "./routing.js";
 
 export function composition(player) {
   const { annualClock, favs, memoryFirst, profile, stamp, total, totalsOf, year } = player.values;
@@ -24,19 +25,21 @@ export function composition(player) {
   // Some local clients report sessions but no model or tool usage.
   const sessionsOnly = !Object.keys(activityLabels).some((k) => totalsOf[k]) && player.values.book.sessions > 0;
   if (sessionsOnly) Object.assign(activityLabels, { sessionDays: "Sessions", messages: "Session messages" });
+  const savingField = profile.routing.show ? { savings: t("Routing savings") } : {};
   const statLabels = {
     activity: Object.fromEntries(
       Object.entries(activityLabels)
         .filter(([k]) => !sessionsOnly || k === "sessionDays" || k === "messages")
         .map(([k, name]) => [k, t(name)])
     ),
-    usage: { cost: t("Estimated cost"), tokens: t("Token usage"), days: t("Active days"), calls: t("Model calls") },
+    usage: { cost: t("Estimated cost"), tokens: t("Token usage"), ...savingField, days: t("Active days"), calls: t("Model calls") },
   };
   function costKnown() {
     return profile.billing.priced > 0 && Number.isSafeInteger(profile.billing.cents);
   }
   const available = {
     cost: costKnown(),
+    savings: profile.routing.show,
     tokens: profile.in + profile.out + profile.cache > 0,
     days: profile.days > 0,
     calls: profile.calls > 0,
@@ -63,6 +66,7 @@ export function composition(player) {
   const artFields = {
     cost: t("Estimated cost"),
     tokens: t("Token usage"),
+    ...savingField,
     model: t("Model"),
     provider: t("Provider"),
     agent: t("Agent"),
@@ -130,6 +134,14 @@ export function composition(player) {
     const notes = [];
     let rows = [];
     const front = printFace === "art";
+    const savings = sharePrefs.savings && (front || statSet === "usage")
+      ? {
+          key: "savings",
+          name: word("Estimated savings with Model Routing"),
+          n: dollars(d.routing.net, outLang),
+          basis: word("{pct} below each group’s priciest model", { pct: savedPercent(d.routing, outLang) }),
+        }
+      : null;
     if (!front && statSet === "activity") {
       rows = Object.keys(statLabels.activity).flatMap((k) =>
         sharePrefs[k]
@@ -142,16 +154,26 @@ export function composition(player) {
       rows = people;
     } else if (!front) {
       rows = lead.map((r) => ({ ...r, n: r.exact }));
+      if (savings) {
+        rows.push(savings);
+        notes.push(savings.basis);
+      }
       if (sharePrefs.days) rows.push({ key: "days", name: word("Active days"), n: pNum(d.days) });
       if (sharePrefs.calls) rows.push({ key: "calls", name: word("Model calls"), n: pNum(d.calls) });
       if (currency && d.billing.unpriced) notes.push(unpricedText(d.billing.unpriced, word, pNum));
     }
     const note = notes.join("   ·   ");
     const details = front
-      ? [...lead.map((r) => r.name + "  " + r.n), badge, ...people.map((r) => r.name + "  " + r.value)]
+      ? [
+          ...lead.map((r) => r.name + "  " + r.n),
+          savings && savings.name + "  " + savings.n,
+          savings?.basis,
+          badge,
+          ...people.map((r) => r.name + "  " + r.value),
+        ]
       : rows.map((r) => [r.name, r.value || r.n, r.info].filter(Boolean).join("  "));
     const caption = ["magpie " + year, ...details, note].filter(Boolean).join("\n");
-    return { lead, caption, badge, people, rows, note, year: String(year) };
+    return { lead, savings, caption, badge, people, rows, note, year: String(year) };
   }
 
   return {

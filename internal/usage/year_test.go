@@ -27,7 +27,7 @@ func TestYearThrough(t *testing.T) {
 	Append(Record{Time: now, Agent: "codex", Provider: "other", Model: "unpriced", Input: 7, Status: 200, Source: SourceReported})
 	get := func() YearLedger {
 		t.Helper()
-		y, err := YearThrough(t.Context(), now)
+		y, err := YearThrough(t.Context(), now, nil)
 		if err != nil || len(y.Daily) != 2 {
 			t.Fatalf("January 2: %d days, %v", len(y.Daily), err)
 		}
@@ -58,7 +58,7 @@ func TestYearThrough(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := YearThrough(ctx, now); err != context.Canceled {
+	if _, err := YearThrough(ctx, now, nil); err != context.Canceled {
 		t.Errorf("canceled read: %v", err)
 	}
 }

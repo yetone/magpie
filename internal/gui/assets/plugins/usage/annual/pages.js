@@ -1,5 +1,6 @@
-import { callsText, compact, escaped, fmt, fraction, icon, number, pad, portion, sum } from "./common.js";
+import { callsText, compact, escaped, fmt, fraction, icon, number, pad, portion, sum, unpricedText } from "./common.js";
 import { categories } from "./report.js";
+import { dollars, savedPercent } from "./routing.js";
 
 export function pages(player) {
   const {
@@ -27,6 +28,7 @@ export function pages(player) {
     days: t("Active days"),
     calls: t("Model calls"),
     tokens: t("Token usage"),
+    routing: t("Routing savings"),
     rank: t("Token ranking"),
     tools: t("Tools and skills"),
     memory: t("Memory"),
@@ -39,7 +41,10 @@ export function pages(player) {
   function chapters() {
     const sequence = [];
     if (profile.calls) sequence.push(["ledger", 8], ["days", 8], ["calls", 12]);
-    if (profile.in + profile.out + profile.cache) sequence.push(["tokens", 5], ["rank", 5]);
+    const tokens = profile.in + profile.out + profile.cache;
+    if (tokens) sequence.push(["tokens", 5]);
+    if (profile.routing.show) sequence.push(["routing", 6]);
+    if (tokens) sequence.push(["rank", 5]);
     if (player.activity.toolKeys.some((k) => totalsOf[k])) sequence.push(["tools", 6]);
     if (memoryFirst >= 0 && ["created", "recalled", "updated", "searches", "cleaned"].some((k) => totalsOf[k])) sequence.push(["memory", 6]);
     if (annualClock) sequence.push(["habits", 6]);
@@ -146,6 +151,22 @@ export function pages(player) {
           t("Play waveform") +
           '<span class="sec">0:12</span></button>'
         );
+      case "routing": {
+        const r = d.routing;
+        const value = dollars(r.net);
+        const more = r.unpriced ? " · " + unpricedText(r.unpriced) : "";
+        return (
+          heading(t("Estimated savings with Model Routing")) +
+          number(escaped(value), "", true) +
+          '<p class="story"><strong>' +
+          t("Comparable calls") + " " + fmt(r.calls) +
+          "</strong> · " +
+          escaped(t("{pct} lower cost", { pct: savedPercent(r) })) +
+          '</p><p class="fine">' +
+          escaped(t("Compared with each group’s priciest model") + more) +
+          "</p>"
+        );
+      }
       case "tokens": {
         const month = activeMonths.reduce((a, b) => (monthToken(a) > monthToken(b) ? a : b));
         return (
@@ -262,7 +283,7 @@ export function pages(player) {
           )
           .join("");
     art.setAttribute("aria-label", view.page === "cover" ? t("Daily activity") : labels[view.page]);
-    art.tabIndex = ["days", "calls", "tools", "memory", "habits"].includes(view.page) ? 0 : -1;
+    art.tabIndex = ["days", "calls", "routing", "tools", "memory", "habits"].includes(view.page) ? 0 : -1;
     if (!last) player.calendar.populateRail();
     player.controls.syncTransport();
   }
@@ -270,6 +291,7 @@ export function pages(player) {
     const c = $("#copy");
     c.classList.remove("incoming");
     c.innerHTML = markup();
+    if (view.page === "routing") c.style.setProperty("--amount-width", String(Math.max(6, dollars(profile.routing.net).length)));
     if (view.page === "tokens") c.querySelector(".big").title = fmt(total()) + " " + t("Tokens");
     if (animate && !view.still) {
       for (const n of c.querySelectorAll(".year,.big .number")) {
