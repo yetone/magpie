@@ -491,6 +491,12 @@ func TestPluginsChangedElsewhere(t *testing.T) {
 	if err := os.WriteFile(providersPath(), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// written after this magpie's own list, and seen to be: two writes this
+	// close can share a time, as a file's comes from a clock of 4 ms ticks
+	later := time.Now().Add(time.Second)
+	if err := os.Chtimes(providersPath(), later, later); err != nil {
+		t.Fatal(err)
+	}
 	l := Load()
 	l.Plugins[0].Options = map[string]any{"elsewhere": true}
 	b, _ = json.Marshal(l)
