@@ -2,6 +2,8 @@ package oidc_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -172,6 +174,36 @@ func TestUnreadKeysLetNothingIn(t *testing.T) {
 	}
 	if _, _, err := oidc.Match(context.Background(), is.Sign(t, "k1", claims(is, r.Audience, nil))); err == nil || !strings.Contains(err.Error(), "can't be read") {
 		t.Fatal(err)
+	}
+}
+
+// An issuer's keys are read over https to the last hop: sent on to http,
+// they would be whatever somebody on the way wrote.
+func TestKeysSentOnOnlyOverTLS(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		is := oidctest.New(t)
+		var asked atomic.Bool
+		to := is.URL + "/moved"
+		if plain {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				asked.Store(true)
+				is.Keys(w)
+			}))
+			t.Cleanup(srv.Close)
+			to = srv.URL
+		}
+		is.SendOn.Store(&to)
+		r, err := oidc.Add(oidc.Rule{Key: issuerKey(t), Issuer: is.URL, Claims: map[string]string{"repository": "acme/app"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = oidc.Match(context.Background(), is.Sign(t, "k1", claims(is, r.Audience, nil)))
+		if plain && (err == nil || !strings.Contains(err.Error(), "isn't https") || asked.Load()) {
+			t.Fatalf("keys sent on to http: %v, asked there: %v", err, asked.Load())
+		}
+		if !plain && err != nil {
+			t.Fatalf("keys sent on to https: %v", err)
+		}
 	}
 }
 

@@ -300,7 +300,19 @@ func getJSON(ctx context.Context, u string, v any) error {
 	if err != nil {
 		return err
 	}
-	resp, err := Client.Do(req)
+	// what is read here says which keys sign a token: an answer sent on to
+	// http is one anybody on the way could have written
+	c := *Client
+	c.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if next.URL.Scheme != "https" {
+			return fmt.Errorf("it sends on to %s, which isn't https", clip(next.URL.Host))
+		}
+		if len(via) >= 10 {
+			return errors.New("it sends on too many times")
+		}
+		return nil
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return err
 	}

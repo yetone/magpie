@@ -3924,7 +3924,7 @@ manage them. No rule, no exchange. A rule names:
 optional `{"ttl", "models"}` ([`oidc_keys.go`](../../internal/gateway/oidc_keys.go))
 verifies the token (`oidc.Match`, [`verify.go`](../../internal/oidc/verify.go)):
 RS256 alone, signed by a key from the issuer's discovery document's https
-`jwks_uri`, `exp` required, `nbf`/`iat` with a minute's leeway, the rule's
+`jwks_uri` (a redirect to http is refused, `TestKeysSentOnOnlyOverTLS`), `exp` required, `nbf`/`iat` with a minute's leeway, the rule's
 audience and claims, and a `jti` traded once until it expires. A token is
 judged only against rules naming its `iss`, so it can't make magpie fetch
 from a URL of its choosing. Keys are cached an hour per issuer, read by

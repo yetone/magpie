@@ -22,11 +22,13 @@ import (
 )
 
 // Issuer is one issuer. Fetches counts the times its keys were read;
-// Down makes it answer 503.
+// Down makes it answer 503; SendOn, when set, is where asking for its keys
+// is sent on to (its own URL's /moved has them too).
 type Issuer struct {
 	URL     string
 	Fetches atomic.Int32
 	Down    atomic.Bool
+	SendOn  atomic.Pointer[string]
 	mu      sync.Mutex
 	keys    map[string]*rsa.PrivateKey
 	path    string
@@ -85,17 +87,28 @@ func (is *Issuer) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"issuer": is.URL, "jwks_uri": is.URL + "/jwks"})
 	case is.path + "/jwks":
 		is.Fetches.Add(1)
-		is.mu.Lock()
-		var keys []map[string]string
-		for kid, k := range is.keys {
-			keys = append(keys, map[string]string{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256",
-				"n": b64(k.N.Bytes()), "e": b64(big.NewInt(int64(k.E)).Bytes())})
+		if to := is.SendOn.Load(); to != nil {
+			http.Redirect(w, r, *to, http.StatusFound)
+			return
 		}
-		is.mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"keys": keys})
+		is.Keys(w)
+	case is.path + "/moved":
+		is.Keys(w)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Keys answers with the keys the issuer signs with.
+func (is *Issuer) Keys(w http.ResponseWriter) {
+	is.mu.Lock()
+	var keys []map[string]string
+	for kid, k := range is.keys {
+		keys = append(keys, map[string]string{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256",
+			"n": b64(k.N.Bytes()), "e": b64(big.NewInt(int64(k.E)).Bytes())})
+	}
+	is.mu.Unlock()
+	json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
