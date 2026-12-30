@@ -21403,9 +21403,10 @@ function prefsKeep(s) {
 let prefsBase = {}, prefsQueue = Promise.resolve(), prefsQueued = 0, prefsDraw = false;
 function savePrefs(body, sure = {}) {
   const change = { ...Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(prefsBase[k]))), ...sure };
-  // the rows' keep is prefsBase itself: the next choice is made on this one,
-  // so a switch set back before its save has answered is sent too
-  Object.assign(prefsBase, change);
+  // Drawn rows share prefsBase, so they see the pending choice and
+  // can switch it back. Before that first draw, two choices both start
+  // from the last read. Moving their base would undo the first one.
+  if (rowsOf) Object.assign(prefsBase, change);
   if (Object.keys(change) + "" !== "theme") prefsDraw = true;
   prefsQueued++;
   // a save waiting its turn counts as under way

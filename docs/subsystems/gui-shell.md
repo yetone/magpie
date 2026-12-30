@@ -1591,7 +1591,11 @@ section, Masking, a group's drafter, the proxy picker) reads them with
 `loadPrefs`, which draws nothing: the rows, about 1,600 elements, are drawn
 when Settings is opened, at the click from what was read, or when a sheet
 borrows them (`rowsStale`). One that shows Settings' own rows calls
-`loadSettings`. Held by `settings-drawn-when-shown.test.cjs`.
+`loadSettings`. Until those rows are first drawn, two choices saved
+from another page are both compared with the last read. Once drawn,
+the rows share their pending choices, so a switch can be turned back
+before its save returns. Held by `settings-drawn-when-shown.test.cjs`
+and `settings-set-back.test.cjs`.
 Settings › General's Routing savings (`noSavings`) hides all three, and
 the groups' saving lines, when Off, and On brings all three and the
 lines back, clearing `noSavingsCard`, `noSavingsPanel` and
