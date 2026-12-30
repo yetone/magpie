@@ -2002,6 +2002,23 @@ update feed and the tap, unless the publish step checks.**
   back, fix the step that does it.
 - Seen 2× (2026-10-15, 2026-10-28).
 
+**A bundle a pull request changes is rebuilt from its source before it
+is merged.**
+- The plugins repo publishes each package's committed files as they are.
+  Until plugins 1e19dd2 nothing rebuilt a committed bundle (fingerprint's
+  dist/, agent-console's 1MB app/app.js, vendored three, katex, echarts)
+  from its source, and a review reads only the source. On 12-30 #3039 and
+  #3006 were open with new minified dist/cli.js and dist/plugin.js. All
+  ten such files on main were rebuilt then and matched, byte for byte.
+- pr.yml's `built` job now rebuilds what a pull request touches and fails
+  on a minified file with no recipe in `scripts/built.mjs`. It runs the
+  base's copy, so a new bundle gets its recipe on main first.
+- A pull request opened before the job gets it only after a new push,
+  and the job passes a base without the script ("the base has no
+  scripts/built.mjs"). Before merging one that changes a bundle, read
+  that its `built` job rebuilt it.
+- Seen 1× (2026-12-30).
+
 **A publish run that stays red for one known package hides every new
 failure behind it.**
 - think-tags 0.1.1 can't publish (E404, publish.yml isn't its trusted
