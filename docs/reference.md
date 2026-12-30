@@ -4890,13 +4890,23 @@ release with `gh release edit` while the release is among the newest 100
 (about a day of releases); the feed's ledger reads them every quarter
 hour. A release is never marked prerelease for this.
 
-From source:
+### From source
+
+With Go and git:
 
 ```sh
-go install github.com/yetone/magpie@latest
+git clone --depth 1 https://github.com/yetone/magpie
+cd magpie
+make install          # the desktop app, into $GOBIN or $(go env GOPATH)/bin
 ```
 
-or build locally:
+Without make, as on Windows, run `go install -tags production .` in the
+clone. `go install github.com/yetone/magpie@latest` doesn't work: Go installs
+no program by its address when its `go.mod` replaces modules, and magpie's
+replaces some with its own copies in `third_party/`. A build from source
+doesn't update itself: `git pull`, then install again.
+
+To build in the clone without installing:
 
 ```sh
 make build            # ./magpie with the desktop app (needs cgo + the platform webview)
