@@ -72,11 +72,11 @@ function server(lang, saved, posts, data) {
 }
 
 const L = {
-  en: { cost: "Cost", reqs: "Requests", calls: "3 calls", tok: /tokens$/, hide: "Hide from Overview", n: "1 hidden", unhide: "Unhide", table: "Table" },
-  zh: { cost: "费用", reqs: "请求", calls: "3 次调用", tok: /token$/, hide: "从概览中隐藏", n: "已隐藏 1 个", unhide: "取消隐藏", table: "表格" },
-  "zh-TW": { cost: "費用", reqs: "請求", calls: "3 次呼叫", tok: /token$/, hide: "從概覽中隱藏", n: "已隱藏 1 個", unhide: "取消隱藏", table: "表格" },
-  ja: { cost: "費用", reqs: "リクエスト", calls: "3 回の呼び出し", tok: /トークン$/, hide: "概要から隠す", n: "1 件非表示", unhide: "再表示", table: "表" },
-  de: { cost: "Kosten", reqs: "Anfragen", calls: "3 Aufrufe", tok: /Token$/, hide: "In der Übersicht ausblenden", n: "1 ausgeblendet", unhide: "Einblenden", table: "Tabelle" },
+  en: { cost: "Cost", reqs: "Requests", calls: "3 calls", tok: /tokens$/, merge: "Merge into…", hide: "Hide from Overview", n: "1 hidden", unhide: "Unhide", table: "Table" },
+  zh: { cost: "费用", reqs: "请求", calls: "3 次调用", tok: /token$/, merge: "合并到…", hide: "从概览中隐藏", n: "已隐藏 1 个", unhide: "取消隐藏", table: "表格" },
+  "zh-TW": { cost: "費用", reqs: "請求", calls: "3 次呼叫", tok: /token$/, merge: "合併到…", hide: "從概覽中隱藏", n: "已隱藏 1 個", unhide: "取消隱藏", table: "表格" },
+  ja: { cost: "費用", reqs: "リクエスト", calls: "3 回の呼び出し", tok: /トークン$/, merge: "統合先…", hide: "概要から隠す", n: "1 件非表示", unhide: "再表示", table: "表" },
+  de: { cost: "Kosten", reqs: "Anfragen", calls: "3 Aufrufe", tok: /Token$/, merge: "Zusammenführen mit…", hide: "In der Übersicht ausblenden", n: "1 ausgeblendet", unhide: "Einblenden", table: "Tabelle" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -151,8 +151,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await reader.inView(p, q);
           await q.locator(".subscription-head").click({ button: "right" });
           await p.locator(".row-menu").waitFor();
-          assert.deepEqual(await p.locator(".row-menu .rm-item").allTextContents(), [w.hide]);
-          await p.locator(".row-menu .rm-item").click();
+          assert.deepEqual(await p.locator(".row-menu .rm-item").allTextContents(), [w.hide, w.merge]);
+          await p.locator(".row-menu .rm-item").filter({ hasText: w.hide }).click();
           await p.waitForFunction(() => !document.querySelector('#subscriptionUsage > [data-provider="qwen"]'));
           await savedAs(["qwen|spend"]);
           const line = p.locator("#quotaHid .us-hidline");

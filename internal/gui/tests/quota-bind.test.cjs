@@ -68,6 +68,7 @@ function server(lang, saved, log, data) {
       log.posts.push(body);
       if (body.bound) {
         const next = { ...saved.bound };
+        if (body.bound.to) for (const k in next) if (next[k] === body.bound.from) next[k] = body.bound.to;
         if (body.bound.to) next[body.bound.from] = body.bound.to; else delete next[body.bound.from];
         saved.bound = next;
       }
@@ -219,7 +220,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // the card's ⋯: Show … on its own, and the source's card is back
           items = await menuOf("relay");
           const back = (await say(page, lang, "Show {name} on its own")).replace("{name}", "Relay quota");
-          assert.ok(!(await items.allTextContents()).includes(w["Merge into…"]), "a card with one inside isn't merged on");
+          assert.ok((await items.allTextContents()).includes(w["Merge into…"]), "a card with one inside can be merged on");
           await items.filter({ hasText: back }).click();
           await card("relay-quota").waitFor();
           assert.deepEqual(log.posts.at(-1), { bound: { from: "relay-quota", to: "" } });
@@ -240,6 +241,102 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(errors, []);
         });
       }
+    }
+  });
+}
+
+// 长安 on Discord: a card with only magpie's own count of its calls (no
+// balance to read) had no Merge into…, and neither had one that holds
+// others. The first goes in with its figures in its box, which the card's
+// own count beside it leaves there; the second takes the ones it holds
+// along, a level under the new card, and they stay when it goes back.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a spend card, and a card holding another, merged on", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [lang, width] of [["en", 1200], ["de", 420]]) {
+      await t.test(`${lang} ${width}px`, async () => {
+        const errors = [], saved = { bound: undefined, hidden: [] }, log = { posts: [], quotas: 0, usage: [] }, data = fixtures();
+        const zen = { id: "zen", provider: "zen", name: "OpenCode Zen", icon: "generic", calls: 5, errors: 0, input: 2000, output: 500, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0.2, unpriced: 0 };
+        for (const p of Object.values(data.periods)) p.providers.push(zen);
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        t.after(() => ctx.close());
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server(lang, saved, log, data));
+        await page.goto("http://magpie.test/?view=usage");
+        const card = (id) => page.locator(`#subscriptionUsage > .subscription-card[data-provider="${id}"]`);
+        const cards = () => page.locator("#subscriptionUsage > .subscription-card").evaluateAll((cs) => cs.map((c) => c.dataset.provider));
+        const boxes = (id) => card(id).locator(".subscription-bound").evaluateAll((bs) => bs.map((b) => b.dataset.bound).sort());
+        const choose = async (id, words) => {
+          await reader.inView(page, card(id));
+          await card(id).hover();
+          await card(id).locator(".subscription-head .us-more").click();
+          await page.locator(".row-menu").waitFor();
+          const item = page.locator(".row-menu .rm-item").filter({ hasText: words });
+          assert.equal(await item.count(), 1, `${id}'s menu has "${words}"`);
+          await item.click();
+        };
+        const into = await say(page, lang, "Merge into…");
+        const merge = async (from, to) => {
+          await choose(from, into);
+          await page.locator(`.pop.pc-pop li.pc-opt[title="${to}"]`).click();
+          await card(from).waitFor({ state: "detached" });
+          assert.deepEqual(log.posts.at(-1), { bound: { from, to } });
+        };
+        await card("zen").waitFor({ timeout: 20000 });
+        assert.deepEqual(await cards(), ["relay", "relay-quota", "kimi", "zen"]);
+
+        await merge("zen", "kimi");
+        const spent = card("kimi").locator('.subscription-bound[data-bound="zen"] .quota-spend');
+        assert.match(await spent.locator("b").textContent(), /0[.,]20/, "its cost, in its box");
+        assert.match(await spent.locator(".quota-read").textContent(), /^5\D.*2[.,]5/, "its calls and tokens");
+        assert.equal(await card("kimi").locator(":scope > .quota-spend").count(), 1, "the card's own count beside it");
+
+        await merge("relay-quota", "relay");
+        await merge("relay", "kimi");
+        const all = { "relay-quota": "kimi", relay: "kimi", zen: "kimi" };
+        assert.deepEqual(saved.bound, all);
+        const whole = async () => {
+          assert.deepEqual(await cards(), ["kimi"]);
+          assert.deepEqual(await boxes("kimi"), ["relay", "relay-quota", "zen"]);
+          assert.deepEqual(await card("kimi").locator('.subscription-bound[data-bound="relay-quota"] .quota-name').allTextContents(), ["Month", "Overseas"]);
+          assert.match(await spent.locator("b").textContent(), /0[.,]20/);
+        };
+        await whole();
+        // the boxes stand apart, inside the card, and the page doesn't scroll sideways
+        const laid = await card("kimi").evaluate((c) => {
+          const cr = c.getBoundingClientRect(), bs = [...c.querySelectorAll(".subscription-bound")].map((b) => b.getBoundingClientRect());
+          return {
+            out: bs.filter((r) => r.left < cr.left - 0.5 || r.right > cr.right + 0.5).length,
+            gap: Math.min(...bs.slice(1).map((r, i) => Math.round(r.top - bs[i].bottom))),
+            wide: document.documentElement.scrollWidth - innerWidth > 1,
+          };
+        });
+        assert.deepEqual({ ...laid, gap: laid.gap >= 5 }, { out: 0, gap: true, wide: false }, JSON.stringify(laid));
+        if (process.env.ARTIFACT_DIR) {
+          await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+          await card("kimi").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-quota-bind-all.png`) });
+        }
+        // the same from what was saved
+        await page.reload();
+        await card("kimi").waitFor({ timeout: 20000 });
+        await spent.waitFor();
+        await whole();
+
+        const own = (await say(page, lang, "Show {name} on its own")).replace("{name}", "Relay");
+        await reader.inView(page, card("kimi"));
+        await card("kimi").hover();
+        await card("kimi").locator(".subscription-head .us-more").click();
+        await page.locator(".row-menu .rm-item").getByText(own, { exact: true }).click();
+        await card("relay").waitFor();
+        assert.deepEqual(saved.bound, { "relay-quota": "kimi", zen: "kimi" });
+        assert.deepEqual(await cards(), ["relay", "kimi"]);
+        assert.deepEqual(await boxes("kimi"), ["relay-quota", "zen"]);
+        assert.deepEqual(errors, []);
+      });
     }
   });
 }

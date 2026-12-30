@@ -15985,7 +15985,7 @@ function renderQuotas(lazy) {
     // an account's figures; a provider bound into the card (drawBound)
     // draws its own in its own box
     const part = (sub, subs, into, brief = !usageAcctOpen(sub, subs)) => {
-      if (sub.spend) return card.append(spendRow(sub));
+      if (sub.spend) return (into || card).append(spendRow(sub));
       if (folded.has(sub)) return;
       const several = subs.length > 1;
       // "Every model" by the account, or the card's name: where the click

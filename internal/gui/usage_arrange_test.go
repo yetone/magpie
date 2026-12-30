@@ -225,9 +225,11 @@ func TestUsageArrangeCountClient(t *testing.T) {
 // of the provider it pays for), saved on its own beside the cards hidden,
 // kept through a save of the Settings page and through settings.json; To
 // "" shows them on their own again, and settings.json goes back to having
-// no usageBound at all. One level only: never bound to itself, to one bound
-// on, nor while others are inside its own card. Read from settings.json's
-// bytes, so the test runs, and fails, on code without the field.
+// no usageBound at all. One level only: never bound to itself nor to one
+// bound on, and the ones inside its own card go along with it (长安 on
+// Discord: a card holding another couldn't be merged on). Read from
+// settings.json's bytes, so the test runs, and fails, on code without the
+// field.
 func TestUsageArrangeBound(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
@@ -284,7 +286,6 @@ func TestUsageArrangeBound(t *testing.T) {
 	for _, bad := range []string{
 		`{"bound":{"from":"relay","to":"relay"}}`,       // itself
 		`{"bound":{"from":"other","to":"relay-quota"}}`, // one bound on
-		`{"bound":{"from":"relay","to":"kimi"}}`,        // relay-quota is inside relay's card
 		`{"bound":{"from":"","to":"relay"}}`,            // nothing to bind
 	} {
 		if c := post("/api/usage/arrange", bad); c == http.StatusOK {
@@ -292,6 +293,15 @@ func TestUsageArrangeBound(t *testing.T) {
 		}
 	}
 	want(map[string]string{"relay-quota": "relay", "kimi-usage": "kimi"})
+	// relay-quota is inside relay's card, and goes on with it
+	if c := post("/api/usage/arrange", `{"bound":{"from":"relay","to":"kimi"}}`); c != http.StatusOK {
+		t.Fatalf("a card holding another: %d", c)
+	}
+	want(map[string]string{"relay-quota": "kimi", "relay": "kimi", "kimi-usage": "kimi"})
+	// relay on its own again: relay-quota stays where it went
+	post("/api/usage/arrange", `{"bound":{"from":"relay","to":""}}`)
+	want(map[string]string{"relay-quota": "kimi", "kimi-usage": "kimi"})
+	post("/api/usage/arrange", `{"bound":{"from":"relay-quota","to":"relay"}}`)
 	post("/api/usage/arrange", `{"bound":{"from":"kimi-usage","to":""}}`)
 	want(map[string]string{"relay-quota": "relay"})
 	post("/api/usage/arrange", `{"bound":{"from":"relay-quota","to":""}}`)

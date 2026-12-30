@@ -5552,8 +5552,8 @@ func editRedactRule(rules []redact.Rule, at int, was, to redact.Rule) ([]redact.
 
 // bindUsage is the user's UsageBound with from's cards shown inside to's
 // on the Overview, or on their own again when to is "". One level only: a
-// provider is not bound to itself, to one bound on, nor while others are
-// shown inside its own card.
+// provider is not bound to itself nor to one bound on, and the ones shown
+// inside from's own card go inside to's with it.
 func bindUsage(m map[string]string, from, to string) (map[string]string, error) {
 	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
 	if from == "" {
@@ -5575,7 +5575,7 @@ func bindUsage(m map[string]string, from, to string) (map[string]string, error) 
 	}
 	for k, v := range out {
 		if v == from {
-			return nil, fmt.Errorf("%s shows %s inside its card", from, k)
+			out[k] = to
 		}
 	}
 	out[from] = to

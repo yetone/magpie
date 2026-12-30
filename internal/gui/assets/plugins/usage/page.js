@@ -2199,10 +2199,11 @@ function overviewCards(list) {
 }
 // A provider's cards can be shown inside another's on the Overview
 // (FrankYa25198244 on X: a relay's own quota source, a custom provider
-// kept for its numbers, on the card of the provider it pays for), from the
-// card's menu (Merge into…), kept in magpie's settings (usageBound, from's
-// provider id to the one whose card takes it). Only what the Overview
-// draws: routing, keys, alerts and the quota history keep each apart, and
+// kept for its numbers, on the card of the provider it pays for; 长安 on
+// Discord: a provider's spend too, and a card that holds others, which go
+// along), from the card's menu (Merge into…), kept in magpie's settings
+// (usageBound, from's provider id to the one whose card takes it). Only
+// what the Overview draws: routing, keys, alerts and the quota history keep each apart, and
 // the table, the tray panel and the menu bar draw them apart. Each keeps
 // its own rows, resets and curves in a box of its own under the card's;
 // the card adds what magpie counted of its provider in the period, which a
@@ -2214,7 +2215,7 @@ const knownProviders = () => (providers || providersEarly?.got)?.providers || nu
 // usageBoundTo: the provider q's card goes on, or "": one bound to itself,
 // to one bound on, or to one magpie no longer has is shown on its own
 function usageBoundTo(q) {
-  const on = state.settings?.usageBound || {}, to = !q.spend && on[q.provider], list = knownProviders();
+  const on = state.settings?.usageBound || {}, to = on[q.provider], list = knownProviders();
   return to && to !== q.provider && !on[to] && (!list || list.some((p) => p.id === to) || quotas?.some((x) => x.provider === to)) ? to : "";
 }
 // boundCards: the Overview's cards in order, each bound provider's on the
@@ -2308,7 +2309,7 @@ function drawBound(card, first, part) {
   }
   // a remote's card: its accounts' figures alone
   if (!usage || first.remote) return;
-  card.querySelector(".quota-spend")?.remove();
+  card.querySelector(":scope > .quota-spend")?.remove();
   const row = spendRow({ provider: first.provider, spend: usage.providers?.find((g) => g.id === first.provider) || { calls: 0 } });
   row.title = t("Calls through magpie in this period");
   card.append(row);
@@ -2551,7 +2552,7 @@ function quotaCardMenu(target, card, subs, from) {
     // a card shown inside another's, or the ones shown inside this one
     // their way back (boundCards)
     ...(subs[0].remote ? [] : subs[0].bound || []).map((g, i) => ({ name: t("Show {name} on its own", { name: quotaName(g[0]) }), literal: true, icon: MOVE_UP, sep: !i, run: () => bindQuotaCard(g[0].provider, "") })),
-    ...(subs[0].bound || subs[0].spend || who || peeked.length ? [] : [{ name: "Merge into…", icon: MERGE_INTO, sep: true, run: () => pickBound(anchor, subs[0]) }]),
+    ...(subs[0].made || subs[0].remote || who || peeked.length ? [] : [{ name: "Merge into…", icon: MERGE_INTO, sep: true, run: () => pickBound(anchor, subs[0]) }]),
     // the ones hidden already, from the menu that hid them
     ...(others ? [{ name: t("Show {n} Hidden", { n: others }), literal: true, icon: EYE, sep: true, run: (e) => openHidden(e, "quotaHid", () => { quotaHidOpen = true; renderQuotaHid(); }) }] : []),
   ]);
@@ -2816,10 +2817,12 @@ async function pickBound(anchor, q) {
     .map((x) => ({ ...x, note: x.name === x.id ? "" : x.id }));
   provCombo("provPop", anchor, { items, head: "Merge into", pick: (to) => bindQuotaCard(q.provider, to) });
 }
-// bindQuotaCard shows from's cards inside to's on the Overview, or on
-// their own again (to ""): drawn at once, put back if the save fails
+// bindQuotaCard shows from's cards inside to's on the Overview, the ones
+// inside its own with them, or on their own again (to ""): drawn at once,
+// put back if the save fails
 async function bindQuotaCard(from, to) {
   const prev = state.settings || {}, usageBound = { ...prev.usageBound };
+  if (to) for (const k in usageBound) if (usageBound[k] === from) usageBound[k] = to;
   if (to) usageBound[from] = to; else delete usageBound[from];
   state.settings = { ...prev, usageBound };
   renderQuotas();
