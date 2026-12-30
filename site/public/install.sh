@@ -133,6 +133,20 @@ apiroute() {
     sed -n "s|.*\"url\": *\"\(https://api\.github\.com/repos/$repo/releases/assets/[0-9]*\)\".*\"name\": *\"$2\".*|\1|p" | head -n 1
 }
 
+# older <a> <b>: whether macOS <a> comes before <b>; not when either isn't
+# numbers with dots, nor for 10.16, which some tools say for any since 11
+older() {
+  printf '%s\n%s\n' "$1" "$2" | awk -F. '
+    !/^[0-9]+(\.[0-9]+)*$/ { bad = 1 }
+    NR == 1 && $1 == 10 && $2 == 16 { bad = 1 }
+    { for (i = 1; i <= 3; i++) v[NR, i] = $i + 0 }
+    END {
+      if (bad || NR != 2) exit 1
+      for (i = 1; i <= 3; i++) if (v[1, i] != v[2, i]) exit !(v[1, i] < v[2, i])
+      exit 1
+    }'
+}
+
 tmp=
 # fetch <file>: the newest release's <file> downloaded into $tmp and
 # checked against the SHA-256 the site gives, never a mirror's
@@ -144,6 +158,20 @@ fetch() {
   fi
   # the release list and its checksums: always from the site, never a mirror
   feed=$(get "$site/api/latest") || die "could not reach $site${proxy:+ through $proxy}"
+  if [ "$os" = darwin ]; then
+    # a Mac whose macOS the newest app doesn't run on gets the last one that
+    # does, which the release names in its SHA256SUMS
+    mac=$(sw_vers -productVersion 2>/dev/null) || mac=
+    back=0 newest=
+    while [ "$back" -lt 5 ]; do
+      needs=$(printf '%s' "$feed" | sed -n 's/.*# magpie\.app needs macOS \([0-9.]*\) or newer; the last for an older macOS is .*/\1/p')
+      older "$mac" "$needs" || break
+      back=$((back + 1))
+      newest=${newest:-$needs}
+      feed=$(get "$site/api/latest?older=$back") || die "the newest magpie needs macOS $newest or newer, and the last one for macOS $mac could not be read from $site"
+    done
+    [ -z "$newest" ] || say "the newest magpie needs macOS $newest or newer; this Mac has $mac, so it gets the last one that runs on it"
+  fi
   # The feed is one line of JSON; pull this file's url and hash out of it.
   entry=$(printf '%s' "$feed" | sed -n "s/.*\"$file\":{\([^}]*\)}.*/\1/p")
   url=$(printf '%s' "$entry" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
