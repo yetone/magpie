@@ -661,6 +661,23 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
+------------------------------------------------------------------------
+Public Suffix List (which domains anyone can register under)
+------------------------------------------------------------------------
+
+What:     The list, compiled into golang.org/x/net v0.65.0's package
+          publicsuffix as tables, which magpie reads a site's own domain
+          with.
+Upstream: https://publicsuffix.org/list/
+Source:   https://github.com/publicsuffix/list, public_suffix_list.dat at
+          d6c92f1bbb7433e5db7b8405c25d4035fb8ff376 (2026-02-06)
+License:  MPL 2.0
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+
 ========================================================================
 Libraries magpie's window loads as published
 ========================================================================

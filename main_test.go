@@ -66,3 +66,25 @@ func TestNoticesFollowPion(t *testing.T) {
 		t.Fatalf("found %d of Pion's modules in go.mod", n)
 	}
 }
+
+// The Public Suffix List comes compiled into golang.org/x/net, under the
+// MPL, which asks that whoever gets a build is told where the list's source
+// is: the notices name x/net's version, so an upgrade reads the list's
+// revision (publicsuffix/table.go) again.
+func TestNoticesFollowPublicSuffixList(t *testing.T) {
+	b, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.TrimPrefix(strings.TrimSpace(l), "require "))
+		if len(f) < 2 || f[0] != "golang.org/x/net" {
+			continue
+		}
+		if !strings.Contains(thirdParty, f[0]+" "+f[1]+"'s package") {
+			t.Errorf("THIRD_PARTY_NOTICES has no Public Suffix List of %s %s", f[0], f[1])
+		}
+		return
+	}
+	t.Fatal("go.mod requires no golang.org/x/net")
+}
