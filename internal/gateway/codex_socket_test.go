@@ -81,6 +81,8 @@ type fakeSocketBackend struct {
 	// whole has its HTTP reply run to response.completed
 	path  string
 	whole bool
+	// shake is said in the handshake's own headers
+	shake map[string]string
 	// hold is how long a turn waits before its first frame, as the
 	// backend thinking before it answers
 	hold time.Duration
@@ -95,6 +97,9 @@ func (f *fakeSocketBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.refuse != 0 {
 			http.Error(w, "no sockets here", f.refuse)
 			return
+		}
+		for k, v := range f.shake {
+			w.Header().Set(k, v)
 		}
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {

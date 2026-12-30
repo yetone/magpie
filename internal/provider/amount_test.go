@@ -152,7 +152,7 @@ func TestHeardLimitsCanBeWritten(t *testing.T) {
 		t.Errorf("claude: %v", err)
 	}
 
-	ws = heardWindows([]QuotaWindow{{Name: "5 hours", Used: 5, Span: 5 * time.Hour}}, []CodexLimit{{Used: 7, Span: 5 * time.Hour, Resets: time.Unix(far, 0)}})
+	ws = heardWindows([]QuotaWindow{{Name: "5 hours", Used: 5, Span: 5 * time.Hour}}, []CodexLimit{{Used: 7, Span: 5 * time.Hour, Resets: time.Unix(far, 0)}}, time.Now())
 	if len(ws) != 1 || ws[0].Used != 7 || ws[0].ResetsAt != nil {
 		t.Errorf("codex: %+v", ws)
 	}

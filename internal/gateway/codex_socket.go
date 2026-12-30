@@ -719,6 +719,11 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 		// again on a later one they would put back what a reply since
 		// changed (codex_cookies.go)
 		header.Del("Set-Cookie")
+		// so were the account's windows: said again they are the usage of
+		// when the socket was opened, up to codexKeepAge ago, and a week
+		// reset since then was back at its old share on the card
+		// (zyh6036 on X). The turn's own event says them
+		dropLimitHeaders(header)
 		if m := topGet(msg, "model").String(); !strings.EqualFold(m, k.model) {
 			// the handshake named the model its first turn ran on: said
 			// of a turn on another, it reads as that turn moved to the
@@ -912,6 +917,27 @@ func codexSocketError(req *http.Request, header http.Header, frame []byte, copil
 		ContentLength: int64(len(b)),
 		Request:       req,
 	}, false
+}
+
+// dropLimitHeaders takes from h what it says of the account's usage: the
+// windows of every limit family (x-codex-primary-used-percent,
+// x-<limit>-secondary-reset-at, …), the credits and the plan.
+func dropLimitHeaders(h http.Header) {
+	for k := range h {
+		l := strings.ToLower(k)
+		if !strings.HasPrefix(l, "x-") {
+			continue
+		}
+		if strings.Contains(l, "-primary-") || strings.Contains(l, "-secondary-") || strings.HasSuffix(l, "-limit-name") ||
+			strings.HasPrefix(l, "x-codex-credits-") {
+			delete(h, k)
+			continue
+		}
+		switch l {
+		case "x-codex-plan-type", "x-codex-active-limit", "x-codex-promo-message", "x-codex-rate-limit-reached-type":
+			delete(h, k)
+		}
+	}
 }
 
 // codexLimitHeaders tells a codex.rate_limits event in the x-codex-*
