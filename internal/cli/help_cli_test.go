@@ -41,7 +41,8 @@ func helpHome(t *testing.T) string {
 }
 
 // tree is every file and folder under root, with each file's bytes and
-// time.
+// time. An empty logins.json.lock is left out: the look at the agents'
+// sign-ins every 30 seconds leaves one, whatever command runs then (#11970).
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -55,6 +56,9 @@ func tree(t *testing.T, root string) map[string]string {
 			return nil
 		}
 		b, _ := os.ReadFile(p)
+		if d.Name() == "logins.json.lock" && len(b) == 0 {
+			return nil
+		}
 		info, _ := d.Info()
 		out[rel] = string(b) + "@" + info.ModTime().String()
 		return nil
