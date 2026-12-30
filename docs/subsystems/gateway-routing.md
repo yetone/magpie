@@ -2912,6 +2912,17 @@ issuer's (`Identity.Routing`). Tests: `TestKeyGroupRouting`,
 `TestKeyRouting` in `internal/access`, `TestGatewayKeyRoutingCLI`,
 `gateway-key-routing.test.cjs`.
 
+A key's `Icon` (chen on Discord; `access.Key`, set by the `icon-key` action,
+the key row's ⋯ menu, "Icon") is what its row shows before the name: one of
+magpie's own icons by name, or a picture `provider.StoreIcon` keeps
+(`file:…`), checked by `cleanIcon` in `internal/access/icon.go`. "" is none.
+No request reads it. Once one key has an icon the others show the plain box,
+so the names stay in line; with none set no row has one. It is the key's
+own, not its group's. `pruneIcons` keeps the pictures keys show: access sets
+`provider.KeyIcons`, and keys that can't be read are unknown, so nothing is
+removed then. Tests: `TestKeyIcon`, `TestKeyIconPictureIsKept`,
+`gateway-key-icon.test.cjs`.
+
 A key's `Group` (Firefox on Discord; `access.Key`, set by the `group-key`
 action, by `add-key` with a group, the key row's Key group menu or `magpie
 gateway-key key-group <id> <name>|none`) puts it in a named group of keys,

@@ -183,6 +183,7 @@ func TestAdminAPILeavesOtherManagingKeys(t *testing.T) {
 		{"rotate-key", `{"key":"` + local + `"}`},
 		{"rotate-key", `{"key":"` + plain + `"}`},
 		{"rename-key", `{"key":"` + plain + `","name":"Renamed"}`},
+		{"icon-key", `{"key":"` + plain + `","icon":"openai"}`},
 	} {
 		if w := as(c.action, c.body); w.Code != 200 {
 			t.Errorf("%s %s: %d, want 200 (%s)", c.action, c.body, w.Code, w.Body)

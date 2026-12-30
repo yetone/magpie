@@ -347,13 +347,18 @@ func iconExt(b []byte) string {
 	return ""
 }
 
+// KeyIcons are the icons the gateway keys show, which internal/access keeps
+// and sets this to read, as it is built on this package.
+var KeyIcons func() ([]string, error)
+
 // pruneIcons removes pictures no provider points at any more, nor a plugin
 // gave its provider (PluginIcon), nor a partner listed now shows, nor a
 // client the user named shows (settings.ClientLooks), nor an app found
 // holding a caller's connection shows (clientapp.Found), nor a site's kept
-// for an MCP server (site_icon.go). One picked in the editor is stored
-// before its provider is saved, so a fresh one stays. Settings, found apps
-// or sites' icons that can't be read are unknown, not without icons:
+// for an MCP server (site_icon.go), nor a gateway key shows (KeyIcons). One
+// picked in the editor is stored
+// before its provider is saved, so a fresh one stays. Settings, found apps,
+// sites' icons or gateway keys that can't be read are unknown, not without icons:
 // nothing is removed then.
 func pruneIcons(f file) {
 	s, err := settings.LoadChecked()
@@ -383,6 +388,17 @@ func pruneIcons(f file) {
 	sites, err := keptSiteIcons()
 	if err != nil {
 		return
+	}
+	if KeyIcons != nil {
+		icons, err := KeyIcons()
+		if err != nil {
+			return
+		}
+		for _, v := range icons {
+			if name, ok := strings.CutPrefix(v, iconPrefix); ok {
+				used[name] = true
+			}
+		}
 	}
 	for _, name := range slices.Concat(sites, keptPluginIcons(), keptPartnerIcons()) {
 		used[name] = true

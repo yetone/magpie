@@ -154,8 +154,12 @@ func upstreamKey(secret string) bool {
 }
 
 type Key struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Icon is the picture before the key's name on the Gateway page, one of
+	// magpie's own names or a kept picture's "file:…" (chen on Discord),
+	// "" for none (icon.go).
+	Icon   string `json:"icon,omitempty"`
 	Off    bool   `json:"off,omitempty"`
 	LAN    bool   `json:"lan,omitempty"` // default key and durable migration marker
 	Secret string `json:"secret,omitempty"`
@@ -681,6 +685,8 @@ func random(n int) (string, error) {
 type Change struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
+	// Icon is what "icon-key" sets (Key.Icon); "" takes it away.
+	Icon string `json:"icon,omitempty"`
 	// Limit is what "limit-key" sets; nil or Unlimited takes the limit off.
 	Limit *Limit `json:"limit,omitempty"`
 	// Index is which of the key's limits "limit-key" sets and
@@ -838,6 +844,10 @@ func Update(action string, in Change) (string, error) {
 			keys[i].Secret = secret
 		case "rename-key":
 			keys[i].Name = name
+		case "icon-key":
+			if keys[i].Icon, err = cleanIcon(in.Icon); err != nil {
+				return "", err
+			}
 		case "limit-key":
 			lim, err := in.Limit.Valid()
 			if err != nil {
@@ -1131,7 +1141,7 @@ func Update(action string, in Change) (string, error) {
 		if groupShared[action] {
 			shareGroup(keys, i, Now().Round(0))
 		}
-		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "efforts-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "usage-key" && action != "move-key" {
+		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "icon-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "skydive-key" && action != "tier-key" && action != "efforts-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "usage-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}

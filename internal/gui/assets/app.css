@@ -3441,6 +3441,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* a gateway key: the copy right beside the masked key, the rest under
    its … (the owner: a copy out in the row's middle looked lost) */
 .gw-keys .acc > .plan + .copy { margin-left: -5px; }
+.gw-keys .acc > .ic { flex: none; width: 16px; height: 16px; }
 /* narrow, the masked key gives up its room before the key's name does.
    Not the Providers keys list's rules (.accts.keys): Limit and Models keep
    their room there while hidden, so a hover doesn't push the row about */
