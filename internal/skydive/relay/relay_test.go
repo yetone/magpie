@@ -240,6 +240,48 @@ func TestCarries(t *testing.T) {
 	}
 }
 
+// lateConn is a connection whose Write returns only once it is closed,
+// long after what it wrote has arrived.
+type lateConn struct {
+	net.Conn
+	closed context.Context
+	end    context.CancelFunc
+}
+
+func (c lateConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	<-c.closed.Done()
+	return n, err
+}
+
+func (c lateConn) Close() error {
+	c.end()
+	return c.Conn.Close()
+}
+
+// A packet that was answered is counted, also when the relay is closed
+// before its Write has returned.
+func TestCountsWhatWasAnswered(t *testing.T) {
+	addr, _ := tcpFar(t)
+	ended := make(chan Stats, 1)
+	o := options()
+	o.Ended = func(s Stats) { ended <- s }
+	o.Dial = func(ctx context.Context, addr string) (net.Conn, error) {
+		c, err := new(net.Dialer).DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, err
+		}
+		closed, end := context.WithCancel(context.Background())
+		return lateConn{c, closed, end}, nil
+	}
+	sdp, r := open(t, line("tcp", addr, 9, " tcptype passive"), o)
+	dial(t, doorsOf(t, sdp)[0]).hears(t, "one")
+	r.Close()
+	if s := <-ended; s.Out != 3 || s.In < 7 {
+		t.Errorf("carried %+v", s)
+	}
+}
+
 // What another computer, or another address of this one, sends to a door
 // is dropped, and opens no way out.
 func TestFrom(t *testing.T) {
