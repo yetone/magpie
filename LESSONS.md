@@ -275,7 +275,18 @@ it ships: long runs, deep nesting and openers never closed.**
 - A same-origin exemption needs the Host checked too. A rebound page's GET
   carries no Origin at all.
 - When writing such a sentence, file an issue in the same commit.
-- Seen 1× (2026-10-10).
+- 12-30: .github/workflows/ui-preview.yml said, from 190248d204 (09-30,
+  the owner: 去掉批准吧) on, that its record job "holds the DeepSeek
+  key", with no approval asked: "any PR's code can read it, so the key
+  there is one with a low limit". 795a4d7130 let it check out a fork's
+  code under pull_request_target. Until 04b955eecb removed the workflow
+  on 12-30, 1,161 runs from 105 forks finished; in a sample of 30, 14
+  ran the job that held the key. A low limit bounds what the key
+  costs, not who has it.
+  - A secret in a job that runs a fork's code is a published secret.
+    Removing the job or its environment doesn't take it back: the key
+    is revoked at the vendor, in the same hour, and the commit says so.
+- Seen 2× (2026-10-10, 2026-12-30).
 
 **An origin exemption judges every Origin a browser can send, not only
 the http(s) names it expects.**
@@ -1489,6 +1500,22 @@ its run has ended"). See
 
 ## Red tests and releases
 
+**A dependency new to the build is built for every target the release
+builds, before it lands.**
+- aef73d9fce (12-23) put pion, Skydive's WebRTC, in the gateway. On
+  Android pion reads the network interfaces through wlynxg/anet, which
+  names net.zoneCache by go:linkname, and Go's linker has refused that
+  since 1.23. magpie-releases' cli job failed the same way for
+  v0.1.7221 (tagged 23:01) and the six tags after it, to v0.1.7227
+  (23:32), and none of the seven published. 27515d9fa6 fixed it at
+  23:38. CI's "cli (android/arm64, nogui)" job builds that target, but
+  the pushes in between had cancelled its runs.
+- A change to go.mod runs `make release-cli` (every target in the
+  Makefile's TARGETS, Android included). After a release fails, the
+  next tag waits until its run is read: seven tags in 31 minutes failed
+  on one line of the log.
+- Seen 1× (2026-12-23).
+
 **Code moved into a lazily loaded file runs later and throws somewhere
 else. Run every GUI file that reaches it, and fix a red your own move
 made before the next push.**
@@ -2436,6 +2463,20 @@ each one.
   10-08, 10-12, 10-13). v0.1.1192/1193 tagged one commit; v0.1.1213 and
   v0.1.1218 never published (#1846). `npm view --prefer-online` a plugin
   version before naming it.
+  - Missed from 12-14 to 12-30. Of 1,680 tags, 25 never published.
+    Eight, v0.1.7811 to 7818, were held back on purpose because they
+    carried #11664's broken New group, and the issue says so: done
+    right. The other 17 have no issue: v0.1.7221 to 7227 (the Android
+    link, under Red tests and releases), 8042 (mac intel build), 8043
+    (arm64 notarising), 7421 and 7631 (mac intel), 7243 (cancelled),
+    and 6484, 6506, 6605, 6655 and 6672, not looked into. Seven more
+    published on magpie-releases and were never copied to this repo,
+    four on an upload GitHub dropped (d22ad0ebcb tries again).
+  - From 12-23 to 12-30, 786 of main's 997 Test runs were cancelled by
+    the next push (115 green, 96 red). The Android cli job went red
+    first at 036eace11d (27515d9fa6 says so); the pushes before it had
+    cancelled theirs. A tag waits for a run of its own commit, or a
+    later one, that finished.
 - **A large commit has a body with what was run** (10-08, 10-12, 10-13).
   ea3d480ed and 1cd814004 (community, no record); 3ccbe6bc1's "push notes"
   hid two red GUI tests (2dcc51417, ba0712888).
