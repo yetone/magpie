@@ -2504,6 +2504,16 @@ each one.
 - **A large commit has a body with what was run** (10-08, 10-12, 10-13).
   ea3d480ed and 1cd814004 (community, no record); 3ccbe6bc1's "push notes"
   hid two red GUI tests (2dcc51417, ba0712888).
+  - 12-30: 608cb77dcc added Dynamic routing (36 files, +4324) with a
+    body of feature bullets and no record of a run. The next push
+    cancelled its own CI run, and it went out in v0.1.8066. It added
+    `dynamic` to GROUP_ROUTE_OPTS, a list two tests hold copies of.
+    The first run to cover it (bb9b333216) was red in
+    site/groups.test.mjs, so a shared Dynamic group's page said
+    "Another way" (#11961, d8dc40ff92). routing-group-strategy, a GUI
+    file CI never runs, was red in 14 of 18 cases (#11962). A value
+    added to a list the app shows: grep the tests and site/ for the
+    list's last entry, and run each file that has it.
 - **What the daily logs taught, kept short.** From 10-08 to 11-15 this
   section kept a log of each day's misses and wins. The rules above
   hold most of it; what they don't say is below, one line each, with
