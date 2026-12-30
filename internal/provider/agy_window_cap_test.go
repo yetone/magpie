@@ -178,3 +178,65 @@ func TestAgyCLIAutoReadingHoldsItsWindowCap(t *testing.T) {
 		t.Fatalf("routing's allowances read agy-cli's usage: %q", got)
 	}
 }
+
+// #11851: agy-tui/agy-cli emit a single synthetic non-aside model window
+// copied from tightest = max(5h, 7d), while the real 7d and 5h pool
+// windows sit aside (PoolWindow). When 5h > 7d, Pace/LostAt/Renewal/For
+// must still weigh the 7d budget alongside the 5h cap; when 7d > 5h and
+// both are >= 90%, CapUsed must still see the 5h rate cap.
+func TestAgyPoolWindowsRouteByRealBudgetAndCap(t *testing.T) {
+	now := time.Date(2026, 12, 29, 16, 14, 0, 0, time.UTC)
+	makeAgy := func(used7d float64, reset7d time.Time, used5h float64, reset5h time.Time) Allowance {
+		tightUsed, tightSpan, tightReset := used7d, 7*24*time.Hour, reset7d
+		if used5h > used7d {
+			tightUsed, tightSpan, tightReset = used5h, 5*time.Hour, reset5h
+		}
+		models := []string{"gemini-4-neon", "gemini-4-neon-high"}
+		rTight, r7d, r5h := tightReset, reset7d, reset5h
+		ws := []QuotaWindow{
+			{Name: "Gemini 4 Neon", Model: "gemini-4-neon", Family: "Gemini", Pool: "Gemini", models: models, Used: tightUsed, Span: tightSpan, ResetsAt: &rTight},
+			{Name: "7 days", Pool: "Gemini", Aside: true, models: models, Used: used7d, Span: 7 * 24 * time.Hour, ResetsAt: &r7d},
+			{Name: "5 hours", Pool: "Gemini", Aside: true, models: models, Used: used5h, Span: 5 * time.Hour, ResetsAt: &r5h},
+		}
+		return allowanceOf(ws, now)
+	}
+
+	weekA := now.Add(166 * time.Hour)
+	fiveA := now.Add(155 * time.Minute)
+	accA := makeAgy(6.61, weekA, 13.92, fiveA)
+
+	weekB := now.Add(196 * time.Minute)
+	fiveB := now.Add(149 * time.Minute)
+	accB := makeAgy(16.94, weekB, 13.41, fiveB)
+
+	paceA, dueA := accA.Pace("gemini-4-neon", now)
+	paceB, dueB := accB.Pace("gemini-4-neon", now)
+	if paceA >= 2 || paceA >= paceB {
+		t.Errorf("5h > 7d pace: accA=%.2f%%/h (due %v), accB=%.2f%%/h (due %v); want accA << accB (~0.56 vs ~25.4)", paceA, dueA, paceB, dueB)
+	}
+	if !dueA.Equal(weekA) {
+		t.Errorf("accA Pace due = %v, want 7d reset %v", dueA, weekA)
+	}
+	if got := accA.LostAt("gemini-4-neon", now); !got.Equal(weekA) {
+		t.Errorf("accA LostAt = %v, want 7d reset %v", got, weekA)
+	}
+	if renews := accA.Renewal("gemini-4-neon", now); len(renews) != 2 || !renews[0].Equal(weekA) || !renews[1].Equal(fiveA) {
+		t.Errorf("accA Renewal = %v, want [%v, %v]", renews, weekA, fiveA)
+	}
+	if used, _ := accA.For("gemini-4-neon", now); used != 13.92 {
+		t.Errorf("accA For used = %.2f, want 13.92", used)
+	}
+
+	// Inverse case: 7d (95%) > 5h (92%), synthetic window carries 7d, but
+	// CapUsed must still observe the 92% 5h rate cap.
+	accHigh := makeAgy(95, now.Add(48*time.Hour), 92, now.Add(2*time.Hour))
+	if got := accHigh.CapUsed("gemini-4-neon", now); got != 92 {
+		t.Errorf("7d=95%% 5h=92%% CapUsed = %.2f, want 92", got)
+	}
+
+	// ShortRatio clamp: 7d has high pace, but 5h is nearly full (98% used).
+	accCapped := makeAgy(10, now.Add(10*time.Hour), 98, now.Add(2*time.Hour))
+	if left, short := accCapped.PaceShort("gemini-4-neon", now); !short || left != 2 {
+		t.Errorf("near-full 5h PaceShort = (%.2f, %v), want (2, true)", left, short)
+	}
+}

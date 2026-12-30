@@ -731,20 +731,19 @@ func (a Allowance) For(model string, now time.Time) (used float64, renews []time
 // this week is spent first, not kept behind one with a third left that
 // keeps for months (bitssly, plugins#2298: 小浣熊's daily pool).
 func (a Allowance) CapUsed(model string, now time.Time) float64 {
-	model = strings.ToLower(model)
 	used := 0.0
-	for _, l := range a {
-		if !l.applies(model) || l.Span >= budgetSpan {
-			continue
+	a.routingLimits(model, func(l Limit) {
+		if l.Span >= budgetSpan {
+			return
 		}
 		if l.Span == 0 && l.Resets.IsZero() && !l.RunsOut.IsZero() {
-			continue // credits that expire on their own days: a budget
+			return // credits that expire on their own days: a budget
 		}
 		if !l.Resets.IsZero() && !l.Resets.After(now) {
-			continue
+			return
 		}
 		used = max(used, l.Used)
-	}
+	})
 	return used
 }
 
@@ -834,14 +833,11 @@ func (a Allowance) Renewal(model string, now time.Time) []time.Time {
 // renewing is the windows that count model as Renewal ranks them, the
 // biggest first, each Resets its renewal.
 func (a Allowance) renewing(model string, now time.Time) []Limit {
-	model = strings.ToLower(model)
 	restart := a.Restarts(now)
 	var ls []Limit
-	for _, l := range a {
-		if l.applies(model) {
-			ls = append(ls, l.renewing(now, restart))
-		}
-	}
+	a.routingLimits(model, func(l Limit) {
+		ls = append(ls, l.renewing(now, restart))
+	})
 	sort.SliceStable(ls, func(i, j int) bool {
 		if ls[i].Span != ls[j].Span {
 			return ls[i].Span > ls[j].Span
@@ -888,14 +884,10 @@ func (l Limit) renewing(now, restart time.Time) Limit {
 // nothing longer than its five hours loses what they have left at their
 // reset.
 func (a Allowance) LostAt(model string, now time.Time) time.Time {
-	model = strings.ToLower(model)
 	restart := a.Restarts(now)
 	var first, longer time.Time
 	var capped, budget bool
-	for _, l := range a {
-		if !l.applies(model) {
-			continue
-		}
+	a.routingLimits(model, func(l Limit) {
 		at := l.renewing(now, restart).Resets
 		first = sooner(first, at)
 		switch {
@@ -909,7 +901,7 @@ func (a Allowance) LostAt(model string, now time.Time) time.Time {
 			l.Span = 0 // not started, its end isn't set: not a span from now
 			longer = sooner(longer, l.renewing(now, restart).Resets)
 		}
-	}
+	})
 	if capped && budget {
 		return longer
 	}
@@ -1218,10 +1210,7 @@ func (a Allowance) pace(model string, now time.Time) paceRead {
 	var week Limit // the budget window pace went by
 	any, used := false, 0.0
 	short, partial, shortPace, shortDue := false, false, 0.0, time.Time{}
-	for _, l := range a {
-		if !l.applies(model) {
-			continue
-		}
+	a.routingLimits(model, func(l Limit) {
 		partial = partial || l.partial
 		u := min(100, max(0, l.Used))
 		if !l.Resets.IsZero() && !l.Resets.After(now) {
@@ -1238,7 +1227,7 @@ func (a Allowance) pace(model string, now time.Time) paceRead {
 				shortPace, shortDue, short = p, renews, true
 			}
 			shorts = append(shorts, shortOne{l, l.atReset(u), until, renews})
-			continue
+			return
 		}
 		until, renews := l.Span, time.Time{}
 		if until == 0 {
@@ -1263,7 +1252,7 @@ func (a Allowance) pace(model string, now time.Time) paceRead {
 		if !any || p < pace {
 			pace, due, any, week = p, renews, true, l
 		}
-	}
+	})
 	if !any {
 		if short && !partial {
 			return paceRead{pace: shortPace, due: shortDue}
@@ -2140,12 +2129,17 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 		a = append(a, l.paced(w))
 	}
 	// a pool's own windows, set aside for routing, hold its models at
-	// their caps (pluviophile714 on Discord), under their LineName
+	// their caps (pluviophile714 on Discord), under their LineName, and
+	// stand in for each member's synthetic summary window in routing (#11851)
 	for _, w := range ws {
 		if !w.PoolWindow() || w.Text {
 			continue
 		}
-		pl := Limit{Used: w.Used, Span: w.Span, Name: w.LineName(), Resets: resets(w)}.paced(w)
+		pl := Limit{Used: w.Used, Span: w.Span, Name: w.LineName(), Resets: resets(w), partial: w.partial, Credits: w.Credits, whole: w.Holds, part: w.part, Outlasts: w.Outlasts, Free: w.Free}
+		if w.RunsOutAt != nil {
+			pl.RunsOut, pl.RunsOutLeft = *w.RunsOutAt, w.RunsOut
+		}
+		pl = pl.paced(w)
 		for _, m := range PoolMembers(ws, w) {
 			if i, ok := at[m.Model]; ok {
 				a[i].pool = append(a[i].pool, pl)
@@ -2192,6 +2186,31 @@ func (a Allowance) FreeLeft(model string) bool {
 		}
 	}
 	return false
+}
+
+// routingLimits visits the windows of a that count model for pace,
+// renewal, loss and rate-cap checks: when a model's synthetic summary
+// window carries real pool windows (QuotaWindow.PoolWindow, aside false),
+// those real windows stand in for it so a shorter high-usage window does
+// not hide the longer budget window (#11851).
+func (a Allowance) routingLimits(model string, fn func(Limit)) {
+	model = strings.ToLower(model)
+	for _, l := range a {
+		if !l.applies(model) {
+			continue
+		}
+		expanded := false
+		for _, pl := range l.pool {
+			if pl.aside {
+				continue
+			}
+			expanded = true
+			fn(pl)
+		}
+		if !expanded {
+			fn(l)
+		}
+	}
 }
 
 // capLimits are the windows of a that count model, each with the windows
