@@ -129,6 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.evaluate(() => Number(document.documentElement.style.zoom)), zoom / 100);
       const editing = await layout(page);
       assert(editing.fieldHeight > editing.height * 0.36);
+      assert(editing.fieldWidth > editing.width * 0.9, `${zoom}%: the box is narrower than its dialog: ${JSON.stringify(editing)}`);
       assert(editing.dialogOverflow <= 1 && editing.pageOverflow <= 1, `${zoom}%: ${JSON.stringify(editing)}`);
       assert.deepEqual(editing.controlsPast, []);
       await page.close();
@@ -205,6 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await modal.locator(".bar .lib-reaches").textContent()).startsWith(w.reaches), true);
         const editing = await layout(page);
         assert(editing.fieldHeight >= editing.height * 0.36, `editor takes too little of the dialog: ${JSON.stringify(editing)}`);
+        assert(editing.fieldWidth > editing.width * 0.9, `the box is narrower than its dialog: ${JSON.stringify(editing)}`);
         assert.deepEqual(editing.scrollers, ["textarea"], "the editor has another vertical scroll surface");
         assert(editing.fieldHeight >= editing.bodyHeight - 30, "the editor does not fill the dialog's body");
         assert.equal(editing.bodyOverscroll, "contain");
