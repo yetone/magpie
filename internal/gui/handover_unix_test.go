@@ -486,3 +486,25 @@ func TestRetiredCopyGoesOnceTheOneBeforeQuits(t *testing.T) {
 		t.Errorf("removed the copies of %q", got)
 	}
 }
+
+// The one before has quit, but the program that started it never asks after
+// its children (a script, some launchers): it stays in the process table,
+// and the new magpie on Linux waited 16 minutes for it, with no tray icon,
+// no window and no page.
+func TestNoWaitForOneThatHasEnded(t *testing.T) {
+	before := exec.Command("sleep", "60")
+	if err := before.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer before.Wait()
+	defer before.Process.Kill()
+	if !handoffAlive(before.Process.Pid) {
+		t.Fatal("the one before runs, and isn't waited for")
+	}
+	before.Process.Kill() // and no Wait
+	start := time.Now()
+	awaitExit(before.Process.Pid, 10*time.Second)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("waited %v for one that had ended", took)
+	}
+}
