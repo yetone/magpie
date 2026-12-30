@@ -1869,7 +1869,7 @@ Other sessions need a folder. There are two kinds:
   ([`carry_convert.go`](../../internal/sessions/carry_convert.go)). It writes
   a **new** session in the target's own store and returns `{agent, id,
   command}`, the target's resume line. The page copies it, or with `open`
-  (macOS app only) opens it in the session terminal.
+  (the app only, not a page in a browser) opens it in the session terminal.
 
 For **Kiro Crew**, Continue in offers Codex, Claude Code and Pi for a
 conversation with at least one prompt marked `meta.human: true`.

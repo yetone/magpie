@@ -209,7 +209,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			// Labels are every label in use, whatever agent's session it
 			// is on, to put on another
 			Labels []labels.Count `json:"labels,omitempty"`
-		}{Reads: readsNow(), Agents: []manageAgentJSON{}, Sessions: []managedJSON{}, Terminal: runtime.GOOS == "darwin" && !isWeb(w),
+		}{Reads: readsNow(), Agents: []manageAgentJSON{}, Sessions: []managedJSON{}, Terminal: terminalHere() && !isWeb(w),
 			Trash: trashJSON(looks), TrashDir: tilde(sessions.TrashDir()), Recorded: sessions.HasGatewayConversations()}
 		s := settings.Shared()
 		out.Recording, out.KeepDays, out.KeepMB = s.GatewayConversations, s.GatewayKeepDays, s.GatewayKeepMB

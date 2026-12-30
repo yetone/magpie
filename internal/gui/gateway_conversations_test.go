@@ -186,3 +186,31 @@ func TestGatewaySessionsNativeWinsBeforeLimits(t *testing.T) {
 		t.Fatalf("date window exposed a duplicate gateway projection: %+v", all)
 	}
 }
+
+// The Sessions page offers a terminal wherever magpie can open one, Windows
+// and Linux too, as /api/sessions does (zhuabaobao123, #11950); never on a
+// page in a browser.
+func TestSessionsPageTerminal(t *testing.T) {
+	sandboxHome(t)
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	for _, c := range []struct {
+		name string
+		w    Windows
+		want bool
+	}{{"the app", folderOnly{}, terminalHere()}, {"a browser", webHost{}, false}} {
+		mux := http.NewServeMux()
+		sessionManageRoutes(mux, c.w)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sessions/manage", nil))
+		var got struct {
+			Terminal *bool `json:"terminal"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Terminal == nil {
+			t.Fatalf("%s: no terminal: %v %.200s", c.name, err, w.Body)
+		}
+		if *got.Terminal != c.want {
+			t.Errorf("%s: terminal %t, want %t", c.name, *got.Terminal, c.want)
+		}
+	}
+}
