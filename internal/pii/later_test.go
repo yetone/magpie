@@ -2,9 +2,11 @@ package pii
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -162,6 +164,70 @@ func TestAnsweredRequestsKeepOneCopyOfWhatIsUnread(t *testing.T) {
 	}
 }
 
+// A reading that waits for its turn keeps what is left to read, not lists
+// as long as its request's history: each held one of all the texts, one of
+// their answers, and four of those left.
+func TestWaitingReadingsKeepLittleForEachText(t *testing.T) {
+	const requests, read, unread = 32, 4000, 1000
+	r := newReader(t, guardChunk)
+	var olds, texts []string
+	for i := range unread {
+		olds = append(olds, fmt.Sprintf("old text %d", i))
+	}
+	for i := range read {
+		texts = append(texts, fmt.Sprintf("read before %d", i))
+	}
+	sent(t, r, olds)
+	if _, err := r.find(context.Background(), texts); err != nil {
+		t.Fatal(err)
+	}
+	texts = append(texts, olds...)
+	gate, x := held(t, r)
+
+	var m runtime.MemStats
+	heap := func() int {
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int(m.HeapAlloc)
+	}
+	ask := func() {
+		ctx := boundCtx{context.Background(), time.Now().Add(time.Minute)}
+		if res := await(t, readAsync(r, ctx, texts), gate, "the backlog"); !errors.Is(res.err, afterSent) {
+			t.Fatalf("the answer's error: %v", res.err)
+		}
+	}
+	ask() // the texts kept for all of them are the first's
+	time.Sleep(50 * time.Millisecond)
+	was := heap()
+	for range requests {
+		ask()
+	}
+	most, each := 120*unread, 0
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if each = (heap() - was) / requests; each <= most || time.Now().After(deadline) {
+			break
+		}
+	}
+	t.Logf("a waiting reading keeps %d bytes for %d texts of %d", each, unread, len(texts))
+	if each > most {
+		t.Errorf("more than %d", most)
+	}
+	if n := laterKept(r); n != unread {
+		t.Errorf("%d texts are kept for later, not %d", n, unread)
+	}
+
+	close(gate)
+	if res := <-x; res.err != nil {
+		t.Fatal(res.err)
+	}
+	r.readers.Wait()
+	settled(t, r, olds)
+	if n := laterKept(r); n != 0 {
+		t.Errorf("%d texts are kept after the last reading", n)
+	}
+}
+
 // A reading that ends at its request's bound leaves the texts it waited
 // for to the others: the one after it still reads them.
 func TestReadingEndedAtItsBoundLeavesTheTextsToOthers(t *testing.T) {
@@ -193,5 +259,27 @@ func TestReadingEndedAtItsBoundLeavesTheTextsToOthers(t *testing.T) {
 	settled(t, r, olds)
 	if n := laterKept(r); n != 0 {
 		t.Fatalf("%d texts are kept after the last reading", n)
+	}
+}
+
+// The list a waiting reading keeps is its own, as long as what is left: the
+// request's was made for every text it had.
+func TestKeepLaterKeepsAListOfItsOwn(t *testing.T) {
+	b := &backend{cache: &lru{}}
+	texts := []string{"read", "one", "two"}
+	miss := make([]unread, 0, 5000)
+	for i := 1; i < len(texts); i++ {
+		miss = append(miss, unread{i: i, k: sha256.Sum256([]byte(texts[i]))})
+	}
+	kept, left, letGo := b.keepLater(texts, miss)
+	defer letGo()
+	if !slices.Equal(kept, texts[1:]) || left[0].i != 0 || left[1].i != 1 {
+		t.Errorf("kept %q, their places %d and %d", kept, left[0].i, left[1].i)
+	}
+	if miss[0].i != 1 || miss[1].i != 2 {
+		t.Errorf("the request's own list was changed: places %d and %d", miss[0].i, miss[1].i)
+	}
+	if cap(left) > 100 {
+		t.Errorf("the list kept has room for %d texts, 2 are left", cap(left))
 	}
 }

@@ -319,6 +319,9 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 		// answer, what the request adds that there is time for; after
 		// it, the rest (of a Bounded request's backlog, backlogCap)
 		pick := func() []unit {
+			if seen == nil {
+				seen = map[[32]byte]bool{}
+			}
 			left = b.missing(texts, miss, got, seen, left[:0])
 			keep := left[:0]
 			for _, u := range left {
@@ -377,10 +380,17 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						rctx, stop = context.WithDeadline(rctx, until)
 						defer stop()
 					}
-					ctx, left = rctx, nil
+					ctx = rctx
 					var letGo func()
-					texts, letGo = b.keepLater(texts, miss)
+					texts, miss, letGo = b.keepLater(texts, miss)
 					defer letGo()
+					// nor lists of what it asked: out was for the answer,
+					// and what is left is told by miss alone. backlog
+					// counts towards backlogCap still
+					out, skip, latest = nil, nil, time.Time{}
+					if !lenient {
+						backlog = nil
+					}
 					units = pick()
 				}
 			}
@@ -407,6 +417,11 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			tctx, stop := rctx, context.CancelFunc(func() {})
 			if !latest.IsZero() {
 				tctx, stop = context.WithDeadline(rctx, latest)
+			}
+			if answered {
+				// many readings wait here at once: what to read is
+				// listed again once it is this one's turn
+				units, left, seen = nil, nil, nil
 			}
 			queued.Store(true)
 			took := b.takeTurn(tctx, n, answered, give)
@@ -515,41 +530,41 @@ func classifySafely(classify func([]string) ([][]redact.Found, error), texts []s
 // with how many such readings wait for it.
 type laterText struct {
 	s string
+	k [32]byte
 	n int
 }
 
-// keepLater is texts for a reading that goes on after its request was
-// answered: those in miss alone, at their places, each one copy however
-// many readings wait for it. An agent sends its whole history on every
-// turn, and each turn's reading waits for the same texts of it: with 16
-// conversations going, each kept a copy of all of its own. letGo ends it.
-func (b *backend) keepLater(texts []string, miss []unread) (kept []string, letGo func()) {
-	kept = make([]string, len(texts))
-	ks := make([][32]byte, 0, len(miss))
+// keepLater is what a reading keeps that goes on after its request was
+// answered: the texts in miss, and miss with their places among these.
+// Each text is one copy however many readings wait for it. An agent sends
+// its whole history on every turn, and each turn's reading waits for the
+// same texts of it: with 16 conversations going, each kept a copy of all of
+// its own. letGo ends it.
+func (b *backend) keepLater(texts []string, miss []unread) (kept []string, left []unread, letGo func()) {
+	kept = make([]string, len(miss))
+	left = slices.Clone(miss)
+	ls := make([]*laterText, len(miss))
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
 	if b.later == nil {
 		b.later = map[[32]byte]*laterText{}
 	}
-	for i := range miss {
-		u := &miss[i]
+	for i := range left {
+		u := &left[i]
 		l := b.later[u.k]
 		if l == nil {
-			l = &laterText{s: texts[u.i]}
+			l = &laterText{s: texts[u.i], k: u.k}
 			b.later[u.k] = l
 		}
 		l.n++
-		kept[u.i] = l.s
-		ks = append(ks, u.k)
+		ls[i], kept[i], u.i = l, l.s, i
 	}
-	return kept, func() {
+	return kept, left, func() {
 		b.cache.mu.Lock()
 		defer b.cache.mu.Unlock()
-		for _, k := range ks {
-			if l := b.later[k]; l.n > 1 {
-				l.n--
-			} else {
-				delete(b.later, k)
+		for _, l := range ls {
+			if l.n--; l.n == 0 {
+				delete(b.later, l.k)
 			}
 		}
 	}
@@ -569,7 +584,9 @@ func (b *backend) still(texts []string, miss []unread, got map[[32]byte][]redact
 			fs, ok = b.joined(t, &u, got)
 		}
 		if ok {
-			out[u.i] = fs
+			if out != nil { // a reading after the answer has no use for it
+				out[u.i] = fs
+			}
 			continue
 		}
 		left = append(left, u)
