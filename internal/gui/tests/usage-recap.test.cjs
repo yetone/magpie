@@ -1,6 +1,6 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The year in review (0x0717_ on X asked for a 2026 recap): Usage ›
-// Overview has "{year} in review" at the end of its scope line, which opens
+// Overview has a chart button next to "{year} in review". It opens
 // a sheet of the year's calls, tokens and cost, the days used and the
 // busiest one, where its calls begin and end, and the models, agents and
 // providers with the most tokens. The year before is a switch away; a year
@@ -136,7 +136,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { p, errors, asked, hosts } = await open(lang, width);
           const btn = p.locator("#usageRecap");
           await btn.waitFor();
-          assert.equal(await text(btn), w.title(Y));
+          const play = p.locator("#usageStory");
+          assert.equal(await text(play.locator("b")), w.title(Y));
+          const [playLabel, chartLabel] = await p.evaluate(() => [t("Play recap"), t("View yearly totals")]);
+          assert.equal(await play.getAttribute("aria-label"), w.title(Y) + " · " + playLabel);
+          assert.equal(await btn.getAttribute("aria-label"), w.title(Y) + " · " + chartLabel);
+          assert.equal(await btn.getAttribute("title"), await btn.getAttribute("aria-label"));
           assert(await btn.evaluate((b) => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 1 && b.scrollWidth <= b.clientWidth + 1; }), "the button is whole, inside the window");
           await btn.click();
           await sheet(p).waitFor();

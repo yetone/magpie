@@ -1,0 +1,107 @@
+package gui
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
+	"github.com/yetone/magpie/internal/usage"
+)
+
+// The player asks for one bounded year, independently of the Overview's
+// current period. No entry, account, private label or tool name comes back.
+func TestYearStory(t *testing.T) {
+	sandboxHome(t)
+	now := time.Date(2024, 3, 1, 1, 0, 0, 0, time.UTC)
+	old := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = old })
+	at := now.Add(-2 * time.Hour)
+	usage.Append(usage.Record{Time: at, Agent: "claude", Provider: "openai", Model: "gpt-5.5", Session: "never-session", Input: 5000, Output: 70, CacheRead: 120, CacheWrite: 20, Status: 200})
+	usage.Append(usage.Record{Time: at, Agent: "codex", Host: "never-host", Requested: "never-tool", Error: "never-error", Kind: usage.KindMCP, Source: usage.SourceMCP})
+	usage.Append(usage.Record{Time: now.Add(-time.Minute), Agent: "never-agent@example.com", Provider: "never-private", Model: "/Users/never-project", Input: 321, Status: 200})
+	usage.Append(usage.Record{Time: at.AddDate(-1, 0, 0), Model: "old", Input: 2, Status: 200})
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	do := func(query string) string {
+		t.Helper()
+		r := httptest.NewRecorder()
+		mux.ServeHTTP(r, httptest.NewRequest("GET", "/api/usage/recap?tz=UTC&"+query, nil))
+		if r.Code != 200 {
+			t.Fatalf("read %s: %d %s", query, r.Code, r.Body)
+		}
+		return r.Body.String()
+	}
+	var page struct {
+		Year  int
+		To    string
+		Daily []struct {
+			Calls, Input, Output, CacheRead, CacheWrite, Unpriced, MCP int
+			Cost                                                       float64
+		}
+		Via struct{ Calls, Failed, Servers, Tools int }
+	}
+	body := do("year=2024&story=1")
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Year != 2024 || page.To != "2024-03-01" || len(page.Daily) != 61 {
+		t.Fatalf("expected a day for every date through March 1 of a leap year, got %d days through %s", len(page.Daily), page.To)
+	}
+	d := page.Daily[59]
+	if d.Calls != 1 || d.Input != 5000 || d.Output != 70 || d.CacheRead != 120 || d.CacheWrite != 20 || d.MCP != 1 {
+		t.Fatalf("February 29: %+v", d)
+	}
+	if page.Daily[60].Unpriced != 1 || page.Daily[60].Input != 321 {
+		t.Errorf("the call without a price still used tokens: %+v", page.Daily[60])
+	}
+	if v := page.Via; v.Calls != 1 || v.Failed != 1 || v.Tools != 1 || v.Servers != 1 {
+		t.Errorf("MCP totals: %+v", v)
+	}
+	if strings.Contains(body, "never-") {
+		t.Error("the story returned private identifiers")
+	}
+	var sheet usage.Totals
+	if err := json.Unmarshal([]byte(do("year=2024")), &sheet); err != nil {
+		t.Fatal(err)
+	}
+	if sheet.Input != d.Input+321 || sheet.Calls != 2 || sheet.Cost != d.Cost || sheet.Unpriced != d.Unpriced+1 {
+		t.Errorf("summary totals differ from the story: %+v", sheet)
+	}
+	body = do("year=2023&story=1")
+	if err := json.Unmarshal([]byte(body), &page); err != nil || page.Year != 2023 || len(page.Daily) != 365 || page.Daily[59].Input != 2 {
+		t.Errorf("previous year: year %d, %d days, error %v", page.Year, len(page.Daily), err)
+	}
+}
+
+// An unread ledger must offer a retry. It must not turn into a year of
+// zeroes, or leave the retry empty after access has been restored.
+func TestYearStoryUnread(t *testing.T) {
+	sandboxHome(t)
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	old := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = old })
+	usage.Append(usage.Record{Time: now, Agent: "codex", Provider: "openai", Model: "gpt-5.5", Input: 750, Status: 200})
+	restore := testenv.DenyRead(t, usage.Path())
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	read := func() *httptest.ResponseRecorder {
+		rw := httptest.NewRecorder()
+		mux.ServeHTTP(rw, httptest.NewRequest("GET", "/api/usage/recap?year=2024&story=1&tz=UTC", nil))
+		return rw
+	}
+	if got := read(); got.Code != http.StatusServiceUnavailable {
+		t.Errorf("unread ledger: got HTTP %d", got.Code)
+	}
+	restore()
+	got := read()
+	var page usageStory
+	if err := json.Unmarshal(got.Body.Bytes(), &page); err != nil || got.Code != http.StatusOK || page.Partial || len(page.Daily) != now.YearDay() || page.Daily[now.YearDay()-1].Input != 750 {
+		t.Fatalf("ledger after retry: HTTP %d, partial %t, %d days, %v", got.Code, page.Partial, len(page.Daily), err)
+	}
+}

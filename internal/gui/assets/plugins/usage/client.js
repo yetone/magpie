@@ -30,6 +30,16 @@ magpie.plugin("usage", (ctx) => {
     <span class="usage-cost" id="usageCost"></span>
   </div>
   <div class="usage-pane" id="usagePane">
+    <div class="us-year" id="usageYear" hidden>
+      <button id="usageStory" type="button" aria-haspopup="dialog">
+        <span class="us-year-title"><b></b><small></small></span>
+        <span class="us-year-play"><span data-t>Play recap</span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 8h13M9 3l5 5-5 5"/></svg></span>
+      </button>
+      <button id="usageRecap" type="button" aria-haspopup="dialog" hidden>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M5 5v6m3-4v4m3-7v7"/></svg>
+      </button>
+      <button id="usageYearFold" type="button"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 3 8 8M3 11l8-8"/></svg></button>
+    </div>
     <div class="row-head quota-head" id="quotaHead" hidden>
       <span class="label" data-t>Allowances</span>
       <span class="grow"></span>
@@ -44,7 +54,7 @@ magpie.plugin("usage", (ctx) => {
     <section class="subscription-usage" id="subscriptionUsage"></section>
     <div class="us-hid" id="quotaHid" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
     <div class="us-hid us-off" id="quotaOff" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
-    <div class="usage-scope-bar" id="usageScopeBar"><p class="usage-note" id="usageScope"></p><button class="text" id="usageRecap" type="button" hidden></button><div class="segs sortby" id="usageVia"></div></div>
+    <div class="usage-scope-bar" id="usageScopeBar"><p class="usage-note" id="usageScope"></p><div class="segs sortby" id="usageVia"></div></div>
     <section class="stats" id="stats"></section>
     <section class="chart" id="chart"></section>
     <div class="row-head"><button class="fold" type="button" data-fold="agents" aria-expanded="true" aria-controls="usageAgents"><span class="label" data-t>Agents</span></button></div>
@@ -161,6 +171,6 @@ magpie.plugin("usage", (ctx) => {
     tabs() { return USAGE_TABS.map(([id, name]) => [id, t(name)]); },
     // the reader goes to another page: the Requests give back what a
     // click lent them (ledLeave)
-    leave() { if (usageTab === "requests") ledLeave(true); },
+    leave() { closeUsageStory(); if (usageTab === "requests") ledLeave(true); },
   });
 });

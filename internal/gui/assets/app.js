@@ -15880,6 +15880,7 @@ function renderQuotas(lazy) {
   // the cards a provider's spend (spendCards, page.js) too
   const cards = withSpendCards(quotas);
   $("#quotaHead").hidden = !!cards && !cards.length;
+  $("#usageYear")?.classList.toggle("with-quotas", !!cards?.length);
   const pick = $("#quotaMode");
   pick.hidden = !quotas?.some((q) => !q.error && q.windows?.length);
   if (!pick.hidden) {
@@ -17144,7 +17145,7 @@ function renderPanelUse() {
   const none = l && !l.total && !l.day;
   // why calls may be missing, in plugins/usage/page.js's words once it has run
   const unread = l?.unread && (self.logUnread?.(l.unread) || "—");
-  const out = [bar, el("p", "usage-note", (unread && !none ? unread + " " : "") + t("Calls through magpie or not; local rejections excluded from totals."))];
+  const out = [self.panelYearCard?.() || "", bar, el("p", "usage-note", (unread && !none ? unread + " " : "") + t("Calls through magpie or not; local rejections excluded from totals."))];
   if (!l) {
     out.push(el("span", "skeleton pu-sk"), el("span", "skeleton pu-sk"));
   } else if (none) {

@@ -230,14 +230,8 @@
   // hand: the picture copied or saved, by magpie in the app, by the
   // browser in magpie web; what was saved, its path
   async function hand(png, save, name) {
-    if (web) {
-      await import("../../pageshare.js");
-      return pageShare("", save, { png, name });
-    }
-    const bytes = new Uint8Array(await png.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return api("image", { action: save ? "save" : "copy", name, png: btoa(bin) });
+    await import("../../pageshare.js");
+    return windowPicture(png, save, name);
   }
 
   // savedShare: Share's picture, copied at once, in a sheet with Copy

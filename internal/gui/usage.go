@@ -336,8 +336,15 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	}))
 	// the year in review (0x0717_ on X): ?year= (this one when none), of
 	// every call the page counts, read on this computer and sent nowhere
+	if !isWeb(w) {
+		mux.HandleFunc("POST /api/usage/recap/video", saveUsageVideo)
+	}
 	mux.HandleFunc("GET /api/usage/recap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 		year, _ := strconv.Atoi(r.URL.Query().Get("year"))
+		if r.URL.Query().Get("story") == "1" {
+			serveUsageStory(rw, r, year)
+			return
+		}
 		rc, err := usageapi.RecapOf(r.Context(), year, usageapi.ZoneOf(r))
 		if usageUnread(rw, err) {
 			return

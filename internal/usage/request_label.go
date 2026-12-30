@@ -6,8 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"time"
-
-	"github.com/yetone/magpie/internal/sessions"
 )
 
 // In tells whether a call is of the sessions a reader picked by its label:
@@ -101,38 +99,13 @@ func sessionRows(p Period, now time.Time, in In) Ledgered {
 	if LogCalls != nil { // a synthetic log, in tests
 		rows = RowsOfSessions(LedgerOfAt(p, Filter{}, now).Rows, in)
 	} else {
-		readCleared()
-		st := readRequestState(now)
-		shared := &requestCache
-		shared.Lock()
-		shared.keepWhileAsked()
-		shared.adopt(st)
-		idx := shared.private()
-		shared.Unlock()
-		b := readRequestBlocks(idx, st, p, now, time.Time{}, sessions.ReadCallSource, true)
-		defer b.priced.release() // on a panic too
-		func() {
-			defer holdBigBuild(b.gateways, b.chunks, b.others)()
-			ps := pairRows(p, now, b.gateways, b.chunks, b.others, st.codexIdentities)
-			lent := lentRows()
-			defer lent.release()
-			var r Row
-			for _, c := range ps.all {
-				ps.visitChunk(&lent, c, &r, func(_ timedRef, r *Row) {
-					if keep(r) && (Filter{}).keepsRow(r) {
-						own := *r // its words are the block's, lent until the next one
-						ownStrings(reflect.ValueOf(&own).Elem())
-						rows = append(rows, own)
-					}
-				})
+		visitIndexedRows(context.Background(), p, now, func(r *Row) {
+			if keep(r) && (Filter{}).keepsRow(r) {
+				own := *r
+				ownStrings(reflect.ValueOf(&own).Elem())
+				rows = append(rows, own)
 			}
-		}()
-		shared.Lock()
-		if shared.keep(idx, b.on) {
-			shared.noteBuilt(b)
-			shared.trim(requestCacheBytes)
-		}
-		shared.Unlock()
+		})
 		slices.SortStableFunc(rows, func(a, b Row) int { return b.Time.Compare(a.Time) })
 	}
 	out := Ledgered{Rows: rows, Agents: []string{}, Providers: []string{}}

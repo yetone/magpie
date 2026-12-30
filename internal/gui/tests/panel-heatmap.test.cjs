@@ -74,7 +74,7 @@ const HEAT = "#panelUsage .pu-heat";
 // the class of the cell of a day
 const level = (p, date) => p.locator(`${HEAT} i[data-date="${date}"]`).getAttribute("class");
 
-async function open(browser, lang, theme, width, empty) {
+async function open(browser, lang, theme, width, empty, fixed) {
   const ctx = await browser.newContext({ viewport: { width, height: 1100 }, reducedMotion: "reduce", colorScheme: theme });
   const errors = [], heats = [];
   const p = await ctx.newPage();
@@ -83,6 +83,7 @@ async function open(browser, lang, theme, width, empty) {
   p.on("pageerror", (e) => errors.push(e.message));
   await p.addInitScript(() => { try { localStorage.setItem("magpie.panelTab", "stats"); localStorage.setItem("magpie.panelUseMetric", "tokens"); localStorage.setItem("magpie.panelUseSplit", "provider"); } catch {} });
   await p.route("**/*", serve(lang, theme, heats, empty));
+  if (fixed) await p.clock.setFixedTime(new Date(fixed));
   await p.goto("http://magpie.test/?mode=panel");
   await p.locator("#panelUsage .pu-card .led-rank .rk").first().waitFor();
   return { ctx, p, errors, heats };
@@ -156,6 +157,38 @@ for (const engine of BROWSERS) {
       }
     });
   }
+
+  test(`${engine}: the review opens in the window and can be dismissed through January`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const { ctx, p, errors } = await open(browser, "en", "dark", 320, true, "2026-12-27T12:00:00");
+    const year = p.locator("#panelUsage .pu-year");
+    await year.waitFor();
+    assert.match(await year.textContent(), /2026/);
+    assert.equal(await year.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+    const [review] = await Promise.all([
+      p.waitForRequest((r) => new URL(r.url()).pathname === "/api/window/main"),
+      year.locator(".pu-review").click(),
+    ]);
+    assert.equal(review.method(), "POST");
+    assert.deepEqual(Object.fromEntries(new URL(review.url()).searchParams), { view: "usage", tab: "usage", recap: "1" });
+    const enter = async (date) => {
+      await p.clock.setFixedTime(new Date(date + "T12:00:00"));
+      await p.reload();
+      await p.locator("#panelUsage .pu-card .led-rank .rk").first().waitFor();
+    };
+    await enter("2027-01-05");
+    assert.match(await year.textContent(), /2026/);
+    await year.locator(".pu-dismiss").click();
+    await enter("2027-01-08");
+    assert.equal(await year.count(), 0);
+    await enter("2027-06-03");
+    assert.equal(await year.count(), 0);
+    await enter("2027-12-30");
+    assert.match(await year.textContent(), /2027/);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
 
   test(`${engine}: weeks without a call show no heatmap`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

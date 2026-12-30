@@ -2086,8 +2086,21 @@ once. In all five languages at 1180px and 420px on Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail, `LANGS` and `WIDTHS`
 narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each tab.
 
-`usage-recap.test.cjs` checks the year in review (0x0717_ on X asked for
-a 2026 recap): Usage › Overview's "{year} in review" opens a sheet of the
+`usage-annual.test.cjs` opens Overview and checks that the year is read
+on demand. The entry shares the totals' colors and fits on one line
+above the desktop allowance cards, with a taller target on a phone.
+It follows the chapters and calendar, checks the poster's cost
+and tokens, the named preferences, a time range across midnight, cache and
+privacy switches, language, aspect ratio and PNG handoff. It also enters
+from the tray link, switches years with only memory searches, and tries
+sessions alone, an unpriced call and an empty year. It closes the player
+while its first read is held and retries an unread ledger. Chromium and
+WebKit in Chinese, English and German. `ARTIFACT_DIR` keeps images and
+`ANNUAL_VIDEO=1` also exercises the twelve-second recording on engines
+with an encoder.
+
+`usage-recap.test.cjs` checks the compact year in review (0x0717_ on X
+asked for a 2026 recap). The chart beside Play recap opens a sheet of the
 year's calls, tokens, cost and days used with the busiest day, where its
 calls begin and end, and the models, agents and providers with the most
 tokens, lined up as the Overview's lists and under their names when
@@ -2364,7 +2377,8 @@ cells inside the card with no sideways scroll, a legend of five shades whose
 quiet one shows on the light panel's white card, levels that follow the tab's
 Tokens/Cost/Requests switch with no new read, a tooltip with the day and its
 value inside the window, and a provider picked in the ranking narrowing it
-(`usage/heatmap?provider=`). Weeks with no call show no card. 440 light and
+(`usage/heatmap?provider=`). The seasonal link above the period opens the yearly
+player in Overview even with no heatmap. Dismissal lasts through January. Weeks with no call show no card. 440 light and
 320 dark, in every language, Chromium and WebKit.
 
 `usage-refresh.test.cjs` sets the Usage page's refresh period, with a clock in
@@ -3731,8 +3745,9 @@ and omp's three role squares. Every phone field must stay inside its row, model
 names must be readable, and each picker must open; desktop comparisons use
 those same populated rows.
 It checks that Library's folder button is reachable, Usage tokens, costs and
-stat explanations are readable, and chart dates do not overlap. A released
-touch's continuous scroll can outlast the input window, while scripts cannot
+stat explanations are readable, and chart dates do not overlap. The buttons
+to play the recap, see the yearly totals and fold the entry must all fit.
+A released touch's continuous scroll can outlast the input window, while scripts cannot
 move an idle page, including after momentum stops. This uses Settings → Allowances
 at 390×600, where the real settings rows leave room to scroll. The API is faked;
 no user configuration is read or changed.
@@ -3744,8 +3759,10 @@ This tolerates Chromium's small antialiasing differences while still detecting
 layout changes. Fetch that branch before running; set `BASE_REF` to another
 local Git ref (`HEAD` for a self-comparison) to select a particular baseline.
 PNG decoding uses the copy bundled with Playwright, without another dependency.
-The empty allowance fixture completes after usage totals render, so both pages
-compare the same completed API state rather than a loading-order difference.
+Both pages wait for the totals to appear and for the empty allowances
+heading to disappear before comparing. If the earlier page names the year
+in its scope line, it must match the new heading. The screenshots leave
+out just those two entries and compare the rest of Overview.
 
 ```sh
 node --test internal/gui/tests/mobile-web.test.cjs internal/gui/tests/old-webkit.test.cjs

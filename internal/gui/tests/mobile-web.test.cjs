@@ -86,13 +86,10 @@ function server(lang, original = false, opened = []) {
     if (url.pathname === "/api/state") return json({ agents: agentRows, profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, calls: [], groups: [] } });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [], models: [] });
-    if (url.pathname === "/api/usage/quotas") {
-      // main's usage render can reveal the empty quota heading again if it
-      // finishes last. Deliver the empty allowances after the totals paint,
-      // so both screenshot pages compare the same completed API state.
-      await route.request().frame().page().locator("#usageAgents .row.stat").first().waitFor({ state: "attached", timeout: 30000 });
-      return json([]);
-    }
+    // renderUsage leaves #quotaHead to the allowances. Answer immediately:
+    // holding a route until other requests paint can outlive it in Playwright.
+    // go() waits for the totals and the hidden empty heading on both pages.
+    if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/usage") return json(usage);
     if (url.pathname === "/api/gateway/trace") return json({ mine: true, now: at, seq: 0, routes: [], totals: { requests: 0, rerouted: 0, errors: 0 } });
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
@@ -228,6 +225,13 @@ async function agentsFit(page) {
 async function usageFits(page) {
   const bad = await page.evaluate(() => {
     const bad = [];
+    const year = document.querySelector("#usageYear").getBoundingClientRect();
+    for (const id of ["usageStory", "usageRecap", "usageYearFold"]) {
+      const button = document.getElementById(id), r = button.getBoundingClientRect();
+      if (!r.width || !r.height || r.left < year.left - 1 || r.right > year.right + 1 || button.scrollWidth > button.clientWidth + 1) {
+        bad.push(id + " is not whole in the year entry");
+      }
+    }
     for (const r of document.querySelectorAll(".row.stat")) {
       const box = r.getBoundingClientRect();
       for (const e of r.querySelectorAll(".num, .cost")) {
@@ -353,6 +357,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               if (view === "plugins" && !baselineFile("plugins.js").includes("function drawBuiltin")) {
                 await current.locator("#view-plugins .lib-tabs .opt").first().evaluate((b) => b.remove());
                 await current.waitForTimeout(350);
+              }
+              // The recap moved from the scope line to the year strip.
+              // Until BASE_REF has the strip, compare the year's label and
+              // the rest of Overview without either entry. usage-annual
+              // and usage-recap exercise both actions in the strip.
+              if (view === "usage" && !baselineFile("plugins/usage/client.js").includes('id="usageStory"')) {
+                const old = original.locator("#usageRecap");
+                await current.locator("#usageYear").waitFor();
+                if (await old.count()) {
+                  assert.equal(await current.locator("#usageStory b").innerText(), await old.innerText());
+                  await old.evaluate(b => { b.hidden = true; });
+                }
+                await current.locator("#usageYear").evaluate(b => { b.hidden = true; });
               }
               // Usage's lists fold under their headings and the tokens tile's
               // label is a pop-up (#2378): until BASE_REF has them, each is

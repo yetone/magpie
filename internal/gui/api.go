@@ -1439,7 +1439,7 @@ var assetTypes = map[string]string{
 	".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
 	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-	".ico": "image/x-icon", ".webm": "video/webm", ".mp4": "video/mp4",
+	".ico": "image/x-icon", ".mp3": "audio/mpeg", ".webm": "video/webm", ".mp4": "video/mp4",
 	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
 	".txt": "text/plain; charset=utf-8", ".map": "application/json", ".wasm": "application/wasm",
 }

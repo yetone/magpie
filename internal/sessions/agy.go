@@ -110,8 +110,8 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	return rows
 }
 
-// readAgySummaries opens the database for the one read and closes it: it
-// is read again only when it changed.
+// readAgySummaries opens the database for one read and closes it.
+// agySummariesOn decides when those rows need another read.
 func readAgySummaries(path, goos string) (map[string]agySummary, bool) {
 	db, done, err := openAppStore(path)
 	if err != nil {

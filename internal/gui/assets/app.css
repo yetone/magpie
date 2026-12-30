@@ -1951,10 +1951,49 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* its words start where the note's above do: the note is inset 4px, a
    .text button's words 7px (Guanran928 on X) */
 .usage-clear button.text { margin-left: -3px; }
-/* the Overview's way to its year in review (recap.js), at the scope
-   line's end before the switch */
-.usage-scope-bar #usageRecap { flex: none; margin-left: auto; font-size: 11px; }
-.usage-scope-bar #usageRecap:not([hidden]) + .segs { margin-left: 0; }
+/* The two year actions share a card with the same surface as the totals.
+   Collapsed, they sit on the scope line just before the switch. */
+.us-year { display: flex; align-items: center; margin: 10px 0 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 7px; gap: 2px; }
+.us-year-player { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #0b0b0b; overflow: auto; overscroll-behavior: contain; }
+.us-year-player::backdrop { background: #0b0b0b; }
+.us-year-player[role="dialog"][open] { display: block; z-index: 10000; }
+.us-year[hidden], .us-year button[hidden] { display: none; }
+.us-year button { background: transparent; color: inherit; border: 0; padding: 0; font: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.us-year button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; border-radius: 8px; }
+.us-year #usageStory { min-width: 0; flex: 1; gap: 12px; min-height: 58px; padding: 10px 8px 10px 7px; text-align: left; }
+.us-year-title { display: grid; gap: 3px; margin-right: auto; }
+.us-year-title b { font-size: 16px; font-weight: calc(590 + var(--ui-shift, 0)); letter-spacing: -.02em; }
+.us-year-title small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.us-year-title small:empty { display: none; }
+.us-year-play { display: inline-flex; align-items: center; padding: 8px 12px; gap: 8px; font-size: 12px; font-weight: calc(550 + var(--ui-shift, 0)); background: var(--fg); color: var(--bg); border-radius: 8px; }
+.us-year-play svg { flex: none; }
+.us-year #usageRecap, .us-year #usageYearFold { border-radius: 8px; min-width: 29px; height: 30px; color: var(--muted); }
+.us-year #usageRecap:hover, .us-year #usageYearFold:hover { background: var(--pill); color: var(--fg); }
+/* Keep the accounts in sight. On a phone the play button keeps its full
+   height, with room for the count below the title. */
+@media (min-width: 761px) {
+  .us-year.with-quotas { margin: 0; border-radius: 9px; }
+  .us-year.with-quotas #usageStory { min-height: 30px; padding-block: 3px; }
+  .us-year.with-quotas .us-year-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; white-space: nowrap; }
+  .us-year.with-quotas b { font-size: 13px; }
+  .us-year.with-quotas small { font-size: 11.5px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+  .us-year.with-quotas .us-year-play { padding: 0; background: none; color: inherit; white-space: nowrap; }
+}
+.us-year.small { padding: 0; background: transparent; border: 0; margin: 0; }
+.us-year.small #usageStory { min-height: 28px; flex: none; padding: 4px; gap: 6px; }
+.us-year.small b { font-size: 12px; }
+.us-year.small .us-year-play { color: inherit; background: none; padding: 0; }
+.us-year.small :is(.us-year-play span, small, #usageYearFold) { display: none; }
+.us-year.small #usageRecap:hover { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .us-year-play svg { transition: transform .25s cubic-bezier(.2,.7,.25,1); }
+  :root:not([data-motion="reduce"]) #usageStory:hover .us-year-play svg { transform: translateX(2px); }
+}
+@media (max-width: 620px) {
+  .us-year-play span { display: none; }
+  .us-year-play { padding: 8px; }
+  .us-year b { font-size: 13px; }
+}
 /* the year in review: where its calls begin and end, its figures, then
    its models, agents and providers, each list a card */
 .modal .editor.framed.us-recap > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 8px; }
@@ -6863,6 +6902,13 @@ body.panel .modal { padding: 16px 12px; }
 /* the panel's light pills are its cards' white: a quiet day is a shade off it */
 .pu-heat { position: relative; padding: 8px 10px 6px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); --pill: color-mix(in srgb, var(--fg) 7%, var(--card)); }
 .pu-heat[hidden] { display: none; }
+.pu-year { display: flex; gap: 4px; align-items: center; padding: 4px 6px 4px 12px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); }
+.pu-year button { display: flex; align-items: center; background: none; border: none; color: inherit; font: inherit; cursor: pointer; }
+.pu-year .pu-review { flex: 1; min-width: 0; justify-content: space-between; padding: 9px 0; gap: 8px; font-size: 13px; text-align: start; }
+.pu-year .pu-review span { color: var(--muted); font-size: 11.5px; }
+.pu-year .pu-review:hover span { color: inherit; }
+.pu-year .pu-dismiss { justify-content: center; width: 26px; height: 26px; font-size: 17px; color: var(--muted); border-radius: 6px; }
+.pu-year .pu-dismiss:hover { color: inherit; background: var(--hover); }
 .pu-heat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 1px 0 6px; font-size: 11.5px; }
 .pu-heat-head b { font-weight: calc(600 + var(--ui-shift, 0)); min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .pu-heat .heat-grid { max-width: none; min-width: 0; padding-bottom: 4px; }

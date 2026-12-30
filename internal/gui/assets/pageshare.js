@@ -19,7 +19,12 @@ window.pageAsset = async function (page, want) {
   return { type: res.headers.get("content-type") || "", data: await res.arrayBuffer() };
 };
 
-window.pageShare = async function (spec, save, params) {
+// The window's own canvases and plugin canvases have the same browser
+// path. Only a plugin page needs a spec, checked on its own endpoint.
+window.windowPicture = (png, save, name) => sharePNG(null, save, {png, name});
+window.pageShare = (spec, save, params) => sharePNG(String(spec || ""), save, params);
+
+async function sharePNG(spec, save, params) {
   const png = params?.png;
   if (!(png instanceof Blob) || png.type !== "image/png" || !png.size || png.size > 16 << 20) throw new Error(t("A picture is a PNG of 16 MB at most"));
   const name = String(params?.name || "").slice(0, 120);
@@ -44,8 +49,8 @@ window.pageShare = async function (spec, save, params) {
   const bytes = new Uint8Array(await png.arrayBuffer());
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return api("plugin-pages/image", { spec, action: save ? "save" : "copy", name, png: btoa(bin) });
-};
+  return api(spec === null ? "image" : "plugin-pages/image", { spec, action: save ? "save" : "copy", name, png: btoa(bin) });
+}
 
 // A page's call that pluginpages.js hands here: asset, text.copy,
 // image.copy and image.save.

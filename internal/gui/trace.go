@@ -430,6 +430,9 @@ func mainView(q url.Values) string {
 		if tab := q.Get("tab"); tab == "requests" || tab == "usage" {
 			view += "&tab=" + tab
 		}
+		if q.Get("tab") == "usage" && q.Get("recap") == "1" {
+			view += "&recap=1"
+		}
 		if card := q.Get("card"); q.Get("tab") == "usage" && card != "" {
 			view += "&card=" + url.QueryEscape(card)
 		}

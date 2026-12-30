@@ -1428,6 +1428,7 @@ function renderUsage() {
   // scope toggle visible when narrowed to "Through magpie" so the reader can
   // switch back to All even with 0 gateway calls
   $("#usageScopeBar").hidden = empty && usageVia === "all";
+  placeUsageYear();
   $("#usageScope").hidden = empty;
   $("#chart").hidden = empty;
   for (const id of ["usageAgents", "usageModels"]) $("#" + id).hidden = empty;
@@ -1715,13 +1716,74 @@ function renderUsage() {
   if (quotas && (u.accounts?.some((g) => g.own?.calls) || $("#subscriptionUsage .quota-own"))) renderQuotas();
 }
 
+// The entry does not depend on the selected period. Nothing in the
+// player, including the year-long read, is loaded on an Overview poll.
+function usageReviewYear(d = new Date()) {
+  return d.getFullYear() - (d.getMonth() === 0 ? 1 : 0);
+}
+
+let usageStoryRun, usageReviewAsked = false;
+function closeUsageStory() {
+  usageStoryRun?.abort();
+  usageStoryRun = null;
+  $("#usageStory")?.classList.remove("busy");
+}
+
+async function playUsageYear(year) {
+  if (usageStoryRun) return;
+  const run = usageStoryRun = new AbortController();
+  const b = $("#usageStory");
+  b.classList.add("busy");
+  try {
+    const story = await import(new URL("plugins/usage/annual/open.js", document.baseURI).href);
+    if (run.signal.aborted) return;
+    b.classList.remove("busy");
+    await story.open(year, run.signal, (shown, summary) => {
+      if (shown === usageReviewYear()) b.querySelector("small").textContent = summary;
+    });
+  } catch (err) {
+    if (!run.signal.aborted) statusErr(err);
+  } finally {
+    if (usageStoryRun === run) closeUsageStory();
+  }
+}
+
+// Keep the link outside the scope bar when the current period is empty.
+function placeUsageYear() {
+  const strip = $("#usageYear"), bar = $("#usageScopeBar");
+  if (strip.classList.contains("small") && !bar.hidden) {
+    if (strip.parentNode !== bar) bar.insertBefore(strip, $("#usageVia"));
+  } else if (strip.parentNode === bar) $("#usagePane").prepend(strip);
+}
+
+function renderUsageYear() {
+  const strip = $("#usageYear"), play = $("#usageStory"), fold = $("#usageYearFold");
+  const year = usageReviewYear();
+  strip.hidden = false;
+  strip.classList.toggle("small", kept("usageYearFold", 0) === year);
+  placeUsageYear();
+  if (strip.dataset.year !== String(year)) play.querySelector("small").textContent = "";
+  strip.dataset.year = year;
+  const title = t("{year} in review", { year });
+  play.querySelector("b").textContent = title;
+  play.ariaLabel = title + " · " + t("Play recap");
+  play.onclick = () => playUsageYear();
+  fold.title = fold.ariaLabel = t("Collapse the recap");
+  fold.onclick = () => {
+    keep("usageYearFold", year);
+    strip.classList.add("small");
+    placeUsageYear();
+    play.focus({ preventScroll: true });
+  };
+}
+
 // recapButton shows the Overview's way to its year in review (0x0717_ on
 // X), the sheet recap.js draws, imported the first time it is pressed
 let recapAsked = null;
 function recapButton() {
   const b = $("#usageRecap");
-  const d = new Date();
-  b.textContent = t("{year} in review", { year: d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear() });
+  const title = t("{year} in review", { year: usageReviewYear() });
+  b.title = b.ariaLabel = title + " · " + t("View yearly totals");
   b.hidden = false;
   b.onclick = (e) => {
     e.stopPropagation();
@@ -4415,6 +4477,28 @@ function panelHeatLoad() {
     fit();
   }).catch(() => {}).finally(() => { if (panelHeatFlight === want) panelHeatFlight = null; });
 }
+
+// The short invitation belongs to the year, not to the panel's period,
+// computer or provider. Dismissing it leaves Overview's entry alone.
+function panelYearCard() {
+  const d = new Date(), year = usageReviewYear(d);
+  if (d.getMonth() !== 0 && !(d.getMonth() === 11 && d.getDate() >= 21)) return;
+  if (kept("panelYearDismissed", 0) === year) return;
+  const card = el("div", "pu-year");
+  const open = el("button", "pu-review"), dismiss = el("button", "pu-dismiss", "×");
+  open.dataset.feature = "usage";
+  open.type = dismiss.type = "button";
+  open.append(el("b", "", t("{year} in review", { year })), el("span", "", t("Open recap") + " ›"));
+  open.onclick = () => api("window/main?view=usage&tab=usage&recap=1", {}).catch(statusErr);
+  dismiss.title = dismiss.ariaLabel = t("Dismiss this year's reminder");
+  dismiss.onclick = () => {
+    keep("panelYearDismissed", year);
+    card.remove();
+  };
+  card.append(open, dismiss);
+  return card;
+}
+
 // The card, drawn from what was read for the picks shown (nothing yet, or
 // another pick's: hidden), and a read asked for when that is old.
 function panelHeatCard() {
@@ -5729,6 +5813,13 @@ function renderUsageTab() {
   $("#sessRange").hidden = !on;
   $("#ctxRange").hidden = usageTab !== "context";
   $("#usagePane").hidden = usageTab !== "usage";
+  if (usageTab === "usage") {
+    renderUsageYear();
+    if (usageReviewAsked) {
+      usageReviewAsked = false;
+      playUsageYear();
+    }
+  }
   $("#ledgerPane").hidden = usageTab !== "requests";
   $("#sessionsPane").hidden = !on;
   ledReqShown();
@@ -7316,6 +7407,7 @@ if (mode === "window" && params.get("view") === "usage") {
   // An explicit destination takes precedence over the remembered tab.
   const tab = params.get("tab");
   if (tab === "requests" || tab === "usage") usageTab = tab;
+  usageReviewAsked = tab === "usage" && params.get("recap") === "1";
   // a total in the menu bar opens the Overview at its period
   const per = params.get("period");
   if (keptPeriod(per)) period = per;
@@ -7331,7 +7423,7 @@ if (mode === "window" && params.get("view") === "usage") {
   // a way in, not the reader's pick: they go once the Requests are left
   for (const [k, x] of [["provider", ledProvider], ["agent", ledAgent], ["purpose", ledPurpose], ["computer", ledComputer], ["via", ledVia]]) if (x) ledLent.add(k);
   const u = new URL(location.href);
-  for (const k of ["tab", "provider", "agent", "computer", "card", "purpose", "via", "period"]) u.searchParams.delete(k);
+  for (const k of ["tab", "provider", "agent", "computer", "card", "purpose", "via", "period", "recap"]) u.searchParams.delete(k);
   history.replaceState(null, "", u);
 }
 

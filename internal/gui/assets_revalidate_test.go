@@ -217,7 +217,7 @@ func TestPageMapsModulesByContent(t *testing.T) {
 	if err := json.Unmarshal([]byte(body[at+len(open):at+end]), &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"appearance.js", "navpages.js", "navorder.js", "generalmore.js", "autobackup.js", "plugins/routing/client.js", "pageshare.js"} {
+	for _, f := range []string{"appearance.js", "navpages.js", "navorder.js", "generalmore.js", "autobackup.js", "plugins/routing/client.js", "pageshare.js", "plugins/usage/annual/open.js", "plugins/usage/annual/player.js"} {
 		b, err := fs.ReadFile(staticFS(), f)
 		if err != nil {
 			t.Fatal(err)

@@ -2449,16 +2449,24 @@ writes again replaces its tokens, read on or read whole. Its title and
 folder are its row of `conversation_summaries.db` (`title`, and the first
 local `workspace_uris` entry, `agyFolder` turning `file:///C:/…` into
 `C:\…` on Windows). agy writes the title after the transcript, so the row
-is the file's `rev` and a new title reads the conversation again; the
-database is read again only when it or its `-wal` changed, and a failed
-read keeps the rows read before. A row whose conversation has its
+is the file's `rev` and a new title reads the conversation again. A row
+written over in place can leave the database's time and size unchanged.
+If either the database or its `-wal` was under two seconds old at the
+last read, the next listing reads the rows again even with the same time
+and size ([`sqliteStamp`](../../internal/sessions/sqlite_stamp.go),
+`TestAgyRowWrittenWithinATick`, #8088). A failed read keeps the rows
+from the last good read. A row whose conversation has its
 `conversations/<id>.db` and no transcript (#1718; that database is protobuf,
 not read) is listed from the row alone: title, folder, `last_modified_time`,
 no tokens and no conversation to open (`readable`). Resume is `agy --conversation <id>`, which
 picks it up from any folder; when agy is set to use magpie it is the
 agent's launch command (the gateway's variables and `--model`) with
 `--conversation` after it (`sessions.AgyStart`, set by package agent).
-Subagents (`parent_conversation_id`) are not read. On Windows, agy's
+A subagent's `parent_conversation_id` puts it under the conversation
+that started the chain (`agyFold`). If its parent is missing it keeps its
+own entry. The year in review counts the subagent's tools once and drops
+the separate session when the parent link arrives
+(`TestActivityThroughAgyBranch`). On Windows, agy's
 conversations in a WSL distro's `~/.gemini/antigravity-cli` are read with
 the distro's other sessions (`wslScan`, `TestWSLAntigravityApp`).
 OpenCode's in a WSL distro (uk.jent on Discord) are read from

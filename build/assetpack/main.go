@@ -42,7 +42,7 @@ import (
 )
 
 // already compressed: deflating them only costs time
-var stored = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webm": true, ".mp4": true, ".woff": true, ".woff2": true, ".ico": true}
+var stored = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webm": true, ".mp3": true, ".mp4": true, ".woff": true, ".woff2": true, ".ico": true}
 
 func main() {
 	if len(os.Args) != 3 {

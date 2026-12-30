@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, process.env.MAGPIE_ASSETS || "../assets");
 const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#111"/></svg>';
@@ -46,7 +47,11 @@ function fixture(lang) {
 
 // the top of the logo's ink and of the name's ink in a row, in CSS px
 async function inkTops(page, row) {
-  await row.scrollIntoViewIfNeeded();
+  // The year entry puts the last account just below the fold at 600px.
+  // The page puts back a scrollIntoView between taking the row's box
+  // and the screenshot, so that clip included the row above it.
+  await reach(page, row);
+  await page.mouse.move(0, 0);
   const rb = await row.boundingBox();
   const ib = await row.locator(":scope > .ic").boundingBox();
   const nb = await row.locator(".who .name").boundingBox();
@@ -91,7 +96,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=usage");
         const rows = page.locator("#usageAgents .row.stat, #usageModels .row.stat, #usageAccounts .row.stat");
         await page.locator("#usageAccounts .row.stat").nth(1).waitFor();
-        await page.mouse.move(0, 0);
         await page.evaluate(() => Promise.all([...document.querySelectorAll(".row.stat > img.ic")].map((i) => i.decode().catch(() => {}))));
         const seen = [];
         for (let i = 0; i < await rows.count(); i++) {

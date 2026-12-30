@@ -888,6 +888,10 @@ key for 400 days (`keepDays`). `change` counts what a write did once it is
 written (`count(f.counts)`); a count that can't be written is let go, and
 a file that can't be read is never written over
 (`TestStatsUnreadableIsLeftAlone`).
+The year in review reads only retained days from the first recorded date
+onward with [ActivityBetween](../../internal/memory/year.go). It reports
+unreadable counters separately and never reconstructs recalls or saves
+from surviving entries (`TestActivityBetween`).
 
 - Created, by origin: a memory added. The same text saved again is an
   update, and a tidy merge's memory is the merge, not a new one.

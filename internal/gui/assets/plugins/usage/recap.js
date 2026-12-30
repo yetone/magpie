@@ -15,10 +15,7 @@
   // the year a recap opens on: this one, except in January, when the
   // year just ended is the one to look back on (the server offers it
   // when it has a call, else gives this one)
-  const yearNow = () => {
-    const d = new Date();
-    return d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
-  };
+  const yearNow = usageReviewYear;
   const read = (year) => api("usage/recap?year=" + year + usageZoneQ());
 
   // a list's rows as the Overview's: a logo, the name and its calls, its
@@ -105,7 +102,12 @@
     const bar = el("div", "bar");
     const ok = el("button", "text primary", t("Close"));
     ok.onclick = cancelAsk;
-    bar.append(el("span", "grow"), ok);
+    const play = el("button", "text", t("Play recap"));
+    play.onclick = (e) => {
+      cancelAsk(e);
+      playUsageYear(rc.year);
+    };
+    bar.append(play, el("span", "grow"), ok);
     ed.append(bar);
     confirmAsk = ed;
     openModal(ed);

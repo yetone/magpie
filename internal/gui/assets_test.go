@@ -40,7 +40,7 @@ func TestAssetTypesHoldAgainstTheRegistry(t *testing.T) {
 		}
 		return nil
 	})
-	for _, ext := range []string{".js", ".css", ".svg", ".png", ".jpg", ".json", ".webm"} {
+	for _, ext := range []string{".js", ".css", ".svg", ".png", ".jpg", ".json", ".webm", ".mp3", ".woff2"} {
 		if !seen[ext] {
 			t.Errorf("no %s file served", ext)
 		}
