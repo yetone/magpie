@@ -59,7 +59,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.on("pageerror", (e) => errors.push(e.message));
     const st = { theme: "light", keepAwake: false }, saves = [];
     await page.route("**/*", serve(st, saves));
-    await watchSettingsReads(page);
+    // Each Settings draw asks again for Browser access. Its reply
+    // replaces that switch independently of the theme save below.
+    await watchSettingsReads(page, ["/api/web-page"]);
     await page.goto("http://magpie.test/?view=settings&tab=general");
     await settingsDrawn(page);
     const pick = (id, of = "#themeSegs") => page.locator(`${of} .opt[data-seg="${id}"]`).click();

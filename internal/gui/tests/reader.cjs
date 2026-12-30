@@ -193,16 +193,16 @@ async function click(page, locator) {
 // has asked for its read and every read asked for has been drawn. A page is
 // watched once however many times it is opened.
 const watched = new WeakSet();
-async function watchSettingsReads(page) {
+async function watchSettingsReads(page, also = []) {
   if (watched.has(page)) return;
   watched.add(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((also) => {
     const reads = window.__settingsReads = { asked: 0, drawn: 0 };
     const fetch0 = window.fetch;
     window.fetch = function (input, init) {
       const p = fetch0.apply(this, arguments);
       const url = new URL(typeof input === "string" ? input : input.url, location.href);
-      if (url.pathname !== "/api/settings" || (init?.method || "GET") !== "GET") return p;
+      if ((url.pathname !== "/api/settings" && !also.includes(url.pathname)) || (init?.method || "GET") !== "GET") return p;
       reads.asked++;
       // drawn a task after its body is in: loadSettings draws in the
       // microtasks that follow
@@ -213,7 +213,7 @@ async function watchSettingsReads(page) {
         return res;
       }, (e) => { drawn(); throw e; });
     };
-  });
+  }, also);
 }
 
 // load.done is set in the same run of load() that then asks for the
