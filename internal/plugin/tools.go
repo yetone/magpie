@@ -192,6 +192,7 @@ func ToolsPath() string { return toolsPath() }
 var toolsMu sync.Mutex
 
 // noteTools notes which plugins the host loaded give tools, written whole.
+// One that didn't load keeps what was noted of it (keepNoted).
 func noteTools(loaded []Loaded) {
 	m := map[string][]string{}
 	for _, l := range loaded {
@@ -204,10 +205,11 @@ func noteTools(loaded []Loaded) {
 		}
 		m[l.Spec] = names
 	}
-	b, _ := json.MarshalIndent(m, "", "  ")
 	toolsMu.Lock()
 	defer toolsMu.Unlock()
 	old, err := steady.ReadFile(toolsPath())
+	keepNoted(m, old, loaded)
+	b, _ := json.MarshalIndent(m, "", "  ")
 	if err == nil && strings.TrimSpace(string(old)) == strings.TrimSpace(string(b)) {
 		return
 	}
