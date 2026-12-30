@@ -1367,6 +1367,13 @@ type lru struct {
 	// written instead.
 	fresh map[[32]byte]struct{}
 	lost  bool
+	// filed is how many entries the cache file holds, and where is about
+	// how many it held before each slot's entry was last written, in
+	// steps of c.step(). Only the file's last max are read at the next
+	// start, whatever was in use: one asked for again that is getting far
+	// from the end is written once more (get).
+	filed int
+	where []uint8
 }
 
 type entry struct {
@@ -1481,8 +1488,8 @@ func (c *lru) entry(i int32) entry {
 
 // reset forgets every entry.
 func (c *lru) reset() {
-	c.slots, c.at, c.finds, c.none = nil, nil, nil, nil
-	c.n, c.head, c.tail = 0, -1, -1
+	c.slots, c.at, c.finds, c.none, c.where = nil, nil, nil, nil, nil
+	c.n, c.head, c.tail, c.filed = 0, -1, -1, 0
 }
 
 // oldestFirst calls f with each entry, from the one used longest ago.
@@ -1544,17 +1551,36 @@ func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
 		c.unlink(i)
 		c.toFront(i)
 	}
+	if c.filed-int(c.where[i])*c.step() > c.max/2 {
+		c.learnt(k)
+		c.where[i] = c.end()
+	}
 	return c.foundIn(c.slot(i)), true
 }
 
-func (c *lru) put(k [32]byte, fs []redact.Found) {
-	if i, ok := c.find(k); ok {
-		if !slices.Equal(c.foundIn(c.slot(i)), fs) {
-			c.learnt(k)
-		}
-	} else {
-		c.learnt(k)
+// step is how many of the file's entries one step of where is: a byte
+// tells any place in it, and it holds half as many again as c does at most
+// (roomFor).
+func (c *lru) step() int { return c.max*3/2/math.MaxUint8 + 1 }
+
+// end is where for an entry written after all the file holds.
+func (c *lru) end() uint8 { return uint8(min(c.filed/c.step(), math.MaxUint8)) }
+
+// filedWhole notes that the file is what c holds, oldest first.
+func (c *lru) filedWhole() {
+	c.filed = 0
+	for i := c.tail; i >= 0; i = c.slot(i).prev {
+		c.where[i] = c.end()
+		c.filed++
 	}
+}
+
+func (c *lru) put(k [32]byte, fs []redact.Found) {
+	if i, ok := c.find(k); ok && slices.Equal(c.foundIn(c.slot(i)), fs) {
+		c.get(k) // nothing learnt: used once more
+		return
+	}
+	c.learnt(k)
 	c.place(k, fs)
 }
 
@@ -1566,6 +1592,7 @@ func (c *lru) place(k [32]byte, fs []redact.Found) {
 			c.toFront(i)
 		}
 		c.setFound(c.slot(i), fs)
+		c.where[i] = c.end()
 		return
 	}
 	if c.max <= 0 {
@@ -1576,6 +1603,7 @@ func (c *lru) place(k [32]byte, fs []redact.Found) {
 		i = c.n
 		if c.n++; int(c.n) > len(c.slots)*slotsAPage {
 			c.slots = append(c.slots, new(slotPage))
+			c.where = append(c.where, make([]uint8, slotsAPage)...)
 		}
 		// at most 7 places in 8 are taken, so that a search is short
 		if int(c.n) > len(c.at)/8*7 {
@@ -1593,6 +1621,7 @@ func (c *lru) place(k [32]byte, fs []redact.Found) {
 	s := c.slot(i)
 	s.k = k
 	c.setFound(s, fs)
+	c.where[i] = c.end()
 	c.toFront(i)
 	c.index(i)
 }

@@ -203,6 +203,87 @@ func TestCacheFileWrittenWholeWhenFull(t *testing.T) {
 	}
 }
 
+// A start reads the end of the file, as many answers as the cache holds.
+// The texts of a conversation still going are asked for with every request,
+// never learnt again, so they stood at the file's beginning and the next
+// start read all of them anew with the model.
+func TestCacheFileKeepsWhatIsInUse(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		b, p := diskBackend(t, 100)
+		putN(b, 0, 20)
+		wrote := 20
+		for i := 20; i < 620; i += 5 {
+			putN(b, i, i+5)
+			putN(b, 10, 20) // read once more, with the same finds
+			b.cache.mu.Lock()
+			for j := range 10 {
+				if _, ok := b.cache.get(sumOf(fmt.Sprint("text ", j))); !ok {
+					t.Fatalf("restart %v: text %d, in use, left the cache at %d", restart, j, i)
+				}
+			}
+			wrote += len(b.cache.fresh)
+			b.cache.mu.Unlock()
+			if err := b.saveCache(); err != nil {
+				t.Fatal(err)
+			}
+			got := readBack(t, p, 100)
+			for j := range 20 {
+				if _, ok := got[sumOf(fmt.Sprint("text ", j))]; !ok {
+					t.Fatalf("restart %v: at %d texts the next start doesn't know text %d, in use all along", restart, i+5, j)
+				}
+			}
+			if restart {
+				b = &backend{cache: newLRU(100), disk: new(diskState), path: func() string { return p }}
+				b.loadCache()
+			}
+		}
+		// 620 texts learnt, and the 20 in use once more for every 50 the
+		// file grew by at most
+		if wrote > 620+20*620/40 {
+			t.Errorf("restart %v: %d answers were written for 620 texts", restart, wrote)
+		}
+	}
+}
+
+// What is asked for again isn't written again while the file's end is near.
+func TestCacheFileNotWrittenForReuse(t *testing.T) {
+	b, p := diskBackend(t, 1000)
+	putN(b, 0, 1000)
+	if err := b.saveCache(); err != nil {
+		t.Fatal(err)
+	}
+	next := &backend{cache: newLRU(1000), disk: new(diskState), path: func() string { return p }}
+	next.loadCache()
+	for _, b := range []*backend{b, next} {
+		b.cache.mu.Lock()
+		for i := 600; i < 1000; i++ {
+			b.cache.get(sumOf(fmt.Sprint("text ", i)))
+		}
+		if n := len(b.cache.fresh); n > 0 {
+			t.Errorf("%d answers the file holds are written to it again", n)
+		}
+		b.cache.mu.Unlock()
+	}
+
+	// a new answer for an old text is written, and once
+	next.cache.mu.Lock()
+	for i := range 10 {
+		next.cache.put(sumOf(fmt.Sprint("text ", i)), nil)
+	}
+	next.cache.mu.Unlock()
+	if err := next.saveCache(); err != nil {
+		t.Fatal(err)
+	}
+	next.cache.mu.Lock()
+	defer next.cache.mu.Unlock()
+	for i := range 10 {
+		next.cache.get(sumOf(fmt.Sprint("text ", i)))
+	}
+	if n := len(next.cache.fresh); n > 0 {
+		t.Errorf("%d answers just written are written again", n)
+	}
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)

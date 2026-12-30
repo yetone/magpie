@@ -127,7 +127,8 @@ func (bk *backend) loadCache() {
 		had = make(map[[32]byte]bool, cache.len())
 		cache.oldestFirst(func(en entry) { had[en.k] = true })
 	}
-	for _, e := range es {
+	for i, e := range es {
+		cache.filed = i + 1
 		if !had[e.k] {
 			cache.place(e.k, e.fs)
 		}
@@ -192,6 +193,9 @@ func (bk *backend) saveCache() error {
 			return nil
 		}
 		if disk.appendCache(p, add, n) == nil {
+			cache.mu.Lock()
+			cache.filed += n
+			cache.mu.Unlock()
 			return nil
 		}
 		disk.file = "" // the file is not as it was: written whole
@@ -200,6 +204,7 @@ func (bk *backend) saveCache() error {
 	b := encodeCache(cache)
 	n := cache.len()
 	cache.fresh, cache.lost = nil, false
+	cache.filedWhole()
 	cache.mu.Unlock()
 	err := writeWhole(p, b)
 	if err != nil {
