@@ -1,6 +1,6 @@
 // The sidebar's groups fold under their headings, as a Mac sidebar's
 // sections do: My data, My models, Insights and Extend (chen in #help, 12-06),
-// and the plugins' own pages under Plugins (chen on Discord, 12-05). Open
+// and the plugins' own under Plugin pages (chen on Discord, 12-05). Open
 // by default; a chevron after the heading's word only while folded, and
 // only the word and its chevron fold, not the row's empty width (chen:
 // a press beside it folded by mistake). The open page's row stays in its
@@ -10,7 +10,7 @@
 // the same /config, or another browser finds it as it was; boot.js says
 // it before the first paint, where layout.js puts the folded groups on the
 // root's data-nav-shut and app.css keeps their rows away. pluginpages.js
-// imports this in the window at start, and the Plugins heading takes it
+// imports this in the window at start, and the Plugin pages heading takes it
 // once it is there.
 {
   const nav = $("#nav"), root = document.documentElement;

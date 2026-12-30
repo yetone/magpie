@@ -317,9 +317,11 @@
     const own = list.filter((e) => !e.replaces);
     if (!own.length) head?.remove();
     if (!head && own.length) {
-      head = el("span", "nav-gl", t("Plugins"));
+      // not "Plugins", which is the page that installs them, just above
+      // (LockUrLep on X, 12-30)
+      head = el("span", "nav-gl", t("Plugin pages"));
       head.dataset.pluginPages = "";
-      head.dataset.en = "Plugins";
+      head.dataset.en = "Plugin pages";
       head.setAttribute("data-t", "");
       nav.append(head);
     }

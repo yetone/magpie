@@ -201,7 +201,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the sidebar's Plugins group, after the built-in pages
         const head = page.locator("#nav .nav-gl[data-plugin-pages]");
         await head.waitFor({ state: "attached" });
-        assert.equal(await head.textContent(), await page.evaluate(() => t("Plugins")), where);
+        assert.equal(await head.textContent(), await page.evaluate(() => t("Plugin pages")), where);
+        // told apart from the page that installs them (LockUrLep on X, 12-30)
+        assert.notEqual(await head.textContent(), (await page.locator("#nav button[data-view=plugins]").textContent()).trim(), where);
         const tabs = page.locator("#nav button[data-plugin-page]");
         assert.equal(await tabs.count(), 4, where);
         assert.equal(await page.evaluate(() => { const h = document.querySelector("#nav .nav-gl[data-plugin-pages]"); return [...h.parentElement.children].indexOf(h) > [...h.parentElement.querySelectorAll("button[data-view='plugins']")].map((b) => [...b.parentElement.children].indexOf(b))[0]; }), true, `${where}: after the built-in pages`);

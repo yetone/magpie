@@ -20,17 +20,17 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const entry = (name) => ({ spec: "/x/" + name, name, key: "plugin-" + name, title: name, reads: [], url: `/_magpie/plugin/${"a".repeat(32)}/${name}.html` });
-// a plugin's own page (the Plugins group) and one in Usage's place (Insights)
+// a plugin's own page (the Plugin pages group) and one in Usage's place (Insights)
 const pages = [entry("alpha"), { ...entry("dash"), replaces: "usage" }];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 const GROUPS = ["work", "models", "insights", "extend", "plugins"];
 const words = {
-  en: ["My data", "My models", "Insights", "Extend", "Plugins"],
-  zh: ["我的数据", "我的模型", "观测", "扩展", "插件"],
-  "zh-TW": ["我的資料", "我的模型", "觀測", "擴充", "外掛"],
-  ja: ["マイデータ", "マイモデル", "観測", "拡張", "プラグイン"],
-  de: ["Meine Daten", "Meine Modelle", "Einblick", "Zusätze", "Erweiterungen"],
-  ko: ["내 데이터", "내 모델", "인사이트", "확장", "플러그인"],
+  en: ["My data", "My models", "Insights", "Extend", "Plugin pages"],
+  zh: ["我的数据", "我的模型", "观测", "扩展", "插件页面"],
+  "zh-TW": ["我的資料", "我的模型", "觀測", "擴充", "外掛頁面"],
+  ja: ["マイデータ", "マイモデル", "観測", "拡張", "プラグインのページ"],
+  de: ["Meine Daten", "Meine Modelle", "Einblick", "Zusätze", "Erweiterungsseiten"],
+  ko: ["내 데이터", "내 모델", "인사이트", "확장", "플러그인 페이지"],
 };
 
 // magpie's side: settings.json's folds, shared by every context
