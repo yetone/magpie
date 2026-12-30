@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/redact"
@@ -34,8 +35,31 @@ func readBack(t *testing.T, p string, max int) map[[32]byte][]redact.Found {
 	b := &backend{cache: newLRU(max), disk: new(diskState), path: func() string { return p }}
 	b.loadCache()
 	out := map[[32]byte][]redact.Found{}
-	b.cache.oldestFirst(func(en *entry) { out[en.k] = en.fs })
+	b.cache.oldestFirst(func(en entry) { out[en.k] = en.fs })
 	return out
+}
+
+// What the cache holds before its file is read stays: it is newer than
+// the file's answer for the same text.
+func TestCacheFileKeepsWhatIsHeld(t *testing.T) {
+	b, p := diskBackend(t, 100)
+	putN(b, 0, 10)
+	if err := b.saveCache(); err != nil {
+		t.Fatal(err)
+	}
+	now := []redact.Found{{Start: 1, End: 4, Label: "private_url", Score: 0.5}}
+	c := &backend{cache: newLRU(100), disk: new(diskState), path: func() string { return p }}
+	c.cache.put(sumOf("text 3"), now)
+	c.cache.put(sumOf("text 4"), nil)
+	c.loadCache()
+	for i, want := range map[int][]redact.Found{3: now, 4: nil, 5: foundFor(5)} {
+		if fs, ok := c.cache.get(sumOf(fmt.Sprint("text ", i))); !ok || !slices.Equal(fs, want) {
+			t.Errorf("text %d has %v (%v), want %v", i, fs, ok, want)
+		}
+	}
+	if c.cache.len() != 10 {
+		t.Errorf("%d entries, want 10", c.cache.len())
+	}
 }
 
 // A write after the first adds only what was learnt since to the end of

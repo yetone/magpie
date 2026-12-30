@@ -125,9 +125,7 @@ func (bk *backend) loadCache() {
 	var had map[[32]byte]bool
 	if cache.len() > 0 {
 		had = make(map[[32]byte]bool, cache.len())
-		for k := range cache.m {
-			had[k] = true
-		}
+		cache.oldestFirst(func(en entry) { had[en.k] = true })
 	}
 	for _, e := range es {
 		if !had[e.k] {
@@ -183,8 +181,8 @@ func (bk *backend) saveCache() error {
 		var add []byte
 		n := 0
 		for k := range cache.fresh {
-			if i, ok := cache.m[k]; ok {
-				add = appendEntry(add, &cache.slots[i].entry)
+			if i, ok := cache.find(k); ok {
+				add = appendEntry(add, cache.entry(i))
 				n++
 			}
 		}
@@ -279,7 +277,7 @@ func (bk *backend) saveSent() error {
 	defer disk.saving.Unlock()
 	v := math.Float64frombits(bk.speed.Load())
 	moved := v > 0 && math.Abs(v-disk.speed) > disk.speed/10
-	read := func(k [32]byte) bool { _, ok := bk.cache.m[k]; return ok }
+	read := func(k [32]byte) bool { _, ok := bk.cache.find(k); return ok }
 	p := bk.sentPath()
 	bk.cache.mu.Lock()
 	ks, whole := bk.sent.takeFresh(read)
@@ -429,7 +427,7 @@ func writeWhole(p string, b []byte) error {
 // and label.
 func encodeCache(c *lru) []byte {
 	size := len(cacheMagic) + 4
-	c.oldestFirst(func(en *entry) {
+	c.oldestFirst(func(en entry) {
 		size += 34
 		for _, f := range en.fs {
 			size += 13 + min(len(f.Label), 255)
@@ -438,13 +436,13 @@ func encodeCache(c *lru) []byte {
 	b := make([]byte, 0, size)
 	b = append(b, cacheMagic...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(c.len()))
-	c.oldestFirst(func(en *entry) { b = appendEntry(b, en) })
+	c.oldestFirst(func(en entry) { b = appendEntry(b, en) })
 	return b
 }
 
 // appendEntry is en as the file holds it: its hash, its spans' count and
 // each span's start, end, score and label.
-func appendEntry(b []byte, en *entry) []byte {
+func appendEntry(b []byte, en entry) []byte {
 	b = append(b, en.k[:]...)
 	b = binary.LittleEndian.AppendUint16(b, uint16(len(en.fs)))
 	for _, f := range en.fs {

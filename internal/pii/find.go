@@ -3,6 +3,7 @@ package pii
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log"
@@ -1317,7 +1318,7 @@ func within(fs []redact.Found, a, b int) []redact.Found {
 // from one such walk to the next: 27% of all the model read then was text
 // it had read before, and 64% where the user turned the model on, which
 // reads all of a request. 50,000 is fourteen such agents. Full, the cache
-// is 4.8 MB beside the finds (TestFullCacheObjects), 3.1 MB more.
+// is 2.7 MB beside the finds (TestFullCacheObjects).
 const foundMax = 50000
 
 // cache keeps what was found in the texts seen last, by their hashes.
@@ -1327,13 +1328,21 @@ type lru struct {
 	mu  sync.Mutex
 	max int
 	// slots hold the entries, newest to oldest through prev and next (at
-	// head and tail), and m has each hash's slot. A list of its own
-	// object per entry, and a map of pointers to them, gave the GC two
-	// objects an entry to mark and the map to scan, ~40,000 objects for
-	// a full cache; a slot is a place in one slice, and m holds no
-	// pointers at all.
-	slots      []slot
-	m          map[[32]byte]int32
+	// head and tail). A list of its own object per entry, and a map of
+	// pointers to them, gave the GC two objects an entry to mark and the
+	// map to scan, ~40,000 objects for a full cache; a slot is a place in
+	// a page, and pages hold no pointers at all. A page is made once the
+	// one before is full: nothing is copied and at most one is part empty.
+	slots []*slotPage
+	n     int32 // how many slots hold an entry, the first n
+	// at finds a hash's slot: an open table of slot numbers, one more
+	// than each, 0 for none, that looks at the hashes in the slots. A map
+	// held every hash a second time. Its length is a power of two.
+	at []int32
+	// finds are the spans of the entries that have any, by slot.find less
+	// one; none is the places in it that are free.
+	finds      [][]redact.Found
+	none       []int32
 	head, tail int32 // the newest and oldest slot, -1 with none
 	// fresh is what put learned since the cache file was last written,
 	// all the next write adds to the file (saveCache); lost is that more
@@ -1348,41 +1357,134 @@ type entry struct {
 	fs []redact.Found
 }
 
-// slot is an entry in the cache, and the slots of the entries used just
-// before (prev) and after (next) it, -1 at either end.
+// slot is an entry in the cache: its hash, its spans (lru.finds), and the
+// slots of the entries used just before (prev) and after (next) it, -1 at
+// either end.
 type slot struct {
-	entry
+	k          [32]byte
+	find       int32
 	prev, next int32
 }
 
-func newLRU(n int) *lru { return &lru{max: n, m: map[[32]byte]int32{}, head: -1, tail: -1} }
+const slotsAPage = 512
+
+type slotPage [slotsAPage]slot
+
+func newLRU(n int) *lru { return &lru{max: n, head: -1, tail: -1} }
 
 // len is how many entries c holds.
-func (c *lru) len() int { return len(c.m) }
+func (c *lru) len() int { return int(c.n) }
+
+// slot is slot i.
+func (c *lru) slot(i int32) *slot { return &c.slots[i/slotsAPage][i%slotsAPage] }
+
+// home is where the search for k starts in c.at: k is a hash, any bits of
+// it will do.
+func (c *lru) home(k *[32]byte) uint32 {
+	return binary.LittleEndian.Uint32(k[:]) & uint32(len(c.at)-1)
+}
+
+// find is k's slot, and false when c has none.
+func (c *lru) find(k [32]byte) (int32, bool) {
+	if len(c.at) == 0 {
+		return 0, false
+	}
+	for p := c.home(&k); ; p = (p + 1) & uint32(len(c.at)-1) {
+		i := c.at[p] - 1
+		if i < 0 {
+			return 0, false
+		}
+		if c.slot(i).k == k {
+			return i, true
+		}
+	}
+}
+
+// index puts slot i, whose hash is in none, in c.at.
+func (c *lru) index(i int32) {
+	p := c.home(&c.slot(i).k)
+	for c.at[p] != 0 {
+		p = (p + 1) & uint32(len(c.at)-1)
+	}
+	c.at[p] = i + 1
+}
+
+// unindex takes slot i out of c.at, and moves what was put past it back,
+// so that no search ends before what it looks for.
+func (c *lru) unindex(i int32) {
+	mask := uint32(len(c.at) - 1)
+	p := c.home(&c.slot(i).k)
+	for c.at[p] != i+1 {
+		p = (p + 1) & mask
+	}
+	for q := (p + 1) & mask; c.at[q] != 0; q = (q + 1) & mask {
+		// what is at q may move to p unless its search starts after p
+		if h := c.home(&c.slot(c.at[q] - 1).k); (q-h)&mask >= (q-p)&mask {
+			c.at[p] = c.at[q]
+			p = q
+		}
+	}
+	c.at[p] = 0
+}
+
+// foundIn are slot s's spans.
+func (c *lru) foundIn(s *slot) []redact.Found {
+	if s.find == 0 {
+		return nil
+	}
+	return c.finds[s.find-1]
+}
+
+// setFound makes fs slot s's spans.
+func (c *lru) setFound(s *slot, fs []redact.Found) {
+	switch {
+	case len(fs) == 0:
+		if s.find != 0 {
+			c.finds[s.find-1] = nil
+			c.none = append(c.none, s.find)
+			s.find = 0
+		}
+	case s.find != 0:
+		c.finds[s.find-1] = fs
+	case len(c.none) > 0:
+		s.find = c.none[len(c.none)-1]
+		c.none = c.none[:len(c.none)-1]
+		c.finds[s.find-1] = fs
+	default:
+		c.finds = append(c.finds, fs)
+		s.find = int32(len(c.finds))
+	}
+}
+
+// entry is what slot i holds.
+func (c *lru) entry(i int32) entry {
+	s := c.slot(i)
+	return entry{s.k, c.foundIn(s)}
+}
 
 // reset forgets every entry.
 func (c *lru) reset() {
-	c.slots, c.head, c.tail = nil, -1, -1
-	clear(c.m)
+	c.slots, c.at, c.finds, c.none = nil, nil, nil, nil
+	c.n, c.head, c.tail = 0, -1, -1
 }
 
 // oldestFirst calls f with each entry, from the one used longest ago.
-func (c *lru) oldestFirst(f func(*entry)) {
-	for i := c.tail; i >= 0; i = c.slots[i].prev {
-		f(&c.slots[i].entry)
+func (c *lru) oldestFirst(f func(entry)) {
+	for i := c.tail; i >= 0; i = c.slot(i).prev {
+		f(c.entry(i))
 	}
 }
 
 // unlink takes slot i out of the order.
 func (c *lru) unlink(i int32) {
-	s := &c.slots[i]
+	s := c.slot(i)
 	if s.prev >= 0 {
-		c.slots[s.prev].next = s.next
+		c.slot(s.prev).next = s.next
 	} else {
 		c.head = s.next
 	}
 	if s.next >= 0 {
-		c.slots[s.next].prev = s.prev
+		c.slot(s.next).prev = s.prev
 	} else {
 		c.tail = s.prev
 	}
@@ -1390,10 +1492,10 @@ func (c *lru) unlink(i int32) {
 
 // toFront makes slot i, out of the order, the newest.
 func (c *lru) toFront(i int32) {
-	s := &c.slots[i]
+	s := c.slot(i)
 	s.prev, s.next = -1, c.head
 	if c.head >= 0 {
-		c.slots[c.head].prev = i
+		c.slot(c.head).prev = i
 	}
 	c.head = i
 	if c.tail < 0 {
@@ -1417,7 +1519,7 @@ func (c *lru) learnt(k [32]byte) {
 }
 
 func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
-	i, ok := c.m[k]
+	i, ok := c.find(k)
 	if !ok {
 		return nil, false
 	}
@@ -1425,12 +1527,12 @@ func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
 		c.unlink(i)
 		c.toFront(i)
 	}
-	return c.slots[i].fs, true
+	return c.foundIn(c.slot(i)), true
 }
 
 func (c *lru) put(k [32]byte, fs []redact.Found) {
-	if i, ok := c.m[k]; ok {
-		if !slices.Equal(c.slots[i].fs, fs) {
+	if i, ok := c.find(k); ok {
+		if !slices.Equal(c.foundIn(c.slot(i)), fs) {
 			c.learnt(k)
 		}
 	} else {
@@ -1441,28 +1543,39 @@ func (c *lru) put(k [32]byte, fs []redact.Found) {
 
 // place is put for what the cache file holds already (loadCache).
 func (c *lru) place(k [32]byte, fs []redact.Found) {
-	if i, ok := c.m[k]; ok {
+	if i, ok := c.find(k); ok {
 		if i != c.head {
 			c.unlink(i)
 			c.toFront(i)
 		}
-		c.slots[i].fs = fs
+		c.setFound(c.slot(i), fs)
 		return
 	}
 	if c.max <= 0 {
 		return
 	}
 	var i int32
-	if len(c.slots) < c.max {
-		i = int32(len(c.slots))
-		c.slots = append(c.slots, slot{})
+	if c.len() < c.max {
+		i = c.n
+		if c.n++; int(c.n) > len(c.slots)*slotsAPage {
+			c.slots = append(c.slots, new(slotPage))
+		}
+		// at most 7 places in 8 are taken, so that a search is short
+		if int(c.n) > len(c.at)/8*7 {
+			c.at = make([]int32, max(64, 2*len(c.at)))
+			for j := range i {
+				c.index(j)
+			}
+		}
 	} else {
 		// full: the oldest entry's slot is the new one's
 		i = c.tail
 		c.unlink(i)
-		delete(c.m, c.slots[i].k)
+		c.unindex(i)
 	}
-	c.slots[i].entry = entry{k, fs}
+	s := c.slot(i)
+	s.k = k
+	c.setFound(s, fs)
 	c.toFront(i)
-	c.m[k] = i
+	c.index(i)
 }
