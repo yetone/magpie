@@ -10,12 +10,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
   en: { name: "Stop looping replies", head: "Replies", off: "Off", on: "On", sub: "an error the agent can retry" },
-  zh: { name: "停止循环的回复", head: "回复", off: "关闭", on: "开启", sub: "可以重试的错误" },
+  zh: { name: "停止循环的回复", head: "回复", off: "关闭", on: "开启", sub: "让 Agent 重试" },
   ja: { name: "ループする応答を止める", head: "応答", off: "オフ", on: "オン", sub: "再試行できるエラー" },
   de: { name: "Schleifende Antworten beenden", head: "Antworten", off: "Aus", on: "An", sub: "den der Agent wiederholen kann" },
 };
@@ -63,15 +63,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await settingsDrawn(page); // rows found are the ones that stay (#1659)
       const row = page.locator("#replyList #loopGuardRow");
       await row.waitFor();
-      // scrolled to as a reader does, with the wheel: WebKit at 420 put
-      // back a scroll made from script
-      await page.mouse.move(width / 2, 450);
-      for (let i = 0; i < 40; i++) {
-        const box = await row.boundingBox();
-        if (box && box.y >= 0 && box.y + box.height <= 900) break;
-        await page.mouse.wheel(0, 120);
-        await page.waitForTimeout(50);
-      }
       assert.equal(await row.locator(".name").textContent(), w.name);
       assert((await row.locator(".sub").textContent()).includes(w.sub));
       // its explanation rests out of sight, shown whole in the row's hover card
@@ -89,7 +80,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const off = row.locator(".segs button", { hasText: w.off });
       assert.equal(await on.getAttribute("aria-pressed"), "true", "On at first");
 
-      const before = await page.evaluate(() => [scrollX, scrollY, document.scrollingElement.scrollTop]);
+      // scrolled to as a reader does, with the wheel, until nothing lies over
+      // it: at 420 the bar at the window's foot does
+      await reach(page, off);
+      const place = () => page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]);
+      const before = await place();
       const b = await off.boundingBox();
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
       await page.waitForFunction(() => document.querySelector("#loopGuardRow"));
@@ -99,7 +94,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(saved[0].replyModel, "", "the row beside it kept");
       assert.equal(saved[0].redact, true, "the rest kept");
       assert.equal(saved[0].lang, lang);
-      assert.deepEqual(await page.evaluate(() => [scrollX, scrollY, document.scrollingElement.scrollTop]), before, "the click moved nothing");
+      assert.deepEqual(await place(), before, "the click moved nothing");
       assert.deepEqual(errors, []);
     });
   }
