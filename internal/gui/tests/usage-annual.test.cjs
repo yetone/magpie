@@ -247,6 +247,18 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.deepEqual(errors, []);
       await p.close();
     });
+    await t.test("Enter on a day leaves its calendar open", async () => {
+      const { p, box, errors } = await open("full", "en", 1152, 720);
+      const at = (s) => box.locator(s);
+      await at("#manual").click();
+      await at('[data-goto="days"]').click();
+      await at("#art").press("ArrowRight");
+      await at("#art").press("Enter");
+      await at('#month[open] [data-day][aria-pressed="true"]').waitFor({ timeout: 3000 });
+      await at("#monthX").click();
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
     await t.test("only visible usage shapes the yearly print, down to timing within a month", async () => {
       const data = story(Y, "full");
       const { p, box, errors } = await open("full", "en", 1180, 820, (route) => route.fulfill({ json: data }), true);

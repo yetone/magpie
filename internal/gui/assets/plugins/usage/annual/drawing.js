@@ -376,6 +376,10 @@ export function drawing(player) {
       return;
     }
     if (e.key === "Enter" && view.focusDay >= 0) {
+      // Opening the calendar focuses Close. The same Enter would
+      // otherwise activate that button and dismiss it immediately.
+      e.preventDefault();
+      e.stopPropagation();
       player.calendar.openMonth(dates[view.focusDay].month - 1, view.focusDay);
       return;
     }
