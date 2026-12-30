@@ -230,16 +230,14 @@ type pagedRead struct {
 func codexPagedProviders(home string) map[string]string {
 	out := map[string]string{}
 	for _, p := range codexStateDBs(home) {
-		stamp := ""
-		for _, f := range []string{p, p + "-wal"} {
-			if fi, err := os.Stat(f); err == nil {
-				stamp += fmt.Sprintf("%d.%d;", fi.ModTime().UnixNano(), fi.Size())
-			}
-		}
+		stamp, fresh, _ := sqliteStamp(p)
 		pagedMemo.Lock()
 		r, ok := pagedMemo.m[p]
 		pagedMemo.Unlock()
 		if !ok || r.stamp != stamp {
+			if fresh {
+				stamp = "" // read again, even if no later write shows
+			}
 			r = pagedRead{stamp: stamp, ids: readPagedProviders(p)}
 			pagedMemo.Lock()
 			pagedMemo.m[p] = r

@@ -137,3 +137,64 @@ func TestEachFolder(t *testing.T) {
 		}
 	}
 }
+
+// What Codex writes in the tick of the read before, over a page in place,
+// leaves its database's time and size as they were: it is read again all
+// the same, by both that keep what they read of it.
+func TestCodexStateReadAgainWhenJustWritten(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("CODEX_SQLITE_HOME", "")
+	t.Setenv("GROK_HOME", filepath.Join(t.TempDir(), "grok"))
+	p := filepath.Join(home, "state_5.sqlite")
+	wrote := time.Now().Add(-time.Hour).Truncate(time.Second)
+	run := func(q string) {
+		t.Helper()
+		db, err := sql.Open("sqlite", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, wrote, wrote); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT NOT NULL, git_origin_url TEXT, history_mode TEXT, model_provider TEXT)`)
+	run(`INSERT INTO threads VALUES ('1', '/a', 'https://github.com/o/r1.git', 'paginated', 'one')`)
+	t.Cleanup(func() { stampNow = time.Now; forgetPaged() })
+	forgetPaged()
+	says := func(repo, prov string) {
+		t.Helper()
+		forgetRepositories()
+		if got := Repositories()["/a"]; got != "github.com/o/"+repo {
+			t.Errorf("the folder's repository is %q, want %s", got, repo)
+		}
+		if got := codexPagedProviders(home)["1"]; got != prov {
+			t.Errorf("the thread's provider is %q, want %s", got, prov)
+		}
+	}
+
+	stampNow = func() time.Time { return wrote.Add(time.Second) }
+	says("r1", "one")
+	size := func() int64 {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Size()
+	}
+	before := size()
+	run(`UPDATE threads SET git_origin_url = 'https://github.com/o/r2.git', model_provider = 'two'`)
+	if size() != before {
+		t.Fatal("the write shows in the size: this tests nothing")
+	}
+	stampNow = func() time.Time { return wrote.Add(time.Minute) }
+	says("r2", "two")
+
+	// read once it had settled, it is kept until it changes
+	run(`UPDATE threads SET git_origin_url = 'https://github.com/o/r3.git', model_provider = 'six'`)
+	says("r2", "two")
+}
