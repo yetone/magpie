@@ -259,6 +259,24 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.deepEqual(errors, []);
       await p.close();
     });
+    await t.test("the preview leaves the entire poster clear", async () => {
+      const { p, box, errors } = await open("full", "en", 1152, 720);
+      const at = (s) => box.locator(s);
+      await at("#manual").click();
+      await at('[data-goto="share"]').click();
+      await at("#expand").click();
+      await at("#enlargement").waitFor();
+      for (const [width, height] of [[1152, 720], [390, 844]]) {
+        await p.setViewportSize({ width, height });
+        const close = await at("#closeLarge").boundingBox();
+        const card = await at("#enlargement").boundingBox();
+        assert.ok(close.x >= 0 && close.y >= 0 && close.x + close.width <= width && close.y + close.height <= height);
+        assert.ok(close.x > card.x + card.width || close.y + close.height < card.y);
+      }
+      await at("#closeLarge").click();
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
     await t.test("only visible usage shapes the yearly print, down to timing within a month", async () => {
       const data = story(Y, "full");
       const { p, box, errors } = await open("full", "en", 1180, 820, (route) => route.fulfill({ json: data }), true);
