@@ -147,6 +147,10 @@ skill's original relative path (`skillPickerList`, `library-pick-scroll.test.cjs
 
 ## Constraints and failure behavior
 
+- [Public rule and instruction pages](../../site/libshares.js) use the
+  [shared group](providers-accounts.md) canonical URL policy for search.
+  The kind, name, paths, text and sub-rules must also match. Each share
+  keeps its own import link (`site/libshares.test.mjs`).
 - Project sync removes complete Magpie blocks in `.gitignore` and
   `info/exclude`, keeping user lines and their original line endings.
   Files with no matching block are left untouched unless sync needs to

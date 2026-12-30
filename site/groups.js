@@ -98,6 +98,7 @@ const PRIVATE = ["keys", "accounts", "redact", "note", "matched", "auto", "hidde
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, token TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, public INTEGER NOT NULL, body TEXT NOT NULL, models TEXT NOT NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS groups_listed ON groups (public, created)",
+  "CREATE INDEX IF NOT EXISTS groups_canonical ON groups (title, author, updated, id) WHERE public = 1",
   "CREATE TABLE IF NOT EXISTS group_uses (device TEXT NOT NULL, gid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (device, gid))",
   "CREATE INDEX IF NOT EXISTS group_uses_day ON group_uses (day)",
   "CREATE INDEX IF NOT EXISTS group_uses_gid ON group_uses (gid, day)",
@@ -443,9 +444,18 @@ export async function listed(db, { sort = "top", q = "", page = 0 } = {}, now = 
   };
 }
 
+// The oldest matching public version wins, even as likes and uses change.
+// Look it up with the page in one snapshot so an edit or removal takes
+// effect on the next render. Only the HTML needs this, never the API.
+const CANONICAL = `, CASE WHEN g.public = 1 THEN (
+  SELECT d.id FROM groups d WHERE d.public = 1 AND d.title = g.title AND d.author = g.author
+    AND d.description = g.description AND d.body = g.body
+  ORDER BY d.updated, d.id LIMIT 1
+) END AS canonical`;
+
 // one is a group with its users and likes, or null
-async function one(db, id, now) {
-  const r = await db.prepare(`SELECT g.*, ${COUNTED} FROM groups g WHERE g.id = ?2`).bind(day(now - WEEK), id).first();
+async function one(db, id, now, forPage = false) {
+  const r = await db.prepare(`SELECT g.*, ${COUNTED}${forPage ? CANONICAL : ""} FROM groups g WHERE g.id = ?2`).bind(day(now - WEEK), id).first();
   return r || null;
 }
 
@@ -1164,7 +1174,13 @@ export function headers(nonce, cache) {
   };
 }
 
-function shell({ lang, title, description, nonce, robots, og, body, script = "" }) {
+// A share keeps its own Open Graph and import links even if another
+// public share is the canonical result for search.
+export function indexTag(canonical) {
+  return canonical ? `<link rel="canonical" href="${esc(canonical)}">` : '<meta name="robots" content="noindex">';
+}
+
+function shell({ lang, title, description, nonce, canonical, og, body, script = "" }) {
   return `<!doctype html>
 <html lang="${LANG_NAMES[lang]}">
 <head>
@@ -1174,7 +1190,8 @@ function shell({ lang, title, description, nonce, robots, og, body, script = "" 
 <meta name="description" content="${description}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
-${robots ? '<meta name="robots" content="noindex">\n' : ""}<script nonce="${nonce}">${THEME}</script>
+${indexTag(canonical)}
+<script nonce="${nonce}">${THEME}</script>
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:title" content="${og.title}">
@@ -1255,11 +1272,12 @@ export async function page(req, env, now = Date.now()) {
 ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t.next)}</a>` : ""}
 </div></div>
 <div class="foot"><a href="/">usemagpie.ai</a></div>`;
-    const html = shell({ lang, title: esc(t.gallery) + " · magpie", description: esc(t.gallerySub), nonce, robots: !!(qy.q || qy.page), og: { title: esc(t.gallery), url: `${SITE}/groups` }, body });
+    const og = { title: esc(t.gallery), url: `${SITE}/groups` };
+    const html = shell({ lang, title: og.title + " · magpie", description: esc(t.gallerySub), nonce, canonical: !qy.q && !qy.page && og.url, og, body });
     return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
   }
   const id = m[1];
-  const r = await one(db, id, now);
+  const r = await one(db, id, now, true);
   if (!r) return gone(lang);
   const shared = parsed(r.body);
   const g = shared.group || {};
@@ -1325,6 +1343,6 @@ ${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.descri
 <p class="fine">${esc(t.fine)} <a href="${esc(report)}">${esc(t.report)}</a></p>
 </div></div>
 <div class="foot"><a href="/groups${keep ? "?" + keep : ""}">${esc(t.more)}</a> · <a href="/">usemagpie.ai</a></div>`;
-  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: groupURL(id) }, body, script: COPY + LIKE + STAGE + MORE });
+  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, canonical: r.canonical && groupURL(r.canonical), og: { title: esc(r.title), url: groupURL(id) }, body, script: COPY + LIKE + STAGE + MORE });
   return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
 }

@@ -688,11 +688,38 @@ test("groups: a routing the page doesn't know is said in words, never by its id 
     }
 });
 
+test("groups: identical public shares have one canonical URL and keep their own import links", async () => {
+  const s = setup();
+  const now = Date.UTC(2026, 11, 27);
+  const hidden = await share(s, { public: false }, undefined, now);
+  const first = await share(s, {}, undefined, now + 1000);
+  const copy = await share(s, {}, undefined, now + 34000);
+  const check = async (group, canonical, suffix = "") => {
+    const html = await (await worker.fetch(req("GET", `/g/${group.id}${suffix}`), s.env, s.ctx)).text();
+    const head = html.split("</head>")[0];
+    assert.deepEqual([...head.matchAll(/<link rel="canonical" href="([^"]+)"/g)].map(m => m[1]), [canonical.url]);
+    assert.doesNotMatch(head, /noindex/);
+    assert.ok(head.includes(`property="og:url" content="${group.url}"`));
+    assert.ok(html.includes(`href="magpie://group?id=${group.id}"`));
+    assert.ok(!html.includes(hidden.id));
+  };
+  await check(first, first);
+  await check(copy, first, "/?lang=zh&ref=share");
+  for (const fields of [{ author: "Other" }, { description: "Other" }, { group: { ...GROUP, group: { ...GROUP.group, routing: "rotate" } } }]) {
+    const other = await share(s, fields, undefined, now + 35000);
+    await check(other, other);
+  }
+  const hide = await api(req("PUT", `/api/groups/${first.id}`, { token: first.token, body: meta({ public: false }) }), s.env, s.ctx);
+  assert.equal(hide.status, 200);
+  await check(copy, copy);
+});
+
 test("groups: an unlisted group's page isn't indexed; the page speaks the browser's language", async () => {
   const s = setup();
   const got = await share(s, { public: false, group: { ...GROUP, group: { ...GROUP.group, routing: "rotate", affinity: "turn" } } });
   const html = await (await page(req("GET", `/g/${got.id}`), s.env)).text();
   assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(html, /rel="canonical"/);
   assert.match(html, /<dt>Routing<\/dt><dd>In turn<\/dd>/);
   // what stays, in words: a turn's tool rounds stay on its model
   assert.match(html, /<dt>Stays<\/dt><dd>Within a turn<\/dd>/);
@@ -723,10 +750,13 @@ test("groups: the gallery lists the listed groups, finds and pages", async () =>
   assert.ok(html.includes('<span class="m">claude-*</span>'));
   assert.match(html, /<form class="find" method="get" action="\/groups"/);
   assert.match(html, /aria-current="page">Popular/);
+  const sorted = await (await page(req("GET", "/groups/?sort=new&lang=ja"), s.env)).text();
+  for (const h of [html, sorted]) assert.ok(h.includes('<link rel="canonical" href="https://usemagpie.ai/groups">'));
   const none = await (await page(req("GET", "/groups?q=nothing-like-it&sort=new"), s.env)).text();
   assert.match(none, /Nothing here yet/);
   assert.match(none, /aria-current="page">New/);
   assert.match(none, /noindex/);
+  assert.doesNotMatch(none, /rel="canonical"/);
   assert.equal(await page(req("POST", "/groups"), s.env), null);
   assert.equal(await page(req("GET", "/g/short"), s.env), null);
 });

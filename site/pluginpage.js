@@ -13,7 +13,7 @@
 // Also redirects /plugin?name=<spec> and /p/github:<owner>/<repo> to the
 // canonical /p/... path.
 
-import { esc, langOf, randomNonce, THEME, headers, day } from "./groups.js";
+import { esc, langOf, randomNonce, THEME, headers, day, indexTag } from "./groups.js";
 import { dataPicture, isDataPicture, pictureHeaders } from "./picture.js";
 
 const SITE = "https://usemagpie.ai";
@@ -469,6 +469,7 @@ export async function page(req, env, ctx, opts = {}) {
 
   const pageTitle = fill(t.pageTitle, { name });
   const ogDesc = summary || fill(t.ogDesc, { name });
+  const linkURL = pluginURL(spec);
   const nonce = randomNonce();
 
   const html = `<!doctype html>
@@ -480,12 +481,13 @@ export async function page(req, env, ctx, opts = {}) {
 <meta name="description" content="${esc(ogDesc)}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
-${listed ? "" : '<meta name="robots" content="noindex">\n'}<script nonce="${nonce}">${THEME}</script>
+${indexTag(listed && linkURL)}
+<script nonce="${nonce}">${THEME}</script>
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:title" content="${esc(pageTitle)}">
 <meta property="og:description" content="${esc(ogDesc)}">
-<meta property="og:url" content="${esc(pluginURL(spec))}">
+<meta property="og:url" content="${esc(linkURL)}">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <style>${STYLE}</style>

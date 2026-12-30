@@ -40,7 +40,7 @@
 // and shares.js keep too, under hashes of their own.
 
 import { mdHTML, mdPlain } from "./md.js";
-import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, madeOnce, SORTS } from "./groups.js";
+import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, madeOnce, SORTS, indexTag } from "./groups.js";
 
 const SITE = "https://usemagpie.ai";
 export const KINDS = ["rules", "instructions"];
@@ -85,6 +85,7 @@ const SECRET = /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|githu
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS lib_shares (id TEXT PRIMARY KEY, kind TEXT NOT NULL, token TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, public INTEGER NOT NULL, name TEXT NOT NULL, paths TEXT NOT NULL, text TEXT NOT NULL, subs TEXT NOT NULL DEFAULT '[]', excerpt TEXT NOT NULL, chars INTEGER NOT NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS lib_shares_listed ON lib_shares (kind, public, created)",
+  "CREATE INDEX IF NOT EXISTS lib_shares_canonical ON lib_shares (kind, title, author, updated, id) WHERE public = 1",
   "CREATE TABLE IF NOT EXISTS lib_uses (device TEXT NOT NULL, sid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (device, sid))",
   "CREATE INDEX IF NOT EXISTS lib_uses_day ON lib_uses (day)",
   "CREATE INDEX IF NOT EXISTS lib_uses_sid ON lib_uses (sid, day)",
@@ -349,9 +350,18 @@ export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, 
   };
 }
 
+// As in groups.js, compare whole public shares. Before sub-rules, subs
+// was absent and those rows read back with NULL in its place.
+const CANONICAL = `, CASE WHEN s.public = 1 THEN (
+  SELECT d.id FROM lib_shares d WHERE d.public = 1 AND d.kind = s.kind AND d.title = s.title AND d.author = s.author
+    AND d.description = s.description AND d.name = s.name AND d.paths = s.paths
+    AND d.text = s.text AND coalesce(d.subs, '[]') = coalesce(s.subs, '[]')
+  ORDER BY d.updated, d.id LIMIT 1
+) END AS canonical`;
+
 // one is an item of kind with its users and likes, or null
-async function one(db, kind, id, now) {
-  return (await db.prepare(`SELECT s.*, ${COUNTED} FROM lib_shares s WHERE s.id = ?2 AND s.kind = ?3`).bind(day(now - WEEK), id, kind).first()) || null;
+async function one(db, kind, id, now, forPage = false) {
+  return (await db.prepare(`SELECT s.*, ${COUNTED}${forPage ? CANONICAL : ""} FROM lib_shares s WHERE s.id = ?2 AND s.kind = ?3`).bind(day(now - WEEK), id, kind).first()) || null;
 }
 
 // the list's query, as read: sort, q and page, cleaned
@@ -646,7 +656,7 @@ pre { max-height: 520px; overflow: auto; font-size: 12.5px; line-height: 1.55; b
 @media (max-width: 480px) { .card { padding: 28px 20px 22px; border-radius: 16px; } dl > div { grid-template-columns: 1fr; gap: 4px; } }
 `;
 
-function shell({ lang, title, description, nonce, robots, og, body, script = "" }) {
+function shell({ lang, title, description, nonce, canonical, og, body, script = "" }) {
   return `<!doctype html>
 <html lang="${LANG_NAMES[lang]}">
 <head>
@@ -656,7 +666,8 @@ function shell({ lang, title, description, nonce, robots, og, body, script = "" 
 <meta name="description" content="${description}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
-${robots ? '<meta name="robots" content="noindex">\n' : ""}<script nonce="${nonce}">${THEME}</script>
+${indexTag(canonical)}
+<script nonce="${nonce}">${THEME}</script>
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:title" content="${og.title}">
@@ -740,11 +751,12 @@ ${MARK_TILE}
 ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t.next)}</a>` : ""}
 </div></div>
 <div class="foot"><a href="/">usemagpie.ai</a></div>`;
-    const html = shell({ lang, title: esc(k.gallery) + " · magpie", description: esc(k.gallerySub), nonce, robots: !!(qy.q || qy.page), og: { title: esc(k.gallery), url: `${SITE}/${kind}` }, body });
+    const og = { title: esc(k.gallery), url: `${SITE}/${kind}` };
+    const html = shell({ lang, title: og.title + " · magpie", description: esc(k.gallerySub), nonce, canonical: !qy.q && !qy.page && og.url, og, body });
     return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
   }
   const id = m[2];
-  const r = await one(db, kind, id, now);
+  const r = await one(db, kind, id, now, true);
   if (!r) return gone(kind, lang);
   const paths = kind === "rules" ? pathsOf(r) : [];
   const subs = kind === "instructions" ? subsOf(r) : [];
@@ -771,6 +783,6 @@ ${subSections ? subSections + "\n" : ""}<div class="actions"><a class="btn" href
 <p class="fine">${esc(k.fine)} <a href="${esc(report)}">${esc(t.report)}</a></p>
 </div></div>
 <div class="foot"><a href="/${kind}${keep ? "?" + keep : ""}">${esc(k.more)}</a> · <a href="/">usemagpie.ai</a></div>`;
-  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: itemURL(kind, id) }, body, script: COPY + copySubs + LIKE });
+  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, canonical: r.canonical && itemURL(kind, r.canonical), og: { title: esc(r.title), url: itemURL(kind, id) }, body, script: COPY + copySubs + LIKE });
   return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
 }

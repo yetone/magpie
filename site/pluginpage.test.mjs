@@ -176,14 +176,16 @@ test("pluginpage: renders GitHub-tagged plugin with metadata, auto-open deep lin
   assert.ok(html.includes("location.href=link"));
   assert.ok(html.includes("非官方插件"));
   assert.ok(!html.includes('name="robots" content="noindex"'), "listed plugin is indexable");
+  assert.ok(html.includes('<link rel="canonical" href="https://usemagpie.ai/p/github/miaocell/magpie-doubao-work-auth">'));
   assert.ok(html.includes(`nonce="${nonce}"`));
 });
 
 test("pluginpage: renders community registry plugin without unofficial warning, maps local icons, and unlisted plugin with noindex + warning", async () => {
-  const res = await worker.fetch(new Request("https://usemagpie.ai/p/@magpie-community/opencode-zed-auth"), {}, ctx);
+  const res = await worker.fetch(new Request("https://usemagpie.ai/p/@magpie-community/opencode-zed-auth?lang=en"), {}, ctx);
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.ok(html.includes("<h1>Zed</h1>"));
+  assert.ok(html.includes('<link rel="canonical" href="https://usemagpie.ai/p/@magpie-community/opencode-zed-auth">'));
   assert.ok(html.includes("magpie community"));
   assert.ok(html.includes('href="magpie://plugin?name=%40magpie-community%2Fopencode-zed-auth"'));
   assert.ok(!html.includes('class="warn"'), "community plugin has no unofficial warning");
@@ -205,6 +207,7 @@ test("pluginpage: renders community registry plugin without unofficial warning, 
   const uhtml = await unlisted.text();
   assert.match(uhtml, /<html lang="ja">/);
   assert.ok(uhtml.includes('name="robots" content="noindex"'), "unlisted plugin sets noindex");
+  assert.doesNotMatch(uhtml, /rel="canonical"/);
   assert.ok(uhtml.includes("一覧にないプラグインです"));
   assert.ok(uhtml.includes('href="magpie://plugin?name=opencode-unlisted-demo"'));
   assert.ok(uhtml.includes("magpie plugin add opencode-unlisted-demo"));

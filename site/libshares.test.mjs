@@ -501,11 +501,33 @@ test("library: a rule's page shows its name, files and text, escaped, with Open 
   assert.equal((await page(req("GET", `/i/${got.id}`), s.env)).status, 404);
 });
 
+test("library: only exact public copies of a rule or instructions share a canonical URL", async () => {
+  const s = setup();
+  for (const kind of ["rules", "instructions"]) {
+    const first = await share(s, kind);
+    s.env.SHARES_DB.raw.prepare("UPDATE lib_shares SET updated = 1 WHERE id = ?").run(first.id);
+    const copy = await share(s, kind);
+    const other = await share(s, kind, { item: kind === "rules" ? withRule({ paths: ["other/**"] }) : withText({ subs: [{ name: "src/style.md", text: "One more rule." }] }) });
+    const check = async (item, canonical) => {
+      const html = await (await page(new Request(item.url + "/?lang=ja"), s.env)).text();
+      assert.ok(html.includes(`<link rel="canonical" href="${canonical.url}">`), kind);
+      assert.ok(html.includes(`property="og:url" content="${item.url}"`));
+    };
+    await check(first, first);
+    await check(copy, first);
+    await check(other, other);
+    const del = await api(req("DELETE", `/api/library/${kind}/${first.id}`, { token: first.token }), s.env, s.ctx);
+    assert.equal(del.status, 200);
+    await check(copy, copy);
+  }
+});
+
 test("library: instructions' page speaks the browser's language; an unlisted one isn't indexed", async () => {
   const s = setup();
   const got = await share(s, "instructions", { public: false });
   const html = await (await page(req("GET", `/i/${got.id}`), s.env)).text();
   assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(html, /rel="canonical"/);
   assert.ok(html.includes(`href="magpie://instructions?id=${got.id}"`));
   assert.ok(html.includes("<dt>Name</dt><dd>Work</dd>"));
   assert.equal(html.includes("Only for files"), false);
@@ -566,11 +588,17 @@ test("library: each market lists its kind's listed items, finds and pages", asyn
   const found = await (await page(req("GET", "/rules?q=excerpt"), s.env)).text();
   assert.ok(found.includes("Alpha &lt;x&gt;"));
   assert.match(found, /noindex/);
+  assert.doesNotMatch(found, /rel="canonical"/);
+  assert.ok(ins.includes('<link rel="canonical" href="https://usemagpie.ai/instructions">'));
+  const next = await (await page(req("GET", "/instructions?page=1"), s.env)).text();
+  assert.match(next, /noindex/);
+  assert.doesNotMatch(next, /rel="canonical"/);
   const none = await (await page(req("GET", "/rules?q=nothing-like-it&sort=new"), s.env)).text();
   assert.match(none, /Nothing here yet/);
   assert.match(none, /aria-current="page">New/);
   for (let i = 0; i < PER_PAGE; i++) await share(s, "rules", { title: "More " + i }, "203.0.113." + (i % 3));
   const more = await (await page(req("GET", "/rules?sort=new&lang=ja"), s.env)).text();
+  assert.ok(more.includes('<link rel="canonical" href="https://usemagpie.ai/rules">'));
   assert.ok(more.includes('<a class="next" href="/rules?sort=new&amp;page=1&amp;lang=ja">次へ</a>'));
   assert.equal(await page(req("POST", "/rules"), s.env), null);
   assert.equal(await page(req("GET", "/r/short"), s.env), null);
