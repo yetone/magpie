@@ -27,6 +27,11 @@ const runURL = process.env.RUN_URL || "";
 // what counts as the UI: the page and the Go that serves it, not their tests
 const UI = (f) => /^internal\/gui\/assets\//.test(f) || (/^internal\/gui\/[^/]+\.go$/.test(f) && !f.endsWith("_test.go"));
 
+// what is published of a recording: its pictures and its video. The folder
+// comes from the job that ran the PR's code, which could leave anything
+// there, and a page or a script of its own would be served from our Pages
+const MEDIA = /^[\w-]+\.(png|mp4)$/;
+
 async function gh(p, init = {}) {
   const res = await fetch(`https://api.github.com${p}`, {
     ...init,
@@ -103,7 +108,7 @@ async function pushMedia(sha, dir) {
     }
     const to = path.join(work, `pr-${pr}`, short(sha));
     await fs.mkdir(to, { recursive: true });
-    for (const f of await fs.readdir(dir)) await fs.copyFile(path.join(dir, f), path.join(to, f));
+    for (const f of await fs.readdir(dir)) if (MEDIA.test(f)) await fs.copyFile(path.join(dir, f), path.join(to, f));
     await fs.writeFile(path.join(to, "index.html"), player(sha, JSON.parse(await fs.readFile(path.join(dir, "manifest.json"), "utf8"))));
     await fs.writeFile(path.join(work, ".nojekyll"), "");
     await fs.writeFile(path.join(work, "index.html"), `<!doctype html><meta charset="utf-8"><title>magpie UI previews</title><p>Screenshots and recordings of <a href="https://github.com/${repo}/pulls">${repo}</a> pull requests, made by .github/workflows/ui-preview.yml.</p>`);
@@ -153,6 +158,9 @@ async function publish() {
   const result = process.env.RECORD_RESULT || "success";
   let m = null;
   try { m = JSON.parse(await fs.readFile(path.join(dir, "manifest.json"), "utf8")); } catch {}
+  if (m) for (const f of [m.video, m.poster, ...m.scenes.flatMap((s) => s.shots.map((x) => x.file))]) {
+    if (f && !MEDIA.test(f)) throw new Error(`the recording names a file that is no picture or video: ${JSON.stringify(f).slice(0, 100)}`);
+  }
   if (result === "cancelled" && !m) return; // a newer commit took over
   if (!m || m.leak || (!m.scenes.some((s) => s.shots.length) && !m.video)) {
     const why = m?.leak ? "录制时屏幕上出现了密钥，已全部丢弃，没有发布任何截图"
