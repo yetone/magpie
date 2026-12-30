@@ -10,7 +10,7 @@
 // stay for a screen reader.
 const pill = $("#update"), label = pill.querySelector("span"), bar = $(".top"), acts = $(".actions"), c = bar.classList;
 const ring = el("i", "up-ring"), say = el("em", "up-say");
-ring.innerHTML = '<svg viewBox="0 0 32 32" width="32" height="32"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="16" cy="16" r="14.5" opacity=".22"/><circle class="up-arc" cx="16" cy="16" r="14.5" pathLength="100" stroke-linecap="round" transform="rotate(-90 16 16)"/></g></svg><b></b>';
+ring.innerHTML = '<svg viewBox="0 0 32 32" width="32" height="32"><g fill="none" stroke="currentColor" stroke-width="2" transform="rotate(-90 16 16)"><circle cx="16" cy="16" r="14.5" opacity=".22"/><circle class="up-arc" cx="16" cy="16" r="14.5" pathLength="100" stroke-linecap="round"/></g></svg><b></b>';
 for (const x of [ring, say]) x.setAttribute("aria-hidden", "true");
 const arc = ring.querySelector(".up-arc"), num = ring.lastChild;
 pill.append(ring, say);

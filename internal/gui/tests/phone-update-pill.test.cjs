@@ -240,9 +240,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ctl = { update: STATES.verifying, moves: true }, page = await open(browser, "en", ctl);
       await drawn(page);
       assert.equal((await look(page)).turns, true);
+      // the arc turns on its track, round the ring's own middle: Chromium
+      // took it up to 6px off while the circle itself held a start angle
+      const off = await page.evaluate(() => {
+        const arc = document.querySelector("#update .up-arc"), track = arc.previousElementSibling, spin = arc.getAnimations().find((a) => a.animationName === "spin");
+        const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        spin.pause();
+        return [0, 130, 300, 450, 610, 800].map((at) => { spin.currentTime = at; const [a, b] = [mid(arc), mid(track)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); });
+      });
+      assert.ok(off.every((d) => d < 0.6), "the arc leaves its track: " + off.map((d) => d.toFixed(1)));
       ctl.update = STATES["at 16%"];
       await drawn(page);
       assert.equal((await look(page)).turns, false);
+      const from = await page.evaluate(() => {
+        const arc = document.querySelector("#update .up-arc"), m = arc.getScreenCTM(), r = arc.previousElementSibling.getBoundingClientRect();
+        const p = new DOMPoint(16 + 14.5, 16).matrixTransform(m);
+        return [p.x - r.left - r.width / 2, p.y - r.top];
+      });
+      assert.ok(Math.abs(from[0]) < 1.5 && Math.abs(from[1]) < 2.5, "the percent fills from the top: " + from.map((d) => d.toFixed(1)));
       await page.context().close();
     });
   });
