@@ -512,3 +512,5 @@ st.textContent = `
 @media (prefers-reduced-motion: reduce) { .uf-goal:active { transform: none; } .uf-more-h svg { transition: none; } }
 `;
 document.head.append(st);
+// The page applied Reduce motion before this stylesheet arrived.
+if (document.documentElement.dataset.motion === "reduce") window.holdStill(true);
