@@ -73,6 +73,7 @@ var apart = map[string]string{
 	"internal/library/market.go client":                     public,
 	"internal/library/market.go registryClient":             public,
 	"internal/library/rtk_upgrade.go rtkFetch":              public,
+	"internal/library/skill_repos.go searchSkillRepos":      gitHub,
 	"internal/library/skillcheck.go apiGet":                 gitHub,
 	"internal/library/skills.go askPublic":                  public,
 	"internal/library/skills.go fetchWhole":                 gitHub,
