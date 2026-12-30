@@ -2534,6 +2534,15 @@ each one.
     file CI never runs, was red in 14 of 18 cases (#11962). A value
     added to a list the app shows: grep the tests and site/ for the
     list's last entry, and run each file that has it.
+  - 12-31, the same work a day later: 95ace455ce (31 files, +1007,
+    v0.1.8079) had no body at all, and four goals in one commit: an
+    all-models default for Dynamic groups, a model blocklist
+    (Group.Exclude), New group as a menu, and docs examples. New
+    group's click opened a menu instead of the editor. The commit
+    fixed the four GUI files it ran and left five red that click New
+    group and wait for the editor (#11983, d1fd78e080). `grep -l
+    rt-gnew internal/gui/tests` lists them all. When a control's click
+    starts doing something else, run every test that clicks it.
 - **What the daily logs taught, kept short.** From 10-08 to 11-15 this
   section kept a log of each day's misses and wins. The rules above
   hold most of it; what they don't say is below, one line each, with
