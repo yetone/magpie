@@ -62,7 +62,7 @@ func TestMissingHashesEveryPiece(t *testing.T) {
 	if len(miss) != len(texts) {
 		t.Fatalf("%d texts unread, want %d", len(miss), len(texts))
 	}
-	units := b.missing(texts, miss, nil, map[[32]byte]bool{}, nil)
+	units := b.missing(miss, nil, map[[32]byte]bool{}, nil)
 	pieces := 0
 	for _, u := range miss {
 		if u.k != textSum(texts[u.i]) {
@@ -112,7 +112,7 @@ func TestMissingAsksWhatIsUnreadOnce(t *testing.T) {
 	}
 	want = append(want, "old")
 	var asked []string
-	for _, u := range b.missing(texts, miss, got, map[[32]byte]bool{}, nil) {
+	for _, u := range b.missing(miss, got, map[[32]byte]bool{}, nil) {
 		asked = append(asked, u.s)
 	}
 	if !slices.Equal(asked, want) {
@@ -228,7 +228,7 @@ func TestPartialLooksOnceMore(t *testing.T) {
 	b.cache.mu.Unlock()
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
-	out, err := b.partial(ctx, texts, miss, out)
+	out, err := b.partial(ctx, miss, out)
 	var p *Partial
 	if !errors.As(err, &p) || p.Missing != 1 || !slices.Equal(out[0], name) {
 		t.Fatalf("out %v, err %v", out, err)

@@ -74,9 +74,10 @@ type backend struct {
 	// for that read instead of reading it beside it (subagents started
 	// at once send one system prompt each)
 	reading map[[32]byte]chan struct{} // guarded by cache.mu
-	// later are the texts read after their requests were answered, by
-	// hash: one copy of each, for all such readings (keepLater)
-	later map[[32]byte]*laterText // guarded by cache.mu
+	// later are the texts read after their requests were answered, by the
+	// start of their hash: one copy of each, for all such readings
+	// (keepLater)
+	later map[uint64]*unread // guarded by cache.mu
 	// speed is how fast the model read of late, in bytes a second
 	// (math.Float64bits; 0 before it has read a chunk): what wontFit
 	// judges a request's time by
@@ -258,7 +259,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	lenient := IsBounded(ctx)
 	full := isFull(ctx)
 	seen := make(map[[32]byte]bool, len(miss))
-	left := b.missing(texts, miss, nil, seen, nil)
+	left := b.missing(miss, nil, seen, nil)
 	backlog := b.sent.mark(left)
 	if len(backlog) < len(left) {
 		b.saveSentSoon() // what is new in the set is kept for after a restart
@@ -272,7 +273,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	until, bounded := ctx.Deadline()
 	early := !full && (bounded || lenient)
 	if ctx.Err() != nil {
-		return b.partial(ctx, texts, miss, out)
+		return b.partial(ctx, miss, out)
 	}
 	if err := b.heldBack(); err != nil {
 		return nil, err
@@ -289,9 +290,9 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	b.readers.Add(1)
 	// the goroutine below has lists of its own: this one may answer with
 	// what is known (partial) while it reads. Their pieces, hashed by
-	// missing above, are only read from here on. ctx and texts are its own
-	// variables too: it lets go of the request once that is answered.
-	go func(ctx context.Context, texts []string, out [][]redact.Found, miss []unread) {
+	// missing above, are only read from here on. ctx is its own variable
+	// too: it lets go of the request once that is answered.
+	go func(ctx context.Context, out [][]redact.Found, miss []*unread) {
 		defer b.readers.Done()
 		held, heldAfter := false, false // the turn, and whether taken after the answer
 		defer func() {
@@ -312,9 +313,19 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 		// what this call's chunks found, by hash, whatever the cache
 		// lets go of meanwhile
 		got := map[[32]byte][]redact.Found{}
-		miss = b.still(texts, miss, got, out)
+		miss = b.still(miss, got, out)
 		read := 0                   // of the backlog
 		skip := map[[32]byte]bool{} // own text there is no time for
+		// own is what of a Bounded request's text wasn't sent before it,
+		// once it is answered: a few texts, when most of a history is
+		// the backlog, and many readings wait here with theirs
+		var own map[[32]byte]bool
+		old := func(k [32]byte) bool {
+			if answered {
+				return lenient && !own[k]
+			}
+			return backlog[k]
+		}
 		// pick is what the model reads next of what is left: before the
 		// answer, what the request adds that there is time for; after
 		// it, the rest (of a Bounded request's backlog, backlogCap)
@@ -322,17 +333,17 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			if seen == nil {
 				seen = map[[32]byte]bool{}
 			}
-			left = b.missing(texts, miss, got, seen, left[:0])
+			left = b.missing(miss, got, seen, left[:0])
 			keep := left[:0]
 			for _, u := range left {
 				switch {
 				case !early:
 				case !answered:
-					if backlog[u.k] || skip[u.k] {
+					if old(u.k) || skip[u.k] {
 						continue
 					}
 				case lenient:
-					if backlog[u.k] && read >= backlogCap {
+					if old(u.k) && read >= backlogCap {
 						continue
 					}
 				}
@@ -368,7 +379,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						SayUnread(ctx)
 					}
 					if err != nil {
-						err = &Partial{Missing: len(miss), Of: len(texts), Err: err}
+						err = &Partial{Missing: len(miss), Of: len(out), Err: err}
 					}
 					answer(result{slices.Clone(out), err})
 					// many requests wait here at once, up to until, for
@@ -381,16 +392,20 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						defer stop()
 					}
 					ctx = rctx
-					var letGo func()
-					texts, miss, letGo = b.keepLater(texts, miss)
-					defer letGo()
+					b.keepLater(miss)
+					defer func() { b.letGo(miss) }()
 					// nor lists of what it asked: out was for the answer,
-					// and what is left is told by miss alone. backlog
-					// counts towards backlogCap still
-					out, skip, latest = nil, nil, time.Time{}
-					if !lenient {
-						backlog = nil
+					// and what is left is told by miss alone, with own for
+					// what counts towards backlogCap
+					if lenient {
+						own = map[[32]byte]bool{}
+						for _, u := range b.missing(miss, got, seen, left[:0]) {
+							if !backlog[u.k] {
+								own[u.k] = true
+							}
+						}
 					}
+					out, backlog, skip, latest = nil, nil, nil, time.Time{}
 					units = pick()
 				}
 			}
@@ -398,7 +413,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				if answered {
 					break // a Bounded request's backlog past its cap
 				}
-				miss = b.still(texts, miss, got, out)
+				miss = b.still(miss, got, out)
 				continue
 			}
 			// the turn is given back between chunks: a request waiting
@@ -448,7 +463,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			}
 			// read again: the requests before this one in turn had most
 			// of a history in common with it, and asked already
-			if miss = b.still(texts, miss, got, out); len(miss) == 0 {
+			if miss = b.still(miss, got, out); len(miss) == 0 {
 				break
 			}
 			if units = pick(); len(units) == 0 {
@@ -466,7 +481,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 						return
 					}
 				}
-				miss = b.still(texts, miss, got, out)
+				miss = b.still(miss, got, out)
 				continue
 			}
 			began := time.Now()
@@ -480,7 +495,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			b.cache.mu.Lock()
 			for _, p := range parts[0] {
 				k := textSum(p.s)
-				if backlog[k] {
+				if old(k) {
 					read += len(p.s)
 				}
 				got[k] = spread(p.s, within(found[0], p.at, p.at+len(p.s)))
@@ -489,14 +504,14 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			b.cache.mu.Unlock()
 			release()
 			b.saveSoon()
-			miss = b.still(texts, miss, got, out)
+			miss = b.still(miss, got, out)
 		}
 		answer(result{out, nil})
-	}(ctx, texts, slices.Clone(out), slices.Clone(miss))
+	}(ctx, slices.Clone(out), slices.Clone(miss))
 	select {
 	case r := <-done:
 		if r.err == errWaitEnded {
-			return b.partial(ctx, texts, miss, out)
+			return b.partial(ctx, miss, out)
 		}
 		return r.out, r.err
 	case <-ctx.Done():
@@ -506,7 +521,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				return r.out, r.err
 			}
 		}
-		return b.partial(ctx, texts, miss, out)
+		return b.partial(ctx, miss, out)
 	}
 }
 
@@ -526,71 +541,78 @@ func classifySafely(classify func([]string) ([][]redact.Found, error), texts []s
 	return classify(texts)
 }
 
-// laterText is a text the model reads after its request was answered,
-// with how many such readings wait for it.
-type laterText struct {
-	s string
-	k [32]byte
-	n int
-}
-
-// keepLater is what a reading keeps that goes on after its request was
-// answered: the texts in miss, and miss with their places among these.
-// Each text is one copy however many readings wait for it. An agent sends
-// its whole history on every turn, and each turn's reading waits for the
-// same texts of it: with 16 conversations going, each kept a copy of all of
-// its own. letGo ends it.
-func (b *backend) keepLater(texts []string, miss []unread) (kept []string, left []unread, letGo func()) {
-	kept = make([]string, len(miss))
-	left = slices.Clone(miss)
-	ls := make([]*laterText, len(miss))
+// keepLater keeps miss for a reading that goes on after its request was
+// answered. Each text is one copy however many readings wait for it, and
+// each of them has a pointer to it alone. An agent sends its whole history
+// on every turn, and each turn's reading waits for the same texts of it:
+// with 16 conversations going, each kept a copy of all of its own, and
+// then a list of where each text was, its hash and its pieces. still lets
+// go of a text once it is read, and letGo of what a reading leaves.
+func (b *backend) keepLater(miss []*unread) {
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
 	if b.later == nil {
-		b.later = map[[32]byte]*laterText{}
+		b.later = make(map[uint64]*unread, len(miss))
 	}
-	for i := range left {
-		u := &left[i]
-		l := b.later[u.k]
+	for i, u := range miss {
+		at := u.at()
+		l := b.later[at]
 		if l == nil {
-			l = &laterText{s: texts[u.i], k: u.k}
-			b.later[u.k] = l
+			l = u
+			b.later[at] = l
+		} else if l.k != u.k {
+			l = u // another text whose hash starts alike: a copy of its own
 		}
-		l.n++
-		ls[i], kept[i], u.i = l, l.s, i
-	}
-	return kept, left, func() {
-		b.cache.mu.Lock()
-		defer b.cache.mu.Unlock()
-		for _, l := range ls {
-			if l.n--; l.n == 0 {
-				delete(b.later, l.k)
-			}
-		}
+		l.waiting++
+		miss[i] = l
 	}
 }
 
-// still is which of texts' miss are still missing, with got (this
-// call's answers) and what others' requests found meanwhile; out gets
-// what is known of the rest. What is left is kept in miss's own memory.
-func (b *backend) still(texts []string, miss []unread, got map[[32]byte][]redact.Found, out [][]redact.Found) []unread {
+// letGo ends keepLater for miss.
+func (b *backend) letGo(miss []*unread) {
+	b.cache.mu.Lock()
+	defer b.cache.mu.Unlock()
+	for _, u := range miss {
+		b.letGoOf(u)
+	}
+}
+
+// letGoOf is letGo for one text; b.cache.mu is held.
+func (b *backend) letGoOf(u *unread) {
+	if u.waiting--; u.waiting > 0 {
+		return
+	}
+	if at := u.at(); b.later[at] == u {
+		delete(b.later, at)
+	}
+	if len(b.later) == 0 {
+		b.later = nil // a map keeps the room of the most it ever held
+	}
+}
+
+// still is which of miss are still missing, with got (this call's
+// answers) and what others' requests found meanwhile; out gets what is
+// known of the rest. A reading after the answer (keepLater) has no out,
+// and lets go of the rest. What is left is kept in miss's own memory.
+func (b *backend) still(miss []*unread, got map[[32]byte][]redact.Found, out [][]redact.Found) []*unread {
 	left := miss[:0]
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
 	for _, u := range miss {
-		t := texts[u.i]
-		fs, ok := b.have(t, u.k, got)
+		fs, ok := b.have(u.s, u.k, got)
 		if !ok {
-			fs, ok = b.joined(t, &u, got)
+			fs, ok = b.joined(u, got)
 		}
-		if ok {
-			if out != nil { // a reading after the answer has no use for it
-				out[u.i] = fs
-			}
-			continue
+		switch {
+		case !ok:
+			left = append(left, u)
+		case out != nil:
+			out[u.i] = fs
+		default:
+			b.letGoOf(u)
 		}
-		left = append(left, u)
 	}
+	clear(miss[len(left):]) // the texts read aren't held by the list
 	return left
 }
 
@@ -767,11 +789,11 @@ func (p *Partial) Error() string {
 
 func (p *Partial) Unwrap() error { return p.Err }
 
-// partial is what is known of texts now that ctx ended, and a Partial
+// partial is what is known of the texts now that ctx ended, and a Partial
 // that says how much isn't: out and miss are what known said of them.
-func (b *backend) partial(ctx context.Context, texts []string, miss []unread, out [][]redact.Found) ([][]redact.Found, error) {
-	miss = b.still(texts, miss, nil, out)
-	return out, &Partial{Missing: len(miss), Of: len(texts), Err: waitErr(ctx)}
+func (b *backend) partial(ctx context.Context, miss []*unread, out [][]redact.Found) ([][]redact.Found, error) {
+	miss = b.still(miss, nil, out)
+	return out, &Partial{Missing: len(miss), Of: len(out), Err: waitErr(ctx)}
 }
 
 // takeTurn waits for the model's turn while ctx lives, counted as
@@ -945,16 +967,25 @@ func textSum(s string) [32]byte {
 	return sha256.Sum256(unsafe.Slice(unsafe.StringData(s), len(s)))
 }
 
-// unread is a text neither got nor the cache knows whole: its place in
+// unread is a text neither got nor the cache knows whole: it, its place in
 // the request's texts, its hash, and the pieces the model reads it in
 // when it is too long for one read. It is hashed and cut once a request:
 // each look at what is left hashed and cut all of it again, five or more
 // times before the model read a word, then three times a chunk.
+// All but ps and waiting stay as they were made: a request and the
+// readings after it have the same ones.
 type unread struct {
-	i  int
-	k  [32]byte
-	ps []piece
+	s string
+	i int32
+	// waiting is how many readings after their answers have it
+	// (keepLater); guarded by cache.mu
+	waiting int32
+	k       [32]byte
+	ps      []piece // hashed under cache.mu
 }
+
+// at is u's place in backend.later.
+func (u *unread) at() uint64 { return binary.LittleEndian.Uint64(u.k[:]) }
 
 // piece is a part of a long text, hashed (sum) when first asked for.
 type piece struct {
@@ -981,20 +1012,25 @@ type unit struct {
 // cache, and which texts it isn't. A text kept whole is taken as it is;
 // a long one is put together from its pieces, once all of them are known,
 // and kept whole then too.
-func (b *backend) known(texts []string, got map[[32]byte][]redact.Found) (out [][]redact.Found, miss []unread) {
+func (b *backend) known(texts []string, got map[[32]byte][]redact.Found) (out [][]redact.Found, miss []*unread) {
 	out = make([][]redact.Found, len(texts))
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
 	for i, t := range texts {
-		u := unread{i: i, k: textSum(t)}
-		fs, ok := b.have(t, u.k, got)
-		if !ok && len(t) > b.size() {
+		k := textSum(t)
+		fs, ok := b.have(t, k, got)
+		if ok {
+			out[i] = fs
+			continue
+		}
+		u := &unread{s: t, i: int32(i), k: k}
+		if len(t) > b.size() {
 			cs := cut(t, b.size())
 			u.ps = make([]piece, len(cs))
 			for j, c := range cs {
 				u.ps[j].span = c
 			}
-			fs, ok = b.joined(t, &u, got)
+			fs, ok = b.joined(u, got)
 		}
 		if !ok {
 			miss = append(miss, u)
@@ -1017,12 +1053,13 @@ func (b *backend) have(s string, k [32]byte, got map[[32]byte][]redact.Found) ([
 	return nil, false
 }
 
-// joined is what is known of t, the text u is, from its pieces, once all
-// of them are known: it is kept whole then. b.cache.mu is held.
-func (b *backend) joined(t string, u *unread, got map[[32]byte][]redact.Found) ([]redact.Found, bool) {
+// joined is what is known of u from its pieces, once all of them are
+// known: it is kept whole then. b.cache.mu is held.
+func (b *backend) joined(u *unread, got map[[32]byte][]redact.Found) ([]redact.Found, bool) {
 	if u.ps == nil {
 		return nil, false
 	}
+	t := u.s
 	var all []redact.Found
 	for j := range u.ps {
 		p := &u.ps[j]
@@ -1240,12 +1277,12 @@ func merge(fs []redact.Found) []redact.Found {
 	return out
 }
 
-// missing are what of texts' miss neither got nor the cache has, to ask
+// missing are what of miss neither got nor the cache has, to ask
 // the model about: the texts whole, and the long ones' pieces, each once,
 // the last text's first: an agent's history is oldest first, and what is
 // new in a request is at its end. They are appended to out; seen is
 // emptied and used for which are there already.
-func (b *backend) missing(texts []string, miss []unread, got map[[32]byte][]redact.Found, seen map[[32]byte]bool, out []unit) []unit {
+func (b *backend) missing(miss []*unread, got map[[32]byte][]redact.Found, seen map[[32]byte]bool, out []unit) []unit {
 	clear(seen)
 	b.cache.mu.Lock()
 	defer b.cache.mu.Unlock()
@@ -1259,8 +1296,8 @@ func (b *backend) missing(texts []string, miss []unread, got map[[32]byte][]reda
 		}
 	}
 	for j := len(miss) - 1; j >= 0; j-- {
-		u := &miss[j]
-		t := texts[u.i]
+		u := miss[j]
+		t := u.s
 		if u.ps == nil {
 			ask(t, u.k)
 			continue

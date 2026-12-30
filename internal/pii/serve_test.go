@@ -62,7 +62,7 @@ func TestJoinSplitsAtChunkSize(t *testing.T) {
 	texts := []string{"a", "b", long, "c"}
 	_, miss := newReader(t, 0).known(texts, nil)
 	var units []string
-	for _, u := range pf.missing(texts, miss, nil, map[[32]byte]bool{}, nil) {
+	for _, u := range pf.missing(miss, nil, map[[32]byte]bool{}, nil) {
 		units = append(units, u.s)
 	}
 	chunks, parts := join(units)

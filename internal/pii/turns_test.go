@@ -179,7 +179,7 @@ func TestClaimAfterAnotherRead(t *testing.T) {
 	r := newReader(t, guardChunk)
 	texts := []string{"Alice sent a shared prompt", "a new turn"}
 	_, miss := r.known(texts, nil)
-	units := r.missing(texts, miss, nil, map[[32]byte]bool{}, nil)
+	units := r.missing(miss, nil, map[[32]byte]bool{}, nil)
 	if _, err := r.find(context.Background(), texts[:1]); err != nil {
 		t.Fatal(err)
 	}

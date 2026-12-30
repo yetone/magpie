@@ -2,9 +2,9 @@ package pii
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"time"
 	"unsafe"
 	"weak"
+
+	"github.com/yetone/magpie/internal/redact"
 )
 
 // With 16 conversations going, magpie serve grew to 379 MB: a request
@@ -168,6 +170,12 @@ func TestAnsweredRequestsKeepOneCopyOfWhatIsUnread(t *testing.T) {
 // as long as its request's history: each held one of all the texts, one of
 // their answers, and four of those left.
 func TestWaitingReadingsKeepLittleForEachText(t *testing.T) {
+	t.Run("the user's own model", func(t *testing.T) { waitingKeepLittle(t, false) })
+	t.Run("the default one", func(t *testing.T) { waitingKeepLittle(t, true) })
+}
+
+func waitingKeepLittle(t *testing.T, lenient bool) {
+	t.Helper()
 	const requests, read, unread = 32, 4000, 1000
 	r := newReader(t, guardChunk)
 	var olds, texts []string
@@ -192,8 +200,12 @@ func TestWaitingReadingsKeepLittleForEachText(t *testing.T) {
 		return int(m.HeapAlloc)
 	}
 	ask := func() {
-		ctx := boundCtx{context.Background(), time.Now().Add(time.Minute)}
-		if res := await(t, readAsync(r, ctx, texts), gate, "the backlog"); !errors.Is(res.err, afterSent) {
+		var ctx context.Context = boundCtx{context.Background(), time.Now().Add(time.Minute)}
+		var want error = afterSent
+		if lenient {
+			ctx, want = Bounded(ctx), nil
+		}
+		if res := await(t, readAsync(r, ctx, texts), gate, "the backlog"); !errors.Is(res.err, want) {
 			t.Fatalf("the answer's error: %v", res.err)
 		}
 	}
@@ -203,7 +215,7 @@ func TestWaitingReadingsKeepLittleForEachText(t *testing.T) {
 	for range requests {
 		ask()
 	}
-	most, each := 120*unread, 0
+	most, each := 30*unread, 0
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if each = (heap() - was) / requests; each <= most || time.Now().After(deadline) {
 			break
@@ -262,24 +274,95 @@ func TestReadingEndedAtItsBoundLeavesTheTextsToOthers(t *testing.T) {
 	}
 }
 
-// The list a waiting reading keeps is its own, as long as what is left: the
-// request's was made for every text it had.
-func TestKeepLaterKeepsAListOfItsOwn(t *testing.T) {
-	b := &backend{cache: &lru{}}
-	texts := []string{"read", "one", "two"}
-	miss := make([]unread, 0, 5000)
-	for i := 1; i < len(texts); i++ {
-		miss = append(miss, unread{i: i, k: sha256.Sum256([]byte(texts[i]))})
+// The readings of one text after their requests' answers have the same one,
+// kept until the last of them has read it or let go of it, and the room the
+// list of them took goes with the last text.
+func TestKeepLaterKeepsOneOfEachText(t *testing.T) {
+	b := &backend{cache: newLRU(8)}
+	texts := []string{"one", "two", "two"}
+	_, x := b.known(texts, nil)
+	_, y := b.known(texts, nil)
+	own := slices.Clone(y)
+	b.keepLater(x)
+	b.keepLater(y)
+	if x[0] != y[0] || x[1] != y[1] || y[1] != y[2] || own[0] == y[0] {
+		t.Fatal("the second reading has texts of its own")
 	}
-	kept, left, letGo := b.keepLater(texts, miss)
-	defer letGo()
-	if !slices.Equal(kept, texts[1:]) || left[0].i != 0 || left[1].i != 1 {
-		t.Errorf("kept %q, their places %d and %d", kept, left[0].i, left[1].i)
+	if len(b.later) != 2 || x[0].waiting != 2 || x[1].waiting != 4 {
+		t.Fatalf("%d texts kept, for %d and %d readings", len(b.later), x[0].waiting, x[1].waiting)
 	}
-	if miss[0].i != 1 || miss[1].i != 2 {
-		t.Errorf("the request's own list was changed: places %d and %d", miss[0].i, miss[1].i)
+
+	b.cache.mu.Lock()
+	b.cache.put(x[0].k, nil) // read
+	b.cache.mu.Unlock()
+	was := x
+	if x = b.still(x, nil, nil); len(x) != 2 || x[0].s != "two" {
+		t.Fatalf("%d texts are left of 3", len(x))
 	}
-	if cap(left) > 100 {
-		t.Errorf("the list kept has room for %d texts, 2 are left", cap(left))
+	if was[2] != nil {
+		t.Error("the list still holds a text it has no use for")
+	}
+	if len(b.later) != 2 || y[0].waiting != 1 {
+		t.Errorf("%d texts kept, the one read for %d readings", len(b.later), y[0].waiting)
+	}
+	// a request's own list, for a partial answer, lets go of nothing
+	out := make([][]redact.Found, len(texts))
+	if left := b.still(own, nil, out); len(left) != 2 || y[0].waiting != 1 {
+		t.Errorf("%d texts left, the one read is for %d readings", len(left), y[0].waiting)
+	}
+	b.letGo(x)
+	if y = b.still(y, nil, nil); len(b.later) != 1 || y[0].waiting != 2 {
+		t.Errorf("%d texts kept, for %d readings", len(b.later), y[0].waiting)
+	}
+	b.letGo(y)
+	if b.later != nil {
+		t.Errorf("the room for %d texts is kept with none left", len(b.later))
+	}
+}
+
+// Two texts whose hashes start alike are each read, and each let go of.
+func TestKeepLaterTellsTextsApartByTheWholeHash(t *testing.T) {
+	b := &backend{cache: newLRU(8)}
+	one, two := &unread{s: "one"}, &unread{s: "two"}
+	one.k[31], two.k[31] = 1, 2
+	x, y := []*unread{one}, []*unread{two}
+	b.keepLater(x)
+	b.keepLater(y)
+	if x[0] != one || y[0] != two {
+		t.Fatalf("the readings have %q and %q", x[0].s, y[0].s)
+	}
+	b.letGo(y)
+	if len(b.later) != 1 || one.waiting != 1 || two.waiting != 0 {
+		t.Errorf("%d texts kept, for %d and %d readings", len(b.later), one.waiting, two.waiting)
+	}
+	b.letGo(x)
+	if b.later != nil {
+		t.Errorf("%d texts are kept after the last reading", len(b.later))
+	}
+}
+
+// What a Bounded request adds that there is no time for is read after its
+// answer, all of it: only what was sent before it counts as its backlog.
+func TestBoundedReadsAllItAddedAfterItsAnswer(t *testing.T) {
+	r := newReader(t, guardChunk)
+	var olds, adds []string
+	for i := range 3 {
+		olds = append(olds, filler(fmt.Sprintf("old %d", i), 3000))
+	}
+	for i := range 6 {
+		adds = append(adds, filler(fmt.Sprintf("added %d", i), 3000))
+	}
+	sent(t, r, olds)
+	r.speed.Store(math.Float64bits(100)) // three minutes for what it adds
+	ctx, cancel := context.WithTimeout(Bounded(context.Background()), 10*time.Second)
+	defer cancel()
+	texts := append(copyOf(olds), adds...)
+	var p *Partial
+	if _, err := r.find(ctx, texts); !errors.As(err, &p) {
+		t.Fatalf("a request with no time for what it adds: %v", err)
+	}
+	r.readers.Wait()
+	if _, miss := r.known(adds, nil); len(miss) != 0 {
+		t.Errorf("%d of the %d texts it added are unread", len(miss), len(adds))
 	}
 }
