@@ -679,8 +679,12 @@ func almaEmbedders(ids []string, known []map[string]any) []map[string]any {
 	return out
 }
 
-// almaLevels are the reasoning levels Alma knows, in its order: its own
-// read of a provider's /models keeps these and drops the rest.
+// almaLevels are the reasoning levels of an API's that Alma knows, in its
+// order: its own read of a provider's /models keeps these and drops the
+// rest (KNOWN_LEVELS in its electron/gateway-model-hints.ts). Alma knows
+// persistent too since v0.4.2715, but that is a mode of Codex's own, which
+// magpie offers no other agent (provider.AgentEfforts); a user who switches
+// it on in Alma keeps it (almaKeeps).
 var almaLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
 // almaCaps is what Alma is told of m, as the model's capabilityOverrides.
@@ -740,12 +744,52 @@ var almaUserFirst = []string{"functionCalling", "embedding"}
 // it, a model's Fast once its account lost it.
 var almaOnlyOurs = []string{"serviceTiers"}
 
-// almaWithOverrides is known with each model's overrides laid over the ones
-// it has in Alma: the overrides sent take the place of a model's, so one
-// the user set there that magpie says nothing of (pricing) is sent back as
-// it was, one of almaUserFirst stays as the user set it, and one of
-// almaOnlyOurs goes when magpie doesn't say it.
-func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any {
+// almaWrote, in the stash, is what magpie last wrote as each model's
+// overrides in Alma, by model id, as JSON. Alma keeps the user's own there
+// too (Model Options), and doesn't say whose one is: one that differs from
+// what magpie wrote is the user's, and stays (almaKeeps).
+const almaWrote = "alma.wrote"
+
+// wrote is almaWrote, read.
+func (s *almaSide) wrote() map[string]map[string]any {
+	var m map[string]map[string]any
+	if v := stashShared()[s.skey(almaWrote)]; v != "" {
+		_ = json.Unmarshal([]byte(v), &m)
+	}
+	return m
+}
+
+// noteWrote puts on record what Alma has of magpie's now: known, and for an
+// override of the user's that stays, what magpie wrote before it.
+func (s *almaSide) noteWrote(p *almaProvider, known []map[string]any, wrote map[string]map[string]any) {
+	had := almaHad(p)
+	rec := map[string]map[string]any{}
+	for _, k := range known {
+		id, _ := k["id"].(string)
+		mine, _ := k["capabilityOverrides"].(map[string]any)
+		r := map[string]any{}
+		for key, v := range mine {
+			if slices.Contains(almaUserFirst, key) || slices.Contains(almaOnlyOurs, key) {
+				continue // neither asks the record
+			}
+			if w, ok := wrote[id][key]; ok && almaKeeps(key, had[id][key], v, wrote[id]) {
+				v = w
+			}
+			r[key] = v
+		}
+		if len(r) > 0 {
+			rec[id] = r
+		}
+	}
+	b, err := json.Marshal(rec)
+	if err != nil || string(b) == stashShared()[s.skey(almaWrote)] {
+		return
+	}
+	stash(map[string]string{s.skey(almaWrote): string(b)})
+}
+
+// almaHad is the overrides each model of p has in Alma, by model id.
+func almaHad(p *almaProvider) map[string]map[string]any {
 	had := map[string]map[string]any{}
 	for _, k := range p.Known {
 		id, _ := k["id"].(string)
@@ -753,6 +797,34 @@ func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any
 			had[id] = o
 		}
 	}
+	return had
+}
+
+// almaKeeps reports whether had, the override a model has in Alma under
+// key, stays over magpie's own, mine: the user set it. wrote is what magpie
+// last wrote for the model. With nothing on record (a magpie before
+// almaWrote put its own back at every sync) only levels with persistent in
+// them are known to be the user's: no magpie had written that one.
+func almaKeeps(key string, had, mine any, wrote map[string]any) bool {
+	if had == nil || slices.Contains(almaOnlyOurs, key) || sameJSONValue(had, mine) {
+		return false
+	}
+	if slices.Contains(almaUserFirst, key) {
+		return true
+	}
+	if w, ok := wrote[key]; ok {
+		return !sameJSONValue(had, w)
+	}
+	levels, _ := had.([]any)
+	return key == "reasoningLevels" && slices.Contains(levels, any("persistent"))
+}
+
+// almaWithOverrides is known with each model's overrides laid over the ones
+// it has in Alma: the overrides sent take the place of a model's, so one
+// the user set there (almaKeeps), or that magpie says nothing of, is sent
+// back as it was, and one of almaOnlyOurs goes when magpie doesn't say it.
+func almaWithOverrides(p *almaProvider, known []map[string]any, wrote map[string]map[string]any) []map[string]any {
+	had := almaHad(p)
 	out := make([]map[string]any, len(known))
 	for i, k := range known {
 		id, _ := k["id"].(string)
@@ -770,7 +842,7 @@ func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any
 			merged[key] = v
 		}
 		for key, v := range mine {
-			if _, set := o[key]; set && slices.Contains(almaUserFirst, key) {
+			if almaKeeps(key, o[key], v, wrote[id]) {
 				continue
 			}
 			merged[key] = v
@@ -791,8 +863,9 @@ func almaWithOverrides(p *almaProvider, known []map[string]any) []map[string]any
 }
 
 // almaSameModels reports whether Alma already offers these models, in this
-// order, each under its name and with what magpie says of it.
-func almaSameModels(p *almaProvider, ids []string, known []map[string]any) bool {
+// order, each under its name and with what magpie says of it, or what the
+// user set in its place.
+func almaSameModels(p *almaProvider, ids []string, known []map[string]any, wrote map[string]map[string]any) bool {
 	if !slices.Equal(p.Models, ids) || len(p.Known) != len(known) {
 		return false
 	}
@@ -800,10 +873,11 @@ func almaSameModels(p *almaProvider, ids []string, known []map[string]any) bool 
 		if p.Known[i]["id"] != k["id"] || p.Known[i]["name"] != k["name"] {
 			return false
 		}
+		id, _ := k["id"].(string)
 		mine, _ := k["capabilityOverrides"].(map[string]any)
 		had, _ := p.Known[i]["capabilityOverrides"].(map[string]any)
 		for key, v := range mine {
-			if _, set := had[key]; set && slices.Contains(almaUserFirst, key) {
+			if almaKeeps(key, had[key], v, wrote[id]) {
 				continue
 			}
 			if !sameJSONValue(had[key], v) {
@@ -831,7 +905,9 @@ func sameJSONValue(a, b any) bool {
 // syncModels puts magpie's catalog into its provider in Alma, if it
 // isn't there already.
 func (s *almaSide) syncModels(p *almaProvider) error {
-	if ids, known := almaModels(); almaSameModels(p, ids, known) {
+	ids, known := almaModels()
+	if wrote := s.wrote(); almaSameModels(p, ids, known, wrote) {
+		s.noteWrote(p, known, wrote)
 		return nil
 	}
 	return s.putModels(p)
@@ -840,7 +916,12 @@ func (s *almaSide) syncModels(p *almaProvider) error {
 // putModels is syncModels without asking whether they are there.
 func (s *almaSide) putModels(p *almaProvider) error {
 	ids, known := almaModels()
-	return s.do("PUT", "/api/providers/"+p.ID+"/models", map[string]any{"models": ids, "availableModels": almaWithOverrides(p, known)}, nil)
+	wrote := s.wrote()
+	if err := s.do("PUT", "/api/providers/"+p.ID+"/models", map[string]any{"models": ids, "availableModels": almaWithOverrides(p, known, wrote)}, nil); err != nil {
+		return err
+	}
+	s.noteWrote(p, known, wrote)
+	return nil
 }
 
 // wire makes sure Alma has magpie's provider, pointed at the gateway,
