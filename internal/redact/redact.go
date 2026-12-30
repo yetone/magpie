@@ -1142,6 +1142,7 @@ func makeRoom() {
 		delete(values, p)
 		delete(shapes, p)
 		delete(used, p)
+		delete(homes, p)
 	}
 	if len(sources) > 0 {
 		live := make(map[string]struct{}, len(values))
@@ -2496,6 +2497,9 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		}
 		b.WriteString(s[last:f.start])
 		h.Placeholder = put(f.kind, v)
+		if o.sent {
+			noteHome(h.Placeholder, homeOf(s, f.start, v))
+		}
 		if f.bare {
 			b.WriteString(`"` + h.Placeholder + `"`)
 		} else {
@@ -2691,7 +2695,13 @@ func Restore(s string, escaped bool) string { return restore(nil, s, escaped, ni
 // remembered (putback.go): a turn the vendor signs goes back with its
 // placeholder there, and nowhere else.
 func restore(g *given, s string, escaped bool, put map[string]int, unresolved *int) string {
-	out, backs := restoreNoting(g, s, escaped, put, unresolved, true)
+	return restoreText(nil, g, s, escaped, put, unresolved)
+}
+
+// restoreText is restore for a piece of a text an answer shows, readied in
+// in (shown.reader).
+func restoreText(in *shown, g *given, s string, escaped bool, put map[string]int, unresolved *int) string {
+	out, backs := restoreIn(in, g, s, escaped, put, unresolved, true)
 	if len(backs) > 0 {
 		t := trail{json: escaped, whole: true}
 		rememberPutBack(t.contexts(out, backs, nil))
@@ -2702,18 +2712,26 @@ func restore(g *given, s string, escaped bool, put map[string]int, unresolved *i
 // restoreNoting is restore, with where in what it gives back each value
 // was put back when note is set.
 func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresolved *int, note bool) (string, []putBack) {
+	return restoreIn(nil, g, s, escaped, put, unresolved, note)
+}
+
+// restoreIn is restoreNoting that leaves each placeholder in the address of
+// a picture as it is (image_address.go). in, when it isn't nil, has read all
+// of what it gives back once it does.
+func restoreIn(in *shown, g *given, s string, escaped bool, put map[string]int, unresolved *int, note bool) (string, []putBack) {
 	mu.RLock()
 	defer mu.RUnlock()
 	if unresolved != nil {
 		*unresolved += unresolvedIn(g, s)
 	}
 	if len(values) == 0 {
+		in.feed(s)
 		return s, nil
 	}
 	var shaped []putBack
 	if note && len(shapes) > 0 {
 		got := map[string]int{}
-		s = restoreShapes(s, got)
+		s = restoreShapesIn(in, s, got)
 		for f, n := range got {
 			if put != nil {
 				put[f] += n
@@ -2721,9 +2739,10 @@ func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresol
 		}
 		shaped = shapeBacks(s, got)
 	} else {
-		s = restoreShapes(s, put)
+		s = restoreShapesIn(in, s, put)
 	}
 	if !mayPlace(s) {
+		in.feed(s)
 		return s, shaped
 	}
 	var backs []putBack
@@ -2736,7 +2755,7 @@ func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresol
 		}
 	}
 	var b strings.Builder
-	last := 0
+	last, fed := 0, 0
 	for _, m := range placeholderBody.FindAllStringIndex(s, -1) {
 		a, z := m[0], m[1]
 		if a >= 2 && s[a-2] == '%' && s[a-1] == '7' && (s[a] == 'B' || s[a] == 'b') && a+1 < z && isLetter(s[a+1]) {
@@ -2753,6 +2772,13 @@ func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresol
 		a, z, enc := braces(s, a, z)
 		if a < last {
 			continue
+		}
+		if in != nil {
+			in.feed(s[fed:max(a, fed)])
+			fed = max(a, fed)
+			if in.hot(p) {
+				continue
+			}
 		}
 		if put != nil {
 			put[p]++
@@ -2775,8 +2801,10 @@ func restoreNoting(g *given, s string, escaped bool, put map[string]int, unresol
 			v = jsonEscape(v)
 		}
 		b.WriteString(v)
-		last = z
+		in.feed(v)
+		last, fed = z, z
 	}
+	in.feed(s[fed:])
 	if last == 0 {
 		return s, shaped
 	}

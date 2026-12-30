@@ -318,7 +318,11 @@ func realtimeMaskFor(r *http.Request, unmasked bool) (*realtimeMask, error) {
 	if err != nil || m == nil {
 		return nil, err
 	}
-	return &realtimeMask{ctx: ctx, m: m}, nil
+	rm := &realtimeMask{ctx: ctx, m: m}
+	if f, ok := m.(gwmw.Framer); ok {
+		rm.put = f.Frames()
+	}
+	return rm, nil
 }
 
 // relayRealtime answers the client's upgrade and passes frames between it
@@ -597,6 +601,7 @@ func (s *Server) dialRealtime(ctx context.Context, r *http.Request, p provider.P
 type realtimeMask struct {
 	ctx context.Context
 	m   gwmw.Masker
+	put func([]byte) []byte // the vendor's next frame, its values put back; nil for a Masker with no Framer
 }
 
 // out is a client's frame masked, or the error to hold it back for.
@@ -622,6 +627,9 @@ func (rm *realtimeMask) out(b []byte) ([]byte, error) {
 
 // in is a vendor's frame with the masked values back.
 func (rm *realtimeMask) in(b []byte) []byte {
+	if rm.put != nil {
+		return rm.put(b)
+	}
 	return []byte(rm.m.Restore(string(b), true))
 }
 

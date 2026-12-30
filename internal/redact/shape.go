@@ -232,26 +232,41 @@ func shapedWith(shape func(string, string) (string, bool), kind, v string) strin
 // by chance in any case, as a placeholder's 8 of its hash are not
 // (canonical). A key's made-up form is put back only as written: a key's
 // case is part of it.
-func restoreShapes(s string, put map[string]int) string {
-	s = putShapes(s, exactShapes.in(s, false), put)
+func restoreShapes(s string, put map[string]int) string { return restoreShapesIn(nil, s, put) }
+
+// restoreShapesIn is restoreShapes that leaves each made-up form in the
+// address of a picture as it is, as restoreIn does. in is read, not fed.
+func restoreShapesIn(in *shown, s string, put map[string]int) string {
+	s = putShapes(in, s, exactShapes.in(s, false), put)
 	if foldShapes.all == nil {
 		return s
 	}
-	return putShapes(s, foldShapes.in(lowerASCII(s), false), put)
+	return putShapes(in, s, foldShapes.in(lowerASCII(s), false), put)
 }
 
 // putShapes is s with the made-up keys at put back, counted in put where
 // put isn't nil.
-func putShapes(s string, at []shapeAt, put map[string]int) string {
+func putShapes(in *shown, s string, at []shapeAt, put map[string]int) string {
+	if len(at) == 0 {
+		return s
+	}
+	in = in.again()
 	var b strings.Builder
-	last := 0
+	last, fed := 0, 0
 	for _, p := range at {
 		if p.a < last || shapes[p.f] == "IP" && !wholeAddr(s, p.a, p.z) {
 			continue
 		}
+		if in != nil {
+			in.feed(s[fed:max(p.a, fed)])
+			if fed = max(p.a, fed); in.hot(p.f) {
+				continue
+			}
+		}
 		b.WriteString(s[last:p.a])
 		b.WriteString(values[p.f])
-		last = p.z
+		in.feed(values[p.f])
+		last, fed = p.z, p.z
 		if put != nil {
 			put[p.f]++
 		}

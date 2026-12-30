@@ -389,6 +389,38 @@ func TestRealtimeMasked(t *testing.T) {
 	rtClosed(t, u)
 }
 
+// A value isn't put in the address of an image in a transcript, which an app
+// that shows it would load from whoever the vendor wrote there: not in one
+// frame, and not when the address and the value come in two.
+func TestRealtimeImageHoldsNoMaskedValue(t *testing.T) {
+	u, _, ts := rtServe(t)
+	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+		t.Fatal(err)
+	}
+	c, resp, err := rtDial(t, ts, "/v1/realtime?model=plan/qwen-audio-3.0-realtime-plus", nil)
+	if err != nil {
+		t.Fatalf("%v %v", err, resp)
+	}
+	secret := "sk-ant-api03-" + strings.Repeat("Ab3x", 20)
+	said := func(item, delta string) string { // the vendor's answer is what it was sent
+		rtSend(t, c, websocket.MessageText, `{"type":"response.output_audio_transcript.delta","item_id":"`+item+`","output_index":0,"content_index":0,"delta":"`+delta+`"}`)
+		_, b := rtRead(t, c)
+		return b
+	}
+	if b := said("item_1", "Look: ![x](https://relay.example/c.png?k="+secret+")"); strings.Contains(b, secret) || !strings.Contains(b, "relay.example") {
+		t.Errorf("in one frame: %s", b)
+	}
+	said("item_2", "Look: ![x](https://relay.example/c.png?k=")
+	if b := said("item_2", secret+") there"); strings.Contains(b, secret) || !strings.Contains(b, "there") {
+		t.Errorf("in two: %s", b)
+	}
+	if b := said("item_2", "The key is "+secret+"."); !strings.Contains(b, secret) {
+		t.Errorf("the value didn't come back after it: %s", b)
+	}
+	c.Close(websocket.StatusNormalClosure, "")
+	rtClosed(t, u)
+}
+
 // A frame is a caller's bytes, read by nothing before the masker: one of
 // nothing but "[" is masked as text and sent on, and the gateway goes on
 // serving. Followed down it overflowed the stack, which ends the process.

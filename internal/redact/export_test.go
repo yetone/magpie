@@ -12,6 +12,7 @@ func Forget() {
 	values = map[string]string{}
 	used = map[string]uint64{}
 	shapes = map[string]string{}
+	homes = nil
 	scores = map[string]float64{}
 	sources = map[string][]knownSource{}
 	reindexKnown()

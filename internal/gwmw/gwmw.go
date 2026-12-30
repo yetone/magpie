@@ -179,6 +179,13 @@ type ContextTeller interface {
 	TextHitsContext(ctx context.Context, s string) (string, []Hit)
 }
 
+// Framer is a Masker that puts the values back in a socket's messages, one
+// at a time and in order: an address one message begins (an image's in a
+// transcript) may go on in the next. Each socket has a Frames of its own.
+type Framer interface {
+	Frames() func(msg []byte) []byte
+}
+
 var (
 	mu      sync.Mutex
 	agents  []*Agent

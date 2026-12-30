@@ -678,6 +678,9 @@ func Preview(s string) (out string, hits []gwmw.Hit, off bool) {
 
 func (Masker) Restore(s string, escaped bool) string { return redact.Restore(s, escaped) }
 
+// Frames is Restore for a socket's messages (gwmw.Framer).
+func (Masker) Frames() func(msg []byte) []byte { return redact.Frames() }
+
 func (Masker) Writer(w http.ResponseWriter) (http.ResponseWriter, func()) {
 	rw := redact.NewWriter(w)
 	return rw, rw.Finish
@@ -686,4 +689,5 @@ func (Masker) Writer(w http.ResponseWriter) (http.ResponseWriter, func()) {
 var (
 	_ gwmw.Teller        = Masker{}
 	_ gwmw.ContextTeller = Masker{}
+	_ gwmw.Framer        = Masker{}
 )

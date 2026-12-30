@@ -143,7 +143,7 @@
   <article>
     <p class="eyebrow" id="overview">文档 · 本地脱敏</p>
     <h1>本地脱敏</h1>
-    <p class="lede">magpie 可以在 Agent 发出的请求离开这台电脑之前先做脱敏。API Key、密码和 Token，以及你选择的邮箱、手机号和自定义词，会以 <code>{{API_KEY_es6eu6jk}}</code> 这样的占位符发给模型厂商；回复里的占位符再换回原值，所以 Agent 和你的文件里始终是真值，厂商看不到。脱敏在这台电脑上、在 magpie 的网关里完成，<b>默认关闭</b>。</p>
+    <p class="lede">magpie 可以在 Agent 发出的请求离开这台电脑之前先做脱敏。API Key、密码和 Token，以及你选择的邮箱、手机号和自定义词，会以 <code>{{API_KEY_es6eu6jk}}</code> 这样的占位符发给模型厂商；回复里的占位符再换回原值，所以 Agent 和你的文件里始终是真值，发给厂商的是占位符。脱敏在这台电脑上、在 magpie 的网关里完成，<b>默认关闭</b>。</p>
 
     <div class="callout"><b>只覆盖经过 magpie 的请求。</b><a href="/docs/zh/start">接入 magpie</a> 的 Agent 通过网关发请求，不管由哪个供应商或账号回答都会脱敏。绕过 magpie、直接请求厂商的 Agent 不在范围内。</div>
 
@@ -237,6 +237,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
       <li><b>供应商可以跳过。</b>打开供应商的 <span class="ui">请求不脱敏</span>，它的请求就原样发出：本机或局域网的模型（Ollama、LM Studio），以及你选择的任何其他供应商，订阅和插件提供的供应商也可以。对不在本地的供应商打开时，编辑器会提示请求会不脱敏地发给它的供应商。可能回退到仍在脱敏的供应商的请求照样脱敏。命令行是 <code>magpie provider set ollama unmasked=yes</code>。</li>
       <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私与安全</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。Agent 的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
       <li><b>模型只看到占位符。</b>它无法读懂或推理脱敏的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>，并告诉 Agent 占位符是什么（见<a href="#agent">上文</a>）。</li>
+      <li><b>回复是带着真值使用的。</b>脱敏管的是发出去的内容，不管回来的。模型写的命令里有占位符时，执行的是真值，所以和不脱敏时一样，允许之前先看一眼。回复里图片地址中的占位符不换回，因为应用会自动加载图片，换回去就等于把值发给那个地址。带签名的图片链接仍然能用，但只在它原来的地址上换回。</li>
       <li><b>看起来是变量的内容不脱敏。</b>密码字段后面的 <code>$HOME</code>、<code>${DB_PASS}</code>、<code>%s</code>、<code>{{ x }}</code>、<code>&lt;password&gt;</code> 原样发送。真密码如果是 <code>$</code> 后面只有字母、数字和下划线，例如 <code>$Passw0rd123</code>，也分不出来，会原样发送：请把它加进 <span class="ui">脱敏词</span>。带有其他符号的，例如 <code>$k9#mPq2v1</code>，会脱敏。放在括号里的密码如果只是单词加数字，例如 <code>{hunter2!}</code>，会被当成代码，也原样发送；<code>{k9#mPq2v1}</code> 会脱敏。</li>
       <li><b>规则按格式匹配。</b>其他国家格式的电话号码、自由文本里的人名，需要 <span class="ui">用本地模型查找</span>，或者自己的 <span class="ui">脱敏词</span> 和 <span class="ui">自定义脱敏规则</span>。先用 <span class="ui">试一试</span> 测一下你自己的文本。</li>
     </ul>

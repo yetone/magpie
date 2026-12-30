@@ -3,9 +3,11 @@ package redact
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Writer puts the values back in what a vendor answers, on its way to the
@@ -38,6 +40,7 @@ type Writer struct {
 	trails map[string]*trail
 	turn   int       // the event being read, by its number
 	read   plainRead // what plain reads an event with
+	shown  shown     // its texts, where one is in a picture's address
 }
 
 // maxTrails bounds the texts of one event followed.
@@ -276,7 +279,7 @@ func (rw *Writer) Finish() {
 			rw.pending = nil
 		}
 		if rw.buf.Len() > 0 {
-			rw.w.Write([]byte(restore(rw.given, rw.buf.String(), false, rw.count(), &rw.missed)))
+			rw.w.Write(restoreLines(&rw.shown, rw.given, rw.buf.Bytes(), rw.urls, rw.count(), &rw.missed))
 		}
 	}
 	rw.Flush()
@@ -293,22 +296,33 @@ func (rw *Writer) Finish() {
 // first letters took the hold from the delta beside it, and the next
 // event's half of that placeholder went out as it came.
 func (rw *Writer) event(ev []byte) error {
+	named, data, pre, post, ok := splitEvent(ev)
 	if rw.pending == nil && !holding() {
-		_, err := rw.w.Write(ev) // nothing masked to put back
+		// nothing masked to put back yet; another request's value may be
+		// before this answer ends, so an address begun here is followed
+		if !ok || !rw.plain(named, data) {
+			restoreLines(&rw.shown, rw.given, ev, rw.urls, nil, nil)
+		}
+		_, err := rw.w.Write(ev)
 		return err
 	}
 	rw.turn++
-	named, data, pre, post, ok := splitEvent(ev)
+	if !ok {
+		if one := oneLine(ev); one != nil {
+			ev = one
+			named, data, pre, post, ok = splitEvent(ev)
+		}
+	}
 	if ok && rw.pending == nil && rw.plain(named, data) {
 		_, err := rw.w.Write(ev)
 		return err
 	}
 	name := string(named)
-	if !ok {
+	if !ok || !isJSON(data) {
 		if err := rw.release(); err != nil {
 			return err
 		}
-		_, err := rw.w.Write([]byte(restore(rw.given, string(ev), false, rw.count(), &rw.missed)))
+		_, err := rw.w.Write(restoreLines(&rw.shown, rw.given, ev, rw.urls, rw.count(), &rw.missed))
 		return err
 	}
 	if rw.pending != nil && waiting(name, data) {
@@ -316,7 +330,7 @@ func (rw *Writer) event(ev []byte) error {
 		// piece held: released for it, the held piece went out with the
 		// start of its placeholder as it was, the next piece with the
 		// rest, and neither was a placeholder to put back (#5287)
-		_, err := rw.w.Write(rebuild(pre, restoreJSON(rw.given, data, rw.urls, rw.count(), &rw.missed), post))
+		_, err := rw.w.Write(rebuild(pre, rw.restoreEvent(name, data), post))
 		return err
 	}
 	// ctx is read only when an event is held, or one is: it was a walk
@@ -357,6 +371,7 @@ func (rw *Writer) event(ev []byte) error {
 	var tails, text, cuts map[string]string
 	var keys []string // where values were put back (putback.go)
 	touched := false
+	ids := idsOnce(data)
 	restored, _ := walk(data, func(path, key, s string) string {
 		if c, ok := carry[path]; ok {
 			s = c + s
@@ -367,6 +382,10 @@ func (rw *Writer) event(ev []byte) error {
 		if rw.urls && urlValue(key, s) {
 			return valueless(rw.given, s)
 		}
+		if imageField(path, key, typ, name, s) {
+			return s
+		}
+		in, keep := rw.shown.reader(path, key, typ, name, s, ids)
 		rw.noteUnresolved(s)
 		esc := asJSON(key, typ)
 		piece := !kept[key] && key != "obfuscation"
@@ -375,6 +394,7 @@ func (rw *Writer) event(ev []byte) error {
 		var follow string
 		var backs []putBack
 		cut := false
+		first := in // for s without its tail, which comes again
 		// the tail is looked for before anything is put back, so a
 		// placeholder whose last brace is still to come isn't put back
 		// without it and the brace left behind
@@ -392,14 +412,18 @@ func (rw *Writer) event(ev []byte) error {
 					}
 					tails[t] = s[len(s)-n:]
 					text[path] = t
-					follow, backs = restoreNoting(rw.given, s[:len(s)-n], esc, nil, nil, true)
+					in = in.again()
+					follow, backs = restoreIn(first, rw.given, s[:len(s)-n], esc, nil, nil, true)
 					cuts[path], cut = follow, true
 				}
 			}
 		}
 		// counted here only: cut is s again without its tail, and
 		// whichever of the two goes out, the places are these
-		out, outBacks := restoreNoting(rw.given, s, esc, rw.count(), nil, true)
+		out, outBacks := restoreIn(in, rw.given, s, esc, rw.count(), nil, true)
+		if keep {
+			first.keep()
+		}
 		if !cut {
 			follow, backs = out, outBacks
 		}
@@ -547,6 +571,28 @@ func (rw *Writer) release() error {
 func rebuild(pre, data, post []byte) []byte {
 	out := make([]byte, 0, len(pre)+len(data)+len(post))
 	return append(append(append(out, pre...), data...), post...)
+}
+
+// restoreEvent puts the values back in data, the JSON of an event that waits
+// for none after it.
+func (rw *Writer) restoreEvent(name string, data []byte) []byte {
+	out, _ := restoreIt(&rw.shown, rw.given, data, name, idsOnce(data), rw.urls, rw.count(), &rw.missed)
+	return out
+}
+
+// isJSON says b is JSON as walk reads it. An event's data that only starts as
+// JSON does is text, and followed as text.
+func isJSON(b []byte) bool {
+	if json.Valid(b) {
+		return true
+	}
+	_, ok := walk(b, func(_, _, s string) string { return s })
+	return ok
+}
+
+// idsOnce is idsOf(data), read when it is first asked.
+func idsOnce(data []byte) func() uint64 {
+	return sync.OnceValue(func() uint64 { return idsOf(data) })
 }
 
 // splitEvent finds the one data line of an event that has JSON in it:

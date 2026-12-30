@@ -2283,17 +2283,11 @@ func restoreJSON(g *given, body []byte, urls bool, put map[string]int, unresolve
 	if !heldIn(g, body) && !hasShapes(viewOf(body)) && (unresolved == nil || !bytes.Contains(body, []byte("{{"))) {
 		return body
 	}
-	typ := typeOf(body)
-	out, ok := walk(body, func(path, key, s string) string {
-		if urls && urlValue(key, s) {
-			return valueless(g, s)
-		}
-		return restore(g, s, asJSON(key, typ), put, unresolved)
-	})
-	if !ok {
-		return []byte(restore(g, string(body), false, put, unresolved))
+	in := &shown{}
+	if out, ok := restoreIt(in, g, body, "", nil, urls, put, unresolved); ok {
+		return out
 	}
-	return out
+	return restoreLines(in, g, body, urls, put, unresolved)
 }
 
 // heldIn says b may have a placeholder of a value held, in any of the

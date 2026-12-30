@@ -28,6 +28,15 @@ func (rw *Writer) plain(name, data []byte) bool {
 		typ = viewOf(name)
 	}
 	for _, t := range r.texts[:r.n] {
+		if toolText(t.path, t.key, typ, viewOf(name)) {
+			continue
+		}
+		var l look
+		if l.feed(t.s); rw.shown.busy() || l != (look{}) {
+			return false // in a picture's address, or at one's start
+		}
+	}
+	for _, t := range r.texts[:r.n] {
 		rw.trailAt(t.path, asJSON(t.key, typ)).feed(t.s)
 	}
 	rw.endTrails(typ, r.n > 0)
