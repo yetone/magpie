@@ -110,6 +110,9 @@ async function open(st, browser, S) {
     requestAnimationFrame(f);
   }));
   await (S.tab === "installed" ? view.locator(".pm-row, .pm-none") : view.locator(".pm-card")).first().waitFor();
+  // the cards don't wait for what keeps the focus (pluginfocus.js): a press
+  // before it is there loses it at the next draw, in a slow browser
+  await page.waitForFunction(() => window.pmKeepFocus);
   return { page, view, S, sent, hold, is, stays, box, button, press, top, still, tab: () => page.keyboard.press(st.webkit ? "Alt+Tab" : "Tab") };
 }
 
