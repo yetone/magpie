@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,12 +38,35 @@ func newCaller(t *testing.T, names ...string) ([]access.Key, []string) {
 	return keys[len(keys)-len(names):], secrets
 }
 
+// vendorAskedWith is h as a provider asked with key, for a test of what becomes
+// of a caller's own key. That key in any header or the query of a request
+// fails the test: one magpie made, or one of others. A request without the
+// provider's key is not h's: the kernel hands a port another test freed to
+// this vendor, and a request still on its way to the old one lands here
+// (#11958, #8515). It is answered 421 and logged; were it the test's own,
+// its call would fail by that.
+func vendorAskedWith(t *testing.T, key string, h http.HandlerFunc, others ...string) http.HandlerFunc {
+	callers := append([]string{"sk-magpie-"}, others...)
+	return func(w http.ResponseWriter, r *http.Request) {
+		sent := fmt.Sprint(r.URL.RawQuery, r.Header)
+		for _, c := range callers {
+			if strings.Contains(sent, c) {
+				t.Error("a caller's key reached the provider:", r.Method, r.URL.Path)
+				break
+			}
+		}
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			t.Log("a request without the provider's key, answered 421:", r.Method, r.URL.Path, r.UserAgent())
+			w.WriteHeader(http.StatusMisdirectedRequest)
+			return
+		}
+		h(w, r)
+	}
+}
+
 func TestCallerUsageAcrossKeys(t *testing.T) {
 	fresh(t)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer upstream-secret" {
-			t.Error("caller credential reached provider")
-		}
+	up := httptest.NewServer(vendorAskedWith(t, "upstream-secret", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Request-Id", "req-caller")
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":5}}`)
@@ -162,10 +186,7 @@ func TestManagedLANGuard(t *testing.T) {
 
 func TestMigratedLANKeyUsageAndRevocation(t *testing.T) {
 	fresh(t)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer upstream-secret" {
-			t.Error("caller credential reached provider")
-		}
+	up := httptest.NewServer(vendorAskedWith(t, "upstream-secret", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":5}}`)
 	}))
@@ -278,12 +299,7 @@ func TestCallerUsageWithRequestArchive(t *testing.T) {
 	for _, header := range []string{"Authorization", "x-api-key", "query"} {
 		t.Run(header, func(t *testing.T) {
 			fresh(t)
-			serveOn(t, "fake", "provider-secret", []string{"m1"}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") != "Bearer provider-secret" {
-					t.Error("caller credential reached archived request upstream")
-				}
-				archiveVendor{}.ServeHTTP(w, r)
-			}))
+			serveOn(t, "fake", "provider-secret", []string{"m1"}, vendorAskedWith(t, "provider-secret", archiveVendor{}.ServeHTTP))
 			keys, secrets := newCaller(t, "Archived client")
 			shared := settings.Load()
 			shared.RequestArchive = true

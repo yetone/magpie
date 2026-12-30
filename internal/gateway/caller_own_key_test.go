@@ -20,13 +20,11 @@ import (
 // this one, as a sk-magpie- key is: counted as it, and never sent on.
 func TestOwnKeyValueIsTheKey(t *testing.T) {
 	fresh(t)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer upstream-secret" {
-			t.Error("caller credential reached provider:", r.Header.Get("Authorization"))
-		}
+	const own = "cpa-family-key-0042"
+	up := httptest.NewServer(vendorAskedWith(t, "upstream-secret", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
-	}))
+	}, own))
 	defer up.Close()
 	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "upstream-secret", Chat: up.URL + "/v1", Models: []string{"m1"}}); err != nil {
 		t.Fatal(err)
@@ -36,7 +34,6 @@ func TestOwnKeyValueIsTheKey(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	const own = "cpa-family-key-0042"
 	if _, err := access.Update("add-key", access.Change{Name: "Family", Secret: own}); err != nil {
 		t.Fatal(err)
 	}

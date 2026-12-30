@@ -259,10 +259,7 @@ func TestCallerUsageCodexOwnModel(t *testing.T) {
 
 func TestConcurrentCallerAttribution(t *testing.T) {
 	fresh(t)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer upstream" {
-			t.Error("caller credential leaked upstream")
-		}
+	up := httptest.NewServer(vendorAskedWith(t, "upstream", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":5}}`)
 	}))
