@@ -98,13 +98,13 @@ func TestAssignedCodeLeft(t *testing.T) {
 // A long text of nothing but such code is read in a time that grows with it.
 func TestAssignedTextLong(t *testing.T) {
 	for _, line := range []string{"password := \"hunter2pass9\"\n", `password=>`, `password := "`, `("password",`, `]="`, `password:a[= "`, "\\\"=\\\\\""} {
-		s := strings.Repeat(line, 1<<20/len(line))
+		s := strings.Repeat(line, longText/len(line))
 		start := time.Now()
 		codeValueSpans(s)
 		if took := time.Since(start); took > 20*time.Second {
-			t.Errorf("1 MB of %q took %v", line, took)
+			t.Errorf("%d bytes of %q took %v", len(s), line, took)
 		} else {
-			t.Logf("1 MB of %q: %v", line, took)
+			t.Logf("%d bytes of %q: %v", len(s), line, took)
 		}
 	}
 }

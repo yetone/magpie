@@ -103,16 +103,27 @@ func TestApartTextLeft(t *testing.T) {
 	}
 }
 
+// longText is how long a text of one line over and over is read in the tests
+// that time it: 1 MB, a quarter of that under -race. There the slowest line
+// takes some thirty times as long, 13 of its 20 seconds on a quiet machine
+// and 28 beside other suites.
+var longText = func() int {
+	if raceOn {
+		return 1 << 18
+	}
+	return 1 << 20
+}()
+
 // A long text takes no longer for what is in it.
 func TestApartValueLong(t *testing.T) {
 	for _, line := range []string{"mysql --password hunter2pass9\n", "--password ", `"--password","`, "the password is ", "password for a b c ", "<td>password</td> <td>", `<password a="`, `name="password" a="b" c="d" `, `"name":"password",   `, "curl -u a", "sshpass -p", `password("`, "password", `password\\\\\\`, "identified by ", "username/password: a ", "DB_PASSWORD := "} {
-		s := strings.Repeat(line, 1<<20/len(line))
+		s := strings.Repeat(line, longText/len(line))
 		start := time.Now()
 		apartSpans(s)
 		if took := time.Since(start); took > 20*time.Second {
-			t.Errorf("1 MB of %q took %v", line, took)
+			t.Errorf("%d bytes of %q took %v", len(s), line, took)
 		} else {
-			t.Logf("1 MB of %q: %v", line, took)
+			t.Logf("%d bytes of %q: %v", len(s), line, took)
 		}
 	}
 }
