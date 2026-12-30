@@ -2,6 +2,8 @@ package applog
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -177,6 +180,76 @@ func TestScrub(t *testing.T) {
 	} {
 		if got := string(scrub([]byte(in))); got != want {
 			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// hexOf is n hex digits made from seed, a key's random part that no file
+// has written down.
+func hexOf(seed string, n int) string {
+	var b strings.Builder
+	for i := 0; b.Len() < n; i++ {
+		sum := sha256.Sum256([]byte(seed + string(rune('a'+i))))
+		b.WriteString(hex.EncodeToString(sum[:]))
+	}
+	return b.String()[:n]
+}
+
+// A vendor's error or a failed download names a link with its signature, a
+// proxy with its password, or the key it was sent. Each is masked: people
+// paste this log into public issues.
+func TestScrubLinksAndFields(t *testing.T) {
+	v := hexOf("value", 40)
+	for in, want := range map[string]string{
+		"image at https://b.s3.example/a.png?X-Amz-Credential=" + v + "&X-Amz-Expires=600&X-Amz-Signature=" + v + " is answered by its URL": "image at https://b.s3.example/a.png?X-Amz-Credential=…&X-Amz-Expires=600&X-Amz-Signature=… is answered by its URL",
+		"https://b.oss.example/a.png?OSSAccessKeyId=id1&x-oss-security-token=" + v + "&Signature=" + v:                                      "https://b.oss.example/a.png?OSSAccessKeyId=id1&x-oss-security-token=…&Signature=…",
+		"https://a.example/cb#access_token=" + v + "&state=1":                                                                               "https://a.example/cb#access_token=…&state=1",
+		"https://a.example/cb?client_secret=" + v:                                                                                           "https://a.example/cb?client_secret=…",
+		`parse "socks5://me:p@ss` + v + `@10.0.0.2:1080": invalid`:                                                                          `parse "socks5://me:…@10.0.0.2:1080": invalid`,
+		"redis://:hunter2@cache.example:6379/0":                                                                                             "redis://:…@cache.example:6379/0",
+		`upstream said {"api_key":"` + v + `","model":"m"}`:                                                                                 `upstream said {"api_key":"…","model":"m"}`,
+		`upstream said "{\"refresh_token\":\"` + v + `\"}"`:                                                                                 `upstream said "{\"refresh_token\":\"…\"}"`,
+		"X-Api-Key: " + v: "X-Api-Key: …",
+		"-----BEGIN PRIVATE KEY-----\n" + v + "\n" + v + "\n-----END PRIVATE KEY-----": "-----BEGIN PRIVATE KEY-----…",
+		"-----BEGIN RSA PRIVATE KEY-----\n" + v + "\n" + v:                             "-----BEGIN RSA PRIVATE KEY-----…",
+
+		// nothing of a secret in these
+		"models: https://127.0.0.1:3425/v1/models?limit=20&max_tokens=4096":  "models: https://127.0.0.1:3425/v1/models?limit=20&max_tokens=4096",
+		"dial http://[::1]:3425/@scope/pkg: refused":                         "dial http://[::1]:3425/@scope/pkg: refused",
+		"volcengine: ark-deepseek-v3-250324 answers 404":                     "volcengine: ark-deepseek-v3-250324 answers 404",
+		"xai-oauth/grok-4-fast-reasoning-latest, pplx-embed-context-v1-0.6b": "xai-oauth/grok-4-fast-reasoning-latest, pplx-embed-context-v1-0.6b",
+		"refresh_token: invalid_grant; api key: not_found_for_this_account":  "refresh_token: invalid_grant; api key: not_found_for_this_account",
+		"exit code=1, sort key=name, Asia/Shanghai":                          "exit code=1, sort key=name, Asia/Shanghai",
+	} {
+		if got := string(scrub([]byte(in))); got != want {
+			t.Errorf("scrub(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+// Every shape of key and token masking keeps from a vendor (internal/redact)
+// is kept out of the log too, its first characters left for telling which
+// it was.
+func TestScrubKnowsWhatMaskingDoes(t *testing.T) {
+	h := func(n int) string { return hexOf("shape", n) }
+	up := strings.ToUpper(h(16))
+	for _, key := range [][2]string{
+		{"sk-", h(48)}, {"sk-ant-", "api03-" + h(60)}, {"sk-proj-", h(60)},
+		{"oc_sk_", h(40)}, {"ark-", h(8) + "-" + h(4) + "-" + h(4) + "-" + h(4) + "-" + h(12) + "-" + h(5)},
+		{"ghp_", h(36)}, {"github_pat_", h(60)}, {"glpat-", h(24)},
+		{"AIza", h(35)}, {"ya29.", h(80)}, {"1//0", h(60)}, {"aoaAAAA", h(60)}, {"aorAAAA", h(60)},
+		{"mgs_abcdefghijkl_", h(32)}, {"xoxb-", h(40)}, {"sk_live_", h(32)}, {"rk_live_", h(32)},
+		{"AKIA", up}, {"ASIA", up}, {"hf_", h(34)}, {"gsk_", h(52)}, {"xai-", h(80)}, {"npm_", h(36)},
+		{"pypi-", h(80)}, {"dop_v1_", h(64)}, {"SG.", h(22) + "." + h(43)},
+		{"cfut_", h(48)}, {"cfat_", h(48)}, {"cfk_", h(48)}, {"cfoat_", h(48)}, {"v1.0-", h(24) + "-" + h(60)},
+		{"eyJ", "hbGciOiJIUzI1NiJ9.eyJ" + h(30) + "." + h(43)}, {"eyJhIjoi", h(90)},
+	} {
+		whole := key[0] + key[1]
+		if out, _ := redact.Mask("the key "+whole+" was refused", redact.Options{Secrets: true}); strings.Contains(out, whole) {
+			t.Errorf("%s…: masking doesn't know this one, so the test's key isn't shaped as a real one", key[0])
+		}
+		if got, want := string(scrub([]byte("the key "+whole+" was refused"))), "the key "+key[0]+"… was refused"; got != want {
+			t.Errorf("%s…: scrub gives %q, want %q", key[0], got, want)
 		}
 	}
 }
