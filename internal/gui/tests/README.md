@@ -1722,6 +1722,12 @@ and the modules that draw General are asked for beside the settings read,
 not after it. English and Chinese, Chromium and WebKit; `MAGPIE_ASSETS`
 selects older assets to see it fail.
 
+`settings-search-once.test.cjs` types in Settings' search and compares the
+whole page after each letter with what a search that keeps nothing draws,
+with rows renamed, added and taken away between letters: the same, in five
+languages. A letter runs one search, and writes only the marks and results
+that change. Chromium and WebKit.
+
 `settings-off-on-order.test.cjs` opens every Settings tab, in the app and
 in magpie web, and reads every segmented control on it (LeiCheng42 on X:
 On always on the right): one with Off, Paused or Hide has it first (after

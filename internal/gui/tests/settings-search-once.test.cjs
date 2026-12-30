@@ -169,5 +169,59 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(page.errors, []);
       });
     }
+    // what one letter costs: it searched again for what it drew itself (the
+    // rows of the other pages, the HTTPS rows as Network showed), read every
+    // row twice at the first one, and wrote the whole page's marks and the
+    // found rows anew
+    await t.test("a letter runs one search and writes only what changes", async (t) => {
+      const page = await open(t, "en");
+      const got = await page.evaluate(async () => {
+        const q = document.querySelector("#setQ"), v = document.querySelector("#view-settings");
+        const frames = async (n) => { while (n--) await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };
+        const row = document.querySelector("#themeSegs").closest(".row"), of = row.querySelectorAll;
+        let searches = 0, reads = 0;
+        const find = window.setFind;
+        window.setFind = () => { searches++; find(); };
+        const type = async (s) => {
+          searches = reads = 0;
+          row.querySelectorAll = function (s) { if (s === "[data-en]") reads++; return of.call(this, s); };
+          q.value = s;
+          q.dispatchEvent(new Event("input", { bubbles: true }));
+          await frames(4);
+          delete row.querySelectorAll;
+          return [searches, reads];
+        };
+        // each part has been shown once, so what it asks for is there
+        await type("p");
+        await type("");
+        v.querySelector("#setPage-general .row").append(" "); // the part is to be read again
+        q.blur();
+        q.focus();
+        await frames(6);
+        const out = { first: await type("p") };
+        const found = () => new Map([...v.querySelectorAll(".find-row, .feat-find")].map((r) => [r.closest(".set-page").dataset.page + " " + (r.dataset.key || r.dataset.id) + " " + r.textContent, r]));
+        const was = found(), marks = [];
+        const seen = new MutationObserver((rs) => { for (const r of rs) if (r.target.matches(".row, .list, .row-head")) marks.push([r.oldValue, r.target.className]); });
+        seen.observe(v, { subtree: true, attributeFilter: ["class"], attributeOldValue: true });
+        out.second = await type("pr");
+        seen.disconnect();
+        const now = found(), both = [...now.keys()].filter((k) => was.has(k));
+        out.both = both.length;
+        out.anew = both.filter((k) => was.get(k) !== now.get(k));
+        out.marks = marks.length;
+        out.idle = marks.filter(([a, b]) => a === b).length;
+        out.end = await type("");
+        out.missed = v.querySelectorAll(".set-miss").length;
+        return out;
+      });
+      assert.deepEqual(got.first, [1, 0], "the first letter searches once, and the focus read the rows for it");
+      assert.deepEqual(got.second, [1, 0], "and the next one too");
+      assert(got.both > 1, `both letters find some of the same: ${got.both}`);
+      assert.deepEqual(got.anew, [], "a row both letters find stays the one it was");
+      assert(got.marks > 0, "some rows come or go");
+      assert.equal(got.idle, 0, "no mark is written that was there");
+      assert.deepEqual([got.end, got.missed], [[0, 0], 0], "the search's end searches no more and leaves no mark");
+      assert.deepEqual(page.errors, []);
+    });
   });
 }

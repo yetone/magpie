@@ -19490,7 +19490,7 @@ function renderProvPrefLinks() {
 }
 function provLinksDraw() {
   provLinksDrawn = true;
-  import("./provlinks.js").then(() => { window.provPrefLinksDraw(); if (setQuery) findSettings(); }, () => { provLinksDrawn = false; });
+  return import("./provlinks.js").then(() => { window.provPrefLinksDraw(); if (setQuery) findSettings(); }, () => { provLinksDrawn = false; });
 }
 
 // A tab list's keys: the arrows, Home and End move along its shown tabs,
@@ -19586,19 +19586,13 @@ function findSettings() {
 function searchSettings(q) {
   setQuery = q.trim().toLowerCase();
   if (setQuery) return findSettings();
-  const v = $("#view-settings");
-  v.classList.remove("set-searching");
-  for (const n of v.querySelectorAll(".set-miss")) n.classList.remove("set-miss");
-  window.setFolds?.(v, 1);
-  $("#setNone").hidden = true;
-  window.setFeatsFind?.([]);
-  window.findElse?.([]);
+  window.setFindEnd?.(); // before finder.js is in, nothing is marked
   setSetTab(setTab);
 }
 {
   const q = $("#setQ");
   q.oninput = () => searchSettings(q.value);
-  q.onfocus = () => import("./finder.js").catch(() => {});
+  q.onfocus = () => import("./finder.js").then(() => setFindWarm(), () => {});
   q.onkeydown = (e) => {
     if (e.key === "Escape" && q.value) {
       e.preventDefault();
@@ -19608,10 +19602,14 @@ function searchSettings(q) {
     }
   };
   let again = 0;
-  new MutationObserver(() => {
+  const redrawn = new MutationObserver(() => {
     if (!setQuery || again) return;
     again = requestAnimationFrame(() => { again = 0; if (setQuery) findSettings(); });
-  }).observe($("#view-settings"), { childList: true, subtree: true });
+  });
+  redrawn.observe($("#view-settings"), { childList: true, subtree: true });
+  // a search has read all that changed before it, and what it draws itself
+  // is no news: neither is a reason to search again
+  window.setFindDrew = () => { redrawn.takeRecords(); cancelAnimationFrame(again); again = 0; };
 }
 
 // Settings' Download source (#893): a GitHub mirror before github.com, as

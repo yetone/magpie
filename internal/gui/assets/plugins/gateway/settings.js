@@ -423,7 +423,7 @@ function renderMTLS(s) {
 // CA's row saves it to Downloads, and the rows under it say how another
 // computer fetches and trusts it. Asked of its own route (https.go), as
 // Browser access is.
-let httpsState = null, httpsAsking = false;
+let httpsState = null, httpsAsking = false, httpsDrawn = "";
 // the Network part shown, however it came to show (a tab, a key, a link
 // to one of its rows), asks for the rows it holds
 {
@@ -463,6 +463,12 @@ function renderHTTPS(s, asked) {
   const h = httpsState;
   if (!s || !h) return void box.replaceChildren();
   const far = s.lan || s.onNetwork;
+  // the same rows stay: each search that shows or hides the part comes here,
+  // and rows drawn anew had it search again. An answer always draws, as a
+  // switch turned down goes back
+  const says = JSON.stringify([document.documentElement.lang, !!far, lanSelectedURL, h]);
+  if (!asked && says === httpsDrawn && box.firstChild) return;
+  httpsDrawn = says;
   const post = (what, body) => writingPrefs(api("settings/https" + what, body))
     .then((nh) => {
       httpsState = nh; renderHTTPS(prefs, true);

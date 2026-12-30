@@ -23,13 +23,23 @@ let featAt = null, featAtEnd = 0;
   };
 }
 // fq is finder.js's findQuery; dry counts them and draws nothing
-window.setFeatsFind = function (fq, dry) {
+// words is each built-in's, all of them and its names' alone, read once for
+// the list there is and the language shown
+let words = null, wordsOf = null, wordsIn = "";
+const wordsRead = (list) => {
   const say = (s) => (s ? s + " " + t(s) : "");
-  const found = ((fq?.key && prefs?.builtins) || []).filter((f) => {
+  wordsOf = list;
+  wordsIn = document.documentElement.lang;
+  words = list.map((f) => {
     const props = Object.values(f.schema?.properties || {});
-    const text = [say(f.name), say(f.sub), ...props.map((p) => say(p.title) + " " + say(p.description))].join(" ").toLowerCase();
-    return fq.test(text, [say(f.name), ...props.map((p) => say(p.title))].join(" ").toLowerCase());
+    return [[say(f.name), say(f.sub), ...props.map((p) => say(p.title) + " " + say(p.description))].join(" ").toLowerCase(),
+      [say(f.name), ...props.map((p) => say(p.title))].join(" ").toLowerCase()];
   });
+};
+window.setFeatsFind = function (fq, dry) {
+  const list = (fq?.key && prefs?.builtins) || [];
+  if (list.length && (wordsOf !== list || wordsIn !== document.documentElement.lang)) wordsRead(list);
+  const found = list.filter((f, i) => fq.test(...words[i]));
   if (dry) return found.length;
   let box = document.getElementById("setFeats");
   if (!box) {
@@ -38,15 +48,18 @@ window.setFeatsFind = function (fq, dry) {
     box.append(el("div", "list prefs"));
     $("#view-settings").append(box);
   }
-  const list = box.firstChild;
-  // drawn again only when it changes: a draw is a change Settings'
-  // observer runs the search again on
-  const key = document.documentElement.lang + " " + found.map((f) => f.id + (f.on ? "+" : "-")).join(" ");
+  const rows = box.firstChild;
+  // drawn again only when it changes, and a row that says the same stays
+  // (keepKids in finder.js)
+  const says = (f) => document.documentElement.lang + " " + f.id + (f.on ? "+" : "-") + (f.optional ? "?" : "");
+  const key = document.documentElement.lang + " " + found.map(says).join(" ");
   if (box.dataset.key === key) return found.length;
   box.dataset.key = key;
-  list.replaceChildren();
-  for (const f of found) {
+  const had = new Map([...rows.children].map((r) => [r.says, r]));
+  keepKids(rows, found.map((f) => {
+    if (had.has(says(f))) return had.get(says(f));
     const r = el("div", "row pref feat-find");
+    r.says = says(f);
     r.dataset.id = f.id;
     const who = el("div", "who");
     who.append(el("div", "name", t(f.name)));
@@ -64,8 +77,8 @@ window.setFeatsFind = function (fq, dry) {
       show("plugins");
     };
     r.append(who, go);
-    list.append(r);
-  }
+    return r;
+  }));
   box.dataset.part = t("Plugins") + " › " + t("Built-in");
   box.hidden = !found.length;
   return found.length;

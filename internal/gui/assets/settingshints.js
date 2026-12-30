@@ -26,16 +26,32 @@ let pt = null, py = -1;
 let over = null, x0 = -1;
 
 // a line holding a link or a control is one to use, so it stays in sight
-const acts = (root) => {
-  for (const s of root.querySelectorAll(".row.pref > .who > .sub, .fld > .hint.expl")) s.classList.toggle("acts", !!s.querySelector("a, button, input, select, code, .searcher-failed"));
-};
+const ACTS = ".row.pref > .who > .sub, .fld > .hint.expl";
+const act = (s) => s.classList.toggle("acts", !!s.querySelector("a, button, input, select, code, .searcher-failed"));
 // before the page is painted again: no frame shows such a line hidden
 // (Settings and the editor's dialog; Routing groups' lines hold none, and
-// its page is drawn again as each request plays)
+// its page is drawn again as each request plays). Asked of the lines that
+// came and of the one something came into or left, not of the page's 164
+// at each letter of a search; the page drawn again whole changes more
+// places than it has lines, and is asked for them all at once
+const acts = (recs, root) => {
+  if (recs.length > 60) return root.querySelectorAll(ACTS).forEach(act);
+  const lines = new Set();
+  for (const { target, addedNodes } of recs) {
+    const at = target.closest(ACTS);
+    if (at) { lines.add(at); continue; }
+    for (const n of addedNodes) {
+      if (n.nodeType !== 1 || !n.isConnected) continue;
+      if (n.matches(ACTS)) lines.add(n);
+      for (const s of n.querySelectorAll(ACTS)) lines.add(s);
+    }
+  }
+  lines.forEach(act);
+};
 for (const root of [document.getElementById("view-settings"), document.getElementById("modal")]) {
   if (!root) continue;
-  new MutationObserver(() => acts(root)).observe(root, { childList: true, subtree: true });
-  acts(root);
+  new MutationObserver((recs) => acts(recs, root)).observe(root, { childList: true, subtree: true });
+  root.querySelectorAll(ACTS).forEach(act);
 }
 
 const hints = (r) => [...r.querySelectorAll(LINES)]

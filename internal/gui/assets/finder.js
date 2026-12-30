@@ -118,11 +118,10 @@ const nameText = (n) => {
   const e = n.querySelector(".name") || n.querySelector(".who") || n;
   return setText(e) + " " + (e.dataset.en || "").toLowerCase();
 };
-// a row found: shown where it is, not under a hidden part of the page, a
-// built-in switched off or a provider not there
-function rowShows(n, page) {
-  for (let a = n; a && a !== page; a = a.parentElement) if (a.hidden) return false;
-  if (featureHides(n)) return false;
+// a row found: shown where it is, not under a hidden part of the page (up),
+// a built-in switched off or a provider not there
+function rowShows({ n, up }) {
+  if (up.some((a) => a.hidden) || featureHides(n)) return false;
   const ps = n.agents && (providers || providersEarly?.got)?.providers;
   return !(ps && !ps.some((x) => n.agents.includes(x.account?.agent)));
 }
@@ -130,33 +129,35 @@ function rowShows(n, page) {
 // search asks up to four times what is found, and nothing it reads changes
 // before it draws (setFind)
 let kept = null;
-// each part's rows, their words and their names' words, kept from search to
-// search: one letter searches several times (what it draws, and each script
-// that comes in, searches again). An observer of the whole view says which
-// part was touched since, and only that one is read again
+// each part's rows, their words and their names' words, and which are marked
+// as missed, kept from letter to letter and from one search to the next. An
+// observer of the whole view says which part was touched since, and only
+// that one is read again: by its words (data-en is their English) and its
+// classes, which say what a row is. The view's and the head's own classes
+// are neither: a search changes both, and that read every row twice
 const partRows = new Map();
 const readAgain = (recs) => {
   const v = $("#view-settings");
   for (const r of recs) {
     let n = r.target;
     while (n && n !== v && !n.id?.startsWith("setPage-")) n = n.parentNode;
-    if (!n || n === v) return partRows.clear();
-    partRows.delete(n.id.slice(8));
+    if (n && n !== v) partRows.delete(n.id.slice(8));
+    else if (r.attributeName !== "class") return partRows.clear();
   }
 };
 let watched = null;
 const rowsWatch = new MutationObserver((recs) => {
-  if (setQuery) return readAgain(recs);
-  rowsWatch.disconnect(); // the search is over
+  readAgain(recs);
+  if (setQuery || partRows.size) return;
+  rowsWatch.disconnect(); // no search, and nothing kept
   watched = null;
-  partRows.clear();
 });
 function rowsFresh() {
   const v = $("#view-settings");
   if (watched === v) return readAgain(rowsWatch.takeRecords());
   rowsWatch.disconnect();
   partRows.clear();
-  rowsWatch.observe(watched = v, { subtree: true, childList: true, characterData: true, attributes: true });
+  rowsWatch.observe(watched = v, { subtree: true, childList: true, characterData: true, attributeFilter: ["class", "data-en"] });
 }
 function setRead() {
   const out = [];
@@ -171,7 +172,13 @@ function partRead(id) {
   const page = $("#setPage-" + id), tab = $("#setTab-" + id);
   const part = setText(tab) + (id === "otel" ? " otel" : ""); // not "usage" for Allowances
   let head = "";
-  const rows = [];
+  const rows = [], marks = new Map(); // what a search marks, by its element
+  // read while no search is on, nothing is marked; else what it says isn't known
+  const miss = $("#view-settings").classList.contains("set-searching") ? undefined : false;
+  for (const n of page.querySelectorAll(".list")) {
+    if (!n.parentElement.closest(".row")) marks.set(n, { n, miss, rows: [] }); // one in a row goes with the row
+  }
+  const lists = [...marks.values()];
   for (const n of page.querySelectorAll(".row-head, .row")) {
     if (n.matches(".row-head")) {
       head = setText(n);
@@ -180,19 +187,32 @@ function partRead(id) {
     if (n.parentElement.closest(".row")) continue; // a row in a row goes with it
     const at = part + " " + head + " ";
     let name; // read when a query goes by names
-    rows.push([n, at + setText(n), () => name ??= at + nameText(n)]);
+    const up = [];
+    for (let a = n; a && a !== page; a = a.parentElement) up.push(a);
+    for (const a of up) marks.get(a)?.rows?.push(rows.length);
+    const row = { n, miss, up, text: at + setText(n), name: () => name ??= at + nameText(n) };
+    marks.set(n, row);
+    rows.push(row);
   }
-  return { id, page, tab, rows, hits: new Map(), drawn: null };
+  // a heading goes with what is after it, another heading too: last first
+  const heads = [...page.querySelectorAll(":scope > .row-head")].reverse().map((n) => {
+    const next = n.nextElementSibling, h = { n, miss, next: next && (marks.get(next) || {}) };
+    marks.set(n, h);
+    return h;
+  });
+  return { page, tab, rows, lists, heads, hits: new Map(), named: false };
 }
+// a mark is written only where it changes: miss is what the element says
+const mark = (x, miss) => { if (x.miss !== miss) x.n.classList.toggle("set-miss", x.miss = miss); };
 // the rows the query finds: a row's words answer once while its part is
 // kept, whether it shows is asked each search
 const setRows = (fq) => once("rows", fq, () => setRead().map((part) => {
   let hits = part.hits.get(fq.key);
   if (!hits) {
     if (part.hits.size > 3) part.hits.clear(); // other words' answers
-    part.hits.set(fq.key, hits = part.rows.map(([, text, name]) => fq.test(text, fq.names ? name() : "")));
+    part.hits.set(fq.key, hits = part.rows.map((r) => fq.test(r.text, fq.names ? r.name() : "")));
   }
-  return [part, part.rows.map(([n], i) => hits[i] && rowShows(n, part.page))];
+  return [part, part.rows.map((r, i) => hits[i] && rowShows(r))];
 }));
 // what one search asked already
 const once = (what, fq, f) => {
@@ -203,12 +223,36 @@ const once = (what, fq, f) => {
 };
 const setCount = (fq) => setRows(fq).reduce((s, [, shown]) => s + shown.filter(Boolean).length, 0)
   + (window.setFeatsFind?.(fq, true) || 0) + elseFind(fq, true);
-let featsAsked = false; // setfeats.js, once for the searches made meanwhile
+let featsAsked = null; // setfeats.js, once for the searches made meanwhile
+const featsIn = () => featsAsked ||= import("./setfeats.js").then(() => setQuery && setFind(), () => { featsAsked = null; });
+const ownMarks = () => { rowsWatch.takeRecords(); setFindDrew(); }; // no news to either observer
 window.setFind = function () {
   if (!provLinksDrawn && setQuery) provLinksDraw();
   rowsFresh();
   kept = new Map();
-  try { find(); } finally { kept = null; rowsWatch.takeRecords(); } // its own marks are no news
+  try { find(); } finally { kept = null; ownMarks(); }
+};
+// the box has the focus: what the first letter needs is brought in, and
+// read a frame later, while no one waits for it
+window.setFindWarm = async function () {
+  await Promise.all([featsIn(), provLinksDrawn || provLinksDraw()]);
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  if (setQuery || view !== "settings") return;
+  rowsFresh();
+  setRead();
+};
+// the search is over: its marks go, what it read of the rows is kept
+window.setFindEnd = function () {
+  const v = $("#view-settings");
+  if (watched === v) readAgain(rowsWatch.takeRecords());
+  v.classList.remove("set-searching");
+  for (const n of v.querySelectorAll(".set-miss")) n.classList.remove("set-miss");
+  for (const p of partRows.values()) for (const x of [...p.rows, ...p.lists, ...p.heads]) x.miss = false;
+  window.setFolds?.(v, 1);
+  $("#setNone").hidden = true;
+  window.setFeatsFind?.();
+  elseFind();
+  ownMarks();
 };
 function find() {
   const v = $("#view-settings");
@@ -222,34 +266,19 @@ function find() {
   if (!bare) near = setCount(fq) > 0;
   let any = false;
   for (const [part, shown] of setRows(fq)) {
-    any ||= shown.includes(true);
-    // drawn so by the search before, and not touched since
-    if (part.drawn?.every((x, i) => x === shown[i])) continue;
-    const { page, tab, rows } = part, lit = new Set();
-    rows.forEach(([n], i) => {
-      n.classList.toggle("set-miss", !shown[i]);
-      if (shown[i]) lit.add(n.closest(".list") || n.parentElement);
-    });
+    const { page } = part, on = shown.includes(true);
+    any ||= on;
+    part.rows.forEach((r, i) => mark(r, !shown[i]));
     // a section's heading and list go when nothing in them is left
-    for (const box of page.querySelectorAll(".list")) {
-      if (box.parentElement.closest(".row")) continue; // inside a row: it goes with the row
-      box.classList.toggle("set-miss", ![...lit].some((l) => box.contains(l)));
-    }
-    for (const h of page.querySelectorAll(":scope > .row-head")) {
-      const next = h.nextElementSibling;
-      h.classList.toggle("set-miss", !next || next.classList.contains("set-miss"));
-    }
-    page.dataset.part = tab.textContent;
-    page.hidden = !lit.size;
-    part.drawn = shown;
+    for (const l of part.lists) mark(l, !l.rows.some((i) => shown[i]));
+    for (const h of part.heads) mark(h, !h.next || !!h.next.miss);
+    if (!part.named) page.dataset.part = part.tab.textContent, part.named = true;
+    if (page.hidden === on) page.hidden = !on; // the tabs hide it too (setSetTab)
   }
   window.setFolds?.(v); // a hit under a folded Advanced (provlinks.js)
   // the built-ins that match (setfeats.js)
   if (window.setFeatsFind) any = setFeatsFind(fq) > 0 || any;
-  else if (!featsAsked) {
-    featsAsked = true;
-    import("./setfeats.js").then(() => setQuery && setFind(), () => { featsAsked = false; });
-  }
+  else featsIn();
   any = elseFind(fq) > 0 || any;
   const none = $("#setNone"), typed = $("#setQ").value.trim();
   none.hidden = any && !near;
@@ -432,9 +461,41 @@ function places(fq) {
   return out;
 }
 
+// box's children made these, those there already left where they are: a
+// letter writes only what comes and goes
+window.keepKids = (box, want) => {
+  const stay = new Set(want);
+  for (const n of [...box.children]) if (!stay.has(n)) n.remove();
+  let at = box.firstElementChild;
+  for (const n of want) {
+    if (n === at) at = at.nextElementSibling;
+    else box.insertBefore(n, at);
+  }
+};
 // the rows a page shows before Show more
 const FIRST = 8;
-let elseMore = new Set(), elseWords = "";
+let elseMore = new Set(), elseWords = "", elseFq = null;
+const elseSecs = new Map(); // each page's section, its rows by what they say
+function elseSec(v) {
+  const sec = el("section", "set-page find-page");
+  sec.dataset.page = v;
+  sec.rows = new Map();
+  sec.append(sec.list = el("div", "list prefs"));
+  elseSecs.set(v, sec);
+  return sec;
+}
+function elseRow(x) {
+  const r = el("div", "row pref find-row");
+  r.dataset.key = x.key;
+  const who = el("div", "who");
+  who.append(el("div", x.key === x.page ? "name page-name" : "name", x.name));
+  if (x.sub) who.append(el("div", "sub", x.sub));
+  const go = el("button", "text", t("Open"));
+  go.type = "button";
+  go.onclick = (e) => r.open(scrollOnPurpose(e, 3000));
+  r.append(who, go);
+  return r;
+}
 function elseFind(fq, dry) {
   const q = fq?.key || "";
   const found = !q ? [] : once("found", fq, () => places(fq));
@@ -446,48 +507,47 @@ function elseFind(fq, dry) {
     $("#view-settings").append(box);
   }
   if (q !== elseWords) elseMore = new Set(), elseWords = q;
+  elseFq = fq;
   // a page's places, its own name first, then what a name says before a field
   const by = new Map();
   for (const x of found) {
     if (!by.has(x.page)) by.set(x.page, []);
     by.get(x.page).push(x);
   }
-  const key = document.documentElement.lang + " " + q + " " + [...elseMore].join(",") + " " + found.map((x) => x.key + "=" + x.name + "/" + (x.sub || "")).join(" ");
+  const { lang } = document.documentElement, says = (x) => x.key + "=" + x.name + "/" + (x.sub || "");
+  const key = lang + " " + [...elseMore].join(",") + " " + found.map(says).join(" ");
   if (box.dataset.key === key) return found.length;
   box.dataset.key = key;
   const secs = [];
   for (const [v, list] of by) {
     list.sort((a, b) => !!a.of - !!b.of);
-    const sec = el("section", "set-page find-page");
-    sec.dataset.page = v;
+    const sec = elseSecs.get(v) || elseSec(v), had = sec.rows, all = elseMore.has(v);
     sec.dataset.part = t(pageName(v));
-    const rows = el("div", "list prefs");
-    const all = elseMore.has(v);
-    for (const x of all ? list : list.slice(0, FIRST)) {
-      const r = el("div", "row pref find-row");
-      r.dataset.key = x.key;
-      const who = el("div", "who");
-      who.append(el("div", x.key === v ? "name page-name" : "name", x.name));
-      if (x.sub) who.append(el("div", "sub", x.sub));
-      const go = el("button", "text", t("Open"));
-      go.type = "button";
-      go.onclick = (e) => x.open(scrollOnPurpose(e, 3000));
-      r.append(who, go);
-      rows.append(r);
+    sec.rows = new Map();
+    keepKids(sec.list, (all ? list : list.slice(0, FIRST)).map((x) => {
+      const id = lang + " " + says(x), r = had.get(id) || elseRow(x);
+      had.delete(id);
+      sec.rows.set(id, r);
+      r.open = x.open;
+      return r;
+    }));
+    const left = all || list.length <= FIRST ? "" : t("Show {n} more", { n: list.length - FIRST });
+    if ((sec.more?.textContent || "") !== left) {
+      sec.more?.remove();
+      sec.more = null;
+      if (left) {
+        sec.append(sec.more = el("button", "text find-more", left));
+        sec.more.type = "button";
+        sec.more.onclick = () => { elseMore.add(v); elseFind(elseFq); };
+      }
     }
-    if (!all && list.length > FIRST) {
-      const more = el("button", "text find-more", t("Show {n} more", { n: list.length - FIRST }));
-      more.type = "button";
-      more.onclick = () => { elseMore.add(v); elseFind(fq); };
-      sec.append(rows, more);
-    } else sec.append(rows);
     secs.push(sec);
   }
-  box.replaceChildren(...secs);
+  keepKids(box, secs);
+  if (!q) elseSecs.clear(); // the search is over
   // after the built-ins found, which setfeats.js adds once
   const feats = document.getElementById("setFeats");
   if (feats && feats.nextElementSibling !== box) feats.after(box);
   box.hidden = !found.length;
   return found.length;
 }
-window.findElse = elseFind;
