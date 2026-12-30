@@ -54,7 +54,7 @@ func TestImageFilesAsImages(t *testing.T) {
 		{"responses, the input words", provider.Responses, `{"input":"\"file_data\"","file_data":"x"}`, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out := imageFilesAsImages(tc.proto, []byte(tc.body))
+			out := filesAsParts(tc.proto, []byte(tc.body))
 			if tc.at == "" {
 				if string(out) != tc.body {
 					t.Fatalf("changed: %.300s", out)

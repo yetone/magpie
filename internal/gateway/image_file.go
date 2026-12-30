@@ -17,9 +17,10 @@ import (
 // or a Responses `input_file`, whose file_data is a PNG. OpenAI takes only
 // documents there, and magpie's translation told every other vendor of it in
 // words ("[attachment image/png]"), so the model answered without having
-// seen it (#10133). imageFilesAsImages writes each as the protocol's own
+// seen it (#10133). filesAsParts writes each as the protocol's own
 // image part before anything reads the body, so the rules, the text-only
 // members' check, the describer and every route have it as the image it is.
+// A text file goes as its text in the same way (text_file.go).
 
 // attachedImages are the types written so: those every vendor's image part
 // takes, and HEIC, which heicAsJPEG then converts.
@@ -63,9 +64,13 @@ func attachedImage(data, name string) string {
 	return "data:" + mt + ";base64," + b64
 }
 
-// imageFilesAsImages is the body with each image attached as a file written
-// as an image part, in place; the body as it came when there is none.
-func imageFilesAsImages(proto provider.Protocol, body []byte) []byte {
+// filesAsParts is the body with each image attached as a file written as an
+// image part and each text file as a text part, in place; the body as it
+// came when there is neither.
+func filesAsParts(proto provider.Protocol, body []byte) []byte {
+	if proto == provider.Gemini {
+		return geminiTextFiles(body)
+	}
 	if proto != provider.Chat && proto != provider.Responses || !bodyHas(body, `"file_data"`) || !jsonValid(body) {
 		return body
 	}
@@ -77,26 +82,35 @@ func imageFilesAsImages(proto provider.Protocol, body []byte) []byte {
 		b, _ := json.Marshal(with)
 		edits = append(edits, rawEdit{at.Index, at.Index + len(at.Raw), at.Raw, string(b)})
 	}
-	image := func(part gjson.Result) string {
+	// as is what part is written as, nil for one that stays the file it is
+	as := func(part gjson.Result) map[string]any {
 		file := part.Get("file")
 		if part.Get("type").Str == "input_file" && part.Get("file_data").Str != "" {
 			file = part
 		}
-		return attachedImage(file.Get("file_data").Str, file.Get("filename").Str)
+		data, name := file.Get("file_data").Str, file.Get("filename").Str
+		if u := attachedImage(data, name); u != "" {
+			if proto == provider.Chat {
+				return map[string]any{"type": "image_url", "image_url": map[string]any{"url": u}}
+			}
+			return map[string]any{"type": "input_image", "image_url": u, "detail": "auto"}
+		}
+		if s, ok := attachedText(data, "", name); ok {
+			if proto == provider.Chat {
+				return map[string]any{"type": "text", "text": s}
+			}
+			return map[string]any{"type": "input_text", "text": s}
+		}
+		return nil
 	}
 	parts := func(list gjson.Result) {
 		if !list.IsArray() {
 			return
 		}
 		list.ForEach(func(_, part gjson.Result) bool {
-			switch t := part.Get("type").Str; {
-			case proto == provider.Chat && t == "file":
-				if u := image(part); u != "" {
-					put(part, map[string]any{"type": "image_url", "image_url": map[string]any{"url": u}})
-				}
-			case proto == provider.Responses && t == "input_file":
-				if u := image(part); u != "" {
-					put(part, map[string]any{"type": "input_image", "image_url": u, "detail": "auto"})
+			if t := part.Get("type").Str; proto == provider.Chat && t == "file" || proto == provider.Responses && t == "input_file" {
+				if p := as(part); p != nil {
+					put(part, p)
 				}
 			}
 			return true
@@ -113,11 +127,11 @@ func imageFilesAsImages(proto provider.Protocol, body []byte) []byte {
 	if in := root.Get("input"); in.IsArray() {
 		in.ForEach(func(_, item gjson.Result) bool {
 			if item.Get("type").Str == "input_file" {
-				// one that is an item of its own (#5452): an image is
-				// no item, so it goes in a user's message
-				if u := image(item); u != "" {
-					put(item, map[string]any{"type": "message", "role": "user", "content": []any{
-						map[string]any{"type": "input_image", "image_url": u, "detail": "auto"}}})
+				// one that is an item of its own (#5452): neither an
+				// image nor a text is an item, so it goes in a user's
+				// message
+				if p := as(item); p != nil {
+					put(item, map[string]any{"type": "message", "role": "user", "content": []any{p}})
 				}
 				return true
 			}
