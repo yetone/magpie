@@ -10,19 +10,32 @@ import (
 	"testing"
 	"time"
 	"unsafe"
-
-	"github.com/yetone/magpie/internal/testenv"
 )
 
-// inZone runs the test with the local time zone at a fixed offset. The
-// background cache writer (saveCache) reads time.Local, and one started by
-// this or an earlier test's List can still be running, so it is drained
-// before the zone is swapped and again before it is put back (cleanups run
-// last-in first-out).
+// An old provider sweep can still be calling time.Now while this test
+// counts days. It must see the computer's clock throughout (#4360).
+func TestZoneForSessionDaysOnly(t *testing.T) {
+	computer := time.Local
+	inZone(t, 8)
+	if time.Local != computer {
+		t.Fatal("changing the session calendar replaced time.Local")
+	}
+	for _, loc := range []*time.Location{zoneNow(), Local()} {
+		if _, offset := time.Unix(0, 0).In(loc).Zone(); offset != 8*3600 {
+			t.Fatalf("session offset %d, want +8 hours", offset)
+		}
+	}
+}
+
+// Let a save finish with the same session dates it started with.
 func inZone(t *testing.T, hours int) {
+	t.Helper()
 	savesDone()
-	testenv.Zone(t, time.FixedZone("test", hours*3600))
-	t.Cleanup(savesDone)
+	old := testZone.Swap(time.FixedZone("test", hours*3600))
+	t.Cleanup(func() {
+		savesDone()
+		testZone.Store(old)
+	})
 }
 
 // savesDone waits for the background cache writer to finish.
