@@ -17,7 +17,7 @@ func spotTexts(t *testing.T) []string {
 		"", ":", "=", "@", "://", "\\", `"`, "key", "key:", ":key", "_KEY=", "a://b:c://d:efgh@h", "a://b://c:ddd@e",
 		"http://u:pass@word@host:80/x", "http://u@v:pass@host", "x redis://:root@agent2026@123@11.22.33.44:6379", "u://h:中@x",
 		"UI_PASSWORD= UI_TOKEN=t0k3nValue2", "UI_PASSWORD= UI_ADDR=127.0.0.1:39117", "A_KEY= B_KEY= C_KEY=abcdefgh12",
-		"token=abcdefgh_password=ijklmnop12", "{a_KEY:abcdefgh1}{b_KEY:abcdefgh2}", "中_KEY=abcdefgh12 中key=abcdefgh12345678",
+		"token=abcdefgh_password=ijklmnop12", "password: x\nPAssword=hunter22xx\ntOKEN: hunter22xy", "cookie: x\ncOOKIE: abcdefgh12", "{a_KEY:abcdefgh1}{b_KEY:abcdefgh2}", "中_KEY=abcdefgh12 中key=abcdefgh12345678",
 		"pa\u017f\u017fword=hunter22xx", "to\u212aen=hunter22xx token=\u212a\u212a\u017f45678", "\u212aey: abcdefgh12345678", "KEY:\\\"abcdefgh12345678",
 		"@@a@b.co", "a@b@c.com", "a@b..com", "@2x.jpg", "x@y.z", "a@b.co@c.de", "11138001380001", "+86-13800138000", "86 13800138000",
 		"aa:bb:cc:dd:ee:ff:00", "aa:bb:cc-dd-ee-ff", "4111 1111  1111 1111", "GB82 WEST 1234 5698 7654 32 AND MORE",
@@ -67,7 +67,7 @@ func spotTexts(t *testing.T) []string {
 		}
 	}
 	parts := []string{
-		"token", "key", "KEY", "Key", "_KEY", "_PASS", "pass", "word", "secret", "API_", "api-key", "credential", "cookie", "Cookie", "authorization", "set-cookie", "\n", "-H '", "\u017f", "\u212a", "中",
+		"token", "key", "KEY", "Key", "kEY", "tOKEN", "PAss", "_KEY", "_PASS", "pass", "word", "secret", "API_", "api-key", "credential", "cookie", "Cookie", "authorization", "set-cookie", "\n", "-H '", "\u017f", "\u212a", "中",
 		":", "=", " ", "\t", "\n", `"`, "'", `\"`, "\\", "{", "}", ",", "(", "@", "@", ".", ".com", "://", "http://", "/", "?", "#", "u:", "-", "+", "_",
 		"0x", "aa:", "bb-", "GB82", "DE89 ", "WEST", "138", "13800138000", "86", "4111", " 1111", "-1111", "1234", "abcdefgh", "Zz9~!%^&*", "ab", "X", "\r", "\xff",
 	}

@@ -69,8 +69,9 @@ func cjkLabel(names []string) *lazyre.RE {
 var copulaLabel = `(?i)(?:` + secretNames.pattern() + `|pwd|api[ ]key|access[ ]key|secret[ ]key|key|\bpin(?:[ ]?code)?)` + quote +
 	`[ \t]*(?:[为為是][ \t]*[:：]?|：)[ \t]*(?:\\?["'“「])?`
 
-// assignMarkers are what any name markedSpans reads before = or : has in it.
-var assignMarkers = append(secretNames.markers(), "key", "KEY", "Key", "PASS")
+// assignFold are what any name markedSpans reads before = or : has in it, in
+// lower case.
+var assignFold = append(secretNames.fold(), "key")
 
 // markedSpans are the values after a secret's name that start with one of
 // markSigns or have a $ in them. lower is lowerASCII(s), or "" where no one
@@ -80,13 +81,13 @@ func markedSpans(s, lower string) []span {
 		return nil
 	}
 	var found []span
-	if hasAssign(s) && containsAny(s, assignMarkers) {
+	if lower == "" {
+		lower = lowerASCII(s)
+	}
+	if hasAssign(s) && containsAny(lower, assignFold) {
 		found = assignedSpans(s)
 	}
 	for _, l := range markLabels {
-		if lower == "" {
-			lower = lowerASCII(s)
-		}
 		if !containsAny(lower, l.fold) {
 			continue
 		}

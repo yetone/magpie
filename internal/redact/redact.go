@@ -304,7 +304,7 @@ var rules = append([]rule{
 	{kind: "PASSWORD", re: lazyre.New(`[A-Za-z][A-Za-z0-9+.-]*://[^\s:@/?#"'<>]*:([^\s/?#"'<>]{3,})@`), markers: []string{"://"}, spots: urlPasswordSpots, ok: notVariableLike, at: hiddenInURL},
 	// password = …, API_KEY: "…", as .env files and configs have them
 	{kind: "SECRET", re: lazyre.New(`(?i)[A-Za-z0-9_.-]*(?:` + secretNames.pattern() + `)[A-Za-z0-9_.-]*` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{8,})`),
-		markers: secretMarkers, spots: fieldSpots(8, secretNamed), ok: secretValue, at: fieldAt, field: true},
+		fold: secretFold, spots: fieldSpots(8, secretNamed), ok: secretValue, at: fieldAt, field: true},
 	// an env var's name says what it holds in the upper case: a
 	// SERVICE_X_KEY, a DB_PASS (#2946). The names above have a word for the
 	// secret in them; these only end in one, and only in the upper case is
@@ -312,31 +312,31 @@ var rules = append([]rule{
 	// code's: a sort key, a cache key, a public key (notAPlainKey turns the
 	// upper-case ones of those away too).
 	{kind: "SECRET", re: lazyre.New(`(?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*_(?:KEY|PASS)` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{8,})`),
-		markers: fieldNames{{"key", "key"}, {"pass", "pass"}}.markers(), spots: fieldSpots(8, envNamed), ok: secretValue, at: namedSecretAt, field: true},
+		markers: []string{"_KEY", "_PASS"}, spots: fieldSpots(8, envNamed), ok: secretValue, at: namedSecretAt, field: true},
 	// an Authorization or Cookie header's value is a secret whatever it
 	// looks like: an opaque bearer token, a session value (#2946). The
 	// header is written at a line's start, as an HTTP dump has it, or
 	// after curl -v's > (what it sent) and < (what came back); a proxy's
 	// Proxy-Authorization is one too.
 	{kind: "SECRET", re: lazyre.New(`(?im)^[ \t]*(?:[<>][ \t]*)?(?:proxy-)?(?:authorization|cookie)[ \t]*:[ \t]*(\S[^\r\n]{7,})`),
-		markers: headerMarkers, spots: headerSpots("authorization", "cookie"), ok: headerValue},
+		fold: headerFold, spots: headerSpots("authorization", "cookie"), ok: headerValue},
 	// the same headers in a command, curl -H 'Cookie: …', or as a quoted
 	// key in a dict or JSON text, {"Cookie": "…"}: the value ends at its
 	// quote
 	{kind: "SECRET", re: lazyre.New(`(?i)(?:(?:^|\s)(?:-H|--header)[ \t]*=?[ \t]*\\?["']|\\?["'])(?:proxy-)?(?:authorization|cookie)(?:\\?["'])?[ \t]*:[ \t]*(?:\[[ \t]*)?(?:\\?["'])?(\S[^\r\n"'\\]{7,})`),
-		markers: headerMarkers, spots: headerSpots("authorization", "cookie"), ok: headerValue},
+		fold: headerFold, spots: headerSpots("authorization", "cookie"), ok: headerValue},
 	// a reply's Set-Cookie: the cookie's value, as curl -i and -v print it
 	// and a dict or JSON text of the reply's headers holds it. Its name
 	// and its attributes (Path, Expires, HttpOnly) go as written.
 	{kind: "SECRET", re: lazyre.New(`(?im)^[ \t]*(?:[<>][ \t]*)?set-cookie2?[ \t]*:[ \t]*[^=;\s]+[ \t]*=[ \t]*"?([^;\s"]{8,})`),
-		markers: setCookieMarkers, spots: headerSpots("cookie", "cookie2"), ok: notVariableLike},
+		fold: setCookieFold, spots: headerSpots("cookie", "cookie2"), ok: notVariableLike},
 	{kind: "SECRET", re: lazyre.New(`(?i)\\?["']set-cookie2?\\?["'][ \t]*:[ \t]*(?:\[[ \t]*)?\\?["'][^=;\s"'\\]+=([^;\s"'\\]{8,})`),
-		markers: setCookieMarkers, spots: headerSpots("cookie", "cookie2"), ok: notVariableLike},
+		fold: setCookieFold, spots: headerSpots("cookie", "cookie2"), ok: notVariableLike},
 	// a field called key and nothing more, as providers.json has one: "key":
 	// "oc_sk_…" (#195). Only a long value of letters and digits both, since
 	// code calls anything a key: a map's "key": "value", sort_key, keyboard.
 	{kind: "SECRET", re: lazyre.New(`(?i)(?:^|[^A-Za-z0-9_.-])` + quote + `key` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
-		markers: fieldNames{{"key", "key"}}.markers(), spots: fieldSpots(16, keyNamed), ok: secretValue, at: fieldAt, field: true},
+		fold: []string{"key"}, spots: fieldSpots(16, keyNamed), ok: secretValue, at: fieldAt, field: true},
 	// a password after its name in Chinese, Japanese or Korean, as people
 	// write one into a message: 密码：786kih, 密碼是 hunter2, パスワード: … .
 	// Unlike password = in a config, nothing in code is called 密码, so
@@ -467,23 +467,23 @@ func (f fieldNames) pattern() string {
 	return strings.Join(res, "|")
 }
 
-// markers are each name's marker as a name is written in lower case, in
-// upper case and capitalised: password, PASSWORD, Password, apiKey.
-// headerMarkers are what a header that holds a secret is written with:
-// Authorization, Proxy-Authorization, Cookie, Set-Cookie.
+// What the rules that take a name in any case look for first, in any case too:
+// pASSWORD, as Caps Lock has it, and PAssword name a secret as password does.
 var (
-	secretMarkers    = secretNames.markers()
-	headerMarkers    = fieldNames{{"authorization", "authorization"}, {"cookie", "cookie"}}.markers()
-	setCookieMarkers = fieldNames{{"cookie", "cookie"}}.markers()
+	secretFold = secretNames.fold()
+	// a header that holds a secret: Authorization, Proxy-Authorization,
+	// Cookie, Set-Cookie
+	headerFold    = []string{"authorization", "cookie"}
+	setCookieFold = []string{"cookie"}
 )
 
-func (f fieldNames) markers() []string {
+// fold are each name's marker, once each, in lower case, as rule.fold has
+// them.
+func (f fieldNames) fold() []string {
 	var out []string
 	for _, n := range f {
-		for _, m := range []string{n.marker, strings.ToUpper(n.marker), strings.ToUpper(n.marker[:1]) + n.marker[1:]} {
-			if !slices.Contains(out, m) {
-				out = append(out, m)
-			}
+		if !slices.Contains(out, n.marker) {
+			out = append(out, n.marker)
 		}
 	}
 	return out

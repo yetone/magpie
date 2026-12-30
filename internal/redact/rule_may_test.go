@@ -67,7 +67,7 @@ func TestRulesWithNoWordSkipPlainText(t *testing.T) {
 		switch r.kind {
 		case "PHONE", "ID_CARD", "BANK_CARD", "MAC", "IBAN":
 		case "SECRET":
-			if !r.field || len(r.markers) == 0 {
+			if !r.field || r.ahead > 0 {
 				continue
 			}
 		default:

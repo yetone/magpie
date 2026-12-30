@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -201,11 +202,68 @@ func TestMaskAuthHeaders(t *testing.T) {
 	}
 }
 
-// the markers of a rule's names, made from its list, are in any name it takes
-func TestSecretMarkers(t *testing.T) {
-	for _, name := range []string{"DB_PASSWORD", "passwd", "client_secret", "Token", "apiKey", "API-KEY", "AccessKey", "private_key", "CREDENTIAL", "Credentials"} {
-		if !containsAny(name, secretNames.markers()) {
-			t.Errorf("%s: no marker", name)
+// the words looked for before a rule's names, made from its list, are in any
+// name it takes
+func TestSecretFold(t *testing.T) {
+	for _, name := range []string{"DB_PASSWORD", "passwd", "client_secret", "Token", "apiKey", "API-KEY", "AccessKey", "private_key", "CREDENTIAL", "Credentials", "pASSWORD", "API_KEy"} {
+		if !containsAny(lowerASCII(name), secretNames.fold()) {
+			t.Errorf("%s: none of the words", name)
+		}
+	}
+}
+
+// A name in any case is a secret's: Caps Lock with Shift held writes
+// pASSWORD, a Shift let go late PAssword. Their patterns took any case, and
+// what is looked for before them only password, PASSWORD and Password, so the
+// value went to the vendor as written.
+func TestSecretNameInAnyCase(t *testing.T) {
+	t.Cleanup(Forget)
+	const v = "hU7nter2abQ9xK4mZ2pL"
+	names := []string{"password", "pASSWORD", "PAssword", "PasSword", "dB_pASSWORD", "pAssphrase", "tOKEN", "TOken", "sECRET", "SEcret", "aPI_kEY", "API_KEy", "ApiKEy", "cREDENTIAL", "kEY", "KEy"}
+	for _, name := range names {
+		for _, f := range []string{"%s: %s", "%s=%s", `"%s": "%s"`, "**%s:** %s", "- `%s`: `%s`", "| %s | %s |", "%s is %s", "%s：%s"} {
+			Forget()
+			s := fmt.Sprintf(f, name, v)
+			if out, _ := Mask(s, Options{Secrets: true}); strings.Contains(out, v) {
+				t.Errorf("%q went out: %q", s, out)
+			}
+			// another name beside it, as it is mostly written, or not
+			if out, _ := Mask("the password, token and key:\n"+s, Options{Secrets: true}); strings.Contains(out, v) {
+				t.Errorf("%q went out with other names before it: %q", s, out)
+			}
+		}
+		// a value with a sign first is markedSpans'
+		Forget()
+		signed := "$k9#" + v
+		if out, _ := Mask(name+": "+signed, Options{Secrets: true}); strings.Contains(out, v) {
+			t.Errorf("%s: %s went out: %q", name, signed, out)
+		}
+		for _, body := range []string{
+			`{"messages":[{"role":"user","content":[{"type":"tool_result","content":"{\"%s\":\"%s\"}"}]}]}`,
+			`{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"run","input":{"%s":"%s"}}]}]}`,
+		} {
+			Forget()
+			body = fmt.Sprintf(body, name, v)
+			if out, _ := MaskJSON([]byte(body), Options{Secrets: true}); strings.Contains(string(out), v) {
+				t.Errorf("%s went out: %s", body, out)
+			}
+		}
+		if out := Scrub(name + "=" + v); strings.Contains(out, v) {
+			t.Errorf("%s is in a log: %q", name, out)
+		}
+	}
+	for _, f := range []string{"cOOKIE: sid=%s", "COokie: sid=%s", "aUTHORIZATION: Bearer %s", "AUthorization: Bearer %s", "sET-cOOKIE: sid=%s; Path=/", "curl -H 'AUthorization: Bearer %s' x", `{"cOOKIE": "sid=%s"}`, `{"sEt-coOkie": "sid=%s"}`} {
+		Forget()
+		s := fmt.Sprintf(f, v)
+		if out, _ := Mask(s, Options{Secrets: true}); strings.Contains(out, v) {
+			t.Errorf("%q went out: %q", s, out)
+		}
+	}
+	// a name with none of these in it stays one of no secret
+	for _, s := range []string{"mONKEY=" + v, "tOKYO: " + v, "db_key: " + v} {
+		Forget()
+		if out, _ := Mask(s, Options{Secrets: true}); out != s {
+			t.Errorf("%q was masked: %q", s, out)
 		}
 	}
 }

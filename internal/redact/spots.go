@@ -262,9 +262,9 @@ func fieldNameAt(s string, from, i int) string {
 	return s[a:i]
 }
 
-// secretNamed says a name can have one of secretNames in it.
+// secretNamed says a name can have one of secretNames in it, in any case.
 func secretNamed(name string) bool {
-	return containsAny(name, secretMarkers) || beyondASCII(name)
+	return containsAny(lowerASCII(name), secretFold) || beyondASCII(name)
 }
 
 // envNamed says a name ends as an env var that holds a secret does.
