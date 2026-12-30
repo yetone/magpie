@@ -122,6 +122,27 @@ func TestWebKey(t *testing.T) {
 	}
 }
 
+// A fixed key isn't in the log any more (sppp on Discord), so a browser
+// turned away is sent to `magpie web link`, not to docker logs; a key made
+// for one run is only in the log.
+func TestWebKeyWhere(t *testing.T) {
+	page := func(where string) string {
+		h := webHandler("3430", "0123456789abcdef-kept", where, nil, http.NotFoundHandler())
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Accept", "text/html")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec.Body.String()
+	}
+	body := page(webKeyWhere(true))
+	if !strings.Contains(body, "docker exec &lt;container&gt; magpie web link") || strings.Contains(body, "<container>") || strings.Contains(body, "docker logs") {
+		t.Fatalf("a fixed key: %s", body)
+	}
+	if body := page(webKeyWhere(false)); !strings.Contains(body, "docker logs shows it") {
+		t.Fatalf("one run's key: %s", body)
+	}
+}
+
 // #2033 (321sssrt-bit): the sign-in cookie is the last Chrome drops when
 // other services on the same host fill its cookie limit; a browser that
 // holds two cookies of the page's name, a stale one sent first, still gets

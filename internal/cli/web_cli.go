@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"os"
@@ -28,6 +29,9 @@ const webAddr = "127.0.0.1:3430"
 // otherwise; with a certificate the page and the gateway are HTTPS to
 // other computers.
 func webCmd(args []string) error {
+	if len(args) > 0 && args[0] == "link" {
+		return webLinkCmd(args[1:])
+	}
 	args, err := tlsFlags(args)
 	if err != nil {
 		return err
@@ -142,9 +146,80 @@ func answers(addr string) bool {
 	return true
 }
 
+// webLinkCmd: magpie web link [--addr host:port] — the page's link with
+// its key, for a page whose log leaves the key out (keyLeftOut): the
+// service's page, the app's, or the one MAGPIE_WEB_KEY is the key of, on
+// --addr. A key made for one run is only in what that run printed.
+func webLinkCmd(args []string) error {
+	addr, given := webAddr, false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--addr" && i+1 < len(args):
+			i++
+			addr, given = args[i], true
+		case strings.HasPrefix(a, "--addr="):
+			addr, given = strings.TrimPrefix(a, "--addr="), true
+		default:
+			return fmt.Errorf("magpie web link: unknown %q · magpie web link [--addr host:port]", a)
+		}
+	}
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("magpie web link: --addr takes host:port, not %q", addr)
+	}
+	if a, k := daemon.Web(); a != "" && (!given || samePort(a, addr)) {
+		printDaemonWeb(a, k)
+		return nil
+	}
+	if a, k := gui.AppPage(); a != "" && (!given || samePort(a, addr)) && answers(a) {
+		printDaemonWeb(a, k)
+		return nil
+	}
+	k := os.Getenv("MAGPIE_WEB_KEY")
+	if k == "" {
+		return errors.New("magpie web link: MAGPIE_WEB_KEY isn't set here, and a key made for one run is only in what that run printed; start magpie web with MAGPIE_WEB_KEY to keep one key")
+	}
+	if err := gui.CheckWebKey(k); err != nil {
+		return err
+	}
+	printDaemonWeb(addr, k)
+	return nil
+}
+
+// stdoutKept: what is printed is kept by something else that others may
+// read: a file, a journal, or a container's log, which has it even with a
+// terminal given to the container (compose's tty: true).
+var stdoutKept = func() bool { return !isTerminal(os.Stdout) || gateway.InContainer() }
+
+// keyLeftOut: the page's key isn't printed as it starts. Anyone with it can
+// change magpie and see its keys, and a log is kept, copied and pasted into
+// reports. Only MAGPIE_WEB_KEY's, which `magpie web link` prints again: a
+// key made for one run is nowhere else.
+func keyLeftOut() bool { return os.Getenv("MAGPIE_WEB_KEY") != "" && stdoutKept() }
+
+// webLinkHint is the command that prints the link of the page on addr.
+func webLinkHint(addr string) string {
+	cmd := "magpie web link"
+	_, port, _ := net.SplitHostPort(addr)
+	if gateway.InContainer() {
+		cmd = "docker exec <container> " + cmd
+		if port != "3430" {
+			cmd += " --addr 127.0.0.1:" + port
+		}
+	} else if addr != webAddr {
+		cmd += " --addr " + addr
+	}
+	return cmd
+}
+
 // printWeb prints where a started page is, and what its link carries.
 func printWeb(w *gui.Web) {
-	fmt.Println(green.Render("●"), "magpie web on", bold.Render(w.Link))
+	at := strings.Index(w.Link, "/?k=")
+	link, key := w.Link, w.Link[at:]
+	hidden := keyLeftOut()
+	if hidden {
+		link, key = w.Link[:at]+"/", "/"
+	}
+	fmt.Println(green.Render("●"), "magpie web on", bold.Render(link))
 	if w.BoxLink != "" {
 		fmt.Println(muted.Render("  the LazyCat box's administrators, signed in to the box, open"), w.BoxLink, muted.Render("without the key"))
 	}
@@ -152,7 +227,6 @@ func printWeb(w *gui.Web) {
 		fmt.Println(l)
 	}
 	host, port, _ := net.SplitHostPort(w.Addr)
-	key := w.Link[strings.Index(w.Link, "/?k="):]
 	if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() {
 		for _, l := range gui.NetworkLinks(port, key) {
 			fmt.Println(muted.Render("  on the network"), l)
@@ -171,7 +245,12 @@ func printWeb(w *gui.Web) {
 	if os.Getenv("MAGPIE_WEB_KEY") != "" {
 		carries = "MAGPIE_WEB_KEY"
 	}
-	fmt.Println(muted.Render("  the link carries " + carries + " · gateway " + advertisedURL() + " · Ctrl-C to stop"))
+	if hidden {
+		fmt.Println(muted.Render("  MAGPIE_WEB_KEY is left out of this log: " + webLinkHint(w.Addr) + " prints the link with it"))
+		fmt.Println(muted.Render("  gateway " + advertisedURL() + " · Ctrl-C to stop"))
+	} else {
+		fmt.Println(muted.Render("  the link carries " + carries + " · gateway " + advertisedURL() + " · Ctrl-C to stop"))
+	}
 	if l := netfsLine(); l != "" {
 		fmt.Println(l)
 	}

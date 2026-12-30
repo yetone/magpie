@@ -87,6 +87,8 @@ const usage = `magpie — one place to pick every agent's model
                                   behind a reverse proxy, MAGPIE_WEB_URL=https://<the page there> prints the link through it
                                   --gateway: gateway mode, no Agents, Sessions or Library (on by itself with no agents here; Settings › General turns it off)
                                   --tls-cert/--tls-key: the page and the gateway over https:// to other computers
+  magpie web link [--addr host:port]
+                                  the page's link with its key: with MAGPIE_WEB_KEY set, a log (docker logs, a service's) doesn't have it
   magpie ls                       list detected agents and their settings
   magpie <agent>                  show its current settings
   magpie <agent> <model>          set an agent's model   e.g. magpie claude deepseek/deepseek-chat

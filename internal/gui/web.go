@@ -105,11 +105,7 @@ func StartWeb(addr, version string) (*Web, error) {
 	if err != nil {
 		return nil, err
 	}
-	// where a browser turned away finds the key
-	where := "the k= in the link magpie printed when it started (docker logs shows it for a container, magpie daemon web for the service)"
-	if fixed {
-		where += ", or MAGPIE_WEB_KEY"
-	}
+	where := webKeyWhere(fixed)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		if proc.PortReserved(err) {
@@ -269,6 +265,16 @@ func CheckWebKey(k string) error {
 		return errors.New("MAGPIE_WEB_KEY takes letters, digits and - . _ ~ only (openssl rand -hex 16 makes one)")
 	}
 	return nil
+}
+
+// webKeyWhere is where a browser turned away finds the key: a fixed one
+// (MAGPIE_WEB_KEY) is left out of the log, so `magpie web link` has it; one
+// made for this run is only in what the run printed.
+func webKeyWhere(fixed bool) string {
+	if fixed {
+		return "MAGPIE_WEB_KEY, or the k= in the link `magpie web link` prints where magpie runs (docker exec <container> magpie web link for a container, magpie daemon web for the service)"
+	}
+	return "the k= in the link magpie printed when it started (docker logs shows it for a container, magpie daemon web for the service)"
 }
 
 // webGuard lets through requests with the key: in the link's k, which it
