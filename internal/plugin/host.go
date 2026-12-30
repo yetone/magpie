@@ -2958,6 +2958,12 @@ type FetchRequest struct {
 	// "direct", or its URL; "" follows magpie's. Fetch takes it from ctx
 	// when it isn't set.
 	Proxy string `json:"proxy,omitempty"`
+	// Bare is a request of magpie's own, for no plugin's provider, that
+	// goes through the host for Bun's fetch (Zen's free tier): it is sent
+	// as it is, and no plugin's sign-in or fetch takes it over. Without it
+	// a request for a provider no loaded plugin serves is refused
+	// (NotLoadedError).
+	Bare bool `json:"bare,omitempty"`
 }
 
 // proxyOf is the proxy ctx names for the host: "" when it names none,
@@ -3213,7 +3219,7 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 	if err != nil {
 		// Settling either releases a completed answer or stops an active fetch.
 		c.settle(err)
-		return nil, err
+		return nil, notLoaded(ctx, r.Provider, err)
 	}
 	b := &body{h: h, id: id, c: c, ctx: ctx, answer: answer, closed: make(chan struct{})}
 	res := &http.Response{

@@ -62,7 +62,7 @@ const openCodeConsoleWait = 5 * time.Second
 // OpenCode's own goes, where Bun can be had, else Go's (a var for tests).
 var openCodeConsoleDo = func(ctx context.Context, method, url string, h map[string]string, body []byte) (*http.Response, error) {
 	if hasBun() {
-		res, err := bunFetch(ctx, plugin.FetchRequest{Provider: zenBunProvider, URL: url, Method: method, Headers: h, Body: body})
+		res, err := bunFetch(ctx, plugin.FetchRequest{Provider: zenBunProvider, Bare: true, URL: url, Method: method, Headers: h, Body: body})
 		if err == nil || hasBun() {
 			return res, err
 		}

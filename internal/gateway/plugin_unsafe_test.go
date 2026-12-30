@@ -166,13 +166,14 @@ func TestPluginWithAHoleCountTokens(t *testing.T) {
 }
 
 // Past a host that takes no plugin's call, only a direct candidate may
-// answer; past one plugin's hole, any but that plugin's own.
+// answer; past one plugin's hole, or one that isn't loaded, any but that
+// plugin's own.
 func TestPastHost(t *testing.T) {
 	of := func(id string) candidate { return candidate{p: provider.PluginForTest(id, id), model: "m1"} }
 	direct := candidate{p: provider.Provider{ID: "direct", Name: "Direct", Responses: "https://direct.example/v1"}, model: "m1"}
 	c := of("plug-a")
 	left := []candidate{of("plug-a"), of("plug-b"), direct}
-	for why, want := range map[string]string{failUnsafe: "plug-b direct", failRuntime: "direct", failLocalCapacity: "direct", "": "direct"} {
+	for why, want := range map[string]string{failUnsafe: "plug-b direct", failNotLoaded: "plug-b direct", failRuntime: "direct", failLocalCapacity: "direct", "": "direct"} {
 		var ids []string
 		for _, c := range pastHost(why, left, &c) {
 			ids = append(ids, c.p.ID)

@@ -32,7 +32,8 @@ var bunFetch = plugin.Fetch
 var hasBun = plugin.HasBun
 
 // zenBunProvider is the provider the host is told the request is for: no
-// plugin's, so no plugin's sign-in or fetch takes it over.
+// plugin's, so each is sent Bare, and no plugin's sign-in or fetch takes it
+// over.
 const zenBunProvider = "magpie-opencode-free"
 
 // zenFreeTier says req goes to Zen's free tier: an OpenCode host's
@@ -74,7 +75,7 @@ func zenFreeInBun(req *http.Request) (*http.Response, bool, error) {
 		}
 	}
 	res, err := bunFetch(req.Context(), plugin.FetchRequest{
-		Provider: zenBunProvider, URL: req.URL.String(), Method: req.Method, Headers: h, Body: body,
+		Provider: zenBunProvider, Bare: true, URL: req.URL.String(), Method: req.Method, Headers: h, Body: body,
 	})
 	if err != nil && !hasBun() {
 		req.Body = io.NopCloser(bytes.NewReader(body))

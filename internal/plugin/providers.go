@@ -2093,7 +2093,7 @@ func LoaderOptions(ctx context.Context, provider, account string) (Options, erro
 	}
 	var o Options
 	if err := Call(ctx, "load", map[string]any{"provider": provider, "account": account, "proxy": proxyOf(ctx)}, &o); err != nil {
-		return Options{}, err
+		return Options{}, notLoaded(ctx, provider, err)
 	}
 	optMu.Lock()
 	if optGen == generation.Load() {

@@ -79,7 +79,7 @@ func TestPluginFetchResetSaysWhose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	// a provider no plugin claims, as Zen's free tier is sent
-	res, err := Fetch(ctx, FetchRequest{Provider: "magpie-opencode-free", URL: "http://" + addr + "/inference/openai/v1/chat/completions",
+	res, err := Fetch(ctx, FetchRequest{Provider: "magpie-opencode-free", Bare: true, URL: "http://" + addr + "/inference/openai/v1/chat/completions",
 		Method: "POST", Headers: map[string]string{"content-type": "application/json"}, Body: []byte(`{"model":"m"}`)})
 	if err == nil {
 		res.Body.Close()
@@ -213,7 +213,7 @@ func TestPluginStreamResetSaysWhose(t *testing.T) {
 				provider = "streamco"
 				target = "https://declared.invalid/chat?mode=" + mode + "&upstream=" + url.QueryEscape(upstream)
 			}
-			res, err := Fetch(ctx, FetchRequest{Provider: provider, URL: target, Method: "GET"})
+			res, err := Fetch(ctx, FetchRequest{Provider: provider, Bare: provider == "magpie-opencode-free", URL: target, Method: "GET"})
 			if err != nil {
 				t.Fatal(err)
 			}

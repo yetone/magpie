@@ -8112,8 +8112,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// candidate shares the same host, so none rests, no other plugin
 		// is asked next, nor this one retried in place; any non-plugin
 		// candidate left in the group may still answer. A plugin held back
-		// for its hole (failUnsafe) is alone in it: another plugin's
-		// candidate may answer too (pastHost)
+		// for its hole (failUnsafe) or not loaded (failNotLoaded) is alone
+		// in it: another plugin's candidate may answer too (pastHost)
 		hostFail := ""
 		if hw.failed() {
 			hostFail = pluginHostFail(hw.code(), hw.errBody())
@@ -16715,9 +16715,10 @@ func toldFail(o *Try) string {
 // writeForwardError writes a transport or local host error returned by
 // s.forward / s.forwardTranslated. A plugin host out of slots
 // (plugin.ErrTooManyCalls, #10946), without its Bun yet
-// (plugin.BunNotReadyError, #11615) or holding back a plugin with a hole
-// (plugin.UnsafeError) returns 503 Service Unavailable saying so instead of
-// 502 Bad Gateway blaming the provider.
+// (plugin.BunNotReadyError, #11615), holding back a plugin with a hole
+// (plugin.UnsafeError) or without the provider's plugin
+// (plugin.NotLoadedError, #11746) returns 503 Service Unavailable saying so
+// instead of 502 Bad Gateway blaming the provider.
 func writeForwardError(w http.ResponseWriter, proto provider.Protocol, p provider.Provider, err error) (int, string) {
 	if pluginHostErr(err) {
 		msg := err.Error()

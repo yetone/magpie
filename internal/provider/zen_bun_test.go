@@ -65,8 +65,22 @@ func TestZenFreeTierGoesThroughBun(t *testing.T) {
 	if r.Headers["authorization"] != "Bearer sk-user-own" || r.Headers["user-agent"] != "opencode/latest/2.2.5/cli" || r.Headers["x-opencode-session"] != "ses_1" {
 		t.Fatalf("headers %v", r.Headers)
 	}
-	if r.Provider != zenBunProvider || r.Account != "" {
-		t.Fatalf("told the host provider %q account %q", r.Provider, r.Account)
+	if r.Provider != zenBunProvider || r.Account != "" || !r.Bare {
+		t.Fatalf("told the host provider %q account %q bare %v", r.Provider, r.Account, r.Bare)
+	}
+}
+
+// OpenCode's Console is asked through Bun's fetch too, as a request no
+// plugin serves: without Bare the host refuses one.
+func TestOpenCodeConsoleIsAskedBare(t *testing.T) {
+	_, got, _ := zenBunCase(t, nil, true)
+	res, err := openCodeConsoleDo(context.Background(), "GET", "https://console.opencode.ai/api/config", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if len(*got) != 1 || !(*got)[0].Bare || (*got)[0].Provider != zenBunProvider {
+		t.Fatalf("told the host %+v", *got)
 	}
 }
 
