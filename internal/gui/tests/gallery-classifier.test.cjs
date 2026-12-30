@@ -26,6 +26,7 @@ const words = {
   "zh-TW": { by: "意圖判斷模型", picked: "由 magpie 挑選" },
   ja: { by: "インテント判定", picked: "magpie が選択" },
   de: { by: "Absicht bestimmt durch", picked: "von magpie gewählt" },
+  ko: { by: "의도 판단 모델", picked: "magpie가 고름" },
 };
 const card = (id, title, more) => ({ id, url: `https://usemagpie.ai/g/${id}`, title, author: "ann", version: 1, members: ["a/m", "a/x"], routing: "order", likes: 0, here: 2, ...more });
 const RULES = [{ use: "a/m", intent: "A quick question." }, { use: "a/x", intent: "Hard work." }];
@@ -115,11 +116,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await row.locator(".from").textContent()).trim(), "offp/judge");
         assert.equal((await pick.textContent()).trim(), "m · A");
         assert.equal((await row.locator(".note").textContent()).trim(), w.picked);
-        // on one line with its label (the label's text: its box is as
-        // tall as the row once "picked by magpie" wraps), inside the window
+        // Compare the label's first line with the models even when the note wraps.
+        // The picker's padding used to put both models 3px below the label.
         const dt = await how.locator("dt").last().evaluate((d) => { const r = document.createRange(); r.selectNodeContents(d); const b = r.getClientRects()[0]; return { y: b.y, height: b.height }; });
         const [pb, fb] = [await pick.boundingBox(), await row.locator(".from").boundingBox()];
-        for (const b of [pb, fb]) assert(Math.abs(dt.y + dt.height / 2 - (b.y + b.height / 2)) < dt.height / 2, `the intent model isn't beside its label (label ${dt.y}+${dt.height}, ${b.y}+${b.height})`);
+        for (const b of [pb, fb]) {
+          const offset = b.y + b.height / 2 - (dt.y + dt.height / 2);
+          assert(Math.abs(offset) <= 2, `the intent model is ${offset}px off its label`);
+        }
         // the model here is read whole, not cut to a letter
         assert(await pick.locator("span").evaluate((s) => s.scrollWidth <= s.clientWidth), "the model here is cut short");
         for (const e of [row, pick, row.locator(".note")]) {
