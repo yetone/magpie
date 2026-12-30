@@ -61,7 +61,7 @@ function serve(lang, st) {
 
 // the cards are drawn again with each read of the allowances (their resets
 // count down only so), in one go: their logos are what is kept
-const KEEP = "#stats .kpi, #chart .bar, #usageAgents .row, #usageModels .row, #usageAgents .ic, #subscriptionUsage .subscription-card .ic";
+const KEEP = "#usageYear, #usageStory, #stats .kpi, #chart .bar, #usageAgents .row, #usageModels .row, #usageAgents .ic, #subscriptionUsage .subscription-card .ic";
 // tag what is drawn now, and note from now on a skeleton, a card count
 // falling, or the chart hidden
 function watch(p) {
@@ -121,13 +121,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         p.on("pageerror", (e) => errors.push(e.message));
         const st = { usage: 0, quotas: 0, quotasDone: 0, now: Date.now(), usageGate: null, quotaGate: null };
+        // The sidebar's Usage row folds its tabs. The horizontal tab
+        // reads the Overview again, as in usage-cards-steady (#6743).
+        await p.addInitScript(() => localStorage.setItem("magpie.navLayout", "top"));
         await p.route("**/*", serve(lang, st));
         await p.goto("http://magpie.test/?view=usage");
         await p.locator("#subscriptionUsage .subscription-card:not(.skeleton-card)").nth(2).waitFor();
         await p.locator("#usageModels .row").nth(13).waitFor();
         await p.waitForTimeout(500);
         const nav = p.locator('#nav button[data-view="usage"]');
-        assert.equal(await nav.isVisible(), true, "the Usage tab is in the sidebar");
+        assert.equal(await nav.isVisible(), true, "the Usage tab is in the top bar");
 
         // its tab pressed again, at the top, halfway down and at the foot
         for (const where of process.env.QUIET_PART === "cards" ? [] : [0, 0.5, 1]) {
