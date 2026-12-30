@@ -81,7 +81,10 @@ func TestLarkCredentialStillMasked(t *testing.T) {
 func TestLongLinkIsLookedAtOnce(t *testing.T) {
 	t.Cleanup(Forget)
 	Forget()
-	const n = 16000
+	n := 16000
+	if raceOn {
+		n = 6000 // under a second; with the walks half a minute
+	}
 	secret := docToken[:20] + "zZ9zZ9z"
 	path := "https://acct.feishu.cn/" + strings.Repeat(docToken+"/", n) + " token: " + secret
 	query := "https://acct.feishu.cn/docx/a?x=1" + strings.Repeat("&pwd=Kx7"+docToken[:9], n)

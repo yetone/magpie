@@ -68,7 +68,11 @@ func TestDeepJSONStillWalked(t *testing.T) {
 // is in it sits: each object was read once for every one above it, so
 // these took seconds each.
 func TestDeepJSONTakesNoTime(t *testing.T) {
-	const n, most = maxScanDepth/2 - 10, 500 * time.Millisecond
+	const n = maxScanDepth/2 - 10
+	most := 500 * time.Millisecond
+	if raceOn {
+		most = 10 * time.Second // a quarter of a second on a quiet machine
+	}
 	in := `{"type":"tool_use","input":{"to":"alice@nightjar.io"}},[0` + strings.Repeat(",0", 100_000) + `]`
 	for name, c := range map[string][2]string{
 		"alone":          {`{"k":[`, `]}`},
