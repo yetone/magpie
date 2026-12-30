@@ -25,6 +25,7 @@ import (
 
 	"github.com/yetone/magpie/internal/jsonlay"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/textkeep"
 )
 
 const (
@@ -42,12 +43,11 @@ const (
 type keptBody struct {
 	id   int64
 	from provider.Protocol
-	// body is the whole body, as keptBodyOf gives it. The trace keeps it
-	// as segs, its pieces in order, of n bytes together: the first ones
-	// shared with a body kept before it (sharedSegs)
+	// text is the body as the trace keeps it: what a conversation's
+	// requests repeat once, compressed (textkeep). body is it whole, as
+	// keptBodyOf gives it
+	text *textkeep.Text
 	body []byte
-	segs [][]byte
-	n    int
 	// plain: body went unmasked, and is masked when its text is read
 	plain bool
 	// images are the kept pictures body names, held while it is kept
@@ -70,26 +70,18 @@ func (t *trace) keepBody(id int64, from provider.Protocol, body []byte, plain bo
 		letGoImages(images)
 		return
 	}
-	// what is kept is looked at outside the lock: its pieces are never
-	// written, only let go of
-	t.mu.Lock()
-	kept := make([][][]byte, len(t.bodies))
-	for i, b := range t.bodies {
-		kept[i] = b.segs
-	}
-	t.mu.Unlock()
-	segs := sharedSegs(body, kept)
+	text := textkeep.Keep(body)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.bodies = append(t.bodies, keptBody{id: id, from: from, segs: segs, n: len(body), plain: plain, images: images})
-	// counted whole, as each was kept before its pieces were shared: the
-	// same bodies go, and what they take is at most this
+	t.bodies = append(t.bodies, keptBody{id: id, from: from, text: text, plain: plain, images: images})
+	// counted whole, though what they share is kept once: what they take
+	// is at most this
 	total := 0
 	for _, b := range t.bodies {
-		total += b.n
+		total += b.text.Len()
 	}
 	for len(t.bodies) > promptBodies || total > promptBodiesMax {
-		total -= t.bodies[0].n
+		total -= t.bodies[0].text.Len()
 		// its pictures go with it, unless a body kept still names them
 		letGoImages(t.bodies[0].images)
 		t.bodies[0] = keptBody{}
@@ -99,11 +91,12 @@ func (t *trace) keepBody(id int64, from provider.Protocol, body []byte, plain bo
 
 // maskedBody puts body, masked, in place of route id's plain kept body.
 func (t *trace) maskedBody(id int64, body []byte) {
+	text := textkeep.Keep(body)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i := range t.bodies {
 		if t.bodies[i].id == id && t.bodies[i].plain {
-			t.bodies[i].segs, t.bodies[i].n, t.bodies[i].plain = [][]byte{body}, len(body), false
+			t.bodies[i].text, t.bodies[i].plain = text, false
 		}
 	}
 }
@@ -113,103 +106,16 @@ func (t *trace) maskedBody(id int64, body []byte) {
 // kept.
 func (t *trace) keptBodyOf(id int64) (kb keptBody, done func(), ok bool) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, b := range t.bodies {
-		if b.id == id {
-			holdImages(b.images)
-			b.body = b.whole()
-			return b, func() { letGoImages(b.images) }, true
-		}
+	i := slices.IndexFunc(t.bodies, func(b keptBody) bool { return b.id == id })
+	if i < 0 {
+		t.mu.Unlock()
+		return keptBody{}, func() {}, false
 	}
-	return keptBody{}, func() {}, false
-}
-
-// whole is b's body in one piece: its own, kept whole, or its pieces
-// joined in a copy of its own.
-func (b keptBody) whole() []byte {
-	if len(b.segs) == 1 {
-		return b.segs[0]
-	}
-	out := make([]byte, 0, b.n)
-	for _, s := range b.segs {
-		out = append(out, s...)
-	}
-	return out
-}
-
-const (
-	// shareMin is the least a body shares with one kept before it for
-	// the two to share it; a smaller body is kept whole
-	shareMin = 32 << 10
-	// shareSegs is the most pieces a body is kept in: one that would take
-	// more is kept whole, and the bodies after it share its pieces
-	shareSegs = 32
-)
-
-// sharedSegs is how body is kept beside the bodies kept before it, each
-// given by its pieces: the part at its start that one of them has too
-// (the most of any), as that one's pieces, and the rest in a copy of its
-// own. A conversation's next request is the last one with a turn or two
-// more, so ten of a long conversation kept ten copies of its history
-// (a request of 2 MB took 20 MB): each now keeps only what it added. Kept
-// whole when none shares at least shareMin and half of it, and half of
-// the one shared with (a summarized conversation starts as the last one
-// did, and would hold all of it for its first lines), or when it would
-// take more than shareSegs pieces.
-func sharedSegs(body []byte, kept [][][]byte) [][]byte {
-	whole := [][]byte{body}
-	if len(body) < shareMin {
-		return whole
-	}
-	var best [][]byte
-	bestN := 0
-	// newest first: a conversation's last request is found before the
-	// shorter ones it grew from, which then can't share more and aren't
-	// compared, so a body is compared about once in all
-	for i := len(kept) - 1; i >= 0; i-- {
-		if segsLen(kept[i]) <= bestN {
-			continue
-		}
-		if n := segsPrefix(kept[i], body); n > bestN {
-			best, bestN = kept[i], n
-		}
-	}
-	if bestN < shareMin || bestN < len(body)/2 || bestN < segsLen(best)/2 {
-		return whole
-	}
-	var segs [][]byte
-	for n, s := bestN, 0; n > 0; s++ {
-		k := min(len(best[s]), n)
-		segs = append(segs, best[s][:k:k])
-		n -= k
-	}
-	if bestN < len(body) {
-		segs = append(segs, bytes.Clone(body[bestN:]))
-	}
-	if len(segs) > shareSegs {
-		return whole
-	}
-	return segs
-}
-
-func segsLen(segs [][]byte) (n int) {
-	for _, s := range segs {
-		n += len(s)
-	}
-	return n
-}
-
-// segsPrefix is how many bytes at b's start segs, joined, starts with.
-func segsPrefix(segs [][]byte, b []byte) int {
-	n := 0
-	for _, s := range segs {
-		m := commonPrefix(s, b[n:])
-		n += m
-		if m < len(s) {
-			break
-		}
-	}
-	return n
+	kb = t.bodies[i]
+	holdImages(kb.images)
+	t.mu.Unlock()
+	kb.body = kb.text.Bytes()
+	return kb, func() { letGoImages(kb.images) }, true
 }
 
 // PromptEntry is one item of a prompt's part with its text: the card's

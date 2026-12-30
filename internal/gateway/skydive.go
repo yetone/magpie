@@ -161,6 +161,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 			refuse(st, err.Error())
 			return
 		}
+		call.in = nil
 		call.RequestBody, call.RequestTruncated = sess.asked()
 		tried := side.try(c)
 		ans, err := s.skydiveOffer(r.Context(), c.p, c.model, sess.offer)

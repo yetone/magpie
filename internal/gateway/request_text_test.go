@@ -43,7 +43,7 @@ func TestHiddenRequestTextIsNotKept(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for _, c := range s.recent {
-			if c.RequestBody != "" || c.ResponseBody != "" || c.maskIn != nil {
+			if c.requestBody() != "" || c.ResponseBody != "" || c.maskIn != nil {
 				ring = true
 			}
 		}

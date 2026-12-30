@@ -19,7 +19,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"hash/maphash"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,11 +26,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/appdir"
-	"github.com/yetone/magpie/internal/zstdidle"
+	"github.com/yetone/magpie/internal/textkeep"
 )
 
 const (
@@ -46,18 +43,13 @@ const (
 	// memory, and sentBudget in all, as stored: zstd, since a request is
 	// JSON that repeats itself and a busy gateway held 64 MB of them
 	// (#2278). A screenshot's base64 hardly compresses, so the budget is
-	// half what it was whole.
+	// half what it was whole. A conversation's requests share their blocks
+	// (textkeep): replayed real Claude Code sessions kept their latest 100
+	// requests in 8.6 MB, where one frame each took 76 MB.
 	keepSent   = 100
 	sentMax    = 4 << 20
 	sentBudget = 32 << 20
-	// sentBlock is the size a request is cut into, zstd each: the
-	// requests of a conversation start the same, each the one before with
-	// a turn added, so the latest requests share most of their blocks
-	// and memory keeps one of each (sentChunk). Replayed real Claude Code
-	// sessions kept their latest 100 requests in 8.6 MB, where one frame
-	// each took 76 MB; 16 KiB blocks took 7.8 MB, 64 KiB 10.3 MB.
-	sentBlock = 32 << 10
-	dayForm   = "2006-01-02"
+	dayForm    = "2006-01-02"
 )
 
 // Unread is a Value's Action for an image sent as written because its
@@ -129,116 +121,27 @@ var store struct {
 	days   map[string]*dayAgg // a day's file → what it holds, as of its size
 	snips  []Record           // the latest records, with their snips
 	sent   []kept             // the latest records' Sent, oldest first
-	// chunks is every block of the kept Sents, by the hash of the request
-	// up to its end (sentKey)
-	chunks map[sentKey]*sentChunk
-	// sentBytes is their bodies in all, as stored: each chunk once
-	sentBytes int
+	// sentSize is what they take in all, as stored: each block once
+	sentSize textkeep.Tally
 	// first is each placeholder by the key of the first record that had
 	// it, and firstRead whether the days on disk are in it (first.go)
 	first     map[string]int64
 	firstRead bool
 }
 
-// kept is a record's Sent: its whole sentBlocks, in order, then the rest
-// of it, zstd.
+// kept is a record's Sent.
 type kept struct {
-	key    int64
-	chunks []*sentChunk
-	tail   []byte
+	key  int64
+	text *textkeep.Text
 }
 
-// sentChunk is a sentBlock of one or more kept Sents, zstd, and how many
-// have it.
-type sentChunk struct {
-	key  sentKey
-	z    []byte
-	refs int
-}
-
-// sentKey is the hash of a request up to the end of one of its blocks,
-// with two seeds: a block is shared only by requests the same from their
-// first byte to its last, so a key never hands one request's text to
-// another.
-type sentKey struct{ a, b uint64 }
-
-var sentSeeds = [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
-
-// sentKeys is the key of each whole sentBlock of body.
-func sentKeys(body []byte) []sentKey {
-	n := len(body) / sentBlock
-	if n == 0 {
-		return nil
-	}
-	keys := make([]sentKey, n)
-	var a, b maphash.Hash
-	a.SetSeed(sentSeeds[0])
-	b.SetSeed(sentSeeds[1])
-	for i := range keys {
-		part := body[i*sentBlock : (i+1)*sentBlock]
-		a.Write(part)
-		b.Write(part)
-		keys[i] = sentKey{a.Sum64(), b.Sum64()}
-	}
-	return keys
-}
-
-// keepSentLocked keeps body as the Sent of the record key, the blocks it
-// shares with a kept one shared: z has, by index, the blocks it compressed
-// that weren't kept when it looked (another request may have kept one since).
-func keepSentLocked(key int64, body []byte, keys []sentKey, z map[int][]byte, tail []byte) {
-	if store.chunks == nil {
-		store.chunks = map[sentKey]*sentChunk{}
-	}
-	k := kept{key: key, chunks: make([]*sentChunk, len(keys)), tail: tail}
-	for i, sk := range keys {
-		c := store.chunks[sk]
-		if c == nil {
-			b, ok := z[i]
-			if !ok {
-				// let go by another request since it looked: rare, so
-				// compressed here, under the lock
-				b = sentEnc.EncodeAllCopy(body[i*sentBlock : (i+1)*sentBlock])
-			}
-			c = &sentChunk{key: sk, z: b}
-			store.chunks[sk] = c
-			store.sentBytes += len(c.z)
-		}
-		c.refs++
-		k.chunks[i] = c
-	}
-	store.sentBytes += len(tail)
-	store.sent = append(store.sent, k)
-}
-
-// dropSentLocked lets the oldest kept Sent go, and each of its blocks no
-// other has.
+// dropSentLocked lets the oldest kept Sent go.
 func dropSentLocked() {
 	k := store.sent[0]
 	store.sent[0] = kept{}
 	store.sent = store.sent[1:]
-	store.sentBytes -= len(k.tail)
-	for _, c := range k.chunks {
-		if c.refs--; c.refs == 0 {
-			store.sentBytes -= len(c.z)
-			delete(store.chunks, c.key)
-		}
-	}
+	store.sentSize.Drop(k.text)
 }
-
-var (
-	// sentEnc is let go a minute after the last record (zstdidle)
-	sentEnc = zstdidle.New(time.Minute, func() *zstd.Encoder {
-		e, _ := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderCRC(false),
-			zstd.WithWindowSize(1<<20), zstd.WithEncoderConcurrency(2), zstd.WithLowerEncoderMem(true))
-		return e
-	})
-	sentDec = sync.OnceValue(func() *zstd.Decoder {
-		d, _ := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true),
-			zstd.WithDecoderMaxMemory(sentMax))
-		return d
-	})
-)
 
 // inTest says Add writes nothing: in a test binary testenv isolated, a
 // write still going as a test ends would put masking/ back into its
@@ -272,30 +175,9 @@ func Hold(r Record) (Record, func(provider, model string)) {
 	if r.Time.IsZero() {
 		r.Time = clock()
 	}
-	var body, tail []byte
-	var keys []sentKey
-	var blocks map[int][]byte
-	if r.Sent != "" && len(r.Sent) <= sentMax {
-		// read in place: only hashed and compressed here, never kept or
-		// written, so the string's bytes needn't be copied first
-		body = unsafe.Slice(unsafe.StringData(r.Sent), len(r.Sent))
-		keys = sentKeys(body)
-		// only the blocks not kept yet are compressed: a conversation's
-		// next request is mostly the one before
-		store.mu.Lock()
-		for i, k := range keys {
-			if store.chunks[k] == nil {
-				if blocks == nil {
-					blocks = map[int][]byte{}
-				}
-				blocks[i] = nil
-			}
-		}
-		store.mu.Unlock()
-		for i := range blocks {
-			blocks[i] = sentEnc.EncodeAllCopy(body[i*sentBlock : (i+1)*sentBlock])
-		}
-		tail = sentEnc.EncodeAllCopy(body[len(keys)*sentBlock:])
+	var sent *textkeep.Text
+	if len(r.Sent) <= sentMax {
+		sent = textkeep.KeepString(r.Sent)
 	}
 	r.Sent = ""
 	store.mu.Lock()
@@ -305,10 +187,11 @@ func Hold(r Record) (Record, func(provider, model string)) {
 		r.Key = store.last + 1
 	}
 	store.last = r.Key
-	if body != nil {
-		keepSentLocked(r.Key, body, keys, blocks, tail)
+	if sent != nil {
+		store.sent = append(store.sent, kept{r.Key, sent})
+		store.sentSize.Add(sent)
 	}
-	for len(store.sent) > keepSent || store.sentBytes > sentBudget {
+	for len(store.sent) > keepSent || store.sentSize.Size() > sentBudget {
 		dropSentLocked()
 	}
 	store.snips = append(store.snips, r)
@@ -383,7 +266,7 @@ func Clear() error {
 		}
 		delete(store.days, d.path)
 	}
-	store.snips, store.sent, store.chunks, store.sentBytes = nil, nil, nil, 0
+	store.snips, store.sent, store.sentSize = nil, nil, textkeep.Tally{}
 	errs = append(errs, clearChecked()...)
 	return errors.Join(errs...)
 }
@@ -398,7 +281,7 @@ func ForgetText() {
 	for i := range store.snips {
 		store.snips[i].Snips = nil
 	}
-	store.sent, store.chunks, store.sentBytes = nil, nil, 0
+	store.sent, store.sentSize = nil, textkeep.Tally{}
 }
 
 // merged is vs with one Value for each placeholder, its N the sum, in the
@@ -549,33 +432,19 @@ func Restored(key int64, put map[string]int, notPut int) {
 // SentOf is the request of key as the vendor got it, while memory keeps
 // it.
 func SentOf(key int64) (string, bool) {
-	var parts [][]byte
+	var text *textkeep.Text
 	store.mu.Lock()
 	for _, k := range store.sent {
 		if k.key == key {
-			// a chunk let go after this keeps its bytes
-			for _, c := range k.chunks {
-				parts = append(parts, c.z)
-			}
-			parts = append(parts, k.tail)
+			text = k.text
 			break
 		}
 	}
 	store.mu.Unlock()
-	if parts == nil {
+	if text == nil {
 		return "", false
 	}
-	b := make([]byte, 0, (len(parts)-1)*sentBlock)
-	for _, z := range parts {
-		if len(z) == 0 {
-			continue // a tail of nothing: the request ended at a block's end
-		}
-		var err error
-		if b, err = sentDec().DecodeAll(z, b); err != nil {
-			return "", false
-		}
-	}
-	return string(b), true
+	return text.String(), true
 }
 
 // Filter narrows List: by kind (one, or several split by commas), by

@@ -6,7 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/textkeep"
 )
+
+// sentBlock is the size textkeep cuts a request into.
+const sentBlock = 32 << 10
 
 // A conversation's requests each repeat the one before with a turn added:
 // memory keeps what they share once, so the latest keepSent of a long
@@ -36,7 +41,7 @@ func TestSentSharesWhatRequestsRepeat(t *testing.T) {
 		bodies, keys = append(bodies, body), append(keys, r.Key)
 	}
 	store.mu.Lock()
-	stored := store.sentBytes
+	stored := store.sentSize.Size()
 	store.mu.Unlock()
 	last := len(bodies[len(bodies)-1])
 	// one frame each would be ~40 × half a request, 14 MB; shared, the
@@ -71,7 +76,7 @@ func TestSentSharesOnlyTheSameStart(t *testing.T) {
 		}
 	}
 	store.mu.Lock()
-	n := len(store.chunks)
+	n := store.sentSize.Blocks()
 	store.mu.Unlock()
 	if n != 2+2+3 {
 		t.Fatalf("%d blocks kept, want 7: none shared between different starts", n)
@@ -93,21 +98,13 @@ func TestSentBlocksGoWithTheirRequests(t *testing.T) {
 		t.Fatal("the oldest body outlived keepSent")
 	}
 	store.mu.Lock()
+	n := store.sentSize.Blocks()
+	var again textkeep.Tally
 	for _, k := range store.sent {
-		for _, c := range k.chunks {
-			if c.refs < 1 {
-				t.Errorf("a kept block with %d refs", c.refs)
-			}
-		}
+		again.Add(k.text)
 	}
-	n, sum := len(store.chunks), 0
-	for _, c := range store.chunks {
-		sum += len(c.z)
-	}
-	for _, k := range store.sent {
-		sum += len(k.tail)
-	}
-	stored := store.sentBytes
+	sum := again.Size()
+	stored := store.sentSize.Size()
 	store.mu.Unlock()
 	// 26 distinct starts, shared by the 100 kept; first's two blocks gone
 	if n != 26 {
@@ -120,7 +117,7 @@ func TestSentBlocksGoWithTheirRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.mu.Lock()
-	n, stored = len(store.chunks), store.sentBytes
+	n, stored = store.sentSize.Blocks(), store.sentSize.Size()
 	store.mu.Unlock()
 	if n != 0 || stored != 0 {
 		t.Fatalf("after Clear: %d blocks, %d bytes", n, stored)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/textkeep"
 )
 
 // conversation is a request body of a conversation n turns long, each turn
@@ -33,17 +34,17 @@ func TestKeptBodiesShareAConversation(t *testing.T) {
 		sent = append(sent, bytes.Clone(body))
 		tr.keepBody(id, provider.Anthropic, body, false)
 	}
-	shared := 0
+	var all, last textkeep.Tally
 	for _, b := range tr.bodies {
-		if len(b.segs) > 1 {
-			shared++
-		}
-		if len(b.segs) > shareSegs {
-			t.Fatalf("body %d kept in %d pieces", b.id, len(b.segs))
-		}
+		all.Add(b.text)
 	}
-	if shared < promptBodies-1 {
-		t.Fatalf("%d of %d bodies share", shared, len(tr.bodies))
+	last.Add(tr.bodies[len(tr.bodies)-1].text)
+	if n := len(tr.bodies); n != promptBodies {
+		t.Fatalf("%d bodies kept, want %d", n, promptBodies)
+	}
+	// the last one has every whole block of the ones before it
+	if all.Blocks() != last.Blocks() {
+		t.Fatalf("ten requests of a conversation keep %d blocks, its last one %d", all.Blocks(), last.Blocks())
 	}
 	for id := int64(1); id <= 40; id++ {
 		kb, done, ok := tr.keptBodyOf(id)
@@ -57,9 +58,10 @@ func TestKeptBodiesShareAConversation(t *testing.T) {
 	}
 }
 
-// What doesn't share enough is kept whole: another conversation, a small
-// body, and one that starts as a much longer one did (a summary).
-func TestKeptBodiesShareOnlyMostOfOne(t *testing.T) {
+// Bodies that share a little or nothing read back as they were sent:
+// another conversation, a small body, and one that starts as a much longer
+// one did (a summary).
+func TestKeptBodiesUnlikeEachOther(t *testing.T) {
 	var tr trace
 	long := grownConversation(40, 16<<10)
 	tr.keepBody(1, provider.Anthropic, long, false)
@@ -70,11 +72,6 @@ func TestKeptBodiesShareOnlyMostOfOne(t *testing.T) {
 	}
 	for id := int64(2); id <= 4; id++ {
 		tr.keepBody(id, provider.Anthropic, cases[id], false)
-	}
-	for _, b := range tr.bodies {
-		if len(b.segs) != 1 {
-			t.Fatalf("body %d kept in %d pieces", b.id, len(b.segs))
-		}
 	}
 	for id, want := range cases {
 		if kb, done, ok := tr.keptBodyOf(id); !ok || !bytes.Equal(kb.body, want) {

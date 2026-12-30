@@ -83,7 +83,7 @@ func TestSentAndBackInMemory(t *testing.T) {
 		keys = append(keys, r.Key)
 	}
 	store.mu.Lock()
-	n, stored := len(store.sent), store.sentBytes
+	n, stored := len(store.sent), store.sentSize.Size()
 	store.mu.Unlock()
 	if stored > sentBudget || n < sentBudget/sentMax-1 || n > sentBudget/sentMax {
 		t.Fatalf("%d bodies of %d bytes kept, budget %d", n, stored, sentBudget)
@@ -117,7 +117,7 @@ func TestSentKeptCompressed(t *testing.T) {
 	r := Add(Record{Time: now, What: "chat", N: 1, Sent: body,
 		Values: []Value{{Placeholder: p, Kind: "API_KEY", By: "rule", Len: 40}}})
 	store.mu.Lock()
-	stored := store.sentBytes
+	stored := store.sentSize.Size()
 	store.mu.Unlock()
 	if stored == 0 || stored > len(body)/10 {
 		t.Fatalf("a %d-byte request is kept in %d bytes", len(body), stored)

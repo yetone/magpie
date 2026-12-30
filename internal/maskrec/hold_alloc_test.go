@@ -69,7 +69,7 @@ func TestHoldAllocatesAboutWhatItKeeps(t *testing.T) {
 	reqs := requests(conv, n+1)
 	Hold(heldRecord(reqs[n])) // the encoder made
 	store.mu.Lock()
-	first := store.sentBytes
+	first := store.sentSize.Size()
 	store.mu.Unlock()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)

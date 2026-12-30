@@ -104,70 +104,6 @@ func captureRequestBody(p []byte) (string, bool) {
 	return string(p[:min(len(p), callBodyLimit)]), len(p) > callBodyLimit
 }
 
-// keptRequestBody is captureRequestBody, sharing the bytes of a body
-// that fits whole instead of copying them: a request's body is never
-// written over once read (each change to it is made in a copy), and
-// Recent calls kept the copy as long as it would keep the body. One with
-// much more room behind it than it uses is copied, so the room isn't
-// kept with it.
-func keptRequestBody(p []byte) (string, bool) {
-	if len(p) == 0 || len(p) > callBodyLimit || cap(p)-len(p) > len(p)/8 {
-		return captureRequestBody(p)
-	}
-	return unsafe.String(unsafe.SliceData(p), len(p)), false
-}
-
-// keptRequestBody is the package's keptRequestBody, sharing a cut body's
-// first callBodyLimit bytes with a call in the Recent-calls ring that
-// began the same way. A conversation's next request repeats the one
-// before with a turn added (maskrec's blocks), so once its body passed
-// 256 KiB every call of it kept the same 256 KiB anew: the ring held up
-// to 40 copies of one conversation's start, 10 MiB of an idle heap.
-func (s *Server) keptRequestBody(p []byte) (string, bool) {
-	if len(p) <= callBodyLimit {
-		return keptRequestBody(p)
-	}
-	if same, ok := s.recentHead(p[:callBodyLimit]); ok {
-		return same, true
-	}
-	return captureRequestBody(p)
-}
-
-// recentHead is a cut request body in the ring equal to head, each kept
-// string compared once: calls that share one hold the same bytes.
-func (s *Server) recentHead(head []byte) (string, bool) {
-	var kept [recentMost]string
-	n := 0
-	s.mu.Lock()
-	for i := len(s.recent) - 1; i >= 0 && n < len(kept); i-- {
-		b := s.recent[i].RequestBody
-		if !s.recent[i].RequestTruncated || len(b) != len(head) {
-			continue
-		}
-		dup := false
-		for _, k := range kept[:n] {
-			if unsafe.StringData(k) == unsafe.StringData(b) {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			kept[n] = b
-			n++
-		}
-	}
-	s.mu.Unlock()
-	// another conversation's start differs near its cut first: its last
-	// KiB is compared before the rest
-	end := len(head) - 1<<10
-	for _, b := range kept[:n] {
-		if b[end:] == string(head[end:]) && b[:end] == string(head[:end]) {
-			return b, true
-		}
-	}
-	return "", false
-}
-
 type captureResponseWriter struct {
 	http.ResponseWriter
 	body capturedBody
@@ -404,9 +340,12 @@ func withBodies(rec *usage.Record, c *Call) {
 	if usage.ObservedBodies() == usage.NoBodies {
 		return
 	}
-	in, inCut := c.RequestBody, c.RequestTruncated
+	var in string
+	inCut := c.RequestTruncated
 	if c.wholeIn != nil {
 		in, inCut = string(c.wholeIn), c.wholeInCut
+	} else if c.maskIn == nil {
+		in = c.requestBody()
 	}
 	if c.maskIn != nil {
 		if m := c.maskIn.body(); c.wholeIn != nil {
