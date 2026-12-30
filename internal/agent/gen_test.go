@@ -28,7 +28,12 @@ func genHome(t *testing.T) string {
 	return home
 }
 
-// genTree is every file under dirs, by path, as its mode and content.
+// genTree is every file under dirs, by path, as its mode and content. It
+// leaves out logins.json.lock while it is empty: the look at the agents'
+// sign-ins comes due 30 seconds after the last one (rememberLogins), takes
+// that lock and leaves its empty file, during whichever test is running
+// then (#11970, as in TestSecondSyncWritesNothing and internal/cli's
+// homeFiles).
 func genTree(t *testing.T, dirs ...string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -39,6 +44,9 @@ func genTree(t *testing.T, dirs ...string) map[string]string {
 			}
 			info, _ := d.Info()
 			b, _ := os.ReadFile(p)
+			if d.Name() == "logins.json.lock" && len(b) == 0 {
+				return nil
+			}
 			out[p] = fmt.Sprintf("%v\n%s", info.Mode(), b)
 			return nil
 		})
