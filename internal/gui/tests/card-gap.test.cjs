@@ -101,10 +101,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (process.env.CARDS_SEEN) console.log(lang, width, JSON.stringify(seen), "folds opened:", JSON.stringify(folds));
           // Memory's Advanced (the 12-20 report) was measured open
           assert.ok(folds["library › memory"] >= 1, "library › memory: its Advanced was never opened");
-          // Skills' install card and its list (the 11-23 pair) are in its library part
-          for (const where of ["library", "settings › usage", "library › memory", "library › skills › library"]) {
+          for (const where of ["library", "settings › usage", "library › memory"]) {
             assert.ok(seen[where] >= 2, `${where}: only ${seen[where]} cards were found`);
           }
+          // Skills' library part is its list alone since 12-30: the install
+          // card it stood under (the 11-23 pair) is Discover's search now
+          assert.ok(seen["library › skills › library"] >= 1, "library › skills › library: its list was not found");
           // the page's card, a card for each of two WSL distros, the agents
           for (const where of ["library › rtk", "library › bili"]) {
             assert.ok(seen[where] >= 4, `${where}: only ${seen[where]} cards were found`);
