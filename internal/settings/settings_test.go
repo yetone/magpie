@@ -15,6 +15,48 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 )
 
+func TestLegacyWarmup(t *testing.T) {
+	for _, tc := range []struct{ raw, claude, codex string }{
+		{`"claudeWarmup":false,"codexWarmup":true`, "", "all"},
+		{`"claudeWarmup":true,"codexWarmup":false`, "all", ""},
+		{`"claudeWarmup":"week","codexWarmup":"off"`, "week", ""},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			writeRaw(t, `{"theme":"dark",`+tc.raw+`}`)
+			if _, err := SharedChecked(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := LoadChecked()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Theme != "dark" || string(s.ClaudeWarmup) != tc.claude || string(s.CodexWarmup) != tc.codex {
+				t.Fatalf("theme %q, Claude %q, Codex %q", s.Theme, s.ClaudeWarmup, s.CodexWarmup)
+			}
+			if err := Save(s); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(b, &fields); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]string{"claudeWarmup": tc.claude, "codexWarmup": tc.codex} {
+				if v, ok := fields[key]; ok != (want != "") || ok && v != want {
+					t.Errorf("%s saved as %v", key, v)
+				}
+			}
+		})
+	}
+	if validSettings([]byte(`{"claudeWarmup":1}`)) || validSettings([]byte(`{"codexWarmup":true,"theme":false}`)) {
+		t.Fatal("accepted an unrelated type error")
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if s := Load(); s.Theme != "system" || s.Lang != "system" {

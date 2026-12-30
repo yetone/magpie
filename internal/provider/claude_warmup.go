@@ -169,7 +169,7 @@ func ClaudeWarmed() map[string]time.Time { return codexWarmedIn(claudeWarmPath()
 // KeepClaudeWindowsWarm starts the Claude accounts' windows as they reset,
 // while settings say to, each with one request send makes.
 func KeepClaudeWindowsWarm(ctx context.Context, send func(ctx context.Context, configDir string) error) {
-	keepWarm(ctx, "claude", claudeWarmer(send), func() (string, []string) { s := settings.Load(); return s.ClaudeWarmup, s.ClaudeWarmAts })
+	keepWarm(ctx, "claude", claudeWarmer(send), func() (string, []string) { s := settings.Load(); return string(s.ClaudeWarmup), s.ClaudeWarmAts })
 }
 
 // claudeWarmer is the scheduled Claude warm-up, each account at its own

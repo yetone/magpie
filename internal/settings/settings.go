@@ -619,10 +619,10 @@ type Settings struct {
 	// last one resets, with one tiny request, so it counts from then (a
 	// Codex window starts at its first use): "" off, "week" the weekly
 	// window, "all" the 5-hour one too.
-	CodexWarmup string `json:"codexWarmup,omitempty"`
+	CodexWarmup Warmup `json:"codexWarmup,omitempty"`
 	// ClaudeWarmup is CodexWarmup for the Claude accounts, the request
 	// sent through Claude Code.
-	ClaudeWarmup string `json:"claudeWarmup,omitempty"`
+	ClaudeWarmup Warmup `json:"claudeWarmup,omitempty"`
 	// There is no AgyWarmup: magpie sends the agy CLI (Antigravity) no
 	// request only to start a window (xuanwo on X), and a saved
 	// "agyWarmup" is left unread and dropped at the next save.
@@ -2525,7 +2525,7 @@ var (
 	TotalCurrencies = []string{"usd", "cny"}
 	// Warmups are CodexWarmup's and ClaudeWarmup's values,
 	// off as "".
-	Warmups = []string{"", "week", "all"}
+	Warmups = []Warmup{"", "week", "all"}
 	// TrayEvery are TrayUsageEvery's values, in minutes.
 	TrayEvery = []int{1, 3, 5, 10, 30}
 	// QuotaEveries are QuotaEvery's values, in minutes; 0 is off.
@@ -3431,6 +3431,22 @@ var parses atomic.Int64
 // for a test that a look holding the settings doesn't read them again for
 // each thing it looks at.
 func Parses() int64 { return parses.Load() }
+
+// Warmup accepts the old switch as well as the choice of windows.
+// Only the two warm-up fields admit a boolean in place of a string.
+type Warmup string
+
+func (w *Warmup) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case "true":
+		*w = "all"
+	case "false":
+		*w = ""
+	default:
+		return json.Unmarshal(b, (*string)(w))
+	}
+	return nil
+}
 
 // validSettings is settings.json's contents read as Settings.
 func validSettings(b []byte) bool {

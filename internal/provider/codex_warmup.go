@@ -740,7 +740,7 @@ func KeepCodexWindowsWarm(ctx context.Context) {
 		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf, zone: warmZone(settings.ClockCodexWarm, settings.ClockCodexWarmOf),
 		held: func(user string, _ SubscriptionQuota, _ time.Time) bool { return !CodexCredits(user) }, pause: warmSpacing,
 		quiet: warmQuiet(settings.ClockCodexQuiet, func(s settings.Settings) string { return s.CodexWarmQuiet })}
-	keepWarm(ctx, "codex", w, func() (string, []string) { s := settings.Load(); return s.CodexWarmup, s.CodexWarmAts })
+	keepWarm(ctx, "codex", w, func() (string, []string) { s := settings.Load(); return string(s.CodexWarmup), s.CodexWarmAts })
 }
 
 // keepWarm runs w while prefs (the settings: which windows on their
