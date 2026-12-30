@@ -200,6 +200,53 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       if (mode !== "empty" && !intercept) await box.locator("#begin").waitFor();
       return { p, box, asked, images, movies, errors, hosts, shot };
     };
+    await t.test("the Mac window keeps the recap controls beside its traffic lights at every text size", async () => {
+      const { p, box, shot, errors } = await open("full", "zh", 1194, 932);
+      await box.locator("#toEntry").click();
+      await p.evaluate(() => document.body.classList.add("mac"));
+      await p.locator("#usageStory").click();
+      await box.locator("#manual").click();
+      await box.locator('[data-goto="rank"]').click();
+      await box.locator('#review[data-page="rank"]').waitFor();
+      await shot("mac-header");
+      for (const zoom of [1, 1.1, 1.15, 1.2, 1.25, 1.5]) {
+        for (const points of [1194, 1061, 801, 560]) {
+          const width = Math.round(points / zoom);
+          await p.setViewportSize({ width, height: Math.round(932 / zoom) });
+          const [back, brand, title, trail, tools] = await box.locator("#shell > header").evaluate((el, z) => {
+            document.documentElement.style.setProperty("--zoom", z);
+            return ["#toEntry", "#home", ".edition", "#trail", ".toolbox"].map((s) => {
+              const r = el.querySelector(s).getBoundingClientRect();
+              return { left: r.left * z, right: r.right * z, y: (r.top + r.height / 2) * z };
+            });
+          }, zoom);
+          const where = points + "pt at " + zoom;
+          assert.ok(back.left >= 95, where + ": back starts at " + back.left + "pt");
+          for (const item of [back, brand, tools]) assert.ok(Math.abs(item.y - 26) < 1, where + ": centre at " + item.y + "pt");
+          assert.ok(back.right <= brand.left && brand.right < tools.left && tools.right <= points + 1, where);
+          if (Math.abs(trail.y - back.y) < 1) {
+            assert.ok(Math.max(brand.right, title.right) < trail.left && trail.right < tools.left, where + ": progress clear of buttons");
+          }
+        }
+      }
+      await p.setViewportSize({ width: 520, height: 758 });
+      await box.locator('[data-goto="share"]').click();
+      await box.locator('#review[data-page="share"]').waitFor();
+      const small = await box.locator("#toEntry").boundingBox();
+      assert.ok(Math.abs((small.y + small.height / 2) * 1.5 - 26) < 1, "the compact share screen keeps the same title bar");
+      await p.setViewportSize({ width: 1194, height: 932 });
+      await box.locator("#toEntry").click();
+      await p.evaluate(() => {
+        document.body.classList.remove("mac");
+        document.documentElement.style.setProperty("--zoom", 1);
+      });
+      await p.locator("#usageStory").click();
+      await box.locator("#toEntry").waitFor();
+      const back = await box.locator("#toEntry").boundingBox();
+      assert.ok(back.x < 60, "other windows keep the usual inset");
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
     await t.test("cost and tokens lead, preferences, time, tools and memory follow", async () => {
       const { p, box, asked, images, movies, errors, hosts, shot } = await open("full", "zh", 1180, 820);
       const at = (s) => box.locator(s);

@@ -1,6 +1,8 @@
 import { escaped, icon, prepareDialog } from "./common.js";
 
 export function shell(ui, birdPath) {
+  // The window's title bar is outside this shadow tree.
+  ui.classList.toggle("mac-window", document.body.matches(".window.mac"));
   ui.innerHTML = `<div id="shell" tabindex="-1">
 <header>
   <button id="toEntry" class="quiet iconbtn" title="${escaped(t("Back to Usage"))}" aria-label="${escaped(t("Back to Usage"))}" data-icon="back"></button>
