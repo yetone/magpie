@@ -472,6 +472,12 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		list, err := library.MarketSkills(r.URL.Query().Get("q"))
 		writeJSON(rw, marketOf(list, err))
 	})
+	// apart from the list above: GitHub is slow or out of reach for some, and
+	// the page waits for it only briefly once skills.sh has answered
+	mux.HandleFunc("GET /api/library/market/skill-repos", func(rw http.ResponseWriter, r *http.Request) {
+		list, err := library.SkillRepos(r.URL.Query().Get("q"))
+		writeJSON(rw, marketOf(list, err))
+	})
 	mux.HandleFunc("GET /api/library/market/pi", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
 		list, err := library.MarketPiPackages(q)

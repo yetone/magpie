@@ -138,11 +138,11 @@ const press = async (loc) => {
 };
 
 // the Skills tab's part k, opened by its segment (the router part is open
-// at first; the install card and the list are the library part's)
+// at first; the list is the library part's)
 const part = async (page, k) => {
   await press(page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"]`));
   await page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"][aria-pressed="true"]`).waitFor();
-  await page.locator(k === "router" ? "#view-library .lib-skillrouter" : "#view-library .lib-install").waitFor();
+  await page.locator(k === "router" ? "#view-library .lib-skillrouter" : "#view-library .lib-skillshead, #view-library .lib-todiscover").first().waitFor();
 };
 
 const shot = async (page, name) => {
@@ -177,7 +177,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.waitFor();
 
         // its own part, the first and the one open at first: the install
-        // card and the skill list are the library part's
+        // card is Discover's, the skill list the library part's
         assert.deepEqual(await v.locator(".lib-skillparts .opt").evaluateAll((os) => os.map((o) => o.dataset.seg)).then((ks) => ks.slice(0, 2)), ["router", "library"]);
         assert.equal(await v.locator('.lib-skillparts .opt[data-seg="router"]').getAttribute("aria-pressed"), "true");
         assert.equal(await v.locator(".lib-install").count(), 0, "the install card is not in the router part");
@@ -384,7 +384,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await row.locator(".name").textContent()).trim(), w("Skill router"));
         assert.equal((await row.locator(".lib-skillrouter-empty").textContent()).trim(), w("It lists the library's skills. Import the agents' own skills, under In your agents, for it to list them."));
         // the router part is the one open at first, with no skill too; the
-        // install card is the library part's
+        // install card is Discover's
         assert.equal(await v.locator('.lib-skillparts .opt[data-seg="router"]').getAttribute("aria-pressed"), "true");
         assert.equal(await v.locator(".lib-install").count(), 0, "the install card is not in the router part");
         assert.deepEqual(await sideways(page), []);

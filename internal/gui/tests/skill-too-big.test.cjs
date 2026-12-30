@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { skillSource } = require("./skill-find.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/summit";
@@ -71,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", server(lang, probes[which]));
       await page.goto("http://magpie.test/");
       await page.locator('button[data-view="library"]').click();
-      const src = page.locator('#view-library input[data-lib="source"]');
+      const src = await skillSource(page);
       await src.fill("mikubaka88/CCFA-Skills");
       await src.press("Enter");
       const note = page.locator("#view-library .lib-probe .lib-left");

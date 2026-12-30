@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { skillSource } = require("./skill-find.cjs");
 
 const assets = process.env.MAGPIE_ASSETS ? path.resolve(process.env.MAGPIE_ASSETS) : path.resolve(__dirname, "../assets");
 const HOME = "/Users/tester";
@@ -110,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('#view-library .mk-card[data-id="repo:mattpocock/skills"]').click();
         picker = page.locator("#modal .mk-reposheet");
       } else {
-        const src = page.locator('#view-library input[data-lib="source"]');
+        const src = await skillSource(page);
         await src.fill("mattpocock/skills");
         await src.press("Enter");
         picker = page.locator("#view-library .lib-probe");
@@ -195,7 +196,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: Find skills' list keeps its place on Select all and when drawn again`, async (t) => {
       const st = { loads: 0 };
       const { page, errors } = await open(engine, lang, t, st, "library");
-      const src = page.locator('#view-library input[data-lib="source"]');
+      const src = await skillSource(page);
       await src.fill("mattpocock/skills");
       await src.press("Enter");
       const probe = page.locator("#view-library .lib-probe");

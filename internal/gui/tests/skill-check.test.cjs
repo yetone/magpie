@@ -21,6 +21,7 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const { I18N } = require("./strings.cjs").strings();
 const { reach } = require("./reader.cjs");
+const { skillSource } = require("./skill-find.cjs");
 const tr = (lang, s) => (lang === "en" ? s : I18N[lang][s]) || s;
 const HOME = "/Users/tester";
 
@@ -201,7 +202,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a source's picks: the tag shows the findings under its row, and
       // leaves the box as it was
-      const src = view.locator('input[data-lib="source"]');
+      const src = await skillSource(page);
       await src.fill("acme/dash");
       await src.press("Enter");
       const pick = view.locator(".lib-probe .lib-pick", { hasText: "dash" });

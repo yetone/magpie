@@ -18,6 +18,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const { I18N } = require("./strings.cjs").strings();
+const { skillSource } = require("./skill-find.cjs");
 const tr = (lang, s) => (lang === "en" ? s : I18N[lang][s]) || s;
 const HOME = "/Users/tester";
 const LANGS = process.env.LANGS?.split(",") || ["en", "zh", "zh-TW", "ja", "de"];
@@ -181,11 +182,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(calls.filter((c) => c[0] === "add"), [["add", "pdf", checks.at(-1)[2]]], "the install names its download");
       assert.equal(new Set(checks.map((c) => c[2])).size, 4, "a job named twice");
 
-      // Find skills, in the library part: the download under its line,
-      // failed with Try again
-      await press(view.locator('.lib-skillparts .opt[data-seg="library"]'));
-      await view.locator(".lib-install").waitFor();
-      const src = view.locator('input[data-lib="source"]');
+      // Find skills, in Discover: the download under the search, failed
+      // with Try again
+      const src = await skillSource(page);
       const box = view.locator(".lib-install .lib-dlbox");
       plan.probe.push("partway");
       await src.fill("acme/skills");

@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { skillPart, skillSource } = require("./skill-find.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/kx";
@@ -111,7 +112,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const menu = page.locator(".proto-menu");
 
           // Install to: the agents themselves first, as before
-          const src = page.locator('#view-library input[data-lib="source"]');
+          const src = await skillSource(page);
           await src.fill(probe.source);
           await src.press("Enter");
           const foot = page.locator("#view-library .lib-probefoot");
@@ -135,6 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(posts, [["install", { source: probe.source, paths: ["."], agents: ["codex"], dir: APP }]]);
 
           // By project, under the Skills heading's ⋯
+          await skillPart(page, "library");
           await press(page, page.locator("#view-library .lib-skillshead .lib-barmore"));
           const item = page.locator(".row-menu .rm-item.lib-byproject");
           await item.waitFor();

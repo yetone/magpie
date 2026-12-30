@@ -59,6 +59,7 @@ magpie.plugin("library", (ctx) => {
   const hid = new Set(); // the write failures the reader hid, by agent and what (#3745)
 
   const GLYPH = {
+    star: "M8 2.6l1.65 3.35 3.7.54-2.68 2.6.63 3.68L8 11.04l-3.3 1.73.63-3.68-2.68-2.6 3.7-.54z",
     cmd: "M3 4.5h10v7H3z M5.5 7l1.5 1.2-1.5 1.3 M8.5 9.5h2",
     // a line of activity: the MCP calls row and view
     pulse: "M2 8.5h2.6L6.2 4.5l2.6 7 1.8-4.2.9 1.2H14",
@@ -9430,6 +9431,10 @@ magpie.plugin("library", (ctx) => {
   // comes, magpie's own first, then the most installed and what the search
   // finds, or the most installed first. Kept per browser, as a list's order.
   const SKILL_MKT_SORTS = [["match", "Suggested"], ["installs", "Most installed"]];
+  // GitHub's search tells a repository's stars (LockUrLep on X): an order
+  // of their own, while the list has some
+  const BY_STARS = ["stars", "Most stars"];
+  const skillMktSorts = () => (market.skills.repos?.length ? [...SKILL_MKT_SORTS, BY_STARS] : SKILL_MKT_SORTS);
   // mktSort is the market's order, picked from a menu as the Plugins
   // page's Sort is: four don't fit a narrow window side by side
   function mktSort(now, pick, sorts = MKT_SORTS) {
@@ -10374,12 +10379,15 @@ magpie.plugin("library", (ctx) => {
       ? t("A magpie on another computer that adds this one as a provider, with Use its skills and prompts on, takes these skills and gives them to its agents.")
       : t("A skill is a folder with a SKILL.md an agent loads when it's needed. The library keeps each one once and links it into the agents you pick.")));
     body.append(...newFoundPart());
-    body.append(installCard());
-    // an empty library: what the agents have already is a part away
-    if (!lib.skills.length && found.length + same.length) {
-      const acts = el("div", "lib-emptyacts lib-tofoundrow");
-      acts.append(button(t("In your agents") + partCount(found.length + same.length), "action lib-tofound", () => openPart("skills", "found")));
-      body.append(acts);
+    // skills are looked for in Discover, by words or by an address
+    const mk = button(t("New skill"), lib.skills.length ? "" : "action", () => newSkill());
+    mk.dataset.lib = "new-skill";
+    if (!lib.skills.length) {
+      const acts = el("span", "lib-emptyacts");
+      acts.append(button(t("Discover"), "action lib-todiscover", () => openPart("skills", "discover")), mk);
+      // what the agents have already is a part away
+      if (found.length + same.length) acts.append(button(t("In your agents") + partCount(found.length + same.length), "action lib-tofound", () => openPart("skills", "found")));
+      body.append(empty(t("No skills in the library yet"), t("Find one in Discover, or write your own."), acts));
     }
     if (lib.skills.length) {
       const rh = el("div", "row-head lib-skillshead");
@@ -10393,7 +10401,7 @@ magpie.plugin("library", (ctx) => {
       if (lib.skillRouter && lib.skills.length > 1) rh.append(skillRoutePick());
       else skillRoute = "";
       const fresh = lib.skills.filter((s) => s.kind === "github" || s.kind === "git" || s.origin);
-      rh.append(el("span", "grow"));
+      rh.append(el("span", "grow"), mk);
       if (lib.skills.length > 1) rh.append(sortBy("libSkills", SKILL_SORTS(), () => { if (box.isConnected) drawSkills(box, all); }));
       // what is used now and then waits under ⋯ (ryanpascal on Discord):
       // the bar keeps the order, Select, what is going on and what a check
@@ -13914,50 +13922,42 @@ magpie.plugin("library", (ctx) => {
     requestAnimationFrame(() => name.focus());
   }
 
-  function installCard() {
-    const card = el("div", "list lib-card lib-install");
-    const line = el("div", "lib-find");
-    const inp = el("input");
-    inp.type = "text";
-    inp.dataset.lib = "source";
-    inp.placeholder = t("owner/repo, a GitHub or GitLab link, any git repository's address, or a folder on this computer");
-    inp.spellcheck = false;
-    inp.autocomplete = "off";
-    inp.value = probe?.source || "";
-    const go = button(probing ? t("Looking…") : t("Find skills"), "action", () => find());
-    go.disabled = probing;
-    if (probing) go.classList.add("busy");
-    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") find(); else if (e.key === "Escape" && probe) { probe.dl?.stop(); probe = null; render(); } };
-    const g = glyph(GLYPH.search, "lib-mini");
-    const mk = button(t("New skill"), "", () => newSkill());
-    mk.dataset.lib = "new-skill";
-    line.append(g, inp, go, mk);
-    card.append(line);
-    async function find() {
-      const src = inp.value.trim();
-      if (!src || probing) return;
-      // the download under the line, kept across the page's redraws; a
-      // failed one says why there, with Try again (download)
-      probe?.dl?.stop();
-      const box = el("div", "lib-dlbox");
-      probe = { source: src, box };
-      const mine = () => probe?.box === box;
-      probe.dl = download(box, (job) => api("library/skills/probe", { source: src, job }), (st) => {
-        const was = probing;
-        probing = st === "run";
-        if (mine() && was !== probing) render();
-      });
-      const p = await probe.dl;
-      if (!mine()) return; // Escape, or another find
-      if (!p) { probe = { source: src }; render(); return; } // the address kept, to mend
-      const fresh = p.candidates.filter((c) => !c.have);
-      probe = { source: src, found: p, pick: new Set((fresh.length <= 3 ? fresh : []).map((c) => c.path)), agents: chosenOf(skillAgents()).map((a) => a.id), filter: "" };
-      if (!p.candidates.length) status(t("No SKILL.md found there"), "warn");
-      render();
-    }
-    if (probe?.box && !probe.found) card.append(probe.box);
-    if (probe?.found) card.append(probeResult(probe));
-    return card;
+  // An address, not words: a git address, a folder, or owner/repo.
+  const isSkillAddress = (q) => /^(?:[\w+.-]+:\/\/|[\w.-]+@[\w.-]+:|~|\.{0,2}[\\/]|[a-z]:[\\/])/i.test(q) || !/\s/.test(q) && /^[\w.-]+\/[\w.-]/.test(q);
+  // What the lists are asked for an address: the GitHub repository it
+  // names, else nothing. A folder's path stays on this computer.
+  function repoAsked(q) {
+    const m = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:\/|\/(?:tree|blob)\/.*)?$/i.exec(q);
+    return m && !/^\.|^github\.com\//i.test(m[1]) ? m[1] : "";
+  }
+
+  // The skills at an address: the repository or folder read, and what it
+  // holds listed under Discover's search to pick from.
+  async function findSkills(src) {
+    if (!src || probing) return;
+    // the download under the line, kept across the page's redraws; a
+    // failed one says why there, with Try again (download)
+    probe?.dl?.stop();
+    const box = el("div", "lib-dlbox");
+    probe = { source: src, box };
+    const mine = () => probe?.box === box;
+    probe.dl = download(box, (job) => api("library/skills/probe", { source: src, job }), (st) => {
+      const was = probing;
+      probing = st === "run";
+      if (mine() && was !== probing) render();
+    });
+    const p = await probe.dl;
+    if (!mine()) return; // another address, or another find
+    if (!p) { probe = { source: src }; render(); return; } // the address kept, to mend
+    const fresh = p.candidates.filter((c) => !c.have);
+    probe = { source: src, found: p, pick: new Set((fresh.length <= 3 ? fresh : []).map((c) => c.path)), agents: chosenOf(skillAgents()).map((a) => a.id), filter: "" };
+    if (!p.candidates.length) status(t("No SKILL.md found there"), "warn");
+    render();
+  }
+  function dropProbe() {
+    const was = probe;
+    probe = null; // first: the stop redraws nothing
+    was?.dl?.stop();
   }
 
   function skillPickerList(list, rows, picked, filter, drawRow, onPick) {
@@ -14106,7 +14106,13 @@ magpie.plugin("library", (ctx) => {
       go.disabled = true;
       go.textContent = t("Installing…");
       const n = p.pick.size;
-      if (await change("skills/install", installBody(p, { source: p.source, paths: [...p.pick], agents: p.agents }), installedSay(p, n))) { probe = null; render(); }
+      if (await change("skills/install", installBody(p, { source: p.source, paths: [...p.pick], agents: p.agents }), installedSay(p, n))) {
+        probe = null;
+        // the address is done with: the list is back to what it opens on
+        const m = market.skills;
+        if (m.q.trim() === p.source) { m.q = ""; clearTimeout(m.timer); fetchMarket("skills"); }
+        render();
+      }
       else { go.disabled = false; syncGo(); }
     });
     const syncGo = () => {
@@ -15361,23 +15367,72 @@ magpie.plugin("library", (ctx) => {
   }
   const asked = new Set(); // skills whose description has been asked for
 
+  // The repositories GitHub's search finds for the words, asked beside
+  // skills.sh's list; null when the search has moved on.
+  async function askRepos(q, seq) {
+    if (q.length < 2 || isSkillAddress(q)) return { items: [] };
+    // GitHub takes only a few searches a minute: none for a word half typed
+    await new Promise((ok) => setTimeout(ok, 250));
+    if (seq !== market.skills.seq) return null;
+    try { return await api("library/market/skill-repos?q=" + encodeURIComponent(q)); } catch (e) { return { error: e.message }; }
+  }
+  // the ones none of skills.sh's skills here are from
+  function ownRepos(m) {
+    const listed = new Set((m.items || []).filter((x) => !x.featured && x.source).map((x) => x.source.toLowerCase()));
+    return (m.repos || []).filter((r) => !listed.has(r.repo.toLowerCase()));
+  }
+  function takeRepos(m, r, same) {
+    // the same words asked again (a skill was added): what was found stays
+    if (same && m.repos?.length && !r?.items?.length) return;
+    m.repos = r ? r.items || [] : null;
+    m.reposError = r?.error ? r.cause || r.error : "";
+    if (!same) m.lateAt = undefined;
+  }
+  // GitHub's answer after the list was drawn: its cards go under the ones
+  // shown, so nothing the reader is looking at moves.
+  function lateRepos(m, r, seq) {
+    if (!r || seq !== m.seq) return;
+    const was = entriesOf("skills").slice(0, m.shown);
+    takeRepos(m, r);
+    m.lateAt = was.length;
+    m.shown += ownRepos(m).length;
+    drawMarket("skills", undefined, was);
+  }
+
   async function fetchMarket(kind) {
     const m = market[kind];
-    const seq = ++m.seq;
+    const seq = ++m.seq, same = m.asked === m.q.trim();
+    let q = m.q.trim(), repos = null, first = null;
+    if (kind === "skills") {
+      if (isSkillAddress(q) && !(q = repoAsked(q))) {
+        // a folder or another git address: only Find skills can read it
+        Object.assign(m, { items: [], error: "", failed: null, loading: false, asked: m.q.trim() });
+        takeRepos(m, {});
+        drawMarket(kind);
+        return;
+      }
+      repos = askRepos(q, seq);
+      // waited for only briefly, unless the reader's order is by its stars
+      first = sortOf("mktSkills", [...SKILL_MKT_SORTS, BY_STARS]) === "stars" ? repos
+        : Promise.race([repos, new Promise((ok) => setTimeout(ok, 1200))]);
+    }
     m.loading = true;
     drawMarket(kind);
     // the counts are asked beside the list, and waited for only briefly:
     // a list already drawn is never reordered under the reader
     const users = kind === "mcp" ? askServerUsers() : null;
     try {
-      const r = await api("library/market/" + ({ mcp: "servers", skills: "skills", pi: "pi", claude: "claude" })[kind] + "?q=" + encodeURIComponent(m.q.trim()));
+      const r = await api("library/market/" + ({ mcp: "servers", skills: "skills", pi: "pi", claude: "claude" })[kind] + "?q=" + encodeURIComponent(q));
       if (users) await Promise.race([users, new Promise((ok) => setTimeout(ok, 1000))]);
+      const got = await first;
       if (seq !== m.seq) return;
+      if (repos) takeRepos(m, got, same);
       m.items = r.items || [];
       // a search keeps the registry's ranking
       m.byUse = kind === "mcp" && !m.q.trim() && m.items.some((x) => usersOf(x) >= USED);
       if (m.byUse) m.items = byUse(m.items);
-      m.shown = MARKET_PAGE;
+      m.shown = same ? Math.max(m.shown, MARKET_PAGE) : MARKET_PAGE;
+      m.asked = m.q.trim();
       m.error = r.error || "";
       // the source that didn't answer when the rest did (#1589)
       m.failed = r.failed ? { source: r.failed, cause: r.cause || "" } : null;
@@ -15388,7 +15443,9 @@ magpie.plugin("library", (ctx) => {
       // to install as named
       m.direct = r.direct || null;
     } catch (e) {
+      const got = await first;
       if (seq !== m.seq) return;
+      if (repos) takeRepos(m, got, same);
       m.items = m.items || [];
       m.custom = null;
       m.direct = null;
@@ -15397,7 +15454,10 @@ magpie.plugin("library", (ctx) => {
     }
     m.loading = false;
     drawMarket(kind);
-    if (kind === "skills") describeSkills();
+    if (kind === "skills") {
+      describeSkills();
+      if (!m.repos) repos.then((r) => lateRepos(m, r, seq));
+    }
     if (kind === "pi" || kind === "claude") return;
     // The market reads the library as it is now; one it calls added that
     // this page doesn't list was added elsewhere — another window, the CLI.
@@ -15431,19 +15491,14 @@ magpie.plugin("library", (ctx) => {
     rh.append(el("span", "label", t("Discover")), el("span", "grow"));
     const note = el("span", "note mk-note");
     rh.append(note);
-    if (kind === "skills") rh.append(mktSort(sortOf("mktSkills", SKILL_MKT_SORTS), (v) => {
-      try { localStorage.setItem("magpie.sort.mktSkills", v); } catch {}
-      m.shown = MARKET_PAGE;
-      drawMarket(kind, box);
-      describeSkills();
-    }, SKILL_MKT_SORTS));
+    if (kind === "skills") rh.append(skillSort(box));
     box.append(rh);
     const find = el("div", "mk-find");
     const inp = el("input");
     inp.type = "search";
     inp.dataset.lib = "market-" + kind;
     inp.placeholder = kind === "mcp" ? t("Search MCP servers — GitHub, Postgres, Figma…") : kind === "pi" ? t("Search Pi packages on npm, or enter a package or git URL…")
-      : kind === "claude" ? t("Search Claude plugins — GitHub, Figma, testing…") : t("Search skills on skills.sh — react, pdf, testing…");
+      : kind === "claude" ? t("Search Claude plugins — GitHub, Figma, testing…") : t("Search skills.sh and GitHub, or enter owner/repo, a git address or a folder…");
     inp.spellcheck = false;
     inp.autocomplete = "off";
     inp.value = m.q;
@@ -15453,16 +15508,39 @@ magpie.plugin("library", (ctx) => {
       const q = m.q.trim();
       // the Claude plugins' search finds the installed ones too
       if (kind === "claude") filterPlugins(box.closest(".lib-body") || page);
+      if (kind === "skills") {
+        if (probe && probe.source !== q) dropProbe();
+        drawFind();
+      }
       if (kind !== "mcp" && kind !== "claude" && q.length === 1) return;
       m.timer = setTimeout(() => fetchMarket(kind), 320);
     };
     inp.onkeydown = (e) => {
       e.stopPropagation();
       if (e.key === "Escape" && inp.value) { e.preventDefault(); inp.value = ""; inp.oninput(); }
+      else if (e.key === "Enter" && kind === "skills" && isSkillAddress(inp.value.trim())) findSkills(inp.value.trim());
       else if (e.key === "Enter") { clearTimeout(m.timer); fetchMarket(kind); }
     };
     find.append(glyph(GLYPH.search, "lib-mini"), inp, el("span", "mk-spin"));
     box.append(find);
+    // an address in the search: Find skills reads what is there, and it is
+    // listed under the line to pick from
+    const go = button("", "action", () => findSkills(m.q.trim()));
+    go.dataset.lib = "find-skills";
+    const under = el("div", "list lib-card lib-install");
+    const drawFind = () => {
+      go.hidden = !isSkillAddress(m.q.trim());
+      go.textContent = probing ? t("Looking…") : t("Find skills");
+      go.disabled = probing;
+      go.classList.toggle("busy", probing);
+      under.hidden = !probe?.box && !probe?.found;
+      under.replaceChildren(...(under.hidden ? [] : [probe.found ? probeResult(probe) : probe.box]));
+    };
+    if (kind === "skills") {
+      find.append(go);
+      box.append(under);
+      drawFind();
+    }
     // the descriptions' translation asked for first, over them (abouts.js)
     const ask = window.translateAskLine?.("market-" + kind);
     if (ask) box.append(ask);
@@ -15472,16 +15550,37 @@ magpie.plugin("library", (ctx) => {
     return box;
   }
 
-  function drawMarket(kind, box = page.querySelector(`.mk[data-market="${kind}"]`)) {
+  function skillSort(box) {
+    const m = market.skills, sorts = skillMktSorts();
+    const b = mktSort(sortOf("mktSkills", sorts), (v) => {
+      try { localStorage.setItem("magpie.sort.mktSkills", v); } catch {}
+      m.shown = MARKET_PAGE;
+      m.lateAt = undefined;
+      drawMarket("skills", box);
+      describeSkills();
+    }, sorts);
+    b.dataset.sorts = sorts.length;
+    return b;
+  }
+
+  // was: the entries whose cards stay as they are, with what is new under
+  // them; a card drawn again fades in again and loses a click half made
+  function drawMarket(kind, box = page.querySelector(`.mk[data-market="${kind}"]`), was = []) {
     if (!box) return;
     const m = market[kind];
     const q = m.q.trim();
     box.classList.toggle("loading", m.loading);
     const note = box.querySelector(".mk-note");
-    note.textContent = q && m.items ? (m.items.length === 1 ? t("1 result") : t("{n} results", { n: m.items.length }))
+    const found = (m.items?.length || 0) + (kind === "skills" ? ownRepos(m).length : 0);
+    const sort = kind === "skills" && box.querySelector(".mk-sort");
+    if (sort && +sort.dataset.sorts !== skillMktSorts().length) sort.replaceWith(skillSort(box));
+    const at = kind === "skills" && isSkillAddress(q); // read by Find skills
+    note.textContent = at && !found ? "" : q && m.items ? (found === 1 ? t("1 result") : t("{n} results", { n: found }))
       : kind === "mcp" ? (m.byUse ? t("Most used first, then featured and the MCP Registry") : t("Featured, and the official MCP Registry")) : kind === "pi" ? t("Most downloaded on npm") : kind === "claude" ? t("Claude Code's official marketplace") : t("Popular on skills.sh");
     const grid = box.querySelector(".mk-grid");
-    grid.replaceChildren();
+    const kept = [...grid.querySelectorAll(":scope > .mk-card")].slice(0, was.length);
+    const said = kept.length ? grid.querySelector(":scope > .mk-partial") : null;
+    for (const c of [...grid.children]) if (c !== said && !kept.includes(c)) c.remove();
     if (!m.items) {
       for (let i = 0; i < 6; i++) {
         const c = el("div", "mk-card mk-skel");
@@ -15500,18 +15599,23 @@ magpie.plugin("library", (ctx) => {
     // one source not answering while the others did is a short list, not
     // a failed search: it says which one, over what the rest found (#1589)
     if (m.error && m.failed && m.items.length) {
-      grid.append(el("div", "mk-msg mk-partial", kind === "mcp"
+      const msg = el("div", "mk-msg mk-partial", kind === "mcp"
         ? t("The MCP Registry didn't answer ({error}), so these are only magpie's featured servers that match.", { error: m.failed.cause })
         : kind === "pi" ? t("npm's search didn't answer ({error}), so these are only the matches among the most downloaded packages.", { error: m.failed.cause })
-        : t("skills.sh's search didn't answer ({error}), so these are only the matches among magpie's picks and the most installed skills.", { error: m.failed.cause })));
+        : found > m.items.length ? t("skills.sh's search didn't answer ({error}), so most of its matches are missing here.", { error: m.failed.cause })
+        : t("skills.sh's search didn't answer ({error}), so these are only the matches among magpie's picks and the most installed skills.", { error: m.failed.cause }));
+      if (said) said.replaceWith(msg); else grid.append(msg);
     } else if (m.error) grid.append(el("div", "mk-msg err", m.error));
     if (kind === "mcp" && q && m.custom) grid.append(customAt(q, m.custom, m.items.length));
     else if (kind === "pi" && q && m.direct) grid.append(piCard(m.direct));
-    else if (!m.items.length && !m.error) {
-      grid.append(el("div", "mk-msg", q ? t("Nothing matches “{q}”.", { q }) : t("Nothing to show.")));
-      return;
+    else if (!found && !m.error) {
+      if (!at || !probe?.box && !probe?.found) grid.append(el("div", "mk-msg", at ? t("Find skills reads what is at {q}.", { q }) : q ? t("Nothing matches “{q}”.", { q }) : t("Nothing to show.")));
+      if (!m.reposError) return;
     }
-    for (const x of entriesOf(kind).slice(0, m.shown)) grid.append(cardOf(kind, x));
+    if (kind === "skills" && m.reposError) grid.append(el("div", "mk-msg mk-partial" + (m.lateAt === undefined ? "" : " late"), t("GitHub's search didn't answer ({error}), so these are only skills.sh's.", { error: t(m.reposError) })));
+    const all = entriesOf(kind);
+    kept.forEach((c, i) => { if (!c.querySelector(".mk-stars")) starsIn(c.querySelector(".mk-foot"), was[i].stars = all[i].stars); });
+    for (const x of all.slice(kept.length, m.shown)) grid.append(cardOf(kind, x));
     moreCards(kind, grid);
   }
 
@@ -15525,8 +15629,8 @@ magpie.plugin("library", (ctx) => {
   function entriesOf(kind) {
     const m = market[kind];
     if (kind !== "skills") return m.items;
-    const pick = sortOf("mktSkills", SKILL_MKT_SORTS);
-    if (m.entriesFor === m.items && m.entriesBy === pick) return m.entries;
+    const pick = sortOf("mktSkills", skillMktSorts());
+    if (m.entriesFor === m.items && m.entriesBy === pick && m.entriesRepos === m.repos && m.entriesLate === m.lateAt) return m.entries;
     const by = new Map(), out = [];
     for (const x of m.items) {
       if (x.featured || !x.source) { out.push(x); continue; }
@@ -15535,12 +15639,23 @@ magpie.plugin("library", (ctx) => {
       if (!g) { g = { repo: x.source, icon: x.icon, skills: [] }; by.set(k, g); out.push(g); }
       g.skills.push(x);
     }
+    const stars = new Map((m.repos || []).map((r) => [r.repo.toLowerCase(), r.stars]));
+    for (const x of m.items) x.stars = stars.get((x.source || "").toLowerCase());
+    for (const [k, g] of by) g.stars = stars.get(k);
     m.entries = out.map((e) => (e.skills?.length === 1 ? e.skills[0] : e));
     // the most installed first, a repository's card by its skills' installs
     // together, as its card counts them; the rest keep their order
     if (pick === "installs") m.entries.sort((a, b) => installsOf(b) - installsOf(a));
-    m.entriesFor = m.items;
-    m.entriesBy = pick;
+    // GitHub's own: one after every two of skills.sh's, so neither list
+    // waits under the other; after the ones with installs, or by stars
+    const own = ownRepos(m).map((r) => ({ ...r, skills: [] }));
+    if (m.lateAt !== undefined) m.entries.splice(m.lateAt, 0, ...own);
+    else if (pick === "match") {
+      const from = m.entries.findIndex((e) => !e.featured), rest = from < 0 ? [] : m.entries.splice(from);
+      while (rest.length || own.length) m.entries.push(...rest.splice(0, 2), ...own.splice(0, 1));
+    } else m.entries.push(...own);
+    if (pick === "stars" && m.lateAt === undefined) m.entries.sort((a, b) => (b.stars ?? -1) - (a.stars ?? -1));
+    Object.assign(m, { entriesFor: m.items, entriesBy: pick, entriesRepos: m.repos, entriesLate: m.lateAt });
     return m.entries;
   }
 
@@ -16020,6 +16135,15 @@ magpie.plugin("library", (ctx) => {
     return a;
   }
 
+  function starsIn(foot, n) {
+    if (!n) return;
+    const s = el("span", "mk-installs mk-stars");
+    s.append(svg(GLYPH.star, 11, 1.5), el("span", "", compact(n)));
+    s.title = t("{n} stars on GitHub", { n: n.toLocaleString(intlLang()) });
+    const grow = foot.querySelector(".grow");
+    if (grow) grow.before(s); else foot.append(s);
+  }
+
   function skillCard(x) {
     const c = el("div", "mk-card click" + (x.have ? " have" : ""));
     c.dataset.id = x.id;
@@ -16044,6 +16168,7 @@ magpie.plugin("library", (ctx) => {
       n.title = t("{n} installs", { n: x.installs.toLocaleString(intlLang()) });
       foot.append(n);
     }
+    starsIn(foot, x.stars);
     foot.append(el("span", "grow"), addSkillButton(x));
     c.append(top, d, foot);
     c.onclick = () => skillSheet(x);
@@ -16083,7 +16208,9 @@ magpie.plugin("library", (ctx) => {
   function repoCard(g) {
     const read = repoRead.get(g.repo.toLowerCase());
     const fresh = read ? read.candidates.filter((c) => !c.have) : g.skills.filter((x) => !x.have);
-    const c = el("div", "mk-card click mk-repo" + (fresh.length ? "" : " have"));
+    // one GitHub's search found: what it holds is read when it's opened
+    const open = !read && !g.skills.length;
+    const c = el("div", "mk-card click mk-repo" + (fresh.length || open ? "" : " have"));
     c.dataset.id = "repo:" + g.repo;
     const top = el("div", "mk-top");
     const who = el("div", "mk-who");
@@ -16092,12 +16219,13 @@ magpie.plugin("library", (ctx) => {
     if (g.skills.some((x) => x.official)) { const o = el("span", "mk-official"); o.append(svg(CHECK, 9, 2.2)); o.title = t("Official — from the team that makes it"); nm.append(o); }
     who.append(nm);
     const meta = el("div", "mk-meta");
-    meta.append(el("span", "mk-pub mk-count", repoCount(g)));
+    meta.append(el("span", "mk-pub mk-count", open ? "GitHub" : repoCount(g)));
     who.append(meta);
     top.append(logo(g.icon, g.repo), who);
     const names = g.skills.map((x) => x.name).join(", ");
-    const d = el("p", "mk-desc mk-names", names);
+    const d = el("p", "mk-desc" + (names ? " mk-names" : ""), names);
     d.title = names;
+    if (!names) aboutIn(d, g.repo, g.about || "", true);
     forAll(who, d);
     const foot = el("div", "mk-foot");
     const installs = installsOf(g);
@@ -16107,8 +16235,9 @@ magpie.plugin("library", (ctx) => {
       n.title = t("{n} installs", { n: installs.toLocaleString(intlLang()) });
       foot.append(n);
     }
+    starsIn(foot, g.stars);
     foot.append(el("span", "grow"));
-    if (!fresh.length) {
+    if (!fresh.length && !open) {
       const b = el("span", "mk-have");
       b.append(svg(CHECK, 11, 2), el("span", "", t("Added")));
       b.title = t("In the library");
@@ -16134,6 +16263,7 @@ magpie.plugin("library", (ctx) => {
     const meta = el("div", "mk-meta");
     const installs = installsOf(g);
     if (installs) meta.append(el("span", "mk-badge", t("{n} installs", { n: compact(installs) })));
+    if (g.stars) meta.append(el("span", "mk-badge", t("{n} stars", { n: compact(g.stars) })));
     who.append(meta);
     head.append(logo(g.icon, g.repo), who, extLink("https://github.com/" + g.repo, "GitHub"));
     ed.append(head);
@@ -16210,13 +16340,13 @@ magpie.plugin("library", (ctx) => {
     box.append(hd, scanHint, filter, list, calls);
     function draw() {
       const rs = rows(), fresh = rs.filter((x) => !x.have);
-      note.textContent = rs.length === 1 ? t("1 skill in {src}", { src: g.repo }) : t("{n} skills in {src}", { n: rs.length, src: g.repo });
+      note.textContent = !rs.length ? "" : rs.length === 1 ? t("1 skill in {src}", { src: g.repo }) : t("{n} skills in {src}", { n: rs.length, src: g.repo });
       every.hidden = fresh.length < 2;
       every.textContent = fresh.every((x) => r.pick.has(x.key)) ? t("Select none") : t("Select all");
       filter.hidden = rs.length <= 8;
       // the waiting line and the error, each there only while it holds
       if (!r.found && !r.error) { if (!wait.parentNode) list.after(wait); } else wait.remove();
-      if (r.error) { err.textContent = t("Only the skills skills.sh lists from it are here: {error}", { error: r.error }); if (!err.parentNode) box.append(err); } else err.remove();
+      if (r.error) { err.textContent = g.skills.length ? t("Only the skills skills.sh lists from it are here: {error}", { error: r.error }) : r.error; if (!err.parentNode) box.append(err); } else err.remove();
       callsPick(calls, rs, r.pick, () => { syncBoxes(); draw(); });
       syncGo();
     }
@@ -16262,6 +16392,10 @@ magpie.plugin("library", (ctx) => {
         const c = byId(k.slice(2));
         if (c && !c.have) pick.add(c.path);
       }
+      // a repository no list told the skills of: a few are ticked, as an
+      // address's are
+      const fresh = p.candidates.filter((c) => !c.have);
+      if (!r.found && !g.skills.length && fresh.length <= 3) for (const c of fresh) pick.add(c.path);
       Object.assign(r, { found: p, pick });
       drawList();
       draw();

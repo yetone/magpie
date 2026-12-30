@@ -43,7 +43,6 @@
 .lib-parts ~ .mk > .row-head { margin-top: 10px; }
 .lib-parts ~ .mk > .row-head > .label { display: none; }
 .lib-emptyacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.lib-tofoundrow { margin-top: 12px; }
 /* a router over a tab's list (the Skill router, the MCP router) keeps the
    same room under it, before the card that follows: a .list has no margin,
    so the install card sat on the router's (the owner, 11-23). The room
@@ -760,6 +759,8 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .mk { display: flex; flex-direction: column; }
 .mk-find { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-bottom: var(--find-gap); border-radius: 10px; background: var(--card); border: 1px solid var(--line); transition: border-color .14s, box-shadow .14s; }
 .mk-find:focus-within { border-color: color-mix(in srgb, var(--fg) 35%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 7%, transparent); }
+.mk-find:has(> .action:not([hidden])) { padding-right: 4px; }
+.mk-find > .action { flex: none; }
 .mk-find input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; font-size: 13px; color: var(--fg); }
 .mk-find input::placeholder { color: var(--faint); }
 .mk-find input::-webkit-search-cancel-button { -webkit-appearance: none; }
@@ -832,6 +833,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .mk-addslot[data-dl="failed"] { flex: 99 1 0; } /* the room the foot has, its spacer's too */
 .mk-addslot .lib-dl { flex: 1; }
 .lib-dlbox:not(:empty) { padding: 0 14px 8px 36px; }
+.lib-install > .lib-dlbox:first-child:not(:empty) { padding: 9px 14px; } /* Discover's: no line of its own over it */
 .lib-dlbox .lib-dl.failed .lib-dl-err { white-space: normal; overflow-wrap: anywhere; }
 .mk-scan .lib-dl, .mk-repowait .lib-dl { max-width: 320px; }
 .mk-repowait .lib-dlbox:not(:empty) { padding: 4px 0 0; }
@@ -851,6 +853,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .mk-msg { grid-column: 1 / -1; padding: 22px 12px; text-align: center; font-size: 12px; color: var(--muted); }
 .mk-msg.mk-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 12px; overflow-wrap: anywhere; }
 .mk-msg.mk-partial { padding: 4px 2px 2px; text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
+.mk-msg.mk-partial.late { order: 1; } /* said after the cards were shown: under them, so none moves */
 .mk-msg.mk-partial::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; vertical-align: 1px; border-radius: 50%; background: var(--amber); }
 .mk-msg.err { padding: 8px 12px; color: var(--amber); background: var(--amber-soft); border-radius: 8px; text-align: left; line-height: 1.45; }
 .mk-skel { gap: 12px; min-height: 104px; }
@@ -1040,6 +1043,8 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-updall::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
   body.web .lib-server > .lib-test { position: relative; min-height: 0; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12px; }
   body.web .lib-server > .lib-test::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
+  body.web .mk-find > .action { position: relative; min-height: 0; height: 28px; }
+  body.web .mk-find > .action::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) > .lib-select,
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead):not(:has(> .lib-select)) > .lib-barmore { margin-left: auto; }
 }

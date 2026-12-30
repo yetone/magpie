@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { skillPart, skillSource } = require("./skill-find.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/sunset";
@@ -51,9 +52,9 @@ function server(lang, posts) {
 }
 
 const words = {
-  en: { ph: "owner/repo, a GitHub or GitLab link, any git repository's address, or a folder on this computer", upd: "Update from gitlab.corp.example/team/skills", updSSH: "Update from " + SSH, check: "Check for updates", found: "1 skill in gitlab.corp.example/team/skills",
+  en: { ph: "Search skills.sh and GitHub, or enter owner/repo, a git address or a folder…", upd: "Update from gitlab.corp.example/team/skills", updSSH: "Update from " + SSH, check: "Check for updates", found: "1 skill in gitlab.corp.example/team/skills",
     tip: "You changed it since it was fetched from " + SSH + ". Updating asks before it replaces your changes.", ask: "Replace your changes to review with the version in " + SSH + "?" },
-  zh: { ph: "owner/repo、GitHub 或 GitLab 链接、任意 git 仓库地址，或本机上的文件夹", upd: "从 gitlab.corp.example/team/skills 更新", updSSH: "从 " + SSH + " 更新", check: "检查更新", found: null,
+  zh: { ph: "搜索 skills.sh 和 GitHub，或输入 owner/repo、git 地址、文件夹…", upd: "从 gitlab.corp.example/team/skills 更新", updSSH: "从 " + SSH + " 更新", check: "检查更新", found: null,
     tip: "从 " + SSH + " 获取后你在本地改动过它。更新前会先询问，不会直接覆盖你的改动。", ask: "用 " + SSH + " 中的版本替换你对 review 的改动？" },
 };
 
@@ -140,10 +141,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
-        const src = v.locator('input[data-lib="source"]');
+        const src = await skillSource(page);
         await src.waitFor();
         assert.equal(await src.getAttribute("placeholder"), w.ph);
 
+        await skillPart(page, "library");
         const row = (name) => v.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
         await row("pdf").waitFor();
         // where it came from: a line of the row's tooltip, and its sheet
@@ -190,6 +192,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Escape");
         await modal.waitFor({ state: "detached" });
 
+        await skillPart(page, "discover");
         await src.fill("https://gitlab.corp.example/team/skills");
         await src.press("Enter");
         const head = v.locator(".lib-probehead .note");

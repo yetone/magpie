@@ -10,6 +10,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
 const { reach } = require("./reader.cjs");
+const { skillPart, skillSource } = require("./skill-find.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/me";
@@ -151,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Find skills is the library part's
         await part("library");
-        const source = page.locator('#view-library input[data-lib="source"]');
+        const source = await skillSource(page);
         await source.fill("acme/skills");
         await source.press("Enter");
         const candidate = page.locator("#view-library .lib-pick").filter({ hasText: "space skill" });
@@ -170,6 +171,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await box.uncheck();
         }
         await page.locator("#view-library .lib-probefoot button.primary").click();
+        await page.locator("#view-library .lib-probefoot").waitFor({ state: "detached" });
+        await skillPart(page, "library");
         await page.waitForFunction(() => [...document.querySelectorAll("#view-library .lib-skill .name")].some((el) => el.firstChild.textContent.trim() === "space-skill"));
         assert.deepEqual(posts.map((p) => p.paths), [["skills/listed-a", "skills/listed-b"], ["skills/space skill"]], "the picker submits candidate paths, not display labels");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "the warning stays within the viewport");

@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { skillSource } = require("./skill-find.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 // the repository's real SKILL.md files, as the Go tests read them
@@ -128,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`Find skills, ${lang} at ${width}px`, async () => {
         const st = { skills: [], posts: [], haveGrilling: false };
         const { ctx, page, errors, list } = await open(browser, lang, width, "library", st);
-        const src = page.locator('#view-library input[data-lib="source"]');
+        const src = await skillSource(page);
         await src.fill("mattpocock/skills");
         await src.press("Enter");
         const probe = page.locator("#view-library .lib-probe");
@@ -174,7 +175,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`Find skills, one it calls in the library already, ${lang} at ${width}px`, async () => {
         const st = { skills: [], posts: [], haveGrilling: true };
         const { ctx, page, errors } = await open(browser, lang, width, "library", st);
-        const src = page.locator('#view-library input[data-lib="source"]');
+        const src = await skillSource(page);
         await src.fill("mattpocock/skills");
         await src.press("Enter");
         const probe = page.locator("#view-library .lib-probe");

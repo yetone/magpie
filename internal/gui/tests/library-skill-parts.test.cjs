@@ -2,8 +2,7 @@
 // The Library's Skills tab in parts, as the MCP tab (the owner, 12-20: not
 // everything on one page). A segment over the tab picks one: Skill router,
 // first and open at first (the router's row and the tab's Advanced), In
-// the library · n (the install card, the list and its heading's Select
-// and ⋯), In your agents · n (the skills the agents have that the library
+// the library · n (the list and its heading's New skill, Select and ⋯), In your agents · n (the skills the agents have that the library
 // doesn't and the ones by a library skill's name, only while there are
 // some) and Discover (the market, in place of the head's Discover
 // button). Each part shows only its own; the pick is kept over a reload,
@@ -153,10 +152,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await laidOut(page), [], "laid out, router");
         await shot(page, `${engine}-${lang}-${width}-${theme}-router`);
 
-        // the library's part: the install card and the list
+        // the library's part: the list alone
         await v.locator('.lib-skillparts .opt[data-seg="library"]').click();
         await v.locator(".lib-skillshead").waitFor();
-        assert.equal(await v.locator(".lib-install").count(), 1, "the install card");
+        assert.equal(await v.locator(".lib-install").count(), 0, "skills are looked for in Discover");
+        assert.equal(await v.locator('.lib-skillshead [data-lib="new-skill"]').count(), 1, "New skill");
         assert.equal(await v.locator(".lib-skillshead .label").count(), 0, "the segment names the part, not a heading under it too");
         assert.ok(await v.locator(".lib-skillshead .lib-select").count(), "Select");
         assert.ok(await v.locator(".lib-skillshead .lib-barmore").count(), "⋯");
@@ -192,7 +192,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Discover: the market alone
         await v.locator('.lib-skillparts .opt[data-seg="discover"]').click();
         await v.locator('.mk[data-market="skills"] .mk-card').first().waitFor();
-        for (const x of [".lib-skillrouter", ".lib-skillshead", ".lib-install", ".lib-foundhead"]) assert.equal(await v.locator(x).count(), 0, x + " in Discover");
+        for (const x of [".lib-skillrouter", ".lib-skillshead", ".lib-foundhead"]) assert.equal(await v.locator(x).count(), 0, x + " in Discover");
+        assert.equal(await v.locator(".lib-install").isVisible(), false, "nothing found at an address yet");
         assert.equal(await v.locator('.mk[data-market="skills"] > .row-head > .label').isVisible(), false, "a Discover heading under the segment's Discover");
         await settled(page);
         assert.deepEqual(await laidOut(page), [], "laid out, discover");
@@ -212,7 +213,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         st.empty = true;
         await load();
         await v.locator('.lib-skillparts .opt[data-seg="library"]').click();
-        await v.locator(".lib-install").waitFor();
+        await v.locator(".lib-todiscover").waitFor();
         assert.equal((await parts(page))[1][1], w("In the library"));
         const go = v.locator(".lib-tofound");
         assert.equal((await go.textContent()).trim(), w("In your agents") + " · 2");
