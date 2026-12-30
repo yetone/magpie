@@ -3459,15 +3459,26 @@ function routingPage(part) {
   // heading of the first group to have it, and the second group's heading
   // went without it (Norethcy on X: groups A and B both had P's model a,
   // and with both in use, B showed no a)
-  const seatRow = (r, x) => wayOf(r) + "\u0004" + seat(x);
+  const rowAt = (way, x) => way + "\u0004" + seat(x);
+  const seatRow = (r, x) => rowAt(wayOf(r), x);
   // tried is the seat a try went to. A try's fixed is the effort it was
   // sent at by force — the member's own, or one its agent asked in the
   // model's id (a Claude Code tier at high) — where its seat's is the
   // member's own only, so a member following the group's effort is found by
   // its key and model (#865)
-  const tried = (r, tr) => r.order.find((x) => seat(x) === seat(tr))
-    || r.order.find((x) => x.id === tr.id && (x.model || "") === (tr.model || ""))
-    || r.order.find((x) => x.id === tr.id);
+  // Looked for once a try: each drawing asked for every kept request's
+  // tries, ten times a second, and went through its hundreds of keys
+  const triedAt = new WeakMap(); // a try → { order, key, w }
+  const tried = (r, tr) => {
+    if (!r.order.length) return undefined;
+    const key = seat(tr), was = triedAt.get(tr);
+    if (was && was.order === r.order && was.key === key) return was.w;
+    const w = r.order.find((x) => seat(x) === key)
+      || r.order.find((x) => x.id === tr.id && (x.model || "") === (tr.model || ""))
+      || r.order.find((x) => x.id === tr.id);
+    triedAt.set(tr, { order: r.order, key, w });
+    return w;
+  };
   // tryseat is the row a try went to, on its route's way (seatRow)
   const tryseat = (r, tr) => seatRow(r, tried(r, tr) || tr);
   // made once for each route's list, which a trace update replaces whole
@@ -3508,7 +3519,10 @@ function routingPage(part) {
   // wayOf is the route a request went by, as the stage heads it: its
   // routing group, or the provider its model is of. A key of its own, no
   // ">" in it, as a group in the group's way down is joined by them.
-  const wayOf = (r) => "\u0002" + (r.group ? "g:" + r.group.id : "p:" + r.provider).replace(/>/g, "\u0003");
+  const wayOf = (r) => {
+    const way = r.group ? "g:" + r.group.id : "p:" + r.provider;
+    return "\u0002" + (way.includes(">") ? way.replace(/>/g, "\u0003") : way);
+  };
   let ways = null; // with more than one route on the stage, or one too tall for it, each one's heading: way → info
   // A route whose rows, open, are LONG or more and run past the foot of
   // the window gets its heading, folded, alone on the stage too
@@ -4253,16 +4267,29 @@ function routingPage(part) {
     ways = byWay.size > 1 || [...byWay.keys()].some(tallNow) ? wayInfos(rs) : null;
     const wayAt = new Map();
     for (const [w, ks] of byWay) for (const k of ks) {
-      for (const x of seated(latest.get(k))) { const id = seatRow(latest.get(k), x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
+      for (const x of seated(latest.get(k))) { const id = rowAt(w, x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
     }
     // each row is the one seated drew: in order, else left as itself, never
     // the same account left again as held by another group in the group,
     // whose via names that group (abcd___1 on Discord: A组, B组 and C组
     // in one group each had their account under the last group's heading)
-    for (const r of rs) {
-      const mine = new Map(), left = r.left || [];
-      for (const w of [...r.order, ...left.filter((x) => !x.held), ...left.filter((x) => x.held)]) if (!mine.has(seatRow(r, w))) mine.set(seatRow(r, w), w);
-      for (const [id, w] of mine) { wOf.set(id, w); rOf.set(id, r.id); gOf.set(id, r.group?.id || ""); }
+    // The latest request a seat is in says what its row shows, so they are
+    // gone through from the latest on, and one that went the way of a later
+    // one over the same seats has nothing to add: with 800 keys each of 30
+    // kept requests was read through at every update
+    const read = new Set();
+    for (let i = rs.length - 1; i >= 0; i--) {
+      const r = rs[i], left = r.left || [], way = wayOf(r);
+      const same = [way, setOf(r), left.length ? setOf({ order: left }) : ""].join("\u0005");
+      if (read.has(same)) continue;
+      read.add(same);
+      const mine = new Set();
+      for (const w of [...r.order, ...left.filter((x) => !x.held), ...left.filter((x) => x.held)]) {
+        const id = rowAt(way, w);
+        if (mine.has(id)) continue;
+        mine.add(id);
+        if (!wOf.has(id)) { wOf.set(id, w); rOf.set(id, r.id); gOf.set(id, r.group?.id || ""); }
+      }
     }
     // where each was, of those on the stage: a key folded away was nowhere
     const before = new Map([...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])]
@@ -7605,23 +7632,25 @@ function routingPage(part) {
         rest: x.rest || null, restAt: x.restAt || 0, seen: 0, pos: 0, at: 0, models: new Set(x.models || []), mrests: new Map() });
     }
     for (const r of [...rs].reverse()) { // oldest first, so the latest wins
-      const candidates = new Map();
-      r.order.forEach((was, i) => {
-        const w = asNow(was);
-        if (!w) return;
+      // each update folds every kept request's hundreds of keys, so what
+      // is the same for all of one's keys is asked once
+      const candidates = new Map(), asked = new Set(r.tries.map((tr) => tr.id)), T = at(r.time);
+      for (let i = 0; i < r.order.length; i++) {
+        const was = r.order[i], w = asNow(was);
+        if (!w) continue;
         const key = keyOf(w);
         const a = by.get(key) || { w, tried: 0, ok: 0, fails: {}, last: 0, authAt: 0, rest: null, restAt: 0, seen: 0, pos: 0, models: new Set(), mrests: new Map() };
         a.w = w; a.seen++; a.pos = i; a.at = r.time;
         // a later request found it resting, or not: the account as a
         // whole, or one of its models alone (#1960), which leaves the
         // account and its other models as they are
-        const rm = w.rest ? restModel(w.rest, w.model) : "", T = at(r.time);
+        const rm = w.rest ? restModel(w.rest, w.model) : "";
         if (rm) modelRest(a, rm, w.rest, T);
         else if (T >= a.restAt) { a.rest = w.rest || null; a.restAt = T; }
-        if (!w.rest && w.model && (a.mrests.get(w.model)?.at || 0) <= T) a.mrests.delete(w.model);
+        if (!w.rest && w.model && a.mrests.size && (a.mrests.get(w.model)?.at || 0) <= T) a.mrests.delete(w.model);
         by.set(key, a);
-        candidates.set(was.id, a); // a try names it as it was
-      });
+        if (asked.has(was.id)) candidates.set(was.id, a); // a try names it as it was
+      }
       for (const tr of r.tries) {
         const a = candidates.get(tr.id);
         if (!a || !tr.done || tr.fail === "canceled") continue; // the agent's doing, not its
@@ -7655,7 +7684,12 @@ function routingPage(part) {
       const mrests = [...a.mrests.values()].some((x) => lifted(x.rest.key, x.at))
         ? new Map([...a.mrests].filter(([, x]) => !lifted(x.rest.key, x.at))) : a.mrests;
       return rest === a.rest && mrests === a.mrests ? a : { ...a, rest, mrests };
-    }).sort((x, y) => (x.w.name || "").localeCompare(y.w.name || "") || x.w.provider.localeCompare(y.w.provider) || rankOf(x.w) - rankOf(y.w) || x.pos - y.pos);
+    });
+    // one's place is asked for once, not at each comparison: hundreds of
+    // keys have one name and one provider
+    const ranks = new Map(), rank = (a) => { let n = ranks.get(a); if (n === undefined) ranks.set(a, n = rankOf(a.w)); return n; };
+    const text = (x, y) => x === y ? 0 : x.localeCompare(y);
+    list.sort((x, y) => text(x.w.name || "", y.w.name || "") || text(x.w.provider, y.w.provider) || rank(x) - rank(y) || x.pos - y.pos);
     setText(actLabel, t("Accounts and keys"));
     setText(actNote, t(!day && tallies && Object.keys(tallies).length ? "over today's requests" : "over those requests"));
     const balanceCards = new Map();
@@ -7778,11 +7812,11 @@ function routingPage(part) {
         const ks = kin.get(kinOf(w)), acct = w.kind === "account";
         if (ks.length >= Math.min(FOLD_AT, foldLong(acct))) {
           const pk = w.provider + (acct ? "/@" : "/*"), open = isOpen(pk, ks.length < foldLong(acct));
-          // folded, an account to sign in again is still drawn under it:
-          // what the reader has to fix is never folded away
-          const signIns = !open && ks.some(needsSignIn);
           opened = open && keysOpen.has(pk);
-          if (ks[0] === a) put(keysRow(ks, pk, open, n, w.kind), open || signIns, ks.some((k) => needsSignIn(k) || (k.rest && at(k.rest.until) > n)));
+          // folded, an account to sign in again is still drawn under it:
+          // what the reader has to fix is never folded away. Asked for the
+          // row alone: asked at each of 800 keys, it went through all 800
+          if (ks[0] === a) put(keysRow(ks, pk, open, n, w.kind), open || ks.some(needsSignIn), ks.some((k) => needsSignIn(k) || (k.rest && at(k.rest.until) > n)));
           if (!open && !needsSignIn(a)) continue;
         }
       }
