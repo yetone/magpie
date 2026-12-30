@@ -16,8 +16,8 @@ import (
 // kept are the keys whose strings are left alone: ids, names and kinds the
 // vendor needs as they are, and what is sealed or encoded (a thinking
 // block's signature, reasoning's encrypted content, Copilot's
-// reasoning_opaque, an image's data). A
-// tool is named by its name and, for an MCP tool, its server's: a
+// reasoning_opaque, an image's data, though not a "data" of words:
+// keepKey). A tool is named by its name and, for an MCP tool, its server's: a
 // Responses function_call's namespace, an mcp_call's server_label,
 // Anthropic's mcp_tool_use server_name. Codex checks a namespace against
 // ^[a-zA-Z0-9_-]+$, so one with a word masked in it was a 400 on every turn
@@ -101,7 +101,7 @@ var scanMarks = [][]byte{
 	[]byte(`"signature"`), []byte(`"thoughtSignature"`), []byte(`"thought_signature"`), []byte(`"encrypted_content"`),
 	[]byte(`"reasoning_opaque"`), []byte(`"functionCall"`), []byte(`"function_call"`),
 	[]byte(`"functionResponse"`), []byte(`"function_response"`), []byte(`"arguments"`),
-	[]byte(`tool_use"`), []byte(`_call"`),
+	[]byte(`tool_use"`), []byte(`_call"`), []byte(`redacted_thinking"`), []byte(`.encrypted"`),
 	[]byte(`"tools"`), []byte(`"tool_choice"`), []byte(`"functions"`), []byte(`"toolConfig"`), []byte(`"tool_config"`),
 	[]byte(`"response_format"`), []byte(`"text"`), []byte(`"reasoning"`), []byte(`"include"`),
 	[]byte(`"output_format"`), []byte(`"output_config"`), []byte(`"generationConfig"`), []byte(`"generation_config"`),
@@ -588,6 +588,8 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 		var hasThoughtSigCamel, hasThoughtSigSnake, hasSig, hasEnc, hasOpaque bool
 		var reasonAt, defAt, textAt []int // where the values under those keys start
 		var rootTextIsObj bool
+		var dataRoom [1]int
+		dataAt := dataRoom[:0]
 		lastInput := -1
 		for {
 			if i >= len(s.in) || s.in[i] != '"' {
@@ -697,6 +699,9 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 			if k == "reasoning_text" {
 				reasonAt = append(reasonAt, v0)
 			}
+			if k == "data" && vc == '"' {
+				dataAt = append(dataAt, v0)
+			}
 			if depth == 0 {
 				if defKeySet[k] {
 					if k == "text" {
@@ -748,6 +753,16 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 				if hasOpaque {
 					for _, at := range reasonAt {
 						s.mark(at, flagSigned, len(s.opens))
+					}
+				}
+				for _, at := range dataAt {
+					if typ == "text" {
+						s.mark(at, flagWords, len(s.opens))
+					} else if typ == "redacted_thinking" || strings.HasSuffix(typ, ".encrypted") {
+						// sealed, though it may read as words
+						if end, _, ok := scanStr(s.in, at); ok && wordsIn(s.in[at+1:end-1], true) {
+							s.mark(at, flagSigned, len(s.opens))
+						}
 					}
 				}
 				for _, m := range members {
@@ -1175,6 +1190,9 @@ const (
 	flagSigned uint8 = 1 << iota
 	flagArgs
 	flagDefs
+	// flagWords is a "data" that holds words, in an object of type "text":
+	// the source of a document Anthropic takes as text
+	flagWords
 )
 
 // rootIndex is what the scan found in a body, by the byte its value starts
@@ -1195,7 +1213,10 @@ type rootIndex struct {
 // grammars, the output's schema, the request's settings) only a description
 // is masked: the rest is read by the vendor as structure, and a word masked
 // inside a Lark grammar's rule name ("pd" in update_hunk) left a grammar the
-// vendor turned away with 400 "Invalid lark grammar" (#1911).
+// vendor turned away with 400 "Invalid lark grammar" (#1911). A "data" is
+// kept as a file's or a sealed text's encoding, not where it holds words: a
+// document sent as text ({"type": "text", "media_type": "text/plain",
+// "data": "…"}) had all of it go out as written.
 func keepFlags(flags uint8, key, s string) bool {
 	if dataURL(s) {
 		return true
@@ -1203,20 +1224,82 @@ func keepFlags(flags uint8, key, s string) bool {
 	if flags&flagArgs != 0 {
 		return false
 	}
-	if flags&flagDefs != 0 {
+	return keepKey(flags, key, s, false)
+}
+
+// skipKeyEarly is keepFlags for a string still as the body has it, raw,
+// without its quotes: what it says yes to needn't be decoded.
+func skipKeyEarly(flags uint8, key string, raw []byte) bool {
+	return flags&flagArgs == 0 && keepKey(flags, key, raw, true)
+}
+
+func keepKey[T string | []byte](flags uint8, key string, s T, escaped bool) bool {
+	switch {
+	case flags&flagDefs != 0:
 		return key != "description"
+	case key == "data" && flags&flagSigned == 0:
+		return flags&flagWords == 0 && !wordsIn(s, escaped)
 	}
 	return kept[key] || isID(key)
 }
 
-func skipKeyEarly(flags uint8, key string) bool {
-	if flags&flagArgs != 0 {
-		return false
+const (
+	// wordsLook is how much of each end of a "data" wordsIn reads: a
+	// picture's is megabytes, and sent again with every request
+	wordsLook = 4 << 10
+	// wordRun is longer than a word is, and shorter than a line of base64
+	// that is written in lines
+	wordRun = 32
+)
+
+// wordsIn says s, a "data" as decoded or as the body has it (escaped), is
+// words and not an encoding: a letter outside ASCII is in it, or a word and
+// something after it.
+func wordsIn[T string | []byte](s T, escaped bool) bool {
+	if len(s) > 2*wordsLook {
+		return wordsAt(s[:wordsLook], escaped, 0) || wordsAt(s[len(s)-wordsLook:], escaped, wordRun)
 	}
-	if flags&flagDefs != 0 {
-		return key != "description"
+	return wordsAt(s, escaped, 0)
+}
+
+// wordsAt is wordsIn for a piece of a "data", with run letters of what the
+// piece starts in ahead of it.
+func wordsAt[T string | []byte](s T, escaped bool, run int) bool {
+	word := false // what is before the space is one
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && escaped && i+1 < len(s) {
+			i++
+			switch c = s[i]; c {
+			case 'n', 'r', 't':
+				c = ' '
+			case 'u':
+				if i+5 > len(s) {
+					return false
+				}
+				r, err := strconv.ParseUint(string(s[i+1:i+5]), 16, 16)
+				if err != nil || r >= 0x80 {
+					return err == nil
+				}
+				c = byte(r)
+				i += 4
+			}
+		}
+		switch {
+		case c >= 0x80:
+			return true
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			if run > 0 {
+				word = run < wordRun
+			}
+			run = 0
+		case run == 0 && word:
+			return true
+		default:
+			run++
+		}
 	}
-	return kept[key] || isID(key)
+	return false
 }
 
 // walk calls fn with every string value in the JSON document b — its path
@@ -1638,7 +1721,7 @@ func (w *flagWalker) value(i int, key string, flags uint8, depth int) (int, bool
 		skip := (w.onlyMask != 0 && flags&w.onlyMask == 0) ||
 			(w.excludeMask&flagSigned != 0 && flags&flagSigned != 0) ||
 			(w.excludeMask&flagDefs != 0 && flags&flagDefs != 0 && flags&flagArgs == 0) ||
-			skipKeyEarly(flags, key) ||
+			skipKeyEarly(flags, key, w.in[i+1:end-1]) ||
 			dataURL(w.in[i+1:end-1])
 		if skip {
 			if esc && !validJSONStrBody(w.in[i+1:end-1]) {

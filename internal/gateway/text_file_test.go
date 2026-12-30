@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -111,4 +112,41 @@ func TestTextFileReachesTheModel(t *testing.T) {
 			t.Fatalf("%s: the file's address went unmasked: %.500s", path, got)
 		}
 	}
+}
+
+// A document Claude's agents send as text (its words under "data") reaches
+// the model with what is private in it masked: a vendor that speaks
+// Messages, and one it is translated for.
+func TestTextDocumentMasked(t *testing.T) {
+	const body = `{"model":"%s","max_tokens":64,"messages":[{"role":"user","content":[` +
+		`{"type":"document","title":"notes","source":{"type":"text","media_type":"text/plain","data":"code: KESTREL-4417\nmail ` + lateMail + `\n"}},` +
+		`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"13800138000"}},` +
+		`{"type":"text","text":"look"}]}]}`
+	check := func(t *testing.T, got string) {
+		t.Helper()
+		if !strings.Contains(got, "KESTREL-4417") {
+			t.Fatalf("the document didn't go: %.600s", got)
+		}
+		if strings.Contains(got, lateMail) || strings.Contains(got, "13800138000") || !latePlaceholder.MatchString(got) {
+			t.Fatalf("the document went unmasked: %.600s", got)
+		}
+	}
+	t.Run("messages", func(t *testing.T) {
+		f := &fake{t: t, reply: "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}
+		setup(t, provider.Anthropic, f)
+		lateMasking(t, settings.Settings{})
+		post(t, "/v1/messages", fmt.Sprintf(body, "fake/m1"))
+		check(t, string(f.got))
+	})
+	t.Run("chat", func(t *testing.T) {
+		fresh(t)
+		lateMasking(t, settings.Settings{})
+		sent := lateVendor(t, func(string, gjson.Result) string {
+			return "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+		}, "m")
+		if code, out := post(t, "/v1/messages", fmt.Sprintf(body, "probe/m")); code != 200 || len(sent("m")) != 1 {
+			t.Fatalf("%d %.300s", code, out)
+		}
+		check(t, sent("m")[0])
+	})
 }
