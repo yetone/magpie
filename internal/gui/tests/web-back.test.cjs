@@ -238,8 +238,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await p.evaluate(() => show("groups"));
       await on(p, "groups");
       const v = p.locator("#view-groups, #view-routing").locator("visible=true").first();
-      const closes = async (open, shown) => {
+      const closes = async (open, shown, item) => {
         await v.locator(open).first().click();
+        if (item != null) await p.locator(".row-menu .rm-item").nth(item).click(); // a menu opened
         await v.locator(shown).first().waitFor();
         await rests(p, 1);
         await back(p);
@@ -248,7 +249,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       };
       await closes(".rt-gselect", ".rt-gsel");
       await closes(".rt-gimportbtn", ".rt-gimport");
-      await closes(".rt-gnew", ".rt-gedit");
+      await closes(".rt-gnew", ".rt-gedit", 1); // New group's menu: Standard
       await back(p);
       await on(p, "routing");
       await back(p);

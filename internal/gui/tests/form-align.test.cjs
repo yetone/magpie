@@ -96,7 +96,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const existing of [false, true]) {
           await page.goto("http://magpie.test/?view=groups");
           if (existing) await page.locator(".rt-group", { hasText: "Glim" }).locator("button", { hasText: w.Edit }).click();
-          else await page.locator("button", { hasText: w["New group"] }).first().click();
+          else {
+            // New group is a menu since 95ace455ce: its second item, Standard
+            await page.locator("button", { hasText: w["New group"] }).first().click();
+            await page.locator(".row-menu .rm-item").nth(1).click();
+          }
           await page.locator(".rt-gedit").waitFor();
           await openFolds(page, ".rt-gedit");
           if (existing) await page.locator(".rt-gedit .rt-pats .fbrow").first().waitFor();

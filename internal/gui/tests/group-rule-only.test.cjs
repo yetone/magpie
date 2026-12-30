@@ -206,6 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.goto("http://magpie.test/?view=groups");
     const ed = page.locator(".rt-gedit");
     await page.locator(".rt-gnew").click();
+    await page.locator(".row-menu .rm-item").nth(1).click(); // its menu's Standard
     await ed.waitFor();
     assert.equal(await ed.locator(".fbrow .n").count(), 0);
     await ed.locator("button", { hasText: "Cancel" }).click();

@@ -87,7 +87,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".rt-gsec > .row-head button", { hasText: w.btn }).count(), 1);
       assert.equal((await head.textContent()).trim(), w.btn);
       assert.equal(await head.getAttribute("title"), w.tip);
-      assert.equal(await head.locator("svg").count(), 1, "New group has a plus");
+      // a plus, and the chevron of the menu it opens since 95ace455ce
+      // (Dynamic or Standard), whose second item is picked below
+      assert.equal(await head.locator("svg").count(), 2, "New group has a plus and a chevron");
+      assert.equal(await head.getAttribute("aria-haspopup"), "menu");
+      const standard = () => page.locator(".row-menu .rm-item").nth(1).click();
       const vh = await page.evaluate(() => innerHeight);
       const hb = await head.boundingBox();
       assert(hb && hb.y >= 0 && hb.y + hb.height <= vh, "New group is in sight");
@@ -106,6 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(/rt-gselect/.test(last.pair) && last.gap >= 8, `New group ${last.gap}px from Select`);
 
       await head.click();
+      await standard();
       const ed = page.locator(".rt-gsec .rt-gedit");
       await ed.waitFor();
       // an empty new group's editor, in view, its name field focused
@@ -129,10 +134,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForTimeout(100);
         }
         await entrance.click();
+        await standard();
         await ask.waitFor();
         await ask.locator("button").first().click();
         assert.equal(await name.inputValue(), "Unsaved group", "Cancel keeps the existing group draft");
         await entrance.click();
+        await standard();
         await ask.locator("button").last().click();
         await page.waitForFunction(() => document.querySelector(".rt-gedit input")?.value === "");
         assert.equal(await ask.count(), 0, "Discard opens a clean new group");

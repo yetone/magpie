@@ -203,6 +203,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // an editor with a change: Back asks; kept, the page stays as it was
         await groupsView.locator(".rt-gnew").click();
+        await p.locator(".row-menu .rm-item").nth(1).click(); // its menu's Standard
         const name = groupsView.locator(".rt-gedit input").first();
         await name.fill("Typed");
         assert.equal(await p.evaluate(() => !!magpie.call("routing", "dirty")), true, "the editor holds a change");
