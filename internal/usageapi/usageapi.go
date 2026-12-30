@@ -45,6 +45,23 @@ func clients() map[string]*Named {
 	return out
 }
 
+// lookOf is how the client id is named and drawn, nil for one not known.
+// An agent in a WSL distro (codex@wsl:Ubuntu) is not among clients, as
+// agent.Clients leaves the distros unasked: it is named by usage.ShownBy
+// and drawn as its kind.
+func lookOf(agents map[string]*Named, id string) *Named {
+	known, name := usage.ShownBy(id, func(id string) string {
+		if a := agents[id]; a != nil {
+			return a.Name
+		}
+		return ""
+	})
+	if known == "" {
+		return nil
+	}
+	return &Named{ID: id, Name: name, Icon: agents[known].Icon}
+}
+
 // Tilde is p with the home folder written ~.
 func Tilde(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home) {
@@ -152,7 +169,7 @@ func stateOf(s usage.Summary) Usage {
 	agents := clients()
 	for _, g := range s.Agents {
 		ug := Group{Group: g, Name: g.ID, Icon: "generic"}
-		if a := agents[g.ID]; a != nil {
+		if a := lookOf(agents, g.ID); a != nil {
 			ug.Name, ug.Icon = a.Name, a.Icon
 		}
 		out.Agents = append(out.Agents, ug)
@@ -553,7 +570,7 @@ func newNamer() namer {
 }
 
 func (n namer) who(id string) Named {
-	if a := n.agents[id]; a != nil {
+	if a := lookOf(n.agents, id); a != nil {
 		return Named{ID: id, Name: a.Name, Icon: a.Icon}
 	}
 	return Named{ID: id, Name: id, Icon: "generic"}

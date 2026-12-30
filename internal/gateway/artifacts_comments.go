@@ -393,7 +393,7 @@ func shellVersions(a *artifact.Artifact) []artifactShellVersion {
 		if v.Agent != "" && v.Agent != artifact.PageAgent {
 			if ag := sendAgentOf(v.Agent); ag != "" {
 				sv.AgentName = sendAgentNames[ag]
-			} else if n := usage.AgentName(v.Agent); n != v.Agent {
+			} else if n := usage.ShownAgent(v.Agent); n != v.Agent {
 				sv.AgentName = n
 			}
 		}

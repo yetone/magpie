@@ -167,7 +167,7 @@ func SpanOf(from, date string, zone *time.Location) (Day, error) {
 			break
 		}
 		a := DayAgent{ID: s.ID, Name: s.ID, Icon: "generic", DayTotals: dayTotals(s.Totals), Models: []DayModel{}}
-		if c := agents[s.ID]; c != nil {
+		if c := lookOf(agents, s.ID); c != nil {
 			a.Name, a.Icon = c.Name, c.Icon
 		}
 		// each agent's models are of the same build as the day's own

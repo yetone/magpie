@@ -110,7 +110,7 @@ func remoteAgents(now time.Time) remoteAgentsReply {
 			ra.Reported = ids[0]
 		}
 		ra.ReadOnly = !usage.IsAgent(c.Agent)
-		ra.Name = usage.AgentName(c.Agent)
+		ra.Name = usage.ShownAgent(c.Agent)
 		if a, err := agent.Find(c.Agent); err == nil && !ra.ReadOnly {
 			ra.Name, ra.Icon = a.Name, a.Icon
 		}
@@ -150,7 +150,7 @@ func reportedDevices(now time.Time) ([]reportedDevice, string) {
 		}
 		rd := reportedDevice{ReportedDevice: d, Agents: make([]reportedAgent, 0, len(d.Agents))}
 		for _, a := range d.Agents {
-			ra := reportedAgent{ReportedAgent: a, Name: usage.AgentName(a.Agent)}
+			ra := reportedAgent{ReportedAgent: a, Name: usage.ShownAgent(a.Agent)}
 			if x, err := agent.Find(a.Agent); err == nil {
 				ra.Name, ra.Icon = x.Name, x.Icon
 			}

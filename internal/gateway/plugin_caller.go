@@ -125,5 +125,5 @@ func pluginCaller(ctx context.Context) *gwmw.Caller {
 	if via == nil {
 		via = []string{}
 	}
-	return &gwmw.Caller{Agent: c.agent, Name: usage.AgentName(c.agent), Via: via}
+	return &gwmw.Caller{Agent: c.agent, Name: usage.ShownAgent(c.agent), Via: via}
 }

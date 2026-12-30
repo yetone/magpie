@@ -287,7 +287,7 @@ const keyHereRefusal = "magpie asks a key of the apps on this computer too (Sett
 // none.
 func keyHereRefused(r *http.Request) string {
 	if id := pathAgent(r); HasAppKey(id) {
-		name := usage.AgentName(id)
+		name := usage.ShownAgent(id)
 		return "magpie asks a key of the apps on this computer too (Settings → Network and sharing → Advanced → Require a key on this computer): copy " + name + "'s key from its row on magpie's Agents page (Copy key) and paste it in " + name
 	}
 	return keyHereRefusal

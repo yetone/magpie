@@ -1071,6 +1071,13 @@ that app by (`clientapp.Remember` into `client-apps.json` beside the
 settings; an unreadable file is left alone), until the user gives one:
 each field the user set wins (`namedClients`;
 `TestFoundAppIsTheClientsLook`, `TestPruneIconsKeepsClientIcons`).
+An agent in a WSL distro is in the ledger too, by the id its MCP calls
+through magpie are logged under (`codex@wsl:Ubuntu`), though
+`agent.Clients` leaves the distros unasked: it is named as its row on the
+Agents page is and drawn as its kind, *Codex · WSL Ubuntu*
+(`usage.ShownBy`, through `usageapi.lookOf` and `usage.ShownAgent`;
+CyberCaius on Discord: the Agent filter had bare ids beside a blank box;
+`TestWSLAgentsAreNamedAndDrawn`, `TestShownAgent`).
 The stats' `keys` name these sessions too (`MergeExternalStats`), since
 Usage › Sessions lists only the keys it is given (linkaww on Discord: a
 Docker magpie in gateway mode listed almost none;
