@@ -75,7 +75,7 @@ window.renderWarmQuiet = function (s) {
   for (const [id, key, on] of [["warmQuiet", "codexWarmQuiet", s.codexWarmup], ["claudeWarmQuiet", "claudeWarmQuiet", s.claudeWarmup]]) {
     const row = $(`#${id}Row`), box = row.lastElementChild;
     const span = s[key] || "", ends = span ? span.split("-") : [];
-    const save = (v) => savePrefs({ [key]: v });
+    const save = (v) => savePrefs({}, { [key]: v });
     row.hidden = !on;
     box.replaceChildren();
     box.classList.toggle("times", !!span);

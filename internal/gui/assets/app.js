@@ -19176,7 +19176,7 @@ function chooseFont(key, value) {
   fontDrafts[key] = { value, revision };
   window.desktopFonts.apply(fontChoices(prefs));
   renderFonts(prefs);
-  return savePrefs({ ...prefsKeep(prefs), [key]: value }).finally(() => {
+  return savePrefs({}, { [key]: value }).finally(() => {
     if (fontDrafts[key]?.revision === revision) delete fontDrafts[key];
     window.desktopFonts.apply(fontChoices(prefs));
     renderFonts(prefs);
@@ -19664,7 +19664,7 @@ function renderSettings() {
     // settings state, took seconds with many providers (chen on Discord);
     // one that fails is put back by savePrefs
     paintTheme(themePicked = theme);
-    savePrefs({ ...keep, theme }, { theme });
+    savePrefs({ ...keep, theme });
   }));
   modDraw("drawLook", () => import("./appearance.js"), () => drawLook(s, keep));
   renderLangPick(s, keep);
@@ -21289,7 +21289,7 @@ async function renderUpdate(r, u) {
       sub.textContent = t(u.ahead ? "Newer than {c}'s {d}; it updates once {c} passes it" : u.channel == "daily" ? "Up to date on Daily" : u.channel ? "Up to date on Stable" : "Up to date", { c: t(u.channel == "daily" ? "Daily" : "Stable"), d: u.latest }) + (u.newest ? " · " + t("{v} is out on Every version", { v: u.newest }) : "");
       if (u.held) sub.textContent = heldBack(u.held);
       if (u.ahead || u.held) sub.classList.add("wraps");
-      if (u.newest) btn(t("Switch to Every version"), () => savePrefs({ ...prefsKeep(prefs), updateChannel: "" }));
+      if (u.newest) btn(t("Switch to Every version"), () => savePrefs({}, { updateChannel: "" }));
       btn(t("Check"), check);
       break;
     case "error":
@@ -21397,11 +21397,14 @@ function prefsKeep(s) {
 // two quick ones (a theme, then a language) undid each other. The page is
 // drawn again once the last is in, but not for a theme alone (prefsDraw):
 // the page and its picker show it already, and drawing every page of
-// Settings again held up its fade. sure is a choice sent even if it is
+// Settings again held up its fade. sure is a choice made elsewhere, not on
 // what the page was drawn with.
 let prefsBase = {}, prefsQueue = Promise.resolve(), prefsQueued = 0, prefsDraw = false;
 function savePrefs(body, sure = {}) {
   const change = { ...Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(prefsBase[k]))), ...sure };
+  // the rows' keep is prefsBase itself: the next choice is made on this one,
+  // so a switch set back before its save has answered is sent too
+  Object.assign(prefsBase, change);
   if (Object.keys(change) + "" !== "theme") prefsDraw = true;
   prefsQueued++;
   // a save waiting its turn counts as under way

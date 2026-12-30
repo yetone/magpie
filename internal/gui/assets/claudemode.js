@@ -83,7 +83,7 @@ window.claudeModeDraw = function (box, m, models) {
     // the settings are read with the Settings page: one not opened yet has
     // none to keep
     if (!prefs) prefs = state.settings = await api("settings");
-    await savePrefs({ ...prefsKeep(prefs), claudePrintMode: id === "p" });
+    await savePrefs({}, { claudePrintMode: id === "p" });
     claudeMode = await api("claude/mode").catch(() => null);
     claudeModeAt = Date.now();
     if (box.isConnected) window.claudeModeDraw(box, claudeMode, models);

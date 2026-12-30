@@ -164,7 +164,7 @@ function checkinNowLine(r, who) {
 // Set time at 09:00 or the time typed. Not On/Off: the check-in is its own.
 window.ciAtFill = function (row, s) {
   const at = s.checkinAt || "";
-  const save = (v) => savePrefs({ ...prefsKeep(s), checkinAt: v });
+  const save = (v) => savePrefs({}, { checkinAt: v });
   const who = el("div", "who");
   const sub = el("div", "sub", at ? t("From {at} each day, for every vendor's check-in", { at }) : t("As soon as each vendor's day starts"));
   sub.title = t("A computer asleep then checks in when it wakes.");
