@@ -18,6 +18,11 @@ PF_REPO=https://github.com/localai-org/privacy-filter.cpp
 PF_COMMIT=735a6c28607ee82afc3a670383f41b55266a3b9a
 VULKAN_SDK_TAG=1.4.309
 SPIRV_TAG=vulkan-sdk-1.4.309.0
+# a tag can be moved: what these two and the loader's exports were when
+# they were taken, checked before anything of them is used
+VULKAN_HEADERS_SHA256=437925ada160d86ed763d29dcb9318c1bb0d024d7deaf77bc7c170b8eb6b6f10
+SPIRV_HEADERS_SHA256=a96f8b4f2dfb18f7432e5c523e220ab0075372a9509e0c25fbff21c76af0de7c
+VULKAN_DEF_SHA256=9ba339b7f5ee2df28487698a6840ecf095fac58b415c2c89ad9f161e9d316378
 # LunarG's Linux SDK, for its glslc where the system has none (Ubuntu
 # 22.04, whose older glibc the program is built against); its sha256 as
 # LunarG publishes it
@@ -51,15 +56,22 @@ done
 # are what cmake is given for them
 vk=$work/vulkan
 vkargs=()
+# fetch <url> <sha256> <file>
+fetch() {
+  curl -fsSL -o "$3" "$1"
+  echo "$2  $3" | sha256sum -c - >/dev/null
+}
 fetch_vulkan() {
   if [ ! -f "$vk/.done-$VULKAN_SDK_TAG" ]; then
     rm -rf "$vk" && mkdir -p "$vk/include" "$vk/lib"
-    curl -fsSL "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VULKAN_SDK_TAG.tar.gz" | tar -xz -C "$vk"
-    curl -fsSL "https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/$SPIRV_TAG.tar.gz" | tar -xz -C "$vk"
+    fetch "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VULKAN_SDK_TAG.tar.gz" "$VULKAN_HEADERS_SHA256" "$vk/headers.tar.gz"
+    fetch "https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/$SPIRV_TAG.tar.gz" "$SPIRV_HEADERS_SHA256" "$vk/spirv.tar.gz"
+    tar -xzf "$vk/headers.tar.gz" -C "$vk"
+    tar -xzf "$vk/spirv.tar.gz" -C "$vk"
     cp -R "$vk/Vulkan-Headers-$VULKAN_SDK_TAG/include/"* "$vk/include/"
     cmake -S "$vk/SPIRV-Headers-$SPIRV_TAG" -B "$vk/spirv-build" -G Ninja -DSPIRV_HEADERS_ENABLE_TESTS=OFF >/dev/null
     cmake --install "$vk/spirv-build" --prefix "$vk/spirv" >/dev/null
-    curl -fsSL -o "$vk/vulkan-1.def" "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v$VULKAN_SDK_TAG/loader/vulkan-1.def"
+    fetch "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v$VULKAN_SDK_TAG/loader/vulkan-1.def" "$VULKAN_DEF_SHA256" "$vk/vulkan-1.def"
     touch "$vk/.done-$VULKAN_SDK_TAG"
   fi
   local cfg
