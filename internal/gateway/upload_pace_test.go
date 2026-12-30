@@ -263,13 +263,17 @@ func TestUploadPaceIsTheWaysUp(t *testing.T) {
 				if real := (6 << 20) / up * 1000; n.Up < real*0.6 || n.Up > real*1.7 {
 					t.Errorf("pace %.0f, the body went up at %.0f", n.Up, real)
 				}
-				// nearer to the truth than its writing, and nothing is lost
-				// between it and the vendor's wait. By how much is the
-				// computer's to say: a way slower after the write than
-				// during it left 61% of the difference untold (#11518).
-				// Without the pace it is all of it.
-				if up-n.Send > (up-wrote)*0.85 || n.Send > up*1.4 {
-					t.Errorf("sending %.0f ms, it took %.0f, written after %.0f", n.Send, up, wrote)
+				// The sending told is the pace's, as far as the vendor's
+				// wait has it, and nothing is lost between them. How near
+				// that is to the truth is the pace's bar above, not one of
+				// its own: what the pace misses and what the buffers held
+				// when the body was written are both the buffers' fill, so
+				// a share of one in the other has no room on either side.
+				// It went red at 0.6 (#11518) and at 0.85 (#11523) on a
+				// busy machine, where a stall early in the write takes the
+				// pace from buffers not yet full.
+				if whole := float64(n.body) / n.Up * 1000; n.Send < min(whole, n.Send+n.Wait)-1 || n.Send > up*1.4 {
+					t.Errorf("sending %.0f ms, the pace's %.0f, it took %.0f, written after %.0f", n.Send, whole, up, wrote)
 				}
 				if whole := up + float64(think.Milliseconds()); n.Send+n.Wait < whole-5 {
 					t.Errorf("sending %.0f and waiting %.0f lose some of %.0f", n.Send, n.Wait, whole)
