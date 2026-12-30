@@ -27,6 +27,7 @@ var (
 	// updateReplaceBinary is update.ReplaceBinary; a test downloads
 	// without putting the test binary's replacement in
 	updateReplaceBinary = update.ReplaceBinary
+	updateLatest        = update.Latest
 )
 
 // updateEveries are the intervals magpie update auto takes, by their
@@ -237,13 +238,16 @@ func updateCmd(args []string) error {
 	ctx := update.WithMirror(update.WithProxy(context.Background(), proxy), mirror)
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	rel, err := update.Latest(cctx)
+	rel, err := updateLatest(cctx)
 	if err != nil {
 		return err
 	}
 	if !update.Newer(rel.Version, version) {
 		if update.Released(version) {
-			if ch := update.Channel(); ch != "" && update.Newer(version, rel.Version) {
+			if h := rel.Held; h != nil {
+				// a newer one is out whose app this Mac's macOS is too old for
+				fmt.Println(green.Render("✓"), "magpie", version, muted.Render("is the latest for macOS "+h.Have+" ("+h.Version+" needs macOS "+h.Needs+" or newer)"))
+			} else if ch := update.Channel(); ch != "" && update.Newer(version, rel.Version) {
 				// newer than the channel's: nothing is installed until the
 				// channel passes it (realfxw on X), which "up to date" hid
 				fmt.Println("magpie", version, "is newer than the "+ch+" channel's "+rel.Version+muted.Render("; it updates once "+ch+" passes it, or now with `magpie update channel every`"))

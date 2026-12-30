@@ -3170,6 +3170,24 @@ anything else (`startShell`). A shell that ends first, or says nothing in
 `TestRelaunchShellThatNeverRanIsAnError` in
 [`retire_test.go`](../../internal/update/retire_test.go)).
 
+A Mac takes no release whose app needs a newer macOS than it has
+([`macos.go`](../../internal/update/macos.go)). The release says it in a
+comment line of its signed `SHA256SUMS`, with the last version for an older
+macOS, which `latestAt` then hands on with `Release.Held` naming what was
+passed over (the feed's `?older=N`, or the tag on GitHub). `Stage` reads the
+unpacked app's `LSMinimumSystemVersion` once more and refuses with a
+`BlockedError`. The state stays `latest` or `blocked`, `/api/update` has
+`held`, and `tellHeld` notifies once for each macOS needed (`SayHeld`). A
+missing or unreadable line, or a macOS that isn't said, holds nothing back.
+`latestFrom` asks as `User-Agent: magpie`: `forMac` in
+[`worker.js`](../../site/worker.js) takes Go's own agent for a magpie from
+before this, and hands it the last version for the older macOS first. Don't
+change that header without the worker. See
+[`macos_test.go`](../../internal/update/macos_test.go),
+[`update_held_test.go`](../../internal/gui/update_held_test.go),
+[`older-macos.test.mjs`](../../site/older-macos.test.mjs) and
+`update-held-macos.test.cjs`.
+
 From the moment a handover begins, the old one runs from the copy moved
 aside, and its loops that reach other computers by themselves stop
 (`pauseReaching` in [`reaching.go`](../../internal/gui/reaching.go)): the

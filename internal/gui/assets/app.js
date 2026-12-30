@@ -21137,6 +21137,8 @@ const MASK_ACT_SUB = {
 // last 30s at once (#3469); an older one may be stale, so it waits (#4057).
 let updateBusy = false, updateLast = null;
 const updateSeq = new WeakMap(), seqOf = (r) => updateSeq.get(r) || 0;
+// a newer version this Mac's macOS is too old for: none comes until it is newer
+const heldBack = (h) => t("Up to date for macOS {have} · {v} needs macOS {needs} or newer", { have: h.have, v: h.version, needs: h.needs });
 
 async function renderUpdate(r, u) {
   const seq = seqOf(r);
@@ -21285,7 +21287,8 @@ async function renderUpdate(r, u) {
       // Stable's and Daily's say the newest out (ylspcm on X); newer than
       // the channel's, that nothing comes until it passes (realfxw on X)
       sub.textContent = t(u.ahead ? "Newer than {c}'s {d}; it updates once {c} passes it" : u.channel == "daily" ? "Up to date on Daily" : u.channel ? "Up to date on Stable" : "Up to date", { c: t(u.channel == "daily" ? "Daily" : "Stable"), d: u.latest }) + (u.newest ? " · " + t("{v} is out on Every version", { v: u.newest }) : "");
-      if (u.ahead) sub.classList.add("wraps");
+      if (u.held) sub.textContent = heldBack(u.held);
+      if (u.ahead || u.held) sub.classList.add("wraps");
       if (u.newest) btn(t("Switch to Every version"), () => savePrefs({ ...prefsKeep(prefs), updateChannel: "" }));
       btn(t("Check"), check);
       break;
@@ -21306,15 +21309,9 @@ async function renderUpdate(r, u) {
       if (u.latest) page();
       break;
     case "blocked": {
-      // the new version didn't start here (#894): why, and what to do
-      const b = u.blocked || {};
-      sub.textContent = b.policy
-        ? t("{v} didn't start on this computer: Windows' Smart App Control (or another app control policy) blocked the new version, which isn't signed. magpie stays on {cur}. Download it and run it yourself, or turn Smart App Control off and check again", { v: u.latest || b.version, cur: u.current })
-        : t("{v} didn't start on this computer, so magpie stays on {cur}", { v: u.latest || b.version, cur: u.current }) + (b.error ? " · " + b.error : "");
-      sub.title = b.error || u.error || "";
-      sub.classList.add("wraps");
-      if (u.url) btn(t("Download"), open);
-      btn(t("Check"), check);
+      // the new version didn't start here (#894), in versionrow.js
+      const at = seqOf(r);
+      import("./versionrow.js").then(() => r.isConnected && seqOf(r) === at && blockedRow(r, u, btn, check, open), statusErr);
       break;
     }
     case "": // not asked yet: with automatic updates off, only this asks

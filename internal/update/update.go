@@ -63,6 +63,9 @@ type Release struct {
 	Assets  map[string]Asset `json:"assets"`  // by file name
 	// Signed is what vouches for Assets' hashes (signed.go).
 	Signed *Signed `json:"signed,omitempty"`
+	// Held is the newer release passed over for this one, whose app this
+	// Mac's macOS is too old for; nil for none (macos.go).
+	Held *Held `json:"-"`
 }
 
 // Asset is one downloadable file of a release.
@@ -162,28 +165,28 @@ func LatestStable(ctx context.Context) (*Release, error) {
 	return latestAt(ctx, u.String(), "", settings.UpdateStable)
 }
 
-// latestAt is channel's release ("" every version) from feed, which asks
-// for it, or from GitHub as Settings' update source says (fallback.go).
-func latestAt(ctx context.Context, feed, lang, channel string) (*Release, error) {
+// newestAt is the release site (the feed) or github gives, as Settings'
+// update source says (fallback.go).
+func newestAt(ctx context.Context, site, github func(context.Context) (*Release, error)) (*Release, error) {
 	if githubOnly() {
-		return githubLatest(ctx, lang, channel)
+		return github(ctx)
 	}
 	if !fallsBack(ctx) {
-		return latestFrom(ctx, feed, lang)
+		return site(ctx)
 	}
 	// the site may be unreachable where github.com is (a company's allow
 	// list): after a failed feed, GitHub's own release is read and held
 	// to the same signature (fallback.go)
 	fctx, cancel := context.WithTimeout(ctx, feedWait)
 	defer cancel()
-	rel, err := latestFrom(fctx, feed, lang)
+	rel, err := site(fctx)
 	if err == nil {
 		return rel, nil
 	}
 	if ctx.Err() != nil {
 		return nil, err
 	}
-	rel, gerr := githubLatest(ctx, lang, channel)
+	rel, gerr := github(ctx)
 	if gerr != nil {
 		return nil, fmt.Errorf("%w (and GitHub: %v)", err, gerr)
 	}
@@ -195,6 +198,10 @@ func latestFrom(ctx context.Context, feed, lang string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
+	// this magpie heeds the macOS a release needs (macos.go). The ones
+	// before it didn't, and asked as Go's Go-http-client: those the site
+	// gives the last release for an older macOS first, which does
+	req.Header.Set("User-Agent", "magpie")
 	res, err := source.Do(client, req)
 	if err != nil {
 		return nil, err
@@ -450,6 +457,10 @@ func Stage(ctx context.Context, rel *Release, bundle string) (string, error) {
 	}
 	os.Remove(out)
 	unregister(unzipped) // in case it looked in that moment
+	if h := appHeld(app, rel.Version); h != nil {
+		os.RemoveAll(dir)
+		return "", &BlockedError{Err: h}
+	}
 	step(ctx, StepSignature)
 	if err := sameSigner(ctx, bundle, app); err != nil {
 		os.RemoveAll(dir)

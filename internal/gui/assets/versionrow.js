@@ -2,13 +2,29 @@
 // when one is pressed, so they weigh nothing on the core: Restart
 // (yansheng1003 on X: "请在刷新旁边增加一个重启按钮"), magpie started again
 // as it is (restart.go), a failing mirror's Download from GitHub (#893),
-// and Download update when downloads wait for a click (#2296).
+// and Download update when downloads wait for a click (#2296). And the row
+// of a version that doesn't start here, imported when there is one.
 
 // the row's parts, as renderUpdate drew them
 const parts = (r) => {
   const val = r.querySelector(".val");
   const dim = () => { for (const b of val.querySelectorAll("button")) { b.disabled = true; b.classList.add("busy"); } };
   return { val, sub: r.querySelector(".who .sub"), dim };
+};
+
+// blockedRow: the new version didn't start here (#894), or needs a newer
+// macOS than this Mac's (heldBack, app.js): why, and what to do. The row may
+// have been drawn again while this file came in: its buttons go in once.
+window.blockedRow = function (r, u, btn, check, open) {
+  const { val, sub } = parts(r), b = u.blocked || {};
+  for (const x of val.querySelectorAll("button")) x.remove();
+  sub.textContent = u.held ? heldBack(u.held) : b.policy
+    ? t("{v} didn't start on this computer: Windows' Smart App Control (or another app control policy) blocked the new version, which isn't signed. magpie stays on {cur}. Download it and run it yourself, or turn Smart App Control off and check again", { v: u.latest || b.version, cur: u.current })
+    : t("{v} didn't start on this computer, so magpie stays on {cur}", { v: u.latest || b.version, cur: u.current }) + (b.error ? " · " + b.error : "");
+  sub.title = b.error || u.error || "";
+  sub.classList.add("wraps");
+  if (u.url && !u.held) btn(t("Download"), open);
+  btn(t("Check"), check);
 };
 
 // restartSelf asks for the restart, and says in the row what came of it.

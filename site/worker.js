@@ -197,14 +197,13 @@ export default {
       // Settings' Stable and Daily channels; any other channel, or none,
       // is every version as it comes out
       const ch = url.searchParams.get("channel");
-      if (CHANNELS[ch]) {
-        const got = await CHANNELS[ch](ctx, env, Date.now());
-        if (!got) return json({ error: `the ${ch} version isn't known yet` }, 503, NO_STORE);
-        return json({ ...(await fromR2(ctx, env, got.rel)), notes: inLang(got.rel.notes, lang) }, 200, cacheFor(got));
-      }
-      const got = await latest(ctx, env);
-      if (!got) return json({ error: "no release yet" }, 503, NO_STORE);
-      return json({ ...(await fromR2(ctx, env, got.rel)), notes: inLang(got.rel.notes, lang) }, 200, cacheFor(got));
+      const found = CHANNELS[ch] ? await CHANNELS[ch](ctx, env, Date.now()) : await latest(ctx, env);
+      if (!found) return json({ error: CHANNELS[ch] ? `the ${ch} version isn't known yet` : "no release yet" }, 503, NO_STORE);
+      const got = await forMac(ctx, env, found, url.searchParams.get("older"), req.headers.get("User-Agent"));
+      if (!got) return json({ error: "the version for an older macOS couldn't be read" }, 503, NO_STORE);
+      // who asks decides which release it is, so nothing between keeps one
+      // for the other
+      return json({ ...(await fromR2(ctx, env, got.rel)), notes: inLang(got.rel.notes, lang) }, 200, { ...cacheFor(got), Vary: "User-Agent" });
     }
     if (url.pathname === "/api/partners") {
       const now = Date.now();
@@ -634,9 +633,9 @@ async function fromR2(ctx, env, rel) {
   return onR2(rel, have, REPO, SITE);
 }
 
-// keepFiles is the five-minute cron's run: the newest release's files and
-// the Stable one's into R2, each from github.com's address or, when that
-// fails, by way of GitHub's API (located).
+// keepFiles is the five-minute cron's run: the newest release's files, the
+// Stable one's, and the last ones' for an older macOS into R2, each from
+// github.com's address or, when that fails, by way of GitHub's API (located).
 async function keepFiles(ctx, env) {
   if (!env.RELEASES) return;
   const rels = [];
@@ -646,6 +645,12 @@ async function keepFiles(ctx, env) {
   if (st) rels.push(st.rel);
   const dy = await daily(ctx, env, Date.now()).catch((e) => console.log("r2: daily", String(e)));
   if (dy && !rels.some((r) => r.version === dy.rel.version)) rels.push(dy.rel);
+  for (let i = 0; i < rels.length && i < 9; i++) {
+    const need = macOSNeed(rels[i]);
+    if (!need || rels.some((r) => r.version === need.last)) continue;
+    const old = await released(ctx, env, need.last).catch((e) => console.log("r2: older macOS", String(e)));
+    if (old) rels.push(old.rel);
+  }
   const open = async (name, a, tag) => {
     let res = null;
     try {
@@ -666,6 +671,58 @@ async function keepFiles(ctx, env) {
   };
   const done = await mirror(env, rels, open, Date.now, attest);
   if (done.copied.length || done.failed.length) console.log("r2", JSON.stringify(done));
+}
+
+// macOSNeed is the least macOS rel's magpie.app runs on and the last version
+// for an older one, {least, last}, or null when rel doesn't say: a comment
+// line of SHA256SUMS, which internal/update/macos.go reads too.
+export function macOSNeed(rel) {
+  const m = /^# magpie\.app needs macOS (\d+(?:\.\d+)*) or newer; the last for an older macOS is (\d+\.\d+\.\d+)\r?$/m.exec((rel && rel.signed && rel.signed.sums) || "");
+  return m && { least: m[1], last: m[2] };
+}
+
+const MOST_OLDER = 5; // as mostOlder in internal/update/macos.go
+
+// forMac is the release an ask for found's gets, as {rel, degraded}, or null
+// when an older one asked for can't be read:
+//
+//   - a magpie on a Mac whose macOS found's app doesn't run on asks again
+//     with older=1, and gets the last release for the macOS before; older=2
+//     the one before that, and so on;
+//   - a magpie from before that was heeded would install found's app on any
+//     macOS, and be left with none that starts. It asks as Go's client does
+//     (the ones since say "magpie"), and doesn't say its system. It gets the
+//     last release for every macOS, which heeds it, and asks for the newest
+//     from there: one update more on its way. When that one can't be read,
+//     found's, as before.
+//
+// Everyone else gets found.
+async function forMac(ctx, env, found, older, agent) {
+  const asked = /^[1-9]$/.test(older || "") ? Math.min(+older, MOST_OLDER) : 0;
+  const unheeding = !asked && /^Go-http-client\//.test(agent || "");
+  let got = found;
+  for (let n = asked || (unheeding ? MOST_OLDER : 0); n > 0; n--) {
+    const need = macOSNeed(got.rel);
+    if (!need) break;
+    got = await released(ctx, env, need.last);
+    if (!got) return unheeding ? found : null;
+  }
+  return got;
+}
+
+// released is version's release, condensed as latest's is and kept: from
+// GitHub's API, or, when it says no, from its SHA256SUMS alone.
+async function released(ctx, env, version) {
+  const name = "release/" + version;
+  const hit = await cached(name);
+  if (hit && hit.rel && hit.rel.version === version) return hit;
+  let rel = await fromAPI(env, "releases/tags/v" + version);
+  const degraded = !rel || detoured(rel);
+  if (!rel) rel = await fromSums("v" + version);
+  if (!rel) return null;
+  const got = { rel, degraded };
+  remember(ctx, name, got, degraded ? BRIEF : TTL);
+  return got;
 }
 
 // api asks GitHub's API, with the GITHUB_TOKEN secret where one is set.
@@ -1527,7 +1584,8 @@ async function checksums(tag, env, viaAPI, viaAPISig) {
   const sums = {};
   for (const line of text.split("\n")) {
     const [hash, name] = line.trim().split(/\s+\*?/);
-    if (hash && name) sums[name] = hash;
+    // a line that isn't a hash and a file is a comment (macOSNeed)
+    if (name && !hash.startsWith("#")) sums[name] = hash;
   }
   const out = { sums, direct };
   const sig = await signature(tag, env, direct, viaAPISig);

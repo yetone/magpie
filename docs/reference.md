@@ -4890,6 +4890,33 @@ release with `gh release edit` while the release is among the newest 100
 (about a day of releases); the feed's ledger reads them every quarter
 hour. A release is never marked prerelease for this.
 
+### A Mac on an older macOS
+
+When a release's `magpie.app` needs a newer macOS than the one before it
+did, the last line of its `SHA256SUMS` says so, under the same signature:
+
+```
+# magpie.app needs macOS 13.0 or newer; the last for an older macOS is 0.1.8049
+```
+
+magpie on a Mac with an older macOS than that stays on the last version it
+runs, or updates to it: it asks the feed again with `older=1` (`older=2`
+when that one's app is too new as well, and so on) and takes the answer
+only when it is the version the line names. The Version row then says
+*Up to date for macOS 12.7.6 · 0.1.8200 needs macOS 13 or newer*, one
+notification says it once, and `magpie update` says it too. Where the line
+is missing or can't be read, or the Mac's version can't, the release is
+taken as any other. The app itself is looked at once more after the
+download: one whose `Info.plist` asks for a newer macOS isn't put in. Only
+the app is held to this; the terminal's `magpie` isn't.
+
+A magpie from before this would install such a release on any macOS. It is
+known by its `User-Agent`, Go's own (`Go-http-client/…`, where one since
+says `magpie`), and the feed hands it the version the line names, on every
+system, as it doesn't say which it runs on. That version knows the line and
+asks for the newest from there. One that reads its updates from GitHub
+isn't held back.
+
 ### From source
 
 With Go and git:

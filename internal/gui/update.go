@@ -77,6 +77,9 @@ type updater struct {
 	// under way is the clock's
 	blocked *update.Blocked
 	byClock bool
+	// onHeld tells the user that newer versions need a newer macOS than
+	// this Mac has (tellHeld)
+	onHeld func(update.Held)
 	// fetch: the check under way is a click on Download update, which
 	// downloads what it finds whatever Settings' NoAutoDownload says; with
 	// it on, any other check stops at found (#2296)
@@ -202,6 +205,9 @@ type updateJSON struct {
 	Speed int64  `json:"speed,omitempty"`
 	// blocked: the version this computer wouldn't start, and why (#894)
 	Blocked *update.Blocked `json:"blocked,omitempty"`
+	// Held: latest or blocked, a newer version this Mac's macOS is too old
+	// for, which magpie doesn't install
+	Held *update.Held `json:"held,omitempty"`
 
 	// Quiet: a newer version is out but the header's pill was dismissed
 	// less than update.Quiet ago, and none is urgent, so the pill stays out
@@ -385,6 +391,7 @@ func (u *updater) place(goos string, gui bool) {
 				u.bundleExe = exe
 				u.self, _ = os.Stat(exe)
 			}
+			u.blocked = update.ReadBlocked(Version)
 		}
 	} else if goos != "darwin" || !gui {
 		if exe, err := executable(); err == nil {
@@ -821,6 +828,7 @@ func (u *updater) run() {
 		return
 	case !update.Newer(rel.Version, Version):
 		u.state = "latest"
+		go u.tellHeld()
 		return
 	case u.bundle == "" && u.exe == "":
 		u.state = "available" // the user fetches it from the release page
@@ -874,6 +882,11 @@ func (u *updater) run() {
 	u.mu.Lock()
 	again := u.again
 	u.again = false
+	if errors.As(err, new(*update.BlockedError)) {
+		u.wontStart(err) // this Mac's macOS is too old for it (update.Stage)
+		go u.tellHeld()
+		return
+	}
 	if err != nil {
 		log.Println("update:", err)
 		u.state, u.err, u.retry, u.mirror, u.network = "error", err.Error(), true, update.MirrorOf(err), update.Network(err)
@@ -950,6 +963,29 @@ func (u *updater) wontStart(err error) {
 	u.blocked, u.state, u.aside = &b, "blocked", ""
 	u.installed = false // this one runs on, back in its place
 	u.err = err.Error()
+}
+
+// heldBack is the newer version this Mac's macOS is too old for, nil when
+// there is none or something else is to be said. Called with u.mu held.
+func (u *updater) heldBack() *update.Held {
+	switch {
+	case u.state == "latest" && u.latest != nil:
+		return u.latest.Held
+	case u.state == "blocked" && u.blocked != nil:
+		return u.blocked.Held
+	}
+	return nil
+}
+
+// tellHeld tells the user, once, that this Mac gets no newer version until
+// its macOS is (update.SayHeld).
+func (u *updater) tellHeld() {
+	u.mu.Lock()
+	h, tell := u.heldBack(), u.onHeld
+	u.mu.Unlock()
+	if h != nil && tell != nil && update.SayHeld(h) {
+		tell(*h)
+	}
 }
 
 // assetSize is the size of rel's file this app downloads to update
@@ -1034,6 +1070,9 @@ func (u *updater) jsonIn(lang string) updateJSON {
 	}
 	if u.state == "blocked" {
 		j.Blocked = u.blocked
+	}
+	if j.State == u.state {
+		j.Held = u.heldBack()
 	}
 	switch j.State {
 	case "ready", "found", "available":

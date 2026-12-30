@@ -5677,6 +5677,7 @@ const I18N = {
     "Downloading {v}…": "正在下载 {v}…",
     "Up to date": "已是最新",
     "Up to date on Stable": "稳定版已是最新",
+    "Up to date for macOS {have} · {v} needs macOS {needs} or newer": "已是 macOS {have} 能用的最新版本 · {v} 需要 macOS {needs} 或更高",
     "Daily": "每日版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "每日",
@@ -13071,6 +13072,7 @@ const I18N = {
     "Downloading {v}…": "正在下載 {v}…",
     "Up to date": "已是最新",
     "Up to date on Stable": "穩定版已是最新",
+    "Up to date for macOS {have} · {v} needs macOS {needs} or newer": "已是 macOS {have} 能用的最新版本 · {v} 需要 macOS {needs} 或以上",
     "Daily": "每日版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "每日",
@@ -20471,6 +20473,7 @@ const I18N = {
     "Downloading {v}…": "{v} をダウンロード中…",
     "Up to date": "最新です",
     "Up to date on Stable": "安定版では最新です",
+    "Up to date for macOS {have} · {v} needs macOS {needs} or newer": "macOS {have} で使える最新版です · {v} には macOS {needs} 以降が必要です",
     "Daily": "デイリー版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "日次",
@@ -27892,6 +27895,7 @@ const I18N = {
     "Downloading {v}…": "Lade {v} herunter…",
     "Up to date": "Aktuell",
     "Up to date on Stable": "Aktuell auf Stabil",
+    "Up to date for macOS {have} · {v} needs macOS {needs} or newer": "Aktuell für macOS {have} · {v} benötigt macOS {needs} oder neuer",
     "Daily": "Täglich",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "Täglich",
@@ -35303,6 +35307,7 @@ const I18N = {
     "Downloading {v}…": "{v} 다운로드 중…",
     "Up to date": "최신 버전",
     "Up to date on Stable": "안정 채널 최신 버전",
+    "Up to date for macOS {have} · {v} needs macOS {needs} or newer": "macOS {have}에서 쓸 수 있는 최신 버전 · {v}에는 macOS {needs} 이상 필요",
     "Daily": "일간",
     "window: Daily": "일간",
     "window: issuer": "발급 키",

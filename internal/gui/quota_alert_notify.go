@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // notifier is the system's notifications, started the first time an alert
@@ -160,7 +161,8 @@ func notice(goos, id, title, body string) notifications.NotificationOptions {
 // clickView is the page a response to a notification opens, "" for none.
 // A click on an alert opens Usage; on a value masked, the 脱敏 page at the
 // request that masked it; on a sign-in alert, its provider's accounts; on a
-// check-in alert, the account's card. On a turn's end, where the user goes
+// check-in alert, the account's card; on newer versions needing a newer
+// macOS, the Version row. On a turn's end, where the user goes
 // is their agent, not magpie. On Linux only a click (linuxClick) is one: an alert
 // dismissed there opened the main window, maximised if it was left so,
 // over the desktop with the focus (#2513).
@@ -177,6 +179,9 @@ func clickView(goos string, r notifications.NotificationResponse) string {
 	}
 	if rest, ok := strings.CutPrefix(r.ID, signInNotice); ok {
 		return signInView(rest)
+	}
+	if strings.HasPrefix(r.ID, heldNotice) {
+		return heldView
 	}
 	if rest, ok := strings.CutPrefix(r.ID, checkinNotice); ok {
 		return checkinView(rest)
@@ -218,6 +223,14 @@ func (h *host) watchAlerts() {
 			title, body := turnDoneText(trayLang(settings.Shared().Lang, systemLang), agentName(t.Agent), t)
 			n.sendAs(turnNotice, title, body)
 		}
+		// newer versions need a newer macOS than this Mac has
+		updates.mu.Lock()
+		updates.onHeld = func(u update.Held) {
+			title, body := heldText(trayLang(settings.Shared().Lang, systemLang), u, Version)
+			n.sendAs(heldNotice, title, body)
+		}
+		updates.mu.Unlock()
+		go updates.tellHeld() // found before this was set
 		// an account in use signed out, or a Claude sign-in about to end
 		// (steven_4422 on Discord): always on, as the account's Sign in
 		// again is

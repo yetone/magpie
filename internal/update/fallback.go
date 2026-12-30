@@ -82,6 +82,12 @@ func githubLatest(ctx context.Context, lang, channel string) (*Release, error) {
 		}
 		want = "v" + v
 	}
+	return githubRelease(ctx, lang, want)
+}
+
+// githubRelease is want's release ("v0.1.5000") as GitHub gives it,
+// verified, or the newest when want is "".
+func githubRelease(ctx context.Context, lang, want string) (*Release, error) {
 	tag, notes, page, files, err := githubTag(ctx, want)
 	if err != nil {
 		return nil, err
