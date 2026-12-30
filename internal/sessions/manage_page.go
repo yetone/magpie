@@ -26,16 +26,19 @@ type fileGroups struct {
 }
 
 func groupFiles(files []file) fileGroups {
-	g := fileGroups{at: make(map[string]int32, len(files))}
+	mains := 0 // about as many sessions: a subagent's file is one of its own's
+	for i := range files {
+		if files[i].main {
+			mains++
+		}
+	}
+	g := fileGroups{at: make(map[string]int32, mains)}
 	in := make([]int32, len(files)) // each file's session
-	var n []int32                   // how many files each session has
+	n := make([]int32, 0, mains)    // how many files each session has
 	for i := range files {
 		at, ok := g.at[files[i].key]
 		if !ok {
 			at = int32(len(n))
-			if n == nil {
-				n = make([]int32, 0, len(files))
-			}
 			n = append(n, 0)
 			g.at[files[i].key] = at
 		}

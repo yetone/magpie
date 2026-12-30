@@ -403,7 +403,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		// 500 rows are ~500 KB, asked for on every visit to the page, and
 		// one or two of them change while an agent works
-		writeJSONRows(rw, r, "sessions", rowsOf[managedJSON](out.Sessions), out)
+		writeJSONRows(rw, r, "sessions", rowsOf(out.Sessions, (*rowSum).managed), out)
 	})
 	// search is the sessions of ?agent= whose conversation says ?q=, newest
 	// first, each with the words round its first match (YOU on Discord). A

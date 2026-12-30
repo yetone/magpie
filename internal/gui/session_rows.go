@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/labels"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -32,13 +33,13 @@ type listRows struct {
 	row    sessionJSON
 	models []sessions.Model
 	ext    []sessions.ExternalModel
-	sum    []byte
+	sum    rowSum
 }
 
 // newListRows are the newest n rows of list and the gateway's sessions it
 // doesn't hold, the Codex ones with their effort when wantsEffort.
 func newListRows(list []sessions.Session, n int, agents map[string]agent.Look, wantsEffort bool) *listRows {
-	l := &listRows{list: list, beside: usage.GatewayBeside(list, n), agents: agents, models: []sessions.Model{}, sum: make([]byte, 0, 6<<10)}
+	l := &listRows{list: list, beside: usage.GatewayBeside(list, n), agents: agents, models: []sessions.Model{}, sum: rowSum{b: make([]byte, 0, 6<<10)}}
 	l.names = sessions.ExternalNames(l.beside.Len(), l.beside.Who)
 	l.order = sessions.MergedOrder(list, l.beside.Len(), l.beside.Last, n)
 	codex, since := false, time.Now()
@@ -101,22 +102,19 @@ func (l *listRows) Row(i int) any {
 
 // Sum is row i's sum (rowSum). Its path is summed as it is on disk: the
 // home folder tilde shortens is one for as long as magpie runs.
-func (l *listRows) Sum(i int) (sum uint64, err error) {
-	sum, l.sum, err = sumRow(l.at(i), l.sum)
-	return sum, err
-}
+func (l *listRows) Sum(i int) (uint64, error) { return sumRow(l.at(i), &l.sum, (*rowSum).listed) }
 
-// sumRow is j's sum, taken in room, which it gives back.
-func sumRow(j *sessionJSON, room []byte) (uint64, []byte, error) {
-	d := rowSum{b: room[:0]}
-	d.session(j)
+// sumRow is the sum of what read reads of row, gathered in d.
+func sumRow[T any](row *T, d *rowSum, read func(*rowSum, *T)) (uint64, error) {
+	d.b, d.odd = d.b[:0], false
+	read(d, row)
 	if d.odd {
 		// JSON may have no way to write it: ask, and say what it says
-		if _, err := json.Marshal(j); err != nil {
-			return 0, d.b, err
+		if _, err := json.Marshal(row); err != nil {
+			return 0, err
 		}
 	}
-	return maphash.Bytes(rowSeed, d.b), d.b, nil
+	return maphash.Bytes(rowSeed, d.b), nil
 }
 
 // rowSeed is this run's: a sum is only ever held against another this run
@@ -135,12 +133,16 @@ type rowSum struct {
 
 func (d *rowSum) int(n int) { d.b = binary.LittleEndian.AppendUint64(d.b, uint64(n)) }
 
-func (d *rowSum) str(s string) {
+// fold makes what is gathered so far its own sum once it is long: a session
+// of a few thousand subagents was ~1 MB gathered at every poll.
+func (d *rowSum) fold() {
 	if len(d.b) > 4<<10 {
-		// what is gathered so far, as its own sum: a session of a few
-		// thousand subagents was ~1 MB gathered at every poll
 		d.b = binary.LittleEndian.AppendUint64(d.b[:0], maphash.Bytes(rowSeed, d.b))
 	}
+}
+
+func (d *rowSum) str(s string) {
+	d.fold()
 	d.b = append(binary.AppendUvarint(d.b, uint64(len(s))), s...)
 }
 
@@ -167,6 +169,14 @@ func (d *rowSum) time(t time.Time) {
 	d.b = binary.LittleEndian.AppendUint64(d.b, uint64(s))
 	d.b = binary.LittleEndian.AppendUint32(d.b, uint32(t.Nanosecond()))
 	d.b = binary.LittleEndian.AppendUint32(d.b, uint32(off))
+}
+
+// timeAt is a time there may not be.
+func (d *rowSum) timeAt(t *time.Time) {
+	d.bools(t != nil)
+	if t != nil {
+		d.time(*t)
+	}
 }
 
 // list starts a list of n, null told from empty.
@@ -196,16 +206,86 @@ func (d *rowSum) models(ms []sessions.Model) {
 	}
 }
 
-func (d *rowSum) session(j *sessionJSON) {
-	s := &j.Session
+func (d *rowSum) strs(all []string) {
+	d.list(all == nil, len(all))
+	for _, s := range all {
+		d.str(s)
+	}
+}
+
+func (d *rowSum) vias(all []usage.Via) {
+	d.list(all == nil, len(all))
+	for i := range all {
+		v := &all[i]
+		d.str(v.Provider)
+		d.str(v.Model)
+		d.str(v.Effort)
+		d.int(v.Calls)
+		d.int(v.Tokens)
+		d.time(v.Last)
+		d.float(v.Credits)
+		d.int(v.Credited)
+	}
+}
+
+// listed reads a row of the Usage page's Sessions tab.
+func (d *rowSum) listed(j *sessionJSON) {
+	d.str(j.Name)
+	d.str(j.Icon)
+	d.strs(j.Labels)
+	d.vias(j.Via)
+	d.session(&j.Session)
+}
+
+// managed reads a row of the Sessions page.
+func (d *rowSum) managed(j *managedJSON) {
+	d.int(int(j.Size))
+	d.int(j.Messages)
+	d.int(j.Files)
+	d.bools(j.Deletable, j.Forget, j.Permanent, j.Pending)
+	d.str(j.Undeletable)
+	d.str(j.Managed.Provider)
+	d.str(j.UsesProvider)
+	d.strs(j.Keys)
+	d.strs(j.Labels)
+	d.vias(j.Via)
+	d.session(&j.Session)
+}
+
+// quotas reads an account's line of quota history.
+func (d *rowSum) quotas(h *provider.QuotaHistory) {
+	d.str(h.Provider)
+	d.str(h.User)
+	d.list(h.Lines == nil, len(h.Lines))
+	for i := range h.Lines {
+		l := &h.Lines[i]
+		d.str(l.Name)
+		d.list(l.Points == nil, len(l.Points))
+		for k := range l.Points {
+			p := &l.Points[k]
+			d.fold()
+			d.time(p.At)
+			d.float(p.Left)
+			d.timeAt(p.Start)
+			d.timeAt(p.ResetsAt)
+			d.float(p.Limit)
+		}
+	}
+	d.list(h.Misses == nil, len(h.Misses))
+	for i := range h.Misses {
+		m := &h.Misses[i]
+		d.time(m.From)
+		d.time(m.To)
+		d.str(m.Why)
+		d.timeAt(m.Held)
+	}
+}
+
+func (d *rowSum) session(s *sessions.Session) {
 	d.bools(s.ReadOnly, s.Gateway, s.Transcript, s.Whole != nil)
-	for _, v := range [...]string{j.Name, j.Icon, s.Agent, s.ID, s.Cwd, s.Title, s.Nickname, s.Role,
+	for _, v := range [...]string{s.Agent, s.ID, s.Cwd, s.Title, s.Nickname, s.Role,
 		s.ParentSession, s.RootSession, s.Resume, s.Path, s.App, s.WSL} {
 		d.str(v)
-	}
-	d.list(j.Labels == nil, len(j.Labels))
-	for _, l := range j.Labels {
-		d.str(l)
 	}
 	d.time(s.Start)
 	d.time(s.Last)
@@ -246,17 +326,5 @@ func (d *rowSum) session(j *sessionJSON) {
 		d.int(w.Unpriced)
 		d.models(w.Models)
 		d.int(w.Subagents)
-	}
-	d.list(j.Via == nil, len(j.Via))
-	for i := range j.Via {
-		v := &j.Via[i]
-		d.str(v.Provider)
-		d.str(v.Model)
-		d.str(v.Effort)
-		d.int(v.Calls)
-		d.int(v.Tokens)
-		d.time(v.Last)
-		d.float(v.Credits)
-		d.int(v.Credited)
 	}
 }

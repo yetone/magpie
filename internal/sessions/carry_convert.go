@@ -168,7 +168,7 @@ func forgetThere() {
 // (proc.FindTool). magpie's own PATH alone misses a Pi installed under a
 // Node manager its PATH doesn't reach, and its sessions lost Resume while
 // the Agents page listed Pi (eachgo on Discord).
-func lookOK(name string) bool { return proc.FindTool(name) != "" }
+func lookOK(name string) bool { return proc.HasTool(name) }
 func dirOK(dir string) bool   { st, err := os.Stat(dir); return err == nil && st.IsDir() }
 
 // carried keeps the session made from a file's bytes for a target.

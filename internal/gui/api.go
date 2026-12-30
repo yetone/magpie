@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io"
 	"io/fs"
 	"log"
@@ -5049,16 +5048,21 @@ type jsonRows interface {
 	Row(i int) any
 }
 
-// rowsOf is a list already made, for writeJSONRows.
-type rowsOf[T any] []T
-
-func (l rowsOf[T]) Len() int      { return len(l) }
-func (l rowsOf[T]) Row(i int) any { return &l[i] }
-
-func (l rowsOf[T]) Sum(i int) (uint64, error) {
-	b, err := json.Marshal(&l[i])
-	return maphash.Bytes(rowSeed, b), err
+// rowsOf is a list already made, for writeJSONRows: read gives a row's sum
+// everything its JSON is made of (rowSum).
+func rowsOf[T any](list []T, read func(*rowSum, *T)) jsonRows {
+	return &readRows[T]{list: list, read: read}
 }
+
+type readRows[T any] struct {
+	list []T
+	read func(*rowSum, *T)
+	sum  rowSum
+}
+
+func (l *readRows[T]) Len() int                  { return len(l.list) }
+func (l *readRows[T]) Row(i int) any             { return &l.list[i] }
+func (l *readRows[T]) Sum(i int) (uint64, error) { return sumRow(&l.list[i], &l.sum, l.read) }
 
 // sentRows is each row's sum in the last few lists writeJSONRows sent, by
 // the answer's tag, oldest first: a few of each route's, for a window and a

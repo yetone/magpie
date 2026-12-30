@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
@@ -53,16 +55,56 @@ func fullRow() sessionJSON {
 // JSON is another, the sum must be. A field added to Session, Via or any
 // of theirs turns this red until rowSum.session reads it.
 func TestRowSumSeesWhatJSONShows(t *testing.T) {
-	bare := sessionJSON{Session: sessions.Session{ModelEffort: make([]sessions.ModelEffort, 1), Models: make([]sessions.Model, 1), Carry: make([]sessions.Carry, 1),
-		Subagents: make([]sessions.Subagent, 1), Whole: &sessions.Whole{Models: make([]sessions.Model, 1)}}, Via: make([]usage.Via, 1), Labels: make([]string, 1)}
-	for name, row := range map[string]sessionJSON{"full": fullRow(), "bare": bare, "none": {}} {
+	sumSeesJSON(t, map[string]sessionJSON{"full": fullRow(), "bare": bareRow(), "none": {}},
+		map[string]int{"full": 110, "bare": 108, "none": 38}, (*rowSum).listed)
+}
+
+// The Sessions page's rows too, with what they have beside the session.
+func TestManagedSumSeesWhatJSONShows(t *testing.T) {
+	full, bare := fullRow(), bareRow()
+	sumSeesJSON(t, map[string]managedJSON{
+		"full": {Managed: sessions.Managed{Session: full.Session, Size: 1, Messages: 2, Files: 3, Deletable: true, Forget: true, Permanent: true,
+			Undeletable: "u", Pending: true, Provider: "p", UsesProvider: "o"}, Via: full.Via, Keys: []string{"k", "l"}, Labels: full.Labels},
+		"bare": {Managed: sessions.Managed{Session: bare.Session}, Via: bare.Via, Keys: []string{""}, Labels: bare.Labels},
+		"none": {},
+	}, map[string]int{"full": 122, "bare": 120, "none": 47}, (*rowSum).managed)
+}
+
+// And an account's quota history, for the quota cards' curves.
+func TestQuotaSumSeesWhatJSONShows(t *testing.T) {
+	sumSeesJSON(t, map[string]provider.QuotaHistory{
+		"full": fullQuota(), "none": {},
+		"bare": {Lines: []provider.QuotaLine{{Points: make([]provider.QuotaPoint, 1)}}, Misses: make([]provider.QuotaMiss, 1)},
+	}, map[string]int{"full": 36, "bare": 27, "none": 5}, (*rowSum).quotas)
+}
+
+// fullQuota is a history with something in every field its JSON has.
+func fullQuota() provider.QuotaHistory {
+	at := time.Date(2026, 12, 23, 11, 0, 0, 5, time.FixedZone("", 8*3600))
+	start, end, held := at.Add(-time.Hour), at.Add(4*time.Hour), at.Add(5*time.Hour)
+	return provider.QuotaHistory{Provider: "p", User: "u",
+		Lines:  []provider.QuotaLine{{Name: "5 hours", Points: []provider.QuotaPoint{{At: at, Left: 40, Start: &start, ResetsAt: &end, Limit: 100}, {At: end}}}, {Name: "week"}},
+		Misses: []provider.QuotaMiss{{From: start, To: at, Why: "off", Held: &held}}}
+}
+
+// bareRow is a row with one empty item in each list.
+func bareRow() sessionJSON {
+	return sessionJSON{Session: sessions.Session{ModelEffort: make([]sessions.ModelEffort, 1), Models: make([]sessions.Model, 1), Carry: make([]sessions.Carry, 1),
+		Subagents: make([]sessions.Subagent, 1), Whole: &sessions.Whole{Models: make([]sessions.Model, 1)}}, Via: make([]usage.Via, 1), Labels: []string{""}}
+}
+
+// sumSeesJSON changes everything in each of rows in turn: a change its JSON
+// shows gives it a sum of its own. least is how many each must have shown.
+func sumSeesJSON[T any](t *testing.T, rows map[string]T, least map[string]int, read func(*rowSum, *T)) {
+	t.Helper()
+	for name, row := range rows {
 		see := func() (string, uint64) {
 			t.Helper()
 			b, err := json.Marshal(&row)
 			if err != nil {
 				t.Fatal(err)
 			}
-			sum, _, err := sumRow(&row, nil)
+			sum, err := sumRow(&row, &rowSum{}, read)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,8 +129,37 @@ func TestRowSumSeesWhatJSONShows(t *testing.T) {
 		if now, sum := see(); now != was || sum != wasSum {
 			t.Fatalf("%s: the row wasn't put back as it was", name)
 		}
-		if least := map[string]int{"full": 90, "bare": 80, "none": 25}[name]; changed < least {
-			t.Fatalf("%s: %d changes the JSON shows, want at least %d", name, changed, least)
+		if changed < least[name] {
+			t.Fatalf("%s: %d changes the JSON shows, want at least %d", name, changed, least[name])
+		}
+		t.Log(name, changed)
+	}
+}
+
+// A list's sums make no JSON and nothing else, however long its rows are:
+// each poll of the Sessions page encoded every row, ~4 MB, to hash it.
+func TestReadRowsSumsAllocateNothing(t *testing.T) {
+	if raceOn {
+		t.Skip("allocations differ under -race")
+	}
+	full := fullRow()
+	row := managedJSON{Managed: sessions.Managed{Session: full.Session}, Via: full.Via, Labels: full.Labels}
+	row.Subagents = make([]sessions.Subagent, 3000)
+	for i := range row.Subagents {
+		row.Subagents[i] = full.Subagents[0]
+	}
+	quota := fullQuota()
+	quota.Lines[0].Points = slices.Repeat(quota.Lines[0].Points, 3000)
+	for name, rows := range map[string]jsonRows{
+		"sessions": rowsOf([]managedJSON{row, row}, (*rowSum).managed),
+		"quotas":   rowsOf([]provider.QuotaHistory{quota, quota}, (*rowSum).quotas),
+	} {
+		rows.Sum(0) // its room
+		if n := testing.AllocsPerRun(5, func() { rows.Sum(0); rows.Sum(1) }); n > 0 {
+			t.Errorf("%s: %v allocations for two rows' sums, want none", name, n)
+		}
+		if r := reflect.ValueOf(rows).Elem().FieldByName("sum").FieldByName("b"); r.Cap() > 16<<10 {
+			t.Errorf("%s: a long row was gathered whole, in %d bytes", name, r.Cap())
 		}
 	}
 }
@@ -155,7 +226,7 @@ func TestRowSumOfOddRows(t *testing.T) {
 	sum := func(change func(*sessionJSON)) (uint64, error) {
 		j := fullRow()
 		change(&j)
-		n, _, err := sumRow(&j, nil)
+		n, err := sumRow(&j, &rowSum{}, (*rowSum).listed)
 		return n, err
 	}
 	a, _ := sum(func(j *sessionJSON) { j.Title, j.Nickname = "ab", "c" })
@@ -473,7 +544,7 @@ func TestSessionsPollMakesNoRows(t *testing.T) {
 	size := leastAlloc(func() {
 		got = httptest.NewRecorder()
 		// each poll's rows are its own (newListRows), their room too
-		l = &listRows{list: l.list, order: l.order, vias: l.vias, sum: make([]byte, 0, 6<<10)}
+		l = &listRows{list: l.list, order: l.order, vias: l.vias, sum: rowSum{b: make([]byte, 0, 6<<10)}}
 	}, func() {
 		writeJSONRows(got, r, "sessions", l, struct{}{})
 	})

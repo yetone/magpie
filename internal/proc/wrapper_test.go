@@ -107,6 +107,31 @@ func TestFindToolUnwrapsMiseWrapper(t *testing.T) {
 	}
 }
 
+// HasTool says whether FindTool finds a tool, and asks nothing about what it
+// finds: the Sessions page asks it of every session's agent at every poll.
+func TestHasToolSaysWhetherFindToolFinds(t *testing.T) {
+	f := newWrapperFixture(t, miseWrapperScript, fakeMise)
+	if !HasTool("claude") {
+		t.Fatal("HasTool(claude) = false, with a wrapper of it in PATH")
+	}
+	if a := f.asks(t); a != "" {
+		t.Fatalf("mise was asked %q for a yes or no", a)
+	}
+	if got := FindTool("claude"); got != f.real {
+		t.Fatalf("FindTool(claude) after HasTool = %q, want mise's %q", got, f.real)
+	}
+	if HasTool("no-such-tool") || FindTool("no-such-tool") != "" {
+		t.Fatal("a tool that isn't there was found")
+	}
+	if err := os.Remove(f.wrapper); err != nil {
+		t.Fatal(err)
+	}
+	Forget()
+	if got := FindTool("claude"); HasTool("claude") != (got != "") {
+		t.Fatalf("the wrapper removed: HasTool = %v, FindTool = %q", HasTool("claude"), got)
+	}
+}
+
 // Without mise to ask, the wrapper is what it was before.
 func TestFindToolKeepsWrapperWithoutMise(t *testing.T) {
 	f := newWrapperFixture(t, miseWrapperScript, "")

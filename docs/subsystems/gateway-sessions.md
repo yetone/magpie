@@ -205,8 +205,11 @@ they scroll (or for a word typed in the filter, which is looked for in every
 session); `total` is the agent's rows and `more` says there are rows after
 the page. A page gone back to names the list it has (`X-Magpie-Had`) and is
 sent the rows that changed since (`writeJSONRows`); an ask with `&offset=`
-doesn't, so older rows never stand for the list. The rows that come in can put
-two folders under one that wasn't
+doesn't, so older rows never stand for the list. What tells a changed row is
+its sum, read from its fields without encoding it (`rowSum.managed`): a field
+added to `managedJSON` or `sessions.Managed` must be read there too
+(`TestManagedSumSeesWhatJSONShows`, `TestReadRowsSumsAllocateNothing`).
+The rows that come in can put two folders under one that wasn't
 drawn before: folders in sight stay in sight, the new one over them open
 (`keepInSight`), and the rows in view stay where they are on screen
 (`inPlace`). The rows are placed by their last activity first, from what
@@ -343,8 +346,8 @@ which looks the natives' keys up in the projection and stops at the limit)
 and what the gateway sent (`ViaIndex.SeenOf`), in the order
 `sessions.MergedOrder` gives. A poll takes each row's sum (`rowSum`) and
 encodes only the rows the page doesn't have, so a field added to
-`sessionJSON` or to anything in it must be read by `rowSum.session` too, or
-a page goes on showing the old value. Before, each poll while a session grew
+`sessionJSON` or to anything in it must be read by `rowSum.listed` or
+`rowSum.session` too, or a page goes on showing the old value. Before, each poll while a session grew
 made all ~6,600 rows and encoded each for its hash. Verification:
 `TestSessionsListMakesOnlyTheGatewayRowsItShows`,
 `TestSessionsRowsAreWhatEachWasMadeOf`, `TestRowSumSeesWhatJSONShows`,

@@ -648,7 +648,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		defer cancel()
 		// asked for on every visit to the Usage page, ~1 MB over 45 days of
 		// a few accounts: only those read since are sent again
-		writeJSONRows(rw, r, "accounts", rowsOf[provider.QuotaHistory](append(hs, provider.RemoteQuotaHistories(ctx, days)...)), struct{}{})
+		writeJSONRows(rw, r, "accounts", rowsOf(append(hs, provider.RemoteQuotaHistories(ctx, days)...), (*rowSum).quotas), struct{}{})
 	})
 	// Historical whole-window estimates come only from this computer's
 	// readings and ledger. Selecting a cycle never asks a vendor.

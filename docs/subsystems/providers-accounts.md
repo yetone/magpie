@@ -1416,7 +1416,10 @@ read with its error (a deferred one aside), or a cached reading older than
 ten minutes (`AsOf`, `ReadAt`) that stood in, with its time. Spans of one
 kind join across up to an hour; 45 days and 400 spans an account are kept.
 `WithQuotaMisses` adds them to `/api/usage/quotas/history` only (not the
-gateway's or the CLI's history, not a sync). Where nothing was noted, magpie
+gateway's or the CLI's history, not a sync). The page is sent only the
+accounts whose history changed: each one's sum is read from its fields
+(`rowSum.quotas`), so a field added to `QuotaHistory`, or to anything in it,
+is read there too (`TestQuotaSumSeesWhatJSONShows`). Where nothing was noted, magpie
 made no reading at all: it wasn't running, the computer slept, or nothing
 asked (the Usage page reads while it is shown, the gateway as an account is
 used, Background refresh is off by default). The Usage page shades a gap

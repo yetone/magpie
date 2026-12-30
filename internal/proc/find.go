@@ -21,8 +21,16 @@ import (
 // (Unwrap). "" when none. Where it is on PATH is kept while those folders
 // are unchanged (LookPath); Unwrap keeps its own answer by the script's
 // size and time.
-func FindTool(name string) string {
-	return Unwrap(name, looked("find\x00"+name, func() lookAnswer {
+func FindTool(name string) string { return Unwrap(name, toolFound(name)) }
+
+// HasTool says whether FindTool finds name: the same look, kept the same way,
+// without asking the disk what the file found there stands for, which a
+// yes or no doesn't need.
+func HasTool(name string) bool { return toolFound(name) != "" }
+
+// toolFound is where FindTool finds name, a wrapper script given as itself.
+func toolFound(name string) string {
+	return looked("find\x00"+name, func() lookAnswer {
 		if p, err := lookPath(name); err == nil {
 			return lookAnswer{path: p}
 		}
@@ -31,7 +39,7 @@ func FindTool(name string) string {
 			return lookAnswer{}
 		}
 		return lookAnswer{path: toolIn(name, runtime.GOOS, dirs)}
-	}).path)
+	}).path
 }
 
 // sandboxVar is testenv.Marker, which proc can't import: the home a test

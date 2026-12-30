@@ -38,7 +38,7 @@ type Subagent struct {
 func subagentsOf(s Session, fs []file) []Subagent {
 	var out []Subagent
 	var spawned map[string]kimiSpawn
-	for _, f := range fs {
+	for i, f := range fs {
 		if f.main {
 			continue
 		}
@@ -115,6 +115,9 @@ func subagentsOf(s Session, fs []file) []Subagent {
 			sa.Title = cmp.Or(st.more().Named, st.Title)
 		default:
 			continue
+		}
+		if out == nil {
+			out = make([]Subagent, 0, len(fs)-i) // no more than are left
 		}
 		out = append(out, sa)
 	}

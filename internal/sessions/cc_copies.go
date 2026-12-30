@@ -43,22 +43,24 @@ func ccCopies(files []file) map[string]string {
 // it is listed under that session (ParentSession, Role "branch"), not
 // beside it, and reads from the conversation's first line (TranscriptOf).
 
-// ccFamilyJudged is ccCopies, and for each session (by key) that is a branch,
-// the key of the session that holds its conversation from the start, the
-// one of its files no copy and no branch: the one that holds the others'
-// first message as they don't hold its (it was compacted after they
-// started; they start from its summary), else the one a branch names in
-// forkedFrom (/branch), else the earliest, then the lowest key.
-func ccFamilyJudged(files []file) (copies, branches map[string]string) {
-	// files start alike when they start with the same message, or one
-	// starts with a compaction's summary the other holds: a copy made
-	// after /compact holds only what follows the summary
+// ccStartAlike is the groups of two files or more that start alike: with the
+// same message, or one with a compaction's summary the other holds (a copy
+// made after /compact holds only what follows the summary), and every file it
+// looked at.
+func ccStartAlike(files []file) (groups map[int][]ccOne, all []ccOne) {
 	// a file is held by its place in files, not copied: ~200 bytes for
 	// each Claude Code file on each poll, and a group made for each of
 	// them though only one of two or more is judged, were ~140 MB in 80s
 	// of polls (#2278)
-	var all []ccOne
-	up := []int{} // each file's group, by its index in all (union-find)
+	may := func(f *file) bool { return f.main && parserFor(f.agent).claude }
+	mains := 0
+	for k := range files {
+		if may(&files[k]) {
+			mains++
+		}
+	}
+	all = make([]ccOne, 0, mains)
+	up := make([]int, 0, mains) // each file's group, by its index in all (union-find)
 	find := func(i int) int {
 		for up[i] != i {
 			up[i] = up[up[i]]
@@ -66,10 +68,17 @@ func ccFamilyJudged(files []file) (copies, branches map[string]string) {
 		}
 		return i
 	}
-	at := map[string]int{} // a message a file starts with or holds a summary as
+	// whose a message is: an agent's files in one place, by their index
+	type side struct{ agent, wsl string }
+	var sides []side // a few: an agent, and a WSL distro of it
+	type message struct {
+		side int
+		uuid string
+	}
+	at := make(map[message]int, mains) // a message a file starts with or holds a summary as
 	for k := range files {
 		f := &files[k]
-		if !f.main || !parserFor(f.agent).claude {
+		if !may(f) {
 			continue
 		}
 		st := cache[f.path]
@@ -79,20 +88,28 @@ func ccFamilyJudged(files []file) (copies, branches map[string]string) {
 		i := len(all)
 		all = append(all, ccOne{f, st})
 		up = append(up, i)
-		in := f.agent + "\x00" + f.m().wsl + "\x00"
-		for _, u := range append([]string{st.more().Root}, st.more().Compacts...) {
-			if j, ok := at[in+u]; ok {
+		of := side{f.agent, f.m().wsl}
+		in := slices.Index(sides, of)
+		if in < 0 {
+			in, sides = len(sides), append(sides, of)
+		}
+		starts := func(u string) {
+			if j, ok := at[message{in, u}]; ok {
 				up[find(i)] = find(j)
 			} else {
-				at[in+u] = i
+				at[message{in, u}] = i
 			}
+		}
+		starts(st.more().Root)
+		for _, u := range st.more().Compacts {
+			starts(u)
 		}
 	}
 	size := make([]int, len(all))
 	for i := range all {
 		size[find(i)]++
 	}
-	groups := map[int][]ccOne{}
+	groups = map[int][]ccOne{}
 	for i, o := range all {
 		if r := find(i); size[r] > 1 {
 			if groups[r] == nil {
@@ -101,6 +118,17 @@ func ccFamilyJudged(files []file) (copies, branches map[string]string) {
 			groups[r] = append(groups[r], o)
 		}
 	}
+	return groups, all
+}
+
+// ccFamilyJudged is ccCopies, and for each session (by key) that is a branch,
+// the key of the session that holds its conversation from the start, the
+// one of its files no copy and no branch: the one that holds the others'
+// first message as they don't hold its (it was compacted after they
+// started; they start from its summary), else the one a branch names in
+// forkedFrom (/branch), else the earliest, then the lowest key.
+func ccFamilyJudged(files []file) (copies, branches map[string]string) {
+	groups, all := ccStartAlike(files)
 	var out map[string]string
 	used := map[string]bool{}
 	ccFamiliesLoad()
