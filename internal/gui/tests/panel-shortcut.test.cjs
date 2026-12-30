@@ -16,7 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -89,13 +89,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#panelKeyRow").hover();
         await page.mouse.wheel(0, 120);
         await page.waitForTimeout(300);
-                // where the row is on the screen: nothing the row does moves it
+        // wheeled out from under the held head (the German row ends up behind
+        // it), then pressed where it is, as a reader's mouse does: in WebKit
+        // Playwright's click() first scrolls a control within the head's
+        // scroll-padding clear of it, 17px here. The page put each back, took
+        // the third the same way for the reader's own (puttingBack in app.js)
+        // and gave all three back, 51px in all
+        await reach(page, rec);
+        const press = async (l) => { const b = await l.boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+        // where the row is on the screen: nothing the row does moves it
         const top = () => page.evaluate(() => { const v = document.querySelector("#view-settings"); return `${Math.round(document.querySelector("#panelKeyRow").getBoundingClientRect().top)} (${v.scrollTop}/${v.scrollHeight - v.clientHeight})`; });
         const at = await top();
 
         // listening: a key with no Ctrl, Alt or Cmd isn't taken, nor are
         // the window's text size keys run
-        await rec.click();
+        await press(rec);
         assert.equal(await rec.textContent(), w.type);
         await page.keyboard.press("Shift+K");
         await page.keyboard.press((mac ? "Meta" : "Control") + "+Equal");
@@ -110,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posted, []);
 
         // a combination, sent as Wails names it and shown the system's way
-        await rec.click();
+        await press(rec);
         await page.keyboard.press(mac ? "Meta+Shift+KeyK" : "Control+Alt+KeyK");
         const want = mac ? "Shift+Cmd+K" : "Ctrl+Alt+K";
         for (let i = 0; i < 50 && posted.length < 1; i++) await page.waitForTimeout(50);
@@ -120,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // one the system refuses: said, the saved one kept
         await page.waitForFunction(() => prefsBusy === 0);
-        await rec.click();
+        await press(rec);
         await page.keyboard.press("Control+Alt+KeyJ");
         for (let i = 0; i < 50 && posted.length < 2; i++) await page.waitForTimeout(50);
         assert.deepEqual(posted, [want, mac ? "Ctrl+Option+J" : "Ctrl+Alt+J"]);
@@ -128,13 +136,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => document.querySelector("#panelKey .key-rec").textContent === s, mac ? "⇧⌘K" : "Ctrl+Alt+K");
 
         // clicking away stops listening
-        await rec.click();
-        await page.locator("#panelKeyRow .name").click();
+        await press(rec);
+        await press(page.locator("#panelKeyRow .name"));
         await page.waitForFunction((s) => document.querySelector("#panelKey .key-rec").textContent === s, mac ? "⇧⌘K" : "Ctrl+Alt+K");
 
         // cleared
         await page.waitForFunction(() => prefsBusy === 0);
-        await clear.click();
+        await press(clear);
         for (let i = 0; i < 50 && posted.length < 3; i++) await page.waitForTimeout(50);
         assert.equal(posted[2], "");
         await page.waitForFunction((s) => document.querySelector("#panelKey .key-rec").textContent === s, w.record);
