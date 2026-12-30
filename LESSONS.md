@@ -2413,6 +2413,14 @@ each one.
   CodeArts: the same loss in codearts.json, open since 12-22 with two
   contributors' patches on it. Before fixing what a sync writes over in
   one agent's file, search the issues for the other agents it writes.
+  The empty logins.json.lock, left by the look at the sign-ins every 30
+  seconds, was excused in one test at a time: internal/cli's homeFiles
+  (5571d8bc6f, 12-23), then TestSecondSyncWritesNothing (d01dda16af,
+  12-27, whose body names the first as a sibling), then
+  TestGenerateIsTheAdapters after it went red on CI on 12-30 (#11970,
+  5a3ae87074). When a test excuses a file that something in the
+  background writes, grep every test that walks the same folder and fix
+  them in the same commit.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
