@@ -37,6 +37,30 @@ type summaryRun struct {
 	key []byte
 	// picked is pickedName's answers for the models of this run
 	picked map[askedModel]pickedModel
+	// agents are what the agents of this run's calls count as
+	agents map[string]countedAgent
+}
+
+// countedAgent is what a call's agent counts as: the id its group has, and
+// whether it is magpie itself (ByMagpie).
+type countedAgent struct {
+	id     string
+	magpie bool
+}
+
+// agentOf is what r's agent counts as, worked out once for each agent of a
+// run.
+func (u *summaryRun) agentOf(r *Record) countedAgent {
+	a, ok := u.agents[r.Agent]
+	if !ok {
+		// one kept before magpie knew the agent by name
+		a = countedAgent{id: ReportedAs(r.Agent), magpie: r.ByMagpie()}
+		if u.agents == nil {
+			u.agents = map[string]countedAgent{}
+		}
+		u.agents[r.Agent] = a
+	}
+	return a
 }
 
 // askedModel is a call's model as asked for and as served.
@@ -279,43 +303,74 @@ func (c *summaryCounts) freeze() summaryCounts {
 	return c.carried()
 }
 
-// copyRates has count add a row as t.add does on its own, copying t's
-// Rates: the tests' measure of what count adds in place.
-var copyRates bool
+// callShare is what one call adds to every sum it is counted in: a call is
+// in up to eight, and its speed, its price and its bytes are the same in
+// each.
+type callShare struct {
+	sum   Totals          // without its Rates
+	rates *Rates          // its one speed, nil for none
+	own   OwnShare        // what a call magpie made by itself adds
+	alone func(t *Totals) // set by addEach only
+}
 
-// count adds r to t as t.add does, its rates into a Rates of c's own.
-func (c *summaryCounts) count(t *Totals, r Record, pr *catalog.Price) {
-	if copyRates {
-		t.add(r, pr)
+// shareOf is what r adds, priced by pr; magpie is whether magpie made the
+// call by itself.
+func shareOf(r *Record, pr *catalog.Price, magpie bool) callShare {
+	var s callShare
+	if addEach {
+		r, pr := *r, pr
+		s.alone = func(t *Totals) { t.add(r, pr) }
+	}
+	s.sum.add(*r, pr)
+	s.rates, s.sum.Rates = s.sum.Rates, nil
+	if magpie {
+		var g Group
+		g.addOwn(*r, pr)
+		s.own = g.Own
+	}
+	return s
+}
+
+// addEach has count add a call to each sum as t.add does on its own,
+// copying t's Rates: the tests' measure of what a share adds.
+var addEach bool
+
+// count adds a call to t as t.add does, its speed into a Rates of c's own.
+func (c *summaryCounts) count(t *Totals, s *callShare) {
+	if s.alone != nil {
+		s.alone(t)
 		return
 	}
-	had := t.Rates
-	t.Rates = nil
-	t.add(r, pr)
-	got := t.Rates
-	switch {
-	case got == nil:
-		t.Rates = had
+	t.plus(&s.sum)
+	if s.rates == nil {
 		return
-	case had == nil:
-		t.Rates = got // made by add for t alone
-	case c.rates[had]:
-		t.Rates = had
-	default:
-		t.Rates = &Rates{Speed: slices.Clone(had.Speed), Floor: slices.Clone(had.Floor)}
 	}
-	if t.Rates != got {
-		for _, h := range got.Speed {
-			t.Rates.Speed.inc(h.bin, h.n)
+	if !c.rates[t.Rates] {
+		// none yet, or one a prefix or another copy of the counts holds
+		mine := &Rates{}
+		if had := t.Rates; had != nil {
+			mine.Speed, mine.Floor = slices.Clone(had.Speed), slices.Clone(had.Floor)
 		}
-		for _, h := range got.Floor {
-			t.Rates.Floor.inc(h.bin, h.n)
+		if c.rates == nil {
+			c.rates = map[*Rates]bool{}
 		}
+		c.rates[mine] = true
+		t.Rates = mine
 	}
-	if c.rates == nil {
-		c.rates = map[*Rates]bool{}
+	for _, h := range s.rates.Speed {
+		t.Rates.Speed.inc(h.bin, h.n)
 	}
-	c.rates[t.Rates] = true
+	for _, h := range s.rates.Floor {
+		t.Rates.Floor.inc(h.bin, h.n)
+	}
+}
+
+// countOwn is count for a group that tells magpie's own calls apart.
+func (c *summaryCounts) countOwn(g *Group, s *callShare) {
+	c.count(&g.Totals, s)
+	g.Own.Calls += s.own.Calls
+	g.Own.Tokens += s.own.Tokens
+	g.Own.Cost += s.own.Cost
 }
 
 func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
@@ -326,16 +381,17 @@ func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
 	if t.Before(u.since) {
 		return
 	}
-	pr := u.priceOf(r)
-	c.count(&c.totals, r, pr)
+	agent := u.agentOf(&r)
+	share := shareOf(&r, u.priceOf(r), agent.magpie)
+	c.count(&c.totals, &share)
 	i := bucketIndex(u.bucket, u.since, t)
 	if i >= 0 && i < len(c.series) {
-		c.count(&c.series[i].Totals, r, pr)
+		c.count(&c.series[i].Totals, &share)
 	}
-	id := ReportedAs(r.Agent) // one kept before magpie knew the agent by name
+	id := agent.id
 	u.key = append(u.key[:0], id...)
 	a := c.agents.at(u.key, func(key string) Group { return Group{ID: key} })
-	c.count(&a.Totals, r, pr)
+	c.count(&a.Totals, &share)
 	if r.Time.After(a.Last) {
 		a.Last = r.Time
 	}
@@ -351,13 +407,12 @@ func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
 	m := c.models.at(u.key, func(key string) Group {
 		return Group{ID: key, Provider: key[:prov], Model: key[named-len(model.shown) : named], Host: key[len(key)-host:]}
 	})
-	c.count(&m.Totals, r, pr)
-	m.addOwn(r, pr)
+	c.countOwn(m, &share)
 	if r.CallerKeyID != "" {
 		u.key = append(u.key[:0], r.CallerKeyID...)
 		g := c.callerKeys.at(u.key, func(key string) Group { return Group{ID: key, CallerKeyID: key} })
 		keepName(&g.CallerKeyName, r.CallerKeyName)
-		c.count(&g.Totals, r, pr)
+		c.count(&g.Totals, &share)
 	}
 	if k.keyProviders[r.Provider] {
 		u.key = append(append(append(u.key[:0], r.Provider...), '#'), r.ProviderKeyID...)
@@ -365,21 +420,19 @@ func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
 			return Group{ID: key, Provider: key[:prov], ProviderKeyID: key[prov+1:]}
 		})
 		keepName(&g.ProviderKeyName, r.ProviderKeyName)
-		c.count(&g.Totals, r, pr)
-		g.addOwn(r, pr)
+		c.countOwn(g, &share)
 	}
 	if k.accountProviders[r.Provider] {
 		u.key = append(append(append(u.key[:0], r.Provider...), '@'), r.Account()...)
 		g := c.accounts.at(u.key, func(key string) Group {
 			return Group{ID: key, Provider: key[:prov], Account: key[prov+1:]}
 		})
-		c.count(&g.Totals, r, pr)
-		g.addOwn(r, pr)
+		c.countOwn(g, &share)
 	}
 	if r.Session != "" {
 		u.key = append(append(append(u.key[:0], id...), '|'), r.Session...)
 		g := c.sessions.at(u.key, func(key string) Group { return Group{ID: key[len(id)+1:], Agent: key[:len(id)]} })
-		c.count(&g.Totals, r, pr)
+		c.count(&g.Totals, &share)
 	}
 }
 
