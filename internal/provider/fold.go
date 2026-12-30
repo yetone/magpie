@@ -163,6 +163,12 @@ func foldRefs(f file, s *settings.Settings) map[string][]string {
 		for _, m := range g.RuleOnly {
 			note(at+"ruleOnly", m)
 		}
+		for _, x := range g.Exclude {
+			// one kept out, another not: folded, the first's keys would be asked
+			if head, pid, tail, ok := excludeScope(x); ok {
+				note(at+"exclude\x01"+head, pid+"/"+tail)
+			}
+		}
 		for m, w := range joinWeights(g.Weights, g.WeightTenths) {
 			note(at+"weight"+FormatWeight(w), m)
 		}
@@ -380,6 +386,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		g.Seen = compact(mapEach(g.Seen, ref))
 		g.Off = compact(mapEach(g.Off, ref))
 		g.RuleOnly = compact(mapEach(g.RuleOnly, ref))
+		g.Exclude = compact(mapEach(g.Exclude, func(x string) string { return excludeRef(x, ref) }))
 		g.renameWeights(ref)
 		g.Caps = renamedWeights(g.Caps, ref)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, ref)

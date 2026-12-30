@@ -24,6 +24,7 @@ package provider
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -120,6 +121,11 @@ func withoutMemberAccounts(g *Group) {
 	}
 	g.Members, g.Fast, g.Ultra, g.Off, g.Placed = cleanList(g.Members), cleanList(g.Fast), cleanList(g.Ultra), cleanList(g.Off), cleanList(g.Placed)
 	g.Standard, g.RuleOnly = cleanList(g.Standard), cleanList(g.RuleOnly)
+	// a model kept out on one account says nothing where that account isn't
+	g.Exclude = slices.DeleteFunc(g.Exclude, func(x string) bool {
+		_, acct := MemberAccount(x)
+		return acct != ""
+	})
 }
 
 // wasMembers are the members the stored group id has, those its patterns

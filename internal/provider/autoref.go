@@ -105,12 +105,17 @@ func canonicalRef(ref string, enabled bool) string {
 
 // canonicalRefs spells every model or group g names as magpie keeps it
 // (CanonicalRef): a found group a picker listed as auto/<model> is stored
-// as group/auto-<slug>, so its members, off and fast lists, weights, rules
+// as group/auto-<slug>, so its members, off, fast and blocklists, weights, rules
 // and classifier name it by one id. g's lists are its own (Group.own).
 func (g *Group) canonicalRefs() {
 	for _, l := range [][]string{g.Members, g.Off, g.RuleOnly, g.Fast, g.Ultra, g.Standard} {
 		for i, v := range l {
 			l[i] = CanonicalRef(v)
+		}
+	}
+	for i, x := range g.Exclude {
+		if !IsPattern(x) {
+			g.Exclude[i] = CanonicalRef(x)
 		}
 	}
 	for _, m := range []map[string]int{g.Weights, g.WeightTenths, g.Caps} {

@@ -452,6 +452,13 @@ func moveModelRefs(pid, from, to string, account bool) error {
 		}
 		return m
 	}
+	for j := range f.Groups {
+		for k, x := range f.Groups[j].Exclude {
+			if strings.EqualFold(x, pid+"/"+from) { // matched in any case
+				f.Groups[j].Exclude[k] = pid + "/" + from
+			}
+		}
+	}
 	mapModelRefs(&f, ref, true)
 	return store(f)
 }

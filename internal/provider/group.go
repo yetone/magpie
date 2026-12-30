@@ -243,7 +243,9 @@ type Group struct {
 	// Exclude are models ("provider/model") or patterns (glob with *, "re:",
 	// or "free:") kept out of the group's pool — e.g. a Dynamic group
 	// pooling all chat models ("*") with a blocklist. Filtered when Match
-	// expands and when routes() builds candidates.
+	// expands, when routes() builds candidates, and again for each model
+	// the group reaches, one of a group in it too (blocklists). It is
+	// renamed, merged and shared with the models it names (excludeRef).
 	Exclude []string `json:"exclude,omitempty"`
 	// Matched are the members the patterns match now, as Members has them
 	// after its own. Derived each time the group is read, never stored.
@@ -2126,9 +2128,10 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 	}
 	// over is the level a group in the group was set at (GroupEfforts),
 	// the outermost's: every model reached through it is fixed at it
-	var walk func(g Group, path []string, via []Group, in []string, redact, over string)
-	walk = func(g Group, path []string, via []Group, in []string, redact, over string) {
+	var walk func(g Group, path []string, via []Group, in []string, redact, over string, kept blocklists)
+	walk = func(g Group, path []string, via []Group, in []string, redact, over string, kept blocklists) {
 		redact = RedactWith(redact, g.Redact)
+		kept = kept.with(g) // what g and the groups it is in keep out
 		for _, id := range g.routes() {
 			if gid, ok := strings.CutPrefix(id, GroupPrefix); ok {
 				// a found group stays linked to its model however magpie
@@ -2137,10 +2140,13 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 				if !ok || sub.Disabled || slices.Contains(in, gid) || slices.Contains(in, sub.ID) || len(via) >= maxNest {
 					continue // gone, switched off, a loop, or deeper than anyone nests
 				}
+				if kept.hold(Entry{ID: id}, GroupPrefix+sub.ID) {
+					continue
+				}
 				// its own copy: all may be the groups held (sharedGroupsIn),
 				// and a member's Via and EffortMap are its caller's
 				sub = cloneGroup(sub).Within(g)
-				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid, sub.ID), redact, cmp.Or(over, g.GroupEffort(id)))
+				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid, sub.ID), redact, cmp.Or(over, g.GroupEffort(id)), kept)
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
@@ -2181,6 +2187,17 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			}
 			if entryID == "" {
 				entryID = p.ID + "/" + m
+			}
+			if len(kept) > 0 {
+				// by what it is now, whatever the member calls it. Whether a
+				// model not listed is free nothing here knows: its scope decides
+				e := Entry{ID: entryID, Free: true}
+				if j := find(p.ID, m); j >= 0 {
+					e = entries[j]
+				}
+				if as, _ := MemberAccount(id); kept.hold(e, as) {
+					continue
+				}
 			}
 			key := entryID
 			if effort != "" {
@@ -2223,7 +2240,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			out = append(out, mem)
 		}
 	}
-	walk(g, nil, nil, []string{g.ID}, "", "")
+	walk(g, nil, nil, []string{g.ID}, "", "", nil)
 	if len(out) == 0 {
 		return nil // none, as before it was made at its size
 	}
@@ -3871,7 +3888,7 @@ func RenameGroup(from, to string) error {
 		if f.Groups[i].Review == old {
 			f.Groups[i].Review = now
 		}
-		for _, list := range [][]string{f.Groups[i].Off, f.Groups[i].RuleOnly} {
+		for _, list := range [][]string{f.Groups[i].Off, f.Groups[i].RuleOnly, f.Groups[i].Exclude} {
 			for j, m := range list {
 				if m == old {
 					list[j] = now

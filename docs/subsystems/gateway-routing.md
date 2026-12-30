@@ -8150,8 +8150,17 @@ When `Group.Routing == provider.Dynamic` and both `Members` and `Match` are
 empty, `cleanGroup` automatically defaults `Match` to `["*"]` (all served chat
 models). `Group.Exclude` (`json:"exclude,omitempty"`) filters exact
 `provider/model` IDs or glob/`re:`/`free:` patterns out of `matchesIn` and
-`Group.routes()` (and participates in `groupPoolSig` cache invalidation). In
-the GUI, the **New group ▾** toolbar button opens a dropdown offering **Dynamic
+`Group.routes()` (and participates in `groupPoolSig` cache invalidation).
+`membersFound` holds it for every model the group reaches, one of a group in it
+or behind a provider's old id too; a manual group's own pick is the user's and
+isn't held (`TestBlocklistHoldsInAGroupInTheGroup`). It names models as members
+do, so a provider's rename, a model's own id, a merge of copies and a group's
+rename rewrite it (`excludeRef`; `TestBlocklistFollowsARename`,
+`TestBlocklistFollowsAFold`, `TestBlocklistFollowsAGroupsRename`), and copies
+kept out differently aren't merged. A public share names its providers as it
+names the members' (`TestBlocklistInAPublicShare`); an import takes it over to
+the provider that stands in for the shared one, and is refused as unreadable
+when an entry can't be read (`TestBlocklistOfAnImportedGroup`). In the GUI, the **New group ▾** toolbar button opens a dropdown offering **Dynamic
 routing group** (pre-selected to All models with an optional Model blocklist and
 top-level Dynamic policy) vs **Standard routing group**.
 
