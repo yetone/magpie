@@ -247,6 +247,49 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.deepEqual(errors, []);
       await p.close();
     });
+    await t.test("only visible usage shapes the yearly print, down to timing within a month", async () => {
+      const data = story(Y, "full");
+      const { p, box, errors } = await open("full", "en", 1180, 820, (route) => route.fulfill({ json: data }), true);
+      const at = (s) => box.locator(s);
+      // Compare the centre alone, without numbers, labels or the four preferences.
+      const art = () =>
+        at("#card").evaluate((card) => {
+          const sample = document.createElement("canvas");
+          sample.width = 216;
+          sample.height = 100;
+          sample.getContext("2d").drawImage(card, 0, 936, 2160, 1000, 0, 0, 216, 100);
+          return sample.toDataURL();
+        });
+      const toggle = (name) => at('[data-field="' + name + '"]').click();
+      const compare = async () => {
+        await at("#skip").click();
+        const both = await art();
+        await toggle("tokens");
+        const cost = await art();
+        await toggle("cost");
+        const hidden = await art();
+        await toggle("tokens");
+        const tokens = await art();
+        await toggle("cost");
+        assert.ok(both === (await art()), "restoring the fields restores the same print");
+        await at("#toEntry").click();
+        return { both, cost, hidden, tokens };
+      };
+      const before = await compare();
+      // Same price and token totals for every month. Move a January batch.
+      [data.daily[4].input, data.daily[24].input] = [data.daily[24].input, data.daily[4].input];
+      await p.locator("#usageStory").click();
+      const moved = await compare();
+      assert.ok(before.both !== moved.both && before.tokens !== moved.tokens, "day of use affects the print");
+      assert.ok(before.cost === moved.cost && before.hidden === moved.hidden, "hidden tokens leave no mark");
+      data.daily[2].cost += 55;
+      await p.locator("#usageStory").click();
+      const dearer = await compare();
+      assert.ok(moved.both !== dearer.both && moved.cost !== dearer.cost, "monthly spending changes the folds");
+      assert.ok(moved.tokens === dearer.tokens && moved.hidden === dearer.hidden, "hidden cost leaves no mark");
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
     await t.test("cost and tokens lead, preferences, time, tools and memory follow", async () => {
       const { p, box, asked, images, movies, errors, hosts, shot } = await open("full", "zh", 1180, 820);
       const at = (s) => box.locator(s);
