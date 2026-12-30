@@ -89,6 +89,9 @@ func askedAs(t *testing.T, proto provider.Protocol, path, reply string) (*counte
 // a provider that begins them one after another is stopped, and the client
 // is told why.
 func TestReplyOfEndlessCallsIsCut(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	n, items := 400_000, 200_000
 	if raceOn {
 		n, items = 70_000, 70_000 // over placesMost still

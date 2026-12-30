@@ -39,6 +39,9 @@ func heldAnswering(path, body string, header http.Header) (*httptest.ResponseRec
 // nothing on the wire once compressed. No provider takes so many, so it is
 // refused before anything is made of it, whoever reads the body.
 func TestManySmallValuesAreRefused(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const n = 1 << 20
 	conversation := `{"model":"fake/m1","stream":true,"input":[` + manyOf("0", n) + `]}`
 	for _, c := range []struct {
@@ -84,6 +87,9 @@ func TestManySmallValuesAreRefused(t *testing.T) {
 // A frame of a Responses socket is a request's body too, a warmup's and
 // one of no kind the gateway answers.
 func TestManySmallValuesOnASocketAreRefused(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	fresh(t)
 	u := &respUp{}
 	sockUp(t, u)

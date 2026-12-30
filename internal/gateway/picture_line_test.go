@@ -52,6 +52,9 @@ func lineOfPixels(t *testing.T, w, h int) []byte {
 // as it came: scaled, each column of it takes four bytes of its row and
 // eight of what it weighs, so a hundred KB held well over a gigabyte.
 func TestLineOfPixelsIsNotScaled(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const long = 100_000_000
 	const most = 64 << 20
 	for _, side := range []struct {
@@ -83,6 +86,9 @@ func TestLineOfPixelsIsNotScaled(t *testing.T) {
 
 // The same through the gateway: it reaches the vendor as it came.
 func TestLineOfPixelsAskedOfCodex(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	codexSignedIn(t, "spare@example.com")
 	freshFitted(t, fittedBudget)
 	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(lineOfPixels(t, 100_000_000, 1))

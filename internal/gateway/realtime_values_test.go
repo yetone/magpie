@@ -15,6 +15,9 @@ import (
 // times its bytes when it is all tiny values: past what a body may hold it
 // ends the session, with that said and nothing of it sent; below, it goes on.
 func TestRealtimeHeldKeysFrameOfManyValues(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const many = 3 << 20 // a body holds 1<<19
 	u, _, ts := rtServe(t)
 	t.Setenv("MAGPIE_ADDR", "")

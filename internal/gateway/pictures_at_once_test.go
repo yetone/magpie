@@ -80,6 +80,9 @@ func onceSide() int {
 // not one a request: 16 requests with a picture of 7168×7168 each, 196 MB
 // decoded, held 8.5 GB between them on their way to a ChatGPT account.
 func TestPicturesOfRequestsAtOnceAreHeldInBounds(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	codexSignedIn(t)
 	namesUpstream(t)
 	freshFitted(t, 64<<20)
@@ -111,6 +114,9 @@ func TestPicturesOfRequestsAtOnceAreHeldInBounds(t *testing.T) {
 
 // Whatever a picture is decoded for, as many at once hold no more.
 func TestEveryPictureDecodedIsHeldInBounds(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const n = 12
 	all := flatPictures(t, n, onceSide())
 	raw := func(b64 string) []byte {

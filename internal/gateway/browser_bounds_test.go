@@ -42,6 +42,9 @@ func saidToBe(t *testing.T, w, h int) string {
 // is a strip no window has the shape of, isn't made into pixels, for an
 // action's picture or for a recording's frame.
 func TestBrowserPicturesAreMeasured(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	fresh(t)
 	s := New()
 	srv := httptest.NewServer(lanGuard(s.Handler()))
