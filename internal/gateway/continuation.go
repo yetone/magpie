@@ -793,8 +793,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				heard, stopKeep := keepThroughSilence(keepaliveEvery, &wmu, func() {
 					if failed == "" && !cut && !relooped && sw.quiet() >= keepaliveEvery/2 {
 						enc.keepalive()
+						sw.settle() // the reader is waiting already
 					}
 				})
+				apart := sw.settled(rd, &wmu)
 				serr = readSSEAlive(rd, func(_, data string) error {
 					wmu.Lock()
 					defer wmu.Unlock()
@@ -827,6 +829,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					alive()
 				})
 				stopKeep()
+				apart()
 				res.Body.Close()
 				if errors.Is(serr, errStreamCut) || errors.Is(serr, errDoneSaid) {
 					// a cut's error event is in hand; a [DONE] said

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/shelf"
@@ -107,12 +108,17 @@ var (
 	readSSELines = shelf.Of[[]byte]{New: func() *[]byte { b := make([]byte, 64<<10); return &b }}
 )
 
-// sseWriter writes events to a client and flushes each one.
+// sseWriter writes events to a client and flushes each one, or, together,
+// those an upstream sent at once.
 type sseWriter struct {
 	w     http.ResponseWriter
 	f     http.Flusher
 	begun bool
 	wrote time.Time // when the client was last written to
+	// together: an event isn't flushed as it is written, but by settle,
+	// which who set it calls before it waits for anything (settled).
+	// owed is that one is waiting for it.
+	together, owed bool
 	// answered: the error status the client was answered with in place
 	// of the stream, nothing of it begun (a Gemini stream's, geminiEncoder),
 	// and answeredSaid the error object it said, which the try is booked
@@ -184,8 +190,43 @@ func (s *sseWriter) begin() {
 }
 
 func (s *sseWriter) flush() {
+	s.owed = false
 	if s.f != nil {
 		s.f.Flush()
+	}
+}
+
+// settle sends on the events together held back.
+func (s *sseWriter) settle() {
+	if s.owed {
+		s.flush()
+	}
+}
+
+// settled has the events a reply is translated into go to the client each
+// time the upstream's stream rd is about to be waited on, in place of one
+// by one: the three events a vendor sent at once were three writes, each
+// waking the client, and one event at a time is still sent at once, since
+// the next read follows it. lock is held around every write to s, by the
+// keepalive's goroutine too, which settles what it wrote itself. apart ends
+// it: from there on each event goes as it is written again.
+func (s *sseWriter) settled(rd io.Reader, lock sync.Locker) (apart func()) {
+	b, ok := rd.(*bareErrorReader)
+	if !ok {
+		return func() {}
+	}
+	s.together = true
+	b.waits = func() {
+		lock.Lock()
+		defer lock.Unlock()
+		s.settle()
+	}
+	return func() {
+		b.waits = nil
+		lock.Lock()
+		defer lock.Unlock()
+		s.together = false
+		s.settle()
 	}
 }
 
@@ -241,7 +282,11 @@ func (s *sseWriter) event(name string, v any) {
 func (s *sseWriter) raw(b []byte) {
 	s.begin()
 	s.w.Write(b)
-	s.flush()
+	if s.together {
+		s.owed = true
+	} else {
+		s.flush()
+	}
 	s.wrote = time.Now()
 }
 

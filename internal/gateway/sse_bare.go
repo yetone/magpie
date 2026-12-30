@@ -44,10 +44,13 @@ func bareErrors(r io.Reader) io.Reader {
 }
 
 type bareErrorReader struct {
-	r   io.Reader
-	in  []byte // read and not yet judged: a line not ended
-	buf []byte // in's buffer, what is read goes in after it
-	out []byte // judged, to hand on
+	r io.Reader
+	// waits, when not nil, is called before each read of r: what was read
+	// is handed on, and the next may be long in coming (sseWriter.settled)
+	waits func()
+	in    []byte // read and not yet judged: a line not ended
+	buf   []byte // in's buffer, what is read goes in after it
+	out   []byte // judged, to hand on
 	// view: out is lines of buf as they came, from viewAt on, not yet
 	// handed on; what judge writes itself (a value held, an error event)
 	// goes into own, with out copied there first
@@ -114,6 +117,9 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 			}
 		} else {
 			b.in = b.buf[:copy(b.buf, b.in)]
+		}
+		if b.waits != nil {
+			b.waits()
 		}
 		n, err := b.r.Read(b.buf[len(b.in):])
 		b.in = b.in[:len(b.in)+n]
