@@ -886,6 +886,18 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if held != nil {
 				held()
 			}
+			if zen != nil && zen.retry && r.Context().Err() == nil {
+				zen.answer(r.Context(), req, s.askTranslated(p, actual, model, r.Header, http.Header{}), func(ev Event) {
+					if ev.Kind == KAlive {
+						alive()
+					} else {
+						emit(ev)
+					}
+				})
+				if failed != "" {
+					break
+				}
+			}
 			if (empty || counts && uncounted(this) || voids && stop == "" || chatThoughtEmpty(actual, tail.thought, tail.hasUsage, stop)) && !said && answersNothing(stop) {
 				if empties < emptyRetries(w, r.Context()) && r.Context().Err() == nil && !p.PassesErrors() {
 					// asked again here first, for the agent to have the

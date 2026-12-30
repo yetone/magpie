@@ -14601,6 +14601,9 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		msg := nameOnce(p, err.Error())
 		return writeError(w, from, 502, msg), msg
 	}
+	if zen != nil && zen.retry && col.err == "" && r.Context().Err() == nil {
+		zen.answer(r.Context(), request, s.askTranslated(p, actual, model, r.Header, w.Header()), col.add)
+	}
 	// a reply the vendor refused part way is no answer either: handed
 	// whole, its words so far went as a finished turn and the refusal as
 	// a failure after it, which rested the account (#3274). Nothing has

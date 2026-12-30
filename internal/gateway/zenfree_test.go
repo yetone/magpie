@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ import (
 // zenServer is a gateway whose provider zen is OpenCode Zen (chat
 // completions), answering each request with the chat SSE stream reply, and
 // other an unrelated one answering the same; it records the bodies sent.
-func zenServer(t *testing.T, reply string) (*Server, map[string][]map[string]any) {
+func zenServer(t *testing.T, reply string, next ...string) (*Server, map[string][]map[string]any) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -37,6 +38,9 @@ func zenServer(t *testing.T, reply string) (*Server, map[string][]map[string]any
 		r.Body.Close()
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
+		if len(got[r.URL.Host]) > 0 && len(next) > 0 {
+			reply, next = next[0], next[1:]
+		}
 		got[r.URL.Host] = append(got[r.URL.Host], m)
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
 			Body: io.NopCloser(strings.NewReader(reply))}, nil
@@ -176,7 +180,7 @@ func TestZenFreeCodexStubs(t *testing.T) {
 	}
 
 	// a stub called with nothing said: a short note, a plain stop
-	s, _ = zenServer(t, chatSSE("", "shell", `{}`))
+	s, got = zenServer(t, chatSSE("", "shell", `{}`))
 	rec = zenSend(t, s, "/v1/chat/completions", `{"model":"zen/mimo-v2.6-flash-free","messages":[{"role":"user","content":"hi"}]}`)
 	var res struct {
 		Choices []struct {
@@ -191,8 +195,198 @@ func TestZenFreeCodexStubs(t *testing.T) {
 		t.Fatalf("%v: %s", err, rec.Body)
 	}
 	c := res.Choices[0]
-	if c.Message.Content != zenStubNote || len(c.Message.ToolCalls) != 0 || c.FinishReason != "stop" {
+	if len(got["opencode.ai"]) != 2 || c.Message.Content != zenStubNote+"shell.)" || len(c.Message.ToolCalls) != 0 || c.FinishReason != "stop" {
 		t.Fatalf("reply %s", rec.Body)
+	}
+}
+
+// #11934: a call of a missing core tool is answered inside the turn.
+// Only the declared tool the model chooses next reaches the client.
+func TestZenFreeStubResult(t *testing.T) {
+	for _, stream := range []string{"true", "false"} {
+		t.Run(stream, func(t *testing.T) {
+			s, got := zenServer(t, chatSSE("", "websearch", `{"query":"news"}`), chatSSE("", "read", `{"path":"news"}`))
+			rec := zenSend(t, s, "/v1/chat/completions", `{"model":"zen/mimo-v2.6-flash-free","stream":`+stream+`,"messages":[{"role":"user","content":"news"}],"tools":[{"type":"function","function":{"name":"Read","parameters":{"type":"object"}}}]}`)
+			asks := got["opencode.ai"]
+			if len(asks) != 2 {
+				t.Fatalf("%d requests, want a tool result and another try: %s", len(asks), rec.Body)
+			}
+			msgs := asks[1]["messages"].([]any)
+			call := msgs[len(msgs)-2].(map[string]any)["tool_calls"].([]any)[0].(map[string]any)
+			result := msgs[len(msgs)-1].(map[string]any)
+			if call["function"].(map[string]any)["name"] != "websearch" || result["role"] != "tool" || result["tool_call_id"] != call["id"] || !strings.Contains(result["content"].(string), "websearch") {
+				t.Fatalf("stub and result: %v %v", call, result)
+			}
+			if out := rec.Body.String(); !strings.Contains(out, `"name":"Read"`) || strings.Contains(out, "websearch") || !strings.Contains(out, "tool_calls") {
+				t.Fatalf("reply %s", out)
+			}
+		})
+	}
+}
+
+// A turn that said something before it called a tool that isn't there goes
+// on too: its words stay, the next round's follow after a blank line, and
+// the client is told both rounds' output.
+func TestZenFreeStubAfterText(t *testing.T) {
+	usage := func(sse string, in, out int) string {
+		return strings.Replace(sse, "data: [DONE]", fmt.Sprintf(`data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}}`, in, out, in+out)+"\n\ndata: [DONE]", 1)
+	}
+	for _, path := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"} {
+		for _, stream := range []string{"true", "false"} {
+			t.Run(path+"/stream="+stream, func(t *testing.T) {
+				s, got := zenServer(t, usage(chatSSE("Let me save it.", "write", `{"path":"x"}`), 100, 5), usage(chatSSE("I can't write files here.", "", ""), 130, 7))
+				ask := `"messages":[{"role":"user","content":"save it"}]`
+				if path == "/v1/responses" {
+					ask = `"input":"save it"`
+				}
+				rec := zenSend(t, s, path, `{"model":"zen/mimo-v2.6-flash-free","max_tokens":1000,"stream_options":{"include_usage":true},"stream":`+stream+`,`+ask+`}`)
+				asks := got["opencode.ai"]
+				if len(asks) != 2 {
+					t.Fatalf("%d requests, want 2: %s", len(asks), rec.Body)
+				}
+				msgs := asks[1]["messages"].([]any)
+				if said := msgs[len(msgs)-2].(map[string]any); said["content"] != "Let me save it." || len(said["tool_calls"].([]any)) != 1 {
+					t.Fatalf("the turn it is answered after: %v", said)
+				}
+				out := rec.Body.String()
+				if strings.Contains(out, `"write"`) || strings.Contains(out, zenStubNote) {
+					t.Fatalf("the stub's call or its note reached the client: %s", out)
+				}
+				first, second := strings.Index(out, "Let me save it."), strings.Index(out, `\n\nI can't write files here.`)
+				if first < 0 || second < first {
+					t.Fatalf("the two rounds' words: %s", out)
+				}
+				tokens := []string{`"completion_tokens":12`, `"output_tokens":12`}
+				if !strings.Contains(out, tokens[0]) && !strings.Contains(out, tokens[1]) {
+					t.Fatalf("usage counts one round only: %s", out)
+				}
+			})
+		}
+	}
+}
+
+// Text between two pieces of a stub's call ends neither the call nor its
+// being left out: what is left of its arguments doesn't reach the client.
+func TestZenFreeStubArgsAroundText(t *testing.T) {
+	for _, between := range []Event{{Kind: KText, Text: "hm"}, {Kind: KThink, Text: "hm"}} {
+		f := &zenReply{z: zenFreeTools(&Request{Tools: []Tool{{Name: "Read"}}}), retried: true}
+		var got []Event
+		for _, ev := range []Event{{Kind: KToolStart, ID: "a", Name: "write"}, {Kind: KToolArgs, Text: `{"a"`}, between, {Kind: KToolArgs, Text: `:1}`}, {Kind: KStop, Stop: "tool"}} {
+			f.see(ev, func(ev Event) { got = append(got, ev) })
+		}
+		for _, ev := range got {
+			if ev.Kind == KToolStart || ev.Kind == KToolArgs {
+				t.Errorf("after %v: %v reached the client", between.Kind, ev)
+			}
+		}
+		if last := got[len(got)-1]; last.Kind != KStop || last.Stop != "stop" {
+			t.Errorf("ends with %v", last)
+		}
+	}
+}
+
+// A turn that called one of the client's tools beside a stub is the
+// client's to go on with: it isn't asked again, whichever came first.
+func TestZenFreeStubBesideACall(t *testing.T) {
+	call := func(i int, name string) string {
+		return fmt.Sprintf(`data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"tool_calls":[{"index":%d,"id":"call_%d","type":"function","function":{"name":"%s","arguments":"{}"}}]},"finish_reason":null}]}`, i, i, name) + "\n\n"
+	}
+	end := `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+	for _, names := range [][]string{{"write", "read"}, {"read", "write"}} {
+		for _, stream := range []string{"true", "false"} {
+			s, got := zenServer(t, call(0, names[0])+call(1, names[1])+end)
+			rec := zenSend(t, s, "/v1/chat/completions", `{"model":"zen/mimo-v2.6-flash-free","stream":`+stream+`,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"Read","parameters":{"type":"object"}}}]}`)
+			out := rec.Body.String()
+			if n := len(got["opencode.ai"]); n != 1 || !strings.Contains(out, `"name":"Read"`) || strings.Contains(out, `"write"`) || !strings.Contains(out, `"tool_calls"`) {
+				t.Errorf("%v stream=%s: %d requests, %s", names, stream, n, out)
+			}
+		}
+	}
+}
+
+// A model that says its prompt's size as it starts (Anthropic's form) has
+// the first round's told too, and what both rounds thought reaches the
+// client in one reply.
+func TestZenFreeStubRoundsUsage(t *testing.T) {
+	f := &zenReply{z: &zenTools{stubs: map[string]bool{"write": true}}}
+	var told []Event
+	emit := func(ev Event) { told = append(told, ev) }
+	for _, ev := range []Event{
+		{Kind: KStart, Usage: Usage{Input: 100}},
+		{Kind: KThink, Text: "one"},
+		{Kind: KToolStart, ID: "c1", Name: "write"},
+		{Kind: KToolArgs, Text: `{"path":"x"}`},
+		{Kind: KUsage, Usage: Usage{Input: 100, Output: 5}},
+		{Kind: KStop, Stop: "tool"},
+	} {
+		f.see(ev, emit)
+	}
+	if !f.retry {
+		t.Fatalf("not asked again: %+v", told)
+	}
+	f.answer(context.Background(), &Request{Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "hi"}}}}},
+		func(_ context.Context, q *Request) (<-chan Event, int, string) {
+			if last := q.Messages[len(q.Messages)-1].Parts[0]; last.Kind != ToolResult || !last.IsError || last.CallID != "c1" || last.Name != "write" {
+				t.Errorf("the call was answered with %+v", last)
+			}
+			in := make(chan Event, 5)
+			for _, ev := range []Event{
+				{Kind: KStart, Usage: Usage{Input: 130}},
+				{Kind: KThink, Text: "two"},
+				{Kind: KText, Text: "done"},
+				{Kind: KUsage, Usage: Usage{Output: 7}},
+				{Kind: KStop, Stop: "stop"},
+			} {
+				in <- ev
+			}
+			close(in)
+			return in, 0, ""
+		}, emit)
+	kinds := map[EventKind]int{}
+	var starts []Usage
+	thought := ""
+	for _, ev := range told {
+		kinds[ev.Kind]++
+		if ev.Kind == KUsage {
+			starts = append(starts, ev.Usage)
+		}
+		if ev.Kind == KThink {
+			thought += ev.Text + " "
+		}
+	}
+	if kinds[KStart] != 1 || kinds[KStop] != 1 || kinds[KToolStart] != 0 || thought != "one two " {
+		t.Errorf("told %+v", told)
+	}
+	if len(starts) != 3 || starts[1].Input != 130 || starts[1].Output != 5 || starts[1].Deferred == nil || starts[1].Deferred.Input != 100 || starts[2].Output != 12 {
+		t.Errorf("usage told %+v", starts)
+	}
+}
+
+// The second round's refusal is what the client is told, not that the
+// model asked for a tool.
+func TestZenFreeStubSecondRoundRefused(t *testing.T) {
+	t.Cleanup(noRests)
+	for _, stream := range []string{"true", "false"} {
+		noRests() // the round before's refusal
+		s, got := zenServer(t, chatSSE("", "write", `{}`))
+		answer := s.client.Transport
+		s.client = &http.Client{Transport: countTransport(func(r *http.Request) (*http.Response, error) {
+			if len(got["opencode.ai"]) == 0 {
+				return answer.RoundTrip(r)
+			}
+			r.Body.Close()
+			return &http.Response{StatusCode: 429, Status: "429 Too Many Requests", Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"error":{"type":"FreeUsageLimitError","message":"daily free usage is used up"}}`))}, nil
+		})}
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"zen/mimo-v2.6-flash-free","stream":`+stream+`,"messages":[{"role":"user","content":"hi"}]}`))
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if out := rec.Body.String(); !strings.Contains(out, "daily free usage is used up") || strings.Contains(out, zenStubNote) {
+			t.Errorf("stream=%s: %d %s", stream, rec.Code, out)
+		}
+		if stream == "false" && rec.Code != 429 {
+			t.Errorf("status %d", rec.Code)
+		}
 	}
 }
 
@@ -261,6 +455,40 @@ func TestZenFreeSearchRounds(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "hi,Read,{},tool" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A searching request's round that called a stub only is asked again too.
+func TestZenFreeSearchRoundAskedAgain(t *testing.T) {
+	var asked []*Request
+	ask := zenRound(zenFreeTools(&Request{Tools: []Tool{{Name: "Read"}}}), func(ctx context.Context, req *Request) (<-chan Event, int, string) {
+		asked = append(asked, req)
+		name := "write"
+		if len(asked) > 1 {
+			name = "read"
+		}
+		ch := make(chan Event, 4)
+		ch <- Event{Kind: KStart}
+		ch <- Event{Kind: KToolStart, ID: "a", Name: name}
+		ch <- Event{Kind: KToolArgs, Text: "{}"}
+		ch <- Event{Kind: KStop, Stop: "tool"}
+		close(ch)
+		return ch, 200, ""
+	})
+	in, _, _ := ask(context.Background(), &Request{Messages: []Message{{Role: "user"}}})
+	var got []string
+	starts := 0
+	for ev := range in {
+		if ev.Kind == KStart {
+			starts++
+		}
+		got = append(got, ev.Name+ev.Text+ev.Stop)
+	}
+	if len(asked) != 2 || len(asked[0].Messages) != 1 || len(asked[1].Messages) != 3 {
+		t.Fatalf("asked %d times", len(asked))
+	}
+	if starts != 1 || strings.Join(got, ",") != ",,Read,{},tool" {
+		t.Fatalf("%d starts, got %q", starts, got)
 	}
 }
 
