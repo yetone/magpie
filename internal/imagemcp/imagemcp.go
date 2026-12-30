@@ -956,7 +956,10 @@ func (s *server) call(c caller, method, path string, body []byte) ([]byte, int, 
 
 // callHeaders is call with the answer's headers.
 func (s *server) callHeaders(c caller, method, path string, body []byte) ([]byte, int, http.Header, error) {
-	r, _ := http.NewRequest(method, s.gateway+path, bytes.NewReader(body))
+	r, err := http.NewRequest(method, s.gateway+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, nil, err
+	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -1090,6 +1093,9 @@ func (s *server) saveFilm(c caller, project string, v filming, path, prompt stri
 		defer func() { *used = v.Model }()
 	}
 	id, deadline := v.ID, time.Now().Add(videoWait)
+	// generation_result's id is whatever the model wrote: one part of the
+	// path, never another of the gateway's routes
+	film := "/v1/videos/" + url.PathEscape(id)
 	asked := v.Status != ""
 	busy := 0
 	for v.Status != "completed" {
@@ -1107,7 +1113,7 @@ func (s *server) saveFilm(c caller, project string, v filming, path, prompt stri
 			time.Sleep(videoPollEvery)
 		}
 		asked = true
-		data, code, h, err := s.callHeaders(c, http.MethodGet, "/v1/videos/"+id, nil)
+		data, code, h, err := s.callHeaders(c, http.MethodGet, film, nil)
 		if err != nil {
 			return "", err
 		}
@@ -1130,7 +1136,7 @@ func (s *server) saveFilm(c caller, project string, v filming, path, prompt stri
 			v.Model = prev
 		}
 	}
-	mp4, code, err := s.call(c, http.MethodGet, "/v1/videos/"+id+"/content", nil)
+	mp4, code, err := s.call(c, http.MethodGet, film+"/content", nil)
 	if err != nil {
 		return "", err
 	}

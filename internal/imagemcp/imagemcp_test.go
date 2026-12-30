@@ -539,6 +539,36 @@ func TestGenerationResultWaitsOnAVideoByItsID(t *testing.T) {
 	}
 }
 
+// A video's id is what the model wrote: it is asked after as one part of
+// the path, never as another of the gateway's routes with magpie's key.
+func TestGenerationResultIDIsOnePartOfThePath(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	c := start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != gateway.ImageMCPPath {
+			mu.Lock()
+			asked = append(asked, r.RequestURI)
+			mu.Unlock()
+		}
+		http.NotFound(w, r)
+	}), t.TempDir())
+	for id, want := range map[string]string{
+		"video_x/../../magpie/quotas": "/v1/videos/video_x%2F..%2F..%2Fmagpie%2Fquotas",
+		"video_x?model=y#z":           "/v1/videos/video_x%3Fmodel=y%23z",
+		"video_x\x01y":                "/v1/videos/video_x%01y",
+	} {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		r := c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": id}})
+		mu.Lock()
+		if r["isError"] != true || len(asked) != 1 || asked[0] != want {
+			t.Errorf("%q: asked %q, want %q: %v", id, asked, want, r)
+		}
+		mu.Unlock()
+	}
+}
+
 func TestGenerateVideoRefusesWhatIsNotAVideo(t *testing.T) {
 	c := startVideo(t, &vgw{content: []byte("<html>not a video</html>")}, t.TempDir())
 	r := film(c, map[string]any{"prompt": "x"})
