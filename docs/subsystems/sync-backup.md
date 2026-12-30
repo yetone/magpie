@@ -1275,6 +1275,18 @@ switch that anyone with the file and the passphrase can use those accounts.
   (`TestRestoreSignInsNeverWritesAnOlderTokenOver`,
   `TestRestoreSignInsLeavesAnAmbiguousAccount`,
   `TestRestoreSignInsSignsCodexInOnlyWhereSignedOut`).
+- **Settings left of a subscription nobody is signed in to.** The line that
+  names a subscription the synced settings use with no account here
+  (`View.SignIn`, `provider.NotSignedIn`) ends with **Remove these
+  settings…**: with no account it has no row under Providers to remove it
+  from, so its model picks stayed in the sync for ever (CyberCaius on
+  Discord). `davsync.ForgetPicks` (`forget-picks` on `/api/davsync`,
+  `magpie <kind> forget <id>`) removes them here (`provider.ForgetPicks`,
+  only of ids `NotSignedIn` names) and syncs, which takes them from the
+  other computers as any change to the providers does; one signed in to it
+  goes back to the default models. No sign-in is touched. A computer that
+  follows the server is refused (`TestForgetPicksReachesEveryComputer`,
+  `TestForgetPicks`, `sync-sign-in.test.cjs`).
 - **Sync** merges per record against the hashes of the last sync
   (`SyncState.SignIns`, [`MergeSignIns`](../../internal/provider/signins_carry.go)):
   the later renewal wins; a record one side removed is removed on the other

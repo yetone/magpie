@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
@@ -249,4 +250,29 @@ func TakeParked(ctx context.Context, from string) (provider.SignInsResult, error
 		return provider.SignInsResult{}, errors.New("those sign-ins aren't kept on the server any more")
 	}
 	return *took, nil
+}
+
+// ForgetPicks removes the settings kept of the subscriptions ids that no
+// account here is signed in to (Status().SignIn): their model picks and
+// what was set for them. The removal goes to the other computers with the
+// next sync, as any change to the providers does; no sign-in is touched. An
+// agent on one of their models is moved as when a provider is removed. A
+// computer that follows the server sends nothing and would only be given
+// them again, so there it is refused (CyberCaius on Discord).
+func ForgetPicks(ids []string) error {
+	c, ok := Load()
+	switch {
+	case !ok:
+		return errors.New("sync is off")
+	case c.FollowServer:
+		return errors.New("this computer follows the server and sends nothing to it, so these settings would only come back: remove them on the computer they come from, or stop following first")
+	}
+	_, err := agent.Reseat(func() error {
+		out, err := provider.ForgetPicks(ids)
+		if err == nil && len(out) == 0 {
+			err = errors.New("none of these has settings here without a sign-in any more")
+		}
+		return err
+	})
+	return err
 }

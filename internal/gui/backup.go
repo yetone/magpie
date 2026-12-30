@@ -387,6 +387,13 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 					took = &res
 				}
 			}
+		case "forget-picks": // the settings of subscriptions not signed in here, everywhere (CyberCaius on Discord)
+			var in struct{ IDs []string }
+			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
+				if err = davsync.ForgetPicks(in.IDs); err == nil {
+					err = busy(davsync.SyncNow(ctx)) // how it went is in the status
+				}
+			}
 		case "update-plugin": // a plugin changed here takes its newer version, the changed files kept (cheez_ai on X)
 			var in struct{ ID string }
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {

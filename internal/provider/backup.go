@@ -395,6 +395,34 @@ func notSignedIn(ps []Provider, have map[string]bool) []string {
 	return out
 }
 
+// ForgetPicks removes the settings kept of the subscriptions ids: their
+// model picks and what was set for them. Only of ones no account here is
+// signed in to (NotSignedIn), which the Providers list has no row for, so
+// Delete can't be asked for them there; and unlike Delete it keeps no
+// record of a provider that is gone, since a subscription signed in to
+// again is the same one, its past calls with it. It answers with the ids
+// it removed (CyberCaius on Discord).
+func ForgetPicks(ids []string) ([]string, error) {
+	f, err := read()
+	if err != nil {
+		return nil, err
+	}
+	out := NotSignedIn(f.Providers)
+	out = slices.DeleteFunc(out, func(id string) bool { return !slices.Contains(ids, id) })
+	if len(out) == 0 {
+		return nil, nil
+	}
+	for _, id := range out {
+		if err := providerInUse(id); err != nil {
+			return nil, err
+		}
+	}
+	f.Providers = slices.DeleteFunc(f.Providers, func(p Provider) bool {
+		return slices.Contains(out, p.ID) && OnlyPicks(p)
+	})
+	return out, store(f)
+}
+
 // OnlyPicks is whether p, as providers.json keeps it, is a subscription's
 // model picks and settings alone, with no endpoint or key of its own: it
 // is signed in to, never given a key.

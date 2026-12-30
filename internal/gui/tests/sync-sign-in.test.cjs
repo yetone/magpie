@@ -18,7 +18,7 @@ const { reach, openPart } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
-function serve(lang, sync, imported) {
+function serve(lang, sync, imported, drops, dropFails) {
   const settings = {
     theme: "light", lang, tray: "panel", version: "test", dir: "/tmp/magpie",
     gateway: "http://127.0.0.1:3425", visionModels: [], imageGenModels: [],
@@ -36,6 +36,10 @@ function serve(lang, sync, imported) {
     if (pathname === "/api/groups") return json({ groups: [], models: [] });
     if (pathname === "/api/plugins") return json({ plugins: [] });
     if (pathname === "/api/davsync") return json(sync);
+    if (pathname === "/api/davsync/forget-picks") {
+      drops?.push(request.postDataJSON());
+      return dropFails ? route.fulfill({ status: 400, json: { error: dropFails } }) : json({ ...sync, signIn: undefined });
+    }
     if (pathname === "/api/backup/import") return json(imported);
     if (pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, pathname === "/" ? "index.html" : pathname);
@@ -165,4 +169,85 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+}
+
+// CyberCaius on Discord: the subscription was removed on every computer,
+// and its settings stayed in the sync with no row under Providers to remove
+// them from. The line has a button for it, which asks first.
+const dropWords = {
+  en: ["Remove these settings…", "Remove the settings of Claude, Cursor?", "The models picked for Claude, Cursor and its other settings are removed here", "Remove settings", "Cancel"],
+  zh: ["移除这些设置…", "移除 Claude, Cursor 的设置？", "将移除 Claude, Cursor 已选的模型和其他设置", "移除设置", "取消"],
+  "zh-TW": ["移除這些設定…", "移除 Claude, Cursor 的設定？", "將移除 Claude, Cursor 已選的模型和其他設定", "移除設定", "取消"],
+  ja: ["この設定を削除…", "Claude, Cursor の設定を削除しますか？", "Claude, Cursor で選んだモデルとその他の設定を", "設定を削除", "キャンセル"],
+  de: ["Diese Einstellungen entfernen…", "Einstellungen von Claude, Cursor entfernen?", "Die für Claude, Cursor gewählten Modelle", "Einstellungen entfernen", "Abbrechen"],
+  ko: ["이 설정 제거…", "Claude, Cursor 설정을 제거할까요?", "Claude, Cursor에서 고른 모델과 그 밖의 설정을", "설정 제거", "취소"],
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the settings of a subscription not signed in here are removed when asked`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const open = async (lang, width, extra, drops, fails) => {
+      const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
+      page.errors = [];
+      page.on("pageerror", (e) => page.errors.push(e.message));
+      await page.route("**/*", serve(lang, { ...base, signIn: ["claude", "cursor"], ...extra }, imported, drops, fails));
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.goto("http://magpie.test/");
+      await page.locator("#prefs").click();
+      await openPart(page, "sync");
+      const line = page.locator("#syncList .row.pref").first().locator(".sync-sign-in");
+      await line.waitFor({ state: "visible" });
+      return { page, line };
+    };
+    const click = async (page, loc) => { await reach(page, loc); await loc.click(); };
+    for (const lang of Object.keys(dropWords)) {
+      for (const width of [1100, 420]) {
+        const [say, title, text, yes, no] = dropWords[lang];
+        const drops = [];
+        const { page, line } = await open(lang, width, {}, drops);
+        const drop = line.locator("button.sync-sign-in-drop");
+        assert.equal(await drop.textContent(), say);
+        await click(page, drop);
+        const dialog = page.locator("dialog.action-confirm");
+        await dialog.waitFor();
+        assert.equal(await dialog.locator("h2").textContent(), title);
+        assert.ok((await dialog.locator("p").textContent()).startsWith(text), `${lang}: ${await dialog.locator("p").textContent()}`);
+        const wide = await dialog.evaluate((d) => [...d.querySelectorAll("h2, p, button")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+        assert.deepEqual(wide, [], `${lang} ${width}px: cut off in the dialog`);
+        if (process.env.ARTIFACT_DIR) {
+          await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+          await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-drop.png`) });
+        }
+        await click(page, dialog.locator("button", { hasText: no }));
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(drops.length, 0, "Cancel removed the settings");
+        await click(page, drop);
+        await dialog.waitFor();
+        await click(page, dialog.locator("button", { hasText: yes }));
+        await line.waitFor({ state: "detached" });
+        assert.deepEqual(drops, [{ ids: ["claude", "cursor"] }]);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(over <= 0, `no sideways scroll: ${over}`);
+        assert.deepEqual(page.errors, []);
+        await page.close();
+      }
+    }
+    // a removal that fails says why, on the line
+    {
+      const { page, line } = await open("en", 900, {}, [], "Claude is used by a job");
+      await click(page, line.locator("button.sync-sign-in-drop"));
+      await click(page, page.locator("dialog.action-confirm button", { hasText: "Remove settings" }));
+      await page.waitForFunction(() => document.querySelector("#syncList .sync-sign-in")?.classList.contains("bad"));
+      assert.equal(await line.textContent(), "Claude is used by a job");
+      await page.close();
+    }
+    // a computer that follows the server would be given them again: no button
+    {
+      const { page, line } = await open("en", 900, { followServer: true }, []);
+      assert.equal(await line.locator("button").count(), 0);
+      await page.close();
+    }
+  });
 }

@@ -12,9 +12,32 @@
 window.syncSignIns = function (v, sub) {
   // subscriptions synced with no account here (悠悠哥 on Discord)
   // with sign-ins synced, it is one no other computer shared
-  if (v.signIn?.length) sub.after(el("div", "sub wraps sync-sign-in", v.signIns
-    ? t("Your synced settings use {names}, which isn't signed in on this computer, and no other computer synced its sign-in. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })
-    : t("Your synced settings use {names}, which isn't signed in on this computer. Sync carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })));
+  if (v.signIn?.length) {
+    const line = el("div", "sub wraps sync-sign-in", v.signIns
+      ? t("Your synced settings use {names}, which isn't signed in on this computer, and no other computer synced its sign-in. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })
+      : t("Your synced settings use {names}, which isn't signed in on this computer. Sync carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) }));
+    // with no account here it has no row under Providers to remove it from
+    // (CyberCaius on Discord); one that follows would be given it again
+    if (!v.followServer) {
+      const drop = el("button", "text sync-sign-in-drop", t("Remove these settings…"));
+      drop.type = "button";
+      drop.onclick = async () => {
+        const names = subNames(v.signIn);
+        const ok = await confirmAction(t("Remove the settings of {names}?", { names }),
+          t("The models picked for {names} and its other settings are removed here, and on your other computers the next time they sync. A computer signed in to it stays signed in and goes back to the default models.", { names }),
+          t("Remove settings"));
+        if (!ok) return;
+        drop.classList.add("busy");
+        try { renderSync(await api("davsync/forget-picks", { ids: v.signIn })); } catch (e) {
+          drop.classList.remove("busy");
+          line.classList.add("bad");
+          line.replaceChildren(t(e.message));
+        }
+      };
+      line.append(" ", drop);
+    }
+    sub.after(line);
+  }
   // sign-ins that work on one computer at a time stay where they are (#9861)
   if (v.signInsStay?.length) sub.after(el("div", "sub wraps sync-sign-in-stay", t("{names}: signed in on another computer and not synced, since each works on one computer at a time. To use it here, sign in in Providers › Add a provider.", { names: v.signInsStay.join(", ") })));
   // the ones another computer keeps on the server for itself (migken,

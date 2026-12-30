@@ -248,3 +248,51 @@ func TestNotSignedIn(t *testing.T) {
 		t.Fatalf("not signed in: %v, want claude and cursor", got)
 	}
 }
+
+// ForgetPicks removes the picks of a subscription no account here is
+// signed in to, and only those: one signed in here, one hidden and a
+// provider with a key stay, and nothing is noted as a deleted provider
+// (CyberCaius on Discord).
+func TestForgetPicks(t *testing.T) {
+	isolate(t)
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("PATH", h)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
+	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), []byte(`{"providers":[
+		{"id":"claude","models":["claude-opus-4-8"]},
+		{"id":"cursor","models":["auto"]},
+		{"id":"codex","hidden":true},
+		{"id":"relay","name":"Relay","chat":"https://relay.example.invalid/v1","key":"sk"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ForgetPicks([]string{"claude", "codex", "relay", "nobody"})
+	if err != nil || !slices.Equal(out, []string{"claude"}) {
+		t.Fatalf("removed %v (%v), want claude", out, err)
+	}
+	f, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, p := range f.Providers {
+		left = append(left, p.ID)
+	}
+	if !slices.Equal(left, []string{"cursor", "codex", "relay"}) {
+		t.Errorf("left: %v, want cursor, codex and relay", left)
+	}
+	if len(f.Deleted) != 0 {
+		t.Errorf("noted as deleted: %v", f.Deleted)
+	}
+	// signed in to here since the page was drawn: it stays
+	if out := notSignedIn([]Provider{{ID: "cursor", Models: []string{"auto"}}}, map[string]bool{"cursor": true}); len(out) != 0 {
+		t.Errorf("a signed-in subscription is offered for removal: %v", out)
+	}
+}

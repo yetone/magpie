@@ -53,6 +53,8 @@ const webdavUsage = `usage:
   magpie webdav take <computer>           take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie webdav forget <id>…              remove the settings of a subscription not signed in here (its model picks),
+                                          here and, as they sync, on the other computers; no sign-in is touched
   magpie webdav update-plugin <name>      take the newer version of a plugin that came from another computer and
                                           was changed on this one; the changed files are kept in the sync folder
   magpie webdav off                       turn it off; the file on the server stays
@@ -150,6 +152,8 @@ const s3Usage = `usage:
   magpie s3 take <computer>               take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie s3 forget <id>…                  remove the settings of a subscription not signed in here (its model picks),
+                                          here and, as they sync, on the other computers; no sign-in is touched
   magpie s3 update-plugin <name>          take the newer version of a plugin that came from another computer and
                                           was changed on this one; the changed files are kept in the sync folder
   magpie s3 off                           turn it off; the file in the bucket stays
@@ -246,6 +250,8 @@ const azureUsage = `usage:
   magpie azure take <computer>            take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie azure forget <id>…               remove the settings of a subscription not signed in here (its model picks),
+                                          here and, as they sync, on the other computers; no sign-in is touched
   magpie azure update-plugin <name>       take the newer version of a plugin that came from another computer and
                                           was changed on this one; the changed files are kept in the sync folder
   magpie azure off                        turn it off; the file in the container stays
@@ -301,6 +307,8 @@ const driveUsage = `usage:
   magpie drive take <computer>            take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie drive forget <id>…               remove the settings of a subscription not signed in here (its model picks),
+                                          here and, as they sync, on the other computers; no sign-in is touched
   magpie drive update-plugin <name>       take the newer version of a plugin that came from another computer and
                                           was changed on this one; the changed files are kept in the sync folder
   magpie drive off                        turn it off; the file in Google Drive stays
@@ -348,6 +356,8 @@ const githubUsage = `usage:
   magpie github take <computer>           take the sign-ins another computer keeps on the server (sign-ins-park);
                                           that computer lets go of them at its next sync, so take them only from
                                           one that is gone or no longer used
+  magpie github forget <id>…              remove the settings of a subscription not signed in here (its model picks),
+                                          here and, as they sync, on the other computers; no sign-in is touched
   magpie github update-plugin <name>      take the newer version of a plugin that came from another computer and
                                           was changed on this one; the changed files are kept in the sync folder
   magpie github off                       turn it off; the encrypted file and its commit history stay
@@ -629,6 +639,27 @@ func syncRun(k syncKind, args []string) error {
 			return err
 		}
 		fmt.Printf("signed in here: %d added, %d renewed, %d kept as they were\n", res.Added, res.Updated, res.Kept)
+		return syncShow(k)
+	case "forget": // the settings of subscriptions not signed in here (CyberCaius on Discord)
+		if len(args) < 2 {
+			return fmt.Errorf("magpie %s forget <id>…: the subscriptions not signed in here, as magpie %s shows them", k.cmd, k.cmd)
+		}
+		if _, ok := davsync.Load(); !ok {
+			return fmt.Errorf("%s sync is off: %s", k.name, k.turnOn())
+		}
+		here := davsync.Status().SignIn
+		for _, id := range args[1:] {
+			if !slices.Contains(here, id) {
+				return fmt.Errorf("%q isn't a subscription the synced settings use with no sign-in here: magpie %s shows the ones that are", id, k.cmd)
+			}
+		}
+		if err := davsync.ForgetPicks(args[1:]); err != nil {
+			return err
+		}
+		fmt.Println("settings removed:", strings.Join(args[1:], ", "))
+		if err := davsync.SyncNow(context.Background()); err != nil {
+			return err
+		}
 		return syncShow(k)
 	case "update-plugin": // one changed here with a newer version waiting (cheez_ai on X)
 		if len(args) != 2 {
@@ -1205,7 +1236,7 @@ func syncShow(k syncKind) error {
 		pagesLines(*v.PagesSaid)
 	}
 	if len(v.SignIn) > 0 {
-		fmt.Println("  synced settings use these, not signed in on this computer (sync carries settings, not sign-ins, unless sign-ins=yes; to use one here: magpie accounts add <id>):", strings.Join(v.SignIn, ", "))
+		fmt.Println("  synced settings use these, not signed in on this computer (sync carries settings, not sign-ins, unless sign-ins=yes; to use one here: magpie accounts add <id>; to remove its settings on every computer: magpie "+k.cmd+" forget <id>):", strings.Join(v.SignIn, ", "))
 	}
 	if len(v.SignInsStay) > 0 {
 		fmt.Println("  sign-ins stay on the computer they came from and aren't signed in here:", strings.Join(v.SignInsStay, ", "))
