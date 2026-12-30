@@ -38,14 +38,16 @@ const INITIAL = {
 };
 const OFF = { "hls-two": ["gemini"] };
 
-function server(lang, posts) {
+// dsh: the project is a subfolder of one DeepSeek Harness reads, so the
+// project gives it none; hls-two it has from the Library itself, off here
+function server(lang, posts, dsh = false) {
   let projectSkills = { ...INITIAL };
-  let skillsOff = { ...OFF };
+  let skillsOff = dsh ? { "hls-two": ["dsh", "gemini"] } : { ...OFF };
   const lib = () => ({
     dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-    agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("gemini", "Gemini")],
-    instructions: { agents: [] }, servers: [], skills: SKILLS, foundServers: [], foundSkills: [],
-    projects: [{ dir: APP, name: "app", copy: false, skills: { ...projectSkills }, skillsOff: { ...skillsOff }, placed: [], servers: {}, wrote: {} }],
+    agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("gemini", "Gemini"), ...(dsh ? [agent("dsh", "DeepSeek Harness")] : [])],
+    instructions: { agents: [] }, servers: [], skills: dsh ? SKILLS.map((s) => s.name === "hls-two" ? { ...s, agents: ["gemini", "dsh"] } : s) : SKILLS, foundServers: [], foundSkills: [],
+    projects: [{ dir: APP, name: "app", copy: false, skills: { ...projectSkills }, skillsOff: { ...skillsOff }, placed: [], servers: {}, wrote: {}, ...(dsh ? { dshRoot: HOME + "/code" } : {}) }],
   });
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -169,5 +171,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await ctx.close();
       });
     }
+  });
+
+  test(engine + ": the menu offers only agents the project can give a skill to, and counts only the skills it changed", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const posts = [], errors = [];
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 1800 } });
+    await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", server("en", posts, true));
+    await page.goto("http://magpie.test/");
+    await page.locator('button[data-view="library"]').click();
+    const card = page.locator("#view-library .lib-project").filter({ hasText: "~/code/app" });
+    await card.locator(".lib-projhead").click();
+    await card.locator(".lib-projskill").first().waitFor();
+    const menu = page.locator(".proto-menu");
+    const names = () => menu.locator(".pm-name").allTextContents();
+    const pick = (group) => card.locator(".lib-projgrouphead").filter({ hasText: group }).locator(".lib-projgroupick");
+
+    // no skill of other/tool can reach DeepSeek Harness here
+    await pick("other/tool").click();
+    await menu.waitFor();
+    const tools = await names();
+    assert.ok(tools.includes("Gemini") && !tools.includes("DeepSeek Harness"), "other/tool offers " + tools);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+
+    // acme/kit has one: esw-one stays as it was, and isn't said to be on
+    await pick("acme/kit").click();
+    await menu.waitFor();
+    for (const name of ["esw-one", "hls-two", "DeepSeek Harness"]) await menu.locator(".pm-item").filter({ has: page.locator(".pm-name", { hasText: new RegExp("^" + name + "$") }) }).click();
+    await menu.locator(".pm-go").click();
+    await page.waitForFunction(() => document.body.textContent.includes("on for DeepSeek Harness"));
+    const text = await page.evaluate(() => document.body.textContent.match(/\S+(?: skills are| is) on for DeepSeek Harness/)[0]);
+    assert.equal(text, "hls-two is on for DeepSeek Harness");
+    assert.deepEqual(JSON.parse(JSON.stringify(posts)), [{ path: "projects/skill-off", dir: APP, names: ["hls-two"], agents: ["gemini"] }]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
   });
 }

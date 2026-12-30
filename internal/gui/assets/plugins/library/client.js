@@ -12371,10 +12371,14 @@ magpie.plugin("library", (ctx) => {
         offGroups.get(k).names.push(s.name);
       }
     }
-    const who = (ids) => ids.map(nameOf).join(", ");
-    const msg = turnOn.length
-      ? t("{n} skills are on for {agents}", { n: listed.length, agents: who(turnOn) })
-      : t("{n} skills are off for {agents}", { n: listed.length, agents: who(turnOff) });
+    // what is said counts the skills one of the agents can take here: one
+    // the project can't change for them stays as it was
+    const ids = turnOn.length ? turnOn : turnOff;
+    const took = listed.filter((s) => all.some((a) => ids.includes(a.id) && projectSkillCanChange(latest, s, a)));
+    const on = !!turnOn.length, n = took.length, agents = ids.map(nameOf).join(", ");
+    const msg = n === 1
+      ? (on ? t("{name} is on for {agents}", { name: took[0].name, agents }) : t("{name} is off for {agents}", { name: took[0].name, agents }))
+      : (on ? t("{n} skills are on for {agents}", { n, agents }) : t("{n} skills are off for {agents}", { n, agents }));
     let said = false;
     for (const g of ownGroups.values()) {
       await change("projects/skills", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
@@ -12390,8 +12394,12 @@ magpie.plugin("library", (ctx) => {
   // write (#1734): the menu on a project group's heading. A skill ticked is
   // on in the project for each agent ticked, as a group's chip click puts
   // it, keeping the agents it had; the heading item ticks the whole group.
-  // Closed without Install, nothing is written.
-  function projectGroupPick(p, listed, all, title) {
+  // Closed without Install, nothing is written. An agent no skill of the
+  // group can be changed for here (its chip is off, and says why) isn't
+  // offered.
+  function projectGroupPick(p, listed, every, title) {
+    const all = every.filter((a) => listed.some((s) => projectSkillCanChange(p, s, a)));
+    if (!all.length) return "";
     const b = button("", "lib-icon lib-projgroupick", () => {
       const opts = [
         { v: "\x00s", group: listed.map((s) => "s:" + s.name), name: title, literalName: true, note: "" },
