@@ -106,6 +106,34 @@ func WindowTypedFor(agent, id string) bool {
 	return false
 }
 
+// WindowTold is the window agent is told for what it asked for (asked, a
+// model or "group/<id>"), on a request p's model answered, whose own window
+// is window: how full the Routing page's card says a conversation is (#7893).
+// The one agent was set for the group it asked, else the size typed on that
+// group; a group with neither is as large as the member that answered. For a
+// model it is the one agent was set for it, the most its list says it takes
+// under Full window, else its own.
+func WindowTold(agent, asked string, p *Provider, model string, window int) int {
+	st, entries := heldSettings(), providerEntries()
+	own := st.AgentContexts[agentKey(agent)]
+	if gid, ok := GroupIDOf(asked); ok {
+		if g, ok := routedGroupOf(sharedGroupsIn(entries), gid); ok {
+			if n, ok := agentWindow(own, Entry{ID: GroupPrefix + g.ID, Group: g.ID, Context: g.Context}); ok {
+				return n
+			}
+			if g.Context > 0 { // not ContextSmallest
+				return g.Context
+			}
+		}
+	}
+	e, ok := entryIn(entries, p.ID+"/"+model)
+	if !ok {
+		e = Entry{ID: p.ID + "/" + model, Provider: p, Model: model}
+	}
+	e.Context = window
+	return withFullWindows(*st, agent, withAgentWindows(*st, agent, []Entry{e}))[0].Context
+}
+
 // withAgentWindows gives the entries the windows agent was set.
 func withAgentWindows(s settings.Settings, agent string, es []Entry) []Entry {
 	own := s.AgentContexts[agentKey(agent)]

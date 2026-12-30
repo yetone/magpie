@@ -11,7 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -355,6 +357,82 @@ func TestRouteTellsItsPrompt(t *testing.T) {
 	}
 	if rs[0].Conv == "" || !strings.HasPrefix(rs[0].Conv, "magpie-") {
 		t.Fatalf("conversation %q", rs[0].Conv)
+	}
+}
+
+func TestRouteTellsAgentPromptWindow(t *testing.T) {
+	const model = "gpt-6.2-sol"
+	const inputTokens = 796064
+	const providerWindow = 500000
+	const ompWindow = 1000000
+	for _, tc := range []struct {
+		agent  string
+		window int
+	}{
+		{"omp", ompWindow},
+		{"pi", providerWindow},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			fresh(t)
+			s := New()
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/responses" {
+					http.NotFound(w, r)
+					return
+				}
+				io.Copy(io.Discard, r.Body)
+				ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+				defer cancel()
+				var live *Prompt
+				for seq := int64(0); live == nil && ctx.Err() == nil; {
+					trace := s.Trace(ctx, seq, time.Second)
+					seq = trace.Seq
+					for _, route := range trace.Routes {
+						if route.Agent == tc.agent && !route.Done && len(route.Tries) > 0 && route.Prompt != nil {
+							live = route.Prompt
+							break
+						}
+					}
+				}
+				if live == nil {
+					t.Error("no live prompt before the vendor replied")
+				} else if live.Window != tc.window {
+					t.Errorf("live prompt window = %d, want %d", live.Window, tc.window)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","model":"gpt-6.2-sol",
+					"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],
+					"usage":{"input_tokens":796064,"input_tokens_details":{"cached_tokens":793600},"output_tokens":9,"total_tokens":796073}}`)
+			}))
+			defer up.Close()
+			p := provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{model}, Responses: up.URL + "/v1"}
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.SaveLive(p.ID, p.Responses, []catalog.Model{{ID: model, Context: providerWindow, MaxContext: 872000}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := provider.SetAgentContexts("omp", map[string]int{p.ID + "/" + model: ompWindow}); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"relay/gpt-6.2-sol","input":[{"role":"user","content":[{"type":"input_text","text":"Continue the session"}]}]}`))
+			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set("Authorization", "Bearer "+TokenFor(tc.agent))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			s.Front().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("response status = %d: %s", rec.Code, rec.Body.String())
+			}
+			routes := s.Trace(t.Context(), 0, 0).Routes
+			if len(routes) != 1 || !routes[0].Done {
+				t.Fatalf("want one completed route, got %+v", routes)
+			}
+			prompt := routes[0].Prompt
+			if prompt == nil || !prompt.Counted || prompt.Tokens != inputTokens || prompt.Window != tc.window {
+				t.Fatalf("completed prompt = %+v, want %d tokens in a %d window", prompt, inputTokens, tc.window)
+			}
+		})
 	}
 }
 

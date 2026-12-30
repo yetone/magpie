@@ -226,3 +226,60 @@ func TestAgentWindowPastTheModelsIsTyped(t *testing.T) {
 		t.Errorf("WindowTypedFor: codex gpt %v, pi gpt %v, codex odd %v", WindowTypedFor("codex", "relay/gpt"), WindowTypedFor("pi", "relay/gpt"), WindowTypedFor("codex", "relay/odd"))
 	}
 }
+
+// TestWindowTold: the window a request's prompt is shown in is the one the
+// agent was told for what it asked for: a group's own size before its
+// member's, the agent's setting before both (#7893).
+func TestWindowTold(t *testing.T) {
+	isolate(t)
+	limitsHome(t)
+	if err := Save(Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1", "m2"}, Contexts: map[string]int{"m1": 200000, "m2": 400000}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAutoGroups(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []Group{
+		{ID: "sized", Name: "sized", Members: []string{"relay/m1"}, Context: 900000},
+		{ID: "plain", Name: "plain", Members: []string{"relay/m1", "relay/m2"}},
+		{ID: "small", Name: "small", Members: []string{"relay/m1", "relay/m2"}, Context: ContextSmallest},
+	} {
+		if err := SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for agent, own := range map[string]map[string]int{
+		"dsh":   {"group/sized": 300000, "relay/m1": 150000},
+		"codex": {"*": 100000},
+	} {
+		if err := SetAgentContexts(agent, own); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		agent, asked, model string
+		window, want        int
+	}{
+		{"pi", "group/sized", "m1", 200000, 900000},
+		{"pi", "group/plain", "m2", 400000, 400000}, // the member that answers
+		{"pi", "group/small", "m2", 400000, 400000},
+		{"pi", "group/gone", "m1", 200000, 200000}, // no such group
+		{"pi", "relay/m1", "m1", 200000, 200000},
+		{"pi", "relay/new", "new", 0, 0}, // unknown stays unknown
+		{"", "group/sized", "m1", 200000, 900000},
+		{"dsh", "group/sized", "m1", 200000, 300000},
+		{"dsh", "group/plain", "m1", 200000, 150000},
+		{"dsh", "relay/m1", "m1", 200000, 150000},
+		{"dsh", "relay/m2", "m2", 400000, 400000},
+		{"codex", "group/sized", "m1", 200000, 100000},
+		{"codex", "relay/m2", "m2", 400000, 100000},
+	} {
+		if n := WindowTold(c.agent, c.asked, p, c.model, c.window); n != c.want {
+			t.Errorf("%q asking for %s, answered by %s of %d: %d, want %d", c.agent, c.asked, c.model, c.window, n, c.want)
+		}
+	}
+}
