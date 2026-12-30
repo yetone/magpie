@@ -2420,7 +2420,14 @@ each one.
   TestGenerateIsTheAdapters after it went red on CI on 12-30 (#11970,
   c67a343c95). When a test excuses a file that something in the
   background writes, grep every test that walks the same folder and fix
-  them in the same commit.
+  them in the same commit. c67a343c95, whose lesson this is, didn't:
+  internal/cli's `tree` (TestKnownFlagNeverSavedAsValue) needed the
+  same skip four hours later (63d85fd091). The grep that finds them is
+  every `_test.go` that walks a folder and fails on a file written, in
+  a package that imports internal/provider. On 12-31 it found four more
+  without the skip (library's instr_pack, mcp_check and tool_skills,
+  gui's providers_detect_draft); none of them calls the look's callers
+  (provider.Accounts, renewLogins) directly.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
