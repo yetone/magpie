@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +19,7 @@ const bothRefusedZH = `{"error":{"type":"authentication_error","message":"鉴权
 // oneHeaderOnly is a vendor that turns away a request carrying the key in
 // both x-api-key and Authorization with the body it is given, and takes
 // either alone; asked records the headers of each request.
-func oneHeaderOnly(t *testing.T, refusal string) (*httptest.Server, func() [][2]string) {
+func oneHeaderOnly(t *testing.T, status int, refusal string) (*httptest.Server, func() [][2]string) {
 	t.Helper()
 	var mu sync.Mutex
 	var asked [][2]string
@@ -28,7 +30,7 @@ func oneHeaderOnly(t *testing.T, refusal string) (*httptest.Server, func() [][2]
 		mu.Unlock()
 		switch {
 		case x != "" && a != "":
-			w.WriteHeader(http.StatusUnauthorized)
+			w.WriteHeader(status)
 			w.Write([]byte(refusal))
 		case x != "k" && a != "Bearer k":
 			w.WriteHeader(http.StatusUnauthorized)
@@ -86,9 +88,18 @@ func TestAuthHeaderChoice(t *testing.T) {
 	}
 }
 
+// ambiguousCredentials is the refusal Firefox pasted on Discord: it names
+// neither header.
+const ambiguousCredentials = `{"error":{"code":"ambiguous_credentials","message":"Multiple credential types are not allowed","param":null,"retryable":false,"type":"invalid_request_error"}}`
+
 // The refusal is told by its words, in Chinese and English, and only on a
-// 401 naming both headers.
+// 401 naming both headers; by its own code, on a 400 too.
 func TestBothAuthRefused(t *testing.T) {
+	for _, status := range []int{400, 401} {
+		if !catalog.BothAuthRefused(status, []byte(ambiguousCredentials)) {
+			t.Errorf("not told on a %d: %s", status, ambiguousCredentials)
+		}
+	}
 	for _, b := range []string{
 		bothRefusedZH,
 		`{"error":"x-api-key 和 Authorization 不能同时存在"}`,
@@ -108,6 +119,8 @@ func TestBothAuthRefused(t *testing.T) {
 		{401, `{"error":{"message":"Authorization failed"}}`},
 		{400, bothRefusedZH},
 		{403, bothRefusedZH},
+		{403, ambiguousCredentials},
+		{400, `{"error":{"code":"invalid_credentials","message":"This credential type is not allowed"}}`},
 	} {
 		if catalog.BothAuthRefused(c.status, []byte(c.body)) {
 			t.Errorf("told: %d %s", c.status, c.body)
@@ -120,7 +133,7 @@ func TestBothAuthRefused(t *testing.T) {
 // its next requests go so from the first.
 func TestRetryOneAuthLearns(t *testing.T) {
 	azureHome(t)
-	srv, asked := oneHeaderOnly(t, bothRefusedZH)
+	srv, asked := oneHeaderOnly(t, 401, bothRefusedZH)
 	if err := Save(Provider{ID: "relay", Name: "Relay", Anthropic: srv.URL, Key: "k", Models: []string{"claude-haiku-4-5"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +156,52 @@ func TestRetryOneAuthLearns(t *testing.T) {
 	}
 	if got := asked()[2:]; len(got) == 0 || got[0] != [2]string{"k", ""} {
 		t.Errorf("list asked %v", got)
+	}
+}
+
+// Firefox's case: "ambiguous_credentials" as a 400 or a 401, in a test and
+// in the model list. A 400 about anything else is handed on whole, however
+// long, and changes no header.
+func TestRetryOneAuthAmbiguous(t *testing.T) {
+	for _, status := range []int{400, 401} {
+		azureHome(t)
+		srv, asked := oneHeaderOnly(t, status, ambiguousCredentials)
+		if err := Save(Provider{ID: "relay", Name: "Relay", Anthropic: srv.URL, Key: "k", Models: []string{"claude-haiku-4-5"}}); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := Find("relay")
+		if rs := p.TestModels(context.Background(), []string{"claude-haiku-4-5"}); len(rs) != 1 || !rs[0].OK {
+			t.Errorf("%d: test: %+v, asked %v", status, rs, asked())
+		}
+		if q, _ := Find("relay"); q.AuthHeader != AuthXAPIKey {
+			t.Errorf("%d: kept %q", status, q.AuthHeader)
+		}
+	}
+	azureHome(t)
+	srv, asked := oneHeaderOnly(t, 400, ambiguousCredentials)
+	if err := Save(Provider{ID: "listed", Name: "Listed", Anthropic: srv.URL, Key: "k", Models: []string{"claude-haiku-4-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := Find("listed")
+	if ms, err := p.Fetch(context.Background()); err != nil || len(ms) == 0 {
+		t.Errorf("list: %v %v, asked %v", ms, err, asked())
+	}
+
+	long := `{"error":{"message":"` + strings.Repeat("messages: too many. ", 5000) + `"}}`
+	req, _ := http.NewRequest("POST", srv.URL, strings.NewReader("{}"))
+	req.Header.Set("x-api-key", "k")
+	req.Header.Set("Authorization", "Bearer k")
+	res := &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(long))}
+	p.AuthHeader = AuthBoth
+	got, err := RetryOneAuth(*p, req, res, func(*http.Request) (*http.Response, error) {
+		t.Error("asked again on a 400 about something else")
+		return nil, errors.New("asked")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(got.Body); string(b) != long {
+		t.Errorf("%d bytes handed on, want %d", len(b), len(long))
 	}
 }
 
@@ -200,7 +259,7 @@ func TestRetryOneAuthBearer(t *testing.T) {
 // the two headers, it is asked again with x-api-key alone, and that is kept.
 func TestListLearnsOneAuth(t *testing.T) {
 	azureHome(t)
-	srv, asked := oneHeaderOnly(t, bothRefusedZH)
+	srv, asked := oneHeaderOnly(t, 401, bothRefusedZH)
 	if err := Save(Provider{ID: "relay", Name: "Relay", Anthropic: srv.URL, Key: "k"}); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +280,7 @@ func TestListLearnsOneAuth(t *testing.T) {
 // whose Authorization is the user's own header.
 func TestRetryOneAuthOnlyOnThatRefusal(t *testing.T) {
 	azureHome(t)
-	srv, asked := oneHeaderOnly(t, `{"error":{"message":"invalid api key"}}`)
+	srv, asked := oneHeaderOnly(t, 401, `{"error":{"message":"invalid api key"}}`)
 	if err := Save(Provider{ID: "relay", Name: "Relay", Anthropic: srv.URL, Key: "k", Models: []string{"claude-haiku-4-5"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +296,7 @@ func TestRetryOneAuthOnlyOnThatRefusal(t *testing.T) {
 		t.Errorf("kept %q", q.AuthHeader)
 	}
 
-	srv2, asked2 := oneHeaderOnly(t, bothRefusedZH)
+	srv2, asked2 := oneHeaderOnly(t, 401, bothRefusedZH)
 	own := Provider{ID: "own", Name: "Own", Anthropic: srv2.URL, Key: "k", Headers: map[string]string{"Authorization": "Bearer theirs"}, Models: []string{"claude-haiku-4-5"}}
 	if err := Save(own); err != nil {
 		t.Fatal(err)

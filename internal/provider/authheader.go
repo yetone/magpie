@@ -38,7 +38,7 @@ func (p Provider) BothAuth() bool {
 // req asked again with each alone, x-api-key first, and remembers for p the
 // one it took (LearnAuthHeader). do sends a request as req was sent.
 func RetryOneAuth(p Provider, req *http.Request, res *http.Response, do func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	if res == nil || res.StatusCode != http.StatusUnauthorized || p.AuthHeader != AuthBoth || !p.BothAuth() || req.GetBody == nil {
+	if res == nil || (res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusBadRequest) || p.AuthHeader != AuthBoth || !p.BothAuth() || req.GetBody == nil {
 		return res, nil
 	}
 	// the user's own Authorization or x-api-key (Headers) is theirs
@@ -46,12 +46,15 @@ func RetryOneAuth(p Provider, req *http.Request, res *http.Response, do func(*ht
 		return res, nil
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	res.Body.Close()
-	res.Body = io.NopCloser(bytes.NewReader(b))
+	// what is past the first 64 KB still follows
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(b), res.Body), res.Body}
 	if !catalog.BothAuthRefused(res.StatusCode, b) {
 		return res, nil
 	}
-	for i, only := range catalog.OneAuthOrder {
+	for _, only := range catalog.OneAuthOrder {
 		body, err := req.GetBody()
 		if err != nil {
 			return res, nil
@@ -59,9 +62,7 @@ func RetryOneAuth(p Provider, req *http.Request, res *http.Response, do func(*ht
 		again := req.Clone(req.Context())
 		again.Body = body
 		catalog.OneAuth(again.Header, only)
-		if i > 0 {
-			res.Body.Close()
-		}
+		res.Body.Close()
 		if res, err = do(again); err != nil {
 			return nil, err
 		}

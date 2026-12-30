@@ -19,12 +19,21 @@ var OneAuthOrder = []string{AuthXAPIKey, AuthBearer}
 
 // BothAuthRefused is a 401 whose body says x-api-key and Authorization
 // can't both be sent (Aloha on Discord: "鉴权 header， x-api-key 和
-// Authorization 不可以同时存在"), in Chinese or English.
+// Authorization 不可以同时存在"), in Chinese or English; or a 400 or 401
+// that says so by a code of its own, naming neither header (Firefox on
+// Discord: "ambiguous_credentials", "Multiple credential types are not
+// allowed").
 func BothAuthRefused(status int, body []byte) bool {
-	if status != http.StatusUnauthorized {
+	if status != http.StatusUnauthorized && status != http.StatusBadRequest {
 		return false
 	}
 	b := bytes.ToLower(body)
+	if bytes.Contains(b, []byte(`"ambiguous_credentials"`)) || bytes.Contains(b, []byte("multiple credential types are not allowed")) {
+		return true
+	}
+	if status != http.StatusUnauthorized {
+		return false
+	}
 	if !bytes.Contains(b, []byte("x-api-key")) || !bytes.Contains(b, []byte("authorization")) {
 		return false
 	}
