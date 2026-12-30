@@ -2408,6 +2408,11 @@ each one.
   TestCodexSocketThinkingIsNotDead at 200ms. That one went red on macOS
   CI at f6b8c4b240 until bffa0e1308. When a timing bound is widened,
   grep the other tests that use the same fake for that bound.
+  On 12-30 885ede2bd4 stopped a sync from writing over the settings a
+  user had set on a model in Alma, and named neither #11168 nor
+  CodeArts: the same loss in codearts.json, open since 12-22 with two
+  contributors' patches on it. Before fixing what a sync writes over in
+  one agent's file, search the issues for the other agents it writes.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
