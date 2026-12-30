@@ -56,6 +56,7 @@ function serve(lang, order, panel, remoteOnly = false, control = {}) {
     const json = (body) => route.fulfill({ json: body });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true })};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/creditscap.js" && control.credits) await control.credits;
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings });
     if (url.pathname === "/api/settings") return json(settings);
     if (url.pathname === "/api/usage/arrange") {
@@ -105,6 +106,37 @@ const usageCards = (page) => page.evaluate(() => [...document.querySelectorAll("
 })));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a card that gains credit controls fits on their first frame`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    let release;
+    const credits = new Promise((r) => { release = r; });
+    t.after(release);
+    const { page, errors } = await open(browser, "en", 1600, "http://magpie.test/?view=usage", [], { credits });
+    const card = page.locator('#subscriptionUsage.packed > [data-provider="codex"]');
+    await card.locator(".quota-credits").waitFor();
+    // Leave the first packing behind. Waiting for the buttons before
+    // measuring misses the one frame before the resize observer packs
+    // again, when the second card covered part of the first one (#11391).
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    assert.equal(await card.locator(".ar-credits-first").count(), 0);
+    await page.evaluate(() => {
+      const measure = () => {
+        const row = document.querySelector('#subscriptionUsage [data-provider="codex"] .ar-credits-first');
+        if (!row) return requestAnimationFrame(measure);
+        const c = row.closest(".subscription-card"), r = c.getBoundingClientRect();
+        const below = [...c.parentElement.children].filter((e) => e !== c)
+          .map((e) => e.getBoundingClientRect()).filter((b) => b.left < r.right && b.right > r.left && b.top >= r.top);
+        window.firstCreditFrame = { gap: Math.min(...below.map((b) => b.top - r.bottom)) };
+      };
+      requestAnimationFrame(measure);
+    });
+    release();
+    const { gap } = await (await page.waitForFunction(() => window.firstCreditFrame)).jsonValue();
+    assert.ok(gap >= 6, `a card below Codex on the first frame had a gap of ${gap}px`);
+    assert.deepEqual(errors, []);
+  });
+
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     test(`${engine} ${lang}: providers reorder inside a remote and keep their saved places`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

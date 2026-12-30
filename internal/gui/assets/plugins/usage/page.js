@@ -7614,9 +7614,19 @@ function creditDays(daily, named) {
 // the observer's call WebKit reports a ResizeObserver loop). What is in a
 // card is watched too, so one that only shrinks is packed again (#2059).
 const usagePack = new ResizeObserver(() => { if (!usagePackFrame) usagePackFrame = requestAnimationFrame(packUsage); });
+// A late module can grow a card between frames. ResizeObserver runs
+// after layout, too late for the first frame with the new lines. Pack
+// when that module finishes drawing the last account, once per draw.
+const packedDraws = new WeakSet();
 function packUsageNow(list) {
   drawFoldAll();
   packUsage();
+  for (const name of ["creditsHeldSay", "keyLimitLine", "ownLine"]) {
+    const draw = modWait[name];
+    if (!draw || packedDraws.has(draw)) continue;
+    packedDraws.add(draw);
+    draw.then(packUsage);
+  }
   usagePack.disconnect();
   usagePack.observe(list);
   for (const card of list.children) {
