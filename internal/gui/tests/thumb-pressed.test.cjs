@@ -41,7 +41,9 @@ function serve(lang) {
 // presses the middle of an option for ms, then gives where its control's
 // thumb came to rest: the option picked and grown back, no glide under way,
 // the same on two looks in a row. A pick can draw its control again, which
-// has no thumb for a moment
+// has no thumb for a moment. A theme picked fades the page as one picture
+// (html.theming until it is over), and a press on that picture finds no
+// option: the next one waits for its end
 async function press(page, option, ms) {
   const b = await option.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -53,7 +55,7 @@ async function press(page, option, ms) {
     now = await option.evaluate((o) => {
       const th = o.parentElement.querySelector(":scope > .thumb");
       if (!th) return {};
-      return { on: o.classList.contains("on"), at: th.style.transform, w: th.style.width, moving: [o, th].some((e) => e.getAnimations().some((a) => a.playState === "running")) };
+      return { on: o.classList.contains("on"), at: th.style.transform, w: th.style.width, moving: document.documentElement.classList.contains("theming") || [o, th].some((e) => e.getAnimations().some((a) => a.playState === "running")) };
     });
     const said = now.on && !now.moving ? JSON.stringify(now) : "";
     if (said && said === before) break;
@@ -74,10 +76,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => { if (!/ResizeObserver loop/.test(e.message)) errors.push(e.message); });
       await page.route("**/*", serve(lang));
       await watchSettingsReads(page);
-      await page.goto("http://magpie.test/?view=settings&tab=general");
-      await settingsDrawn(page);
-      await page.locator("#lightweightSegs .opt").first().waitFor();
-      await page.waitForTimeout(300);
+      const open = async () => {
+        await page.goto("http://magpie.test/?view=settings&tab=general");
+        await settingsDrawn(page);
+        await page.locator("#lightweightSegs .opt").first().waitFor();
+        await page.waitForTimeout(300);
+      };
+      await open();
 
       for (const strip of ["#nav > button[data-view]", "#themeSegs .opt"]) {
         const n = await page.locator(strip).count(), options = [];
@@ -93,8 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(placed.every((p) => p.on), said);
           if (placed.some((p) => p.at !== placed[0].at || p.w !== placed[0].w)) apart.push(said);
         }
-        await page.goto("http://magpie.test/?view=settings&tab=general");
-        await settingsDrawn(page);
+        await open();
       }
       assert.deepEqual(apart, []);
       assert.deepEqual(errors, []);
