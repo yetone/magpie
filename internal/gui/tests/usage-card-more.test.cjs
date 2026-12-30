@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           p.on("pageerror", (e) => errors.push(e.message));
           await p.route("**/*", server(lang, web, saved, posts));
           await p.goto("http://magpie.test/?view=usage");
-          await p.locator("#subscriptionUsage .subscription-card").first().waitFor({ timeout: 20000 });
+          await p.locator("#subscriptionUsage > .subscription-card[data-provider]").first().waitFor({ timeout: 20000 });
           const cards = () => p.locator("#subscriptionUsage > .subscription-card").evaluateAll((cs) => cs.map((c) => c.dataset.provider));
           const zen = p.locator('#subscriptionUsage > .subscription-card[data-provider="opencode-zen-free"]');
           const more = zen.locator(".subscription-head .us-more");

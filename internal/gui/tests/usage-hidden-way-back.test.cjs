@@ -99,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await p.route("**/*", server(lang, web, saved));
             await p.goto("http://magpie.test/?view=usage" + query);
             // the first load of the whole app, on a busy machine
-            await p.locator("#subscriptionUsage .subscription-card").first().waitFor({ timeout: 20000 });
+            await p.locator("#subscriptionUsage > .subscription-card[data-provider]").first().waitFor({ timeout: 20000 });
             await p.locator("#usageAgents .row.stat").first().waitFor({ timeout: 20000 });
             return p;
           };

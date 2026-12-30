@@ -76,7 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await p.route("**/*", server(lang, web, saved, posts));
             await p.goto("http://magpie.test/?view=usage");
             // the first load of the whole app, on a busy machine
-            await p.locator("#subscriptionUsage .subscription-card").first().waitFor({ timeout: 20000 });
+            await p.locator("#subscriptionUsage > .subscription-card[data-provider]").first().waitFor({ timeout: 20000 });
             return p;
           };
           const shown = (p) => p.locator("#subscriptionUsage .subscription-account").evaluateAll((rs) => rs.map((r) => r.dataset.card));

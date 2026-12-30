@@ -75,7 +75,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", serve(lang, quota));
           await page.goto("http://magpie.test/?view=usage");
-          await page.waitForSelector("#subscriptionUsage .subscription-card");
+          await page.waitForSelector("#subscriptionUsage > .subscription-card[data-provider]");
           await geometry(page, `${lang} ${width}px ${variant} cards`);
 
           if (variant === "with Used/Left") {
@@ -92,7 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForSelector("#subscriptionUsage .qt");
           await geometry(page, `${lang} ${width}px ${variant} table`);
           await page.locator("#quotaView .opt").first().click();
-          await page.waitForSelector("#subscriptionUsage .subscription-card");
+          await page.waitForSelector("#subscriptionUsage > .subscription-card[data-provider]");
           await geometry(page, `${lang} ${width}px ${variant} cards again`);
 
           const mask = page.locator("#usageMask");

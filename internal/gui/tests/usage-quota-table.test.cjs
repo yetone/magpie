@@ -72,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, false));
         await page.goto("http://magpie.test/?view=usage");
-        await page.waitForSelector("#subscriptionUsage .subscription-card");
+        await page.waitForSelector("#subscriptionUsage > .subscription-card[data-provider]");
 
         // cards until the reader picks the table
         assert.equal(await page.locator(".qt").count(), 0);
@@ -150,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // back to the cards
         await page.locator("#quotaView .opt", { hasText: CARDS[lang] }).click();
-        await page.waitForSelector("#subscriptionUsage .subscription-card");
+        await page.waitForSelector("#subscriptionUsage > .subscription-card[data-provider]");
         assert.equal(await page.locator(".qt").count(), 0);
         assert.equal(await page.evaluate(() => document.querySelector("#subscriptionUsage").classList.contains("tabled")), false);
         assert.deepEqual(errors, []);
