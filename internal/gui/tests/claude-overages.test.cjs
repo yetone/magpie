@@ -2,7 +2,9 @@
 // A Claude account on overages (#4532) is read with its windows and an
 // "Extra usage" row of text, used 100 (claudeOveragesWindow): it reads
 // "In use" in the reader's language, with no meter, ring or share, and
-// the windows beside it keep theirs. No backend, the API is faked here.
+// the windows beside it keep theirs. A Trae enterprise account's seat, and
+// its pay-as-you-go spend with no limit, are named and said in it too
+// (plugins#3123). No backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,11 +31,14 @@ function serve(lang) {
   };
 }
 
-const IN_USE = { en: "In use", zh: "使用中", "zh-TW": "使用中", ja: "使用中", de: "In Verwendung" };
-const EXTRA = { en: "Extra usage", zh: "额外用量", "zh-TW": "額外用量", ja: "追加使用量", de: "Zusätzliche Nutzung" };
+const IN_USE = { en: "In use", zh: "使用中", "zh-TW": "使用中", ja: "使用中", de: "In Verwendung", ko: "사용 중" };
+const EXTRA = { en: "Extra usage", zh: "额外用量", "zh-TW": "額外用量", ja: "追加使用量", de: "Zusätzliche Nutzung", ko: "초과 사용량" };
+const SEAT = { en: "Seat Usage", zh: "席位用量", "zh-TW": "席位用量", ja: "シート使用量", de: "Platznutzung", ko: "시트 사용량" };
+const PAYGO = { en: "Pay-as-you-go", zh: "按量付费", "zh-TW": "按量付費", ja: "従量課金", de: "Nutzungsbasiert", ko: "종량제" };
+const SPENT = { en: "¥268.36 used", zh: "已用 ¥268.36", "zh-TW": "已用 ¥268.36", ja: "使用済み ¥268.36", de: "¥268.36 verbraucht", ko: "¥268.36 사용" };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
     test(`${engine} ${lang}: Claude's overages row reads in use`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
@@ -47,7 +52,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const extra = { name: "Extra usage", used: 100, display: "In use", text: true };
         const q = { windows: [{ name: "5 hours", used: 100 }, { name: "7 days", used: 40 }, extra], name: "Claude", user: "test" };
         const row = accountQuota({ test: q }, "test"), panel = panelQuotaCard(q), usage = quotaWindows(q);
+        // as magpie reads the plugin's row: text alone, with no share
+        const trae = { windows: [{ name: "Seat Usage", used: 55.9, display: "¥55.90 / ¥100.00" }, { name: "Pay-as-you-go", used: 0, amount: 268.36, unit: "CNY", display: "¥268.36 used", text: true, aside: true }], name: "Trae CN", user: "test" };
         return {
+          trae: quotaWindows(trae).textContent,
           text: quotaText(extra), row: row.textContent, panel: panel.textContent, usage: usage.textContent,
           tracks: usage.querySelectorAll(".quota-track").length, rings: panel.querySelectorAll(".pq-ring").length,
           // a plugin's text row with its display keeps it as it came
@@ -62,6 +70,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the two windows keep their meters and shares; the row has none
       assert.equal(got.tracks, 2, got.usage);
       assert.equal((got.usage.match(/%/g) || []).length, 2, got.usage);
+      for (const word of [SEAT[lang], PAYGO[lang], SPENT[lang]]) assert.ok(got.trae.includes(word), `${word} in: ${got.trae}`);
+      // the seat alone has a share
+      assert.equal((got.trae.match(/%/g) || []).length, 1, got.trae);
       assert.deepEqual(errors, []);
     });
   }

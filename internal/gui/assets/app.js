@@ -14382,7 +14382,7 @@ function quotaText(w) {
   // started again at its reset since it was read: unknown, never "100% left"
   if (w.notReadSince) return t("Reset {when}, not read since", { when: resetClock(new Date(w.notReadSince)) });
   // a Text row's display is said in the reader's language (the image row's "Used up" and "Unknown", #6160)
-  if (quotaNoShare(w)) return t(w.display || "No allowance reported");
+  if (quotaNoShare(w)) return quotaWord(w.display || "No allowance reported");
   const used = to100(w.used);
   const n = quotaLeft ? 100 - used : used;
   const pct = t(quotaLeft ? "{n} left" : "{n} used", { n: (Number.isInteger(n) ? n : n.toFixed(1)) + "%" });

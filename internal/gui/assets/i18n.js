@@ -3422,6 +3422,9 @@ const I18N = {
     "Droid Core · 7 days": "Droid Core · 7 天",
     "Droid Core · 30 days": "Droid Core · 30 天",
     "Extra usage": "额外用量",
+    // Trae's enterprise windows, named by its plugin
+    "Seat Usage": "席位用量",
+    "Pay-as-you-go": "按量付费",
     "Booster pack": "加油包",
     "Gift credits": "赠送积分包",
     "Credit packs": "积分包",
@@ -10830,6 +10833,9 @@ const I18N = {
     "Droid Core · 7 days": "Droid Core · 7 天",
     "Droid Core · 30 days": "Droid Core · 30 天",
     "Extra usage": "額外用量",
+    // Trae's enterprise windows, named by its plugin
+    "Seat Usage": "席位用量",
+    "Pay-as-you-go": "按量付費",
     "Booster pack": "加油包",
     "Gift credits": "贈送積分包",
     "Credit packs": "積分包",
@@ -18204,6 +18210,9 @@ const I18N = {
     "Droid Core · 7 days": "Droid Core · 7日",
     "Droid Core · 30 days": "Droid Core · 30日",
     "Extra usage": "追加使用量",
+    // Trae's enterprise windows, named by its plugin
+    "Seat Usage": "シート使用量",
+    "Pay-as-you-go": "従量課金",
     "Booster pack": "ブーストパック",
     "Gift credits": "ギフトクレジット",
     "Credit packs": "クレジットパック",
@@ -25621,6 +25630,9 @@ const I18N = {
     "Droid Core · 7 days": "Droid Core · 7 Tage",
     "Droid Core · 30 days": "Droid Core · 30 Tage",
     "Extra usage": "Zusätzliche Nutzung",
+    // Trae's enterprise windows, named by its plugin
+    "Seat Usage": "Platznutzung",
+    "Pay-as-you-go": "Nutzungsbasiert",
     "Booster pack": "Booster-Paket",
     "Gift credits": "Geschenkte Credits",
     "Credit packs": "Credit-Pakete",
@@ -33024,6 +33036,9 @@ const I18N = {
     "Droid Core · 7 days": "Droid Core · 7일",
     "Droid Core · 30 days": "Droid Core · 30일",
     "Extra usage": "초과 사용량",
+    // Trae's enterprise windows, named by its plugin
+    "Seat Usage": "시트 사용량",
+    "Pay-as-you-go": "종량제",
     "Booster pack": "부스터 팩",
     "Gift credits": "증정 크레딧",
     "Credit packs": "크레딧 팩",
@@ -37453,6 +37468,15 @@ function tookSaid(e, text) {
 }
 // tEl is el() for a text that is all magpie's, however it came by it.
 function tEl(tag, cls, s) { const e = el(tag, cls, s); e._own = s; return e; }
+
+// quotaWord is what a window with no share says, in the reader's language:
+// the words whole when they are known, and a count alone ("¥268.36 used", a
+// spend with no limit) by "{n} used".
+function quotaWord(s) {
+  const dict = I18N[locale];
+  const m = dict && !(s in dict) && /^(\D?[\d.,]+) used$/.exec(s);
+  return m ? t("{n} used", { n: m[1] }) : t(s);
+}
 
 // winWord is a window's name in the reader's language. A word with a
 // window's sense of its own is kept as "window: <word>": "Daily" is a
