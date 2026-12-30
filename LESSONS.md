@@ -1607,6 +1607,13 @@ cause:
     and pushed it as 49f49c41c. Neither said it was on it. The review's
     copy was dropped. File the red (or comment on its issue) before the
     first edit, and `git fetch` before a long run as well as after.
+  - 12-30: again. TestCarries/tcp went red on ubuntu CI at c5a2a56337.
+    The review's loop found the cause (a packet counted after its
+    Write), but filed #11959 only after a pause put in by hand had
+    proved it. That was already an edit. Another session pushed the same
+    fix as dd5bc5a6e0 with no issue, minutes before. A fetch before the
+    commit caught it, and #11959 was closed on it. The issue goes in
+    first, with the CI output alone; the cause can be added to it later.
 - 10-12/10-13: #1794 got four "seen again" comments before anyone took
   it (fixed in 6ae6b3402), and #1543 was seen three times with no owner
   (097479dab). A comment that a red came back is not work on it: take it
