@@ -82,8 +82,8 @@ import (
 // is no telling whether a Codex is writing there.
 
 // codexPortState is what PortCodexRollouts keeps between passes, per
-// Codex home: when its last whole pass began, and the rollouts it had to
-// leave for a Codex that held them.
+// Codex home: when its last pass began, and the rollouts it left, for a
+// Codex that held them or for want of time.
 type codexPortState struct {
 	Homes map[string]codexPortHome `json:"homes"`
 }
@@ -129,8 +129,8 @@ type CodexPort struct {
 }
 
 // PortCodexRollouts makes the rollouts of the Codex home home portable,
-// those written since the last whole pass and those it left before, until
-// ctx ends. The first pass reads every rollout written since magpie began
+// those written since the last pass began and those it left, until ctx
+// ends. The first pass reads every rollout written since magpie began
 // to compact; later ones only what changed since.
 func PortCodexRollouts(ctx context.Context, home string) (CodexPort, error) {
 	return portCodexRollouts(ctx, home, false)
@@ -185,7 +185,7 @@ func portCodexRollouts(ctx context.Context, home string, left bool) (CodexPort, 
 		}
 	}
 	for _, p := range was.Pending {
-		for _, q := range []string{p, rolloutTwin(p)} { // Codex may have compressed it since
+		for _, q := range pendingAt(home, p) {
 			if fi, err := os.Stat(q); err == nil && fi.Mode().IsRegular() {
 				add(q)
 			}
@@ -233,17 +233,14 @@ func portCodexRollouts(ctx context.Context, home string, left bool) (CodexPort, 
 			break
 		}
 	}
-	now := codexPortHome{Since: was.Since, Pending: pending, Lineage: was.Lineage, Refit: was.Refit}
+	// every rollout written before start was looked at or is pending, so a
+	// pass cut short is gone on with, not begun again: where looking at all
+	// of them takes longer than a pass is given, none was ever whole
+	now := codexPortHome{Since: start, Pending: pending, Lineage: was.Lineage, Refit: true}
 	if res.Done && !was.Lineage {
 		fixed, whole := repairLineages(ctx, home)
 		res.Repaired = fixed
 		now.Lineage = whole
-	}
-	if res.Done {
-		now.Since, now.Refit = start, true
-	} else {
-		now.Pending = append(now.Pending, was.Pending...)
-		now.Pending = uniq(now.Pending)
 	}
 	st.Homes[key] = now
 	b, _ := json.MarshalIndent(st, "", "  ")
@@ -253,14 +250,19 @@ func portCodexRollouts(ctx context.Context, home string, left bool) (CodexPort, 
 	return res, steady.WriteFile(codexPortPath(), b, 0o600)
 }
 
-func uniq(list []string) []string {
-	var out []string
-	for _, s := range list {
-		if !contains(out, s) {
-			out = append(out, s)
-		}
+// pendingAt are the paths the rollout a pass left at p may have by now:
+// since then Codex may have compressed it, or archived its thread or taken
+// it out of the archive, and a file moved keeps its time.
+func pendingAt(home, p string) []string {
+	name := filepath.Base(p)
+	at := []string{p, filepath.Join(home, "archived_sessions", name)}
+	if codexThreadOf(name) != "" { // rollout-2026-10-20T…
+		at = append(at, filepath.Join(home, "sessions", name[8:12], name[13:15], name[16:18], name))
 	}
-	return out
+	for _, q := range at[:len(at):len(at)] {
+		at = append(at, rolloutTwin(q))
+	}
+	return at
 }
 
 // errRolloutHeld is a rollout a Codex has open: its thread's writer lock
@@ -345,18 +347,25 @@ func unsealedReasoning(line []byte) bool {
 // portRollout writes the rollout at path portable, if it has magpie's
 // compaction item (or, left, a reasoning item OpenAI didn't seal), and
 // says whether it did.
+//
+// It begins where the pass before stopped finding nothing to change
+// (portLooks): only what Codex wrote since is read.
 func portRollout(ctx context.Context, home, path string, left bool) (bool, error) {
-	return editRollout(ctx, home, path, func() func(line []byte, paged bool) ([]byte, bool) {
-		ours := true // begun on OpenAI's provider or magpie's
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	at := portLooks.of(path, left, fi)
+	changed, err := editRollout(ctx, home, path, at, func(at *portPlace) func(line []byte, paged bool) ([]byte, bool) {
 		return func(line []byte, paged bool) ([]byte, bool) {
 			if isMetaLine(line) {
 				switch gjson.GetBytes(line, "payload.model_provider").String() {
 				case "", "openai", "magpie":
 				default:
-					ours = false
+					at.theirs = true
 				}
 			}
-			out, ok := portLineAs(line, left && ours)
+			out, ok := portLineAs(line, left && !at.theirs)
 			if !ok {
 				return out, false
 			}
@@ -370,18 +379,26 @@ func portRollout(ctx context.Context, home, path string, left bool) (bool, error
 			// invalid_encrypted_content (hey_boyce on X). It goes as the
 			// summary under a short heading, cut to fit when even that is
 			// longer, as no form of it is worse than the item itself.
-			return fitShorter(line, left && ours)
+			return fitShorter(line, left && !at.theirs)
 		}
 	})
+	if changed {
+		portLooks.drop(path, left) // another file now
+	} else {
+		portLooks.keep(path, left, fi, at, errors.Is(err, errRolloutHeld))
+	}
+	return changed, err
 }
 
 // editRollout writes the rollout at path with each line as an edit from
 // edits gives it, if one changed a line, and says whether it did; paged is
-// whether the rollout's history is paginated. The rollout is read once to
-// see whether a line changes, and only then again to write it: most
-// rollouts a pass looks at have nothing to change, and writing each one
-// out, compressed for a .zst, cost a pass more than reading it (#4735).
-func editRollout(ctx context.Context, home, path string, edits func() func(line []byte, paged bool) ([]byte, bool)) (bool, error) {
+// whether the rollout's history is paginated. No line before at is one to
+// change; at is moved on to the first line that is, or past the last whole
+// one. The rollout is read once to see whether a line changes, and only
+// then again, whole, to write it: most rollouts a pass looks at have
+// nothing to change, and writing each one out, compressed for a .zst, cost
+// a pass more than reading it (#4735).
+func editRollout(ctx context.Context, home, path string, at *portPlace, edits func(at *portPlace) func(line []byte, paged bool) ([]byte, bool)) (bool, error) {
 	thread := codexThreadOf(filepath.Base(path))
 	if thread == "" {
 		return false, nil
@@ -390,7 +407,7 @@ func editRollout(ctx context.Context, home, path string, edits func() func(line 
 	if err != nil {
 		return false, err
 	}
-	if changed, err := eachEditedLine(ctx, path, edits(), nil); err != nil || !changed {
+	if changed, err := eachEditedLine(ctx, path, at, edits(at), nil); err != nil || !changed {
 		return false, err
 	}
 	// a rollout a Codex has open is left before it is written out, not
@@ -425,7 +442,8 @@ func editRollout(ctx context.Context, home, path string, edits func() func(line 
 		w = z
 	}
 	bw := bufio.NewWriterSize(w, 64<<10)
-	changed, err := eachEditedLine(ctx, path, edits(), bw)
+	var top portPlace // written out whole
+	changed, err := eachEditedLine(ctx, path, &top, edits(&top), bw)
 	if err != nil {
 		return false, err
 	}
@@ -498,18 +516,25 @@ func takeThread(home, thread string) (func(), error) {
 	return func() { filelock.Unlock(lf); lf.Close(); unlock() }, nil
 }
 
-// rolloutWrites counts the rollouts editRollout began to write out.
-var rolloutWrites atomic.Int64
+// rolloutWrites counts the rollouts editRollout began to write out, and
+// rolloutLooked the bytes of lines eachEditedLine went through.
+var rolloutWrites, rolloutLooked atomic.Int64
 
-// eachEditedLine reads the rollout at path through edit, writing each
-// line as edit gives it to w (when there is one), and says whether edit
-// changed a line.
-func eachEditedLine(ctx context.Context, path string, edit func(line []byte, paged bool) ([]byte, bool), w io.Writer) (bool, error) {
+// eachEditedLine reads the rollout at path from at through edit, writing
+// each line as edit gives it to w (when there is one), and says whether
+// edit changed a line. at goes on with each whole line edit left as it was,
+// until the first it changed.
+func eachEditedLine(ctx context.Context, path string, at *portPlace, edit func(line []byte, paged bool) ([]byte, bool), w io.Writer) (bool, error) {
 	in, err := openLines(path)
 	if err != nil {
 		return false, err
 	}
 	defer in.Close()
+	if at.off > 0 {
+		if _, err := in.(io.Seeker).Seek(at.off, io.SeekStart); err != nil { // never a packed one (portLooks)
+			return false, err
+		}
+	}
 	br := portReaders.Get().(*bufio.Reader)
 	br.Reset(in)
 	defer func() { br.Reset(nil); portReaders.Put(br) }()
@@ -519,8 +544,8 @@ func eachEditedLine(ctx context.Context, path string, edit func(line []byte, pag
 	var hold *[]byte
 	var long []byte
 	defer func() { giveLong(hold, long) }()
-	changed := false
-	paged, metaSeen := false, false
+	changed, looked := false, 0
+	defer func() { rolloutLooked.Add(int64(looked)) }()
 	for n := 0; ; n++ {
 		if n%4096 == 0 && ctx.Err() != nil {
 			return false, ctx.Err()
@@ -534,11 +559,20 @@ func eachEditedLine(ctx context.Context, path string, edit func(line []byte, pag
 			line = long
 		}
 		if len(line) > 0 {
-			if !metaSeen && isMetaLine(line) {
-				paged, metaSeen = paginated(line), true
+			looked += len(line)
+			was := *at
+			if !at.meta && isMetaLine(line) {
+				at.paged, at.meta = paginated(line), true
 			}
-			out, ok := edit(line, paged)
+			out, ok := edit(line, at.paged)
 			changed = changed || ok
+			switch {
+			case w != nil:
+			case changed || line[len(line)-1] != '\n':
+				*at = was // looked at again: what a line still being written says isn't known yet
+			default:
+				at.off += int64(len(line))
+			}
 			if w == nil && changed {
 				return true, nil
 			}
@@ -667,7 +701,7 @@ func repairLineages(ctx context.Context, home string) (fixed []string, whole boo
 		if !ok || at == base.Get("end_byte_offset").Int() {
 			continue
 		}
-		changed, err := editRollout(ctx, home, p, func() func(line []byte, paged bool) ([]byte, bool) {
+		changed, err := editRollout(ctx, home, p, &portPlace{}, func(*portPlace) func(line []byte, paged bool) ([]byte, bool) {
 			return func(line []byte, paged bool) ([]byte, bool) {
 				r := gjson.GetBytes(line, "payload.history_base.end_byte_offset")
 				if !isMetaLine(line) || r.Index <= 0 || r.Type != gjson.Number {

@@ -705,10 +705,9 @@ func TestPortCodexRolloutsLeftKeepsItsOwnState(t *testing.T) {
 	}
 }
 
-// A pass reads each rollout Codex is writing whole, every ten minutes,
-// and a Codex rollout is mostly long lines (a tool's output, a pasted
-// image): each is gathered in a buffer the read shares and gives back,
-// not copied into new memory.
+// The first pass over a rollout reads it whole, and a Codex rollout is
+// mostly long lines (a tool's output, a pasted image): each is gathered in
+// a buffer the read shares and gives back, not copied into new memory.
 func TestPortPassGathersLongLinesInPlace(t *testing.T) {
 	all := portRolloutLines("Progress: done.")
 	lines := []string{all[0], all[1]}
@@ -720,8 +719,9 @@ func TestPortPassGathersLongLinesInPlace(t *testing.T) {
 	home, path := portHome(t, lines, false)
 	emptyShelf(&longShelf)
 	read := func() {
-		if changed, err := portRollout(context.Background(), home, path, false); err != nil || changed {
-			t.Fatalf("changed %v, %v", changed, err)
+		portLooks.drop(path, false) // as if no pass had read it
+		if n, changed := portPassOver(t, home, path, false); changed || n < 10<<20 {
+			t.Fatalf("changed %v, %d bytes looked at", changed, n)
 		}
 	}
 	if per := allocated(5, read); per > 512<<10 {
