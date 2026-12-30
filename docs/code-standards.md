@@ -106,6 +106,15 @@ listed as not run, never left out.
    and the panic took internal/agent down on ubuntu and macOS CI until
    768ac7b437. When a change ends something code took as always true,
    grep the tests for it as well as the callers.
+   On 12-31 2770a850f0 (a mixed search gives up on a hung API) ran
+   internal/gateway's Search, PageRead and WebFetch tests by name, at
+   its own landing check too, and said "Not run: the whole package".
+   Its `time.AfterFunc(searchMixWait, giveUp)` turned
+   TestGoroutinesAreContained (#11727's guard, in the same package)
+   red on ubuntu, macOS and race CI from 2d8b802bab (#11989). Saying
+   what wasn't run is honest, but it doesn't stand in for running it:
+   a body that says "Not run: the whole package" is a reason to run it
+   before landing.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
    every package that uses what it changed: Windows CI only compiles
    the tests, so a Windows-only red shows nowhere else. On 12-11
