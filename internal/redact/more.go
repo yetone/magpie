@@ -84,7 +84,7 @@ const (
 var moreRules = []rule{
 	// US Social Security numbers: 123-45-6789 as it is written, or nine
 	// digits after SSN; in the ranges the SSA gives out
-	{kind: "SSN", cat: "ssn", re: lazyre.New(`\d{3}-\d{2}-\d{4}`), markers: []string{"-"}, bound: alnum + "-", ok: ssnOK},
+	{kind: "SSN", cat: "ssn", re: lazyre.New(`\d{3}-\d{2}-\d{4}`), spots: runsOf(inSSN, len("123-45-6789"), nil), bound: alnum + "-", ok: ssnOK},
 	{kind: "SSN", cat: "ssn", said: true, re: lazyre.New(`(?i:\bssn|\bsocial[ \t]+security(?:[ \t]+(?:number|no\.?|#))?)` + sep + `(?:(?i:is)[ \t]+)?["']?(\d{9}|\d{3} \d{2} \d{4})`),
 		fold: []string{"ssn", "social"}, back: 8, ahead: 80, bound: digits, ok: ssnOK},
 
@@ -94,7 +94,7 @@ var moreRules = []rule{
 		fold: []string{"passport", "reisepass", "护照", "護照", "パスポート"}, back: 8, ahead: 80},
 
 	// an IBAN, as one word or printed in groups of four, by its checksum
-	{kind: "IBAN", cat: "iban", re: lazyre.New(`[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)`), bound: alnum, may: ibanStart, fix: ibanAt},
+	{kind: "IBAN", cat: "iban", re: lazyre.New(`[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)`), bound: alnum, spots: runsOf(inIBAN, len("NO93 8601 1117"), ibanStart), fix: ibanAt},
 
 	// a date after the words that say it is a birthday; a date alone is not
 	{kind: "BIRTHDAY", cat: "birthday", said: true, bound: digits, ok: dateOK,
@@ -106,7 +106,7 @@ var moreRules = []rule{
 
 	// a MAC address, aa:bb:cc:dd:ee:ff or aa-bb-cc-dd-ee-ff; not a piece of
 	// an IPv6 address or a certificate's fingerprint
-	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", may: macSeps, ok: macOK},
+	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", spots: runsOf(inMAC, len("aa:bb:cc:dd:ee:ff"), macSeps), ok: macOK},
 
 	// a serial number after S/N, Serial or 序列号, and a separator; not
 	// "serial port" or Serial.println

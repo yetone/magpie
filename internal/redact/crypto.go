@@ -47,23 +47,23 @@ var cryptoRules = []rule{
 	// Ethereum, BSC, Polygon, Arbitrum, Base, Avalanche, TRON, Starknet:
 	// 0x and the 32 bytes in hex (Starknet writes fewer digits than 64),
 	// or the 64 digits alone, after a key's name
-	{kind: "WALLET_KEY", fold: walletKeyCues, back: 64, ahead: 160, bound: alnum, at: walletKeyAt,
+	{kind: "WALLET_KEY", fold: walletKeyCues, back: 64, ahead: 160, spots: runsOf(inWallet, 58, nil), bound: alnum, at: walletKeyAt,
 		re: lazyre.New(`(?i)0x[0-9a-f]{56,64}|[0-9a-f]{64}`)},
 
 	// Bitcoin, Litecoin, Dogecoin and the other chains' WIF: a run of 51
 	// or 52 base58 characters whose checksum adds up
-	{kind: "WIF_KEY", bound: alnum, ok: wifKey, may: b58Run(51),
+	{kind: "WIF_KEY", bound: alnum, ok: wifKey, spots: runsOf(inBase58, 51, nil),
 		re: lazyre.New(`[1-9A-HJ-NP-Za-km-z]{51,}`)},
 
 	// a BIP32 extended private key: xprv, yprv, zprv, tprv and the
 	// multisig Yprv, Zprv, Uprv, Vprv; 78 bytes and a checksum. An xpub is
 	// a public key and goes as written.
-	{kind: "BIP32_KEY", markers: []string{"prv"}, bound: alnum, ok: bip32Key,
+	{kind: "BIP32_KEY", markers: []string{"prv"}, bound: alnum, ok: bip32Key, spots: runsOf(inBase58, len("xprv")+107, nil),
 		re: lazyre.New(`[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{107}`)},
 
 	// Solana, as Phantom, Backpack and Solflare export it: the 64-byte
 	// secret key in base58, its second half the first half's public key
-	{kind: "SOLANA_KEY", bound: alnum, ok: solanaKey, may: b58Run(85),
+	{kind: "SOLANA_KEY", bound: alnum, ok: solanaKey, spots: runsOf(inBase58, 85, nil),
 		re: lazyre.New(`[1-9A-HJ-NP-Za-km-z]{85,}`)},
 
 	// Solana's own keyfile (solana-keygen, ~/.config/solana/id.json): the
@@ -86,7 +86,7 @@ var cryptoRules = []rule{
 
 	// Stellar's secret seed: S and 55 base32 characters, version byte and
 	// CRC16 checked
-	{kind: "STELLAR_KEY", bound: alnum, ok: stellarSeed, may: base32Run(56),
+	{kind: "STELLAR_KEY", bound: alnum, ok: stellarSeed, spots: runsOf(inBase32, 56, nil),
 		re: lazyre.New(`S[A-Z2-7]{55}`)},
 
 	// a Nostr identity's secret key (NIP-19): nsec1… in bech32
@@ -372,39 +372,4 @@ func seedPhraseAt(s string, a, b int) (int, int, bool) {
 		return 0, 0, false
 	}
 	return bestA, bestEnd, true
-}
-
-// b58Run is true of text with n base58 letters in a row: a byte scan in
-// place of running a markerless pattern over every request.
-func b58Run(n int) func(string) bool {
-	return func(s string) bool {
-		run := 0
-		for i := 0; i < len(s); i++ {
-			if b58Index[s[i]] >= 0 {
-				if run++; run >= n {
-					return true
-				}
-			} else {
-				run = 0
-			}
-		}
-		return false
-	}
-}
-
-// base32Run is b58Run for RFC 4648 base32 in capitals (a Stellar seed).
-func base32Run(n int) func(string) bool {
-	return func(s string) bool {
-		run := 0
-		for i := 0; i < len(s); i++ {
-			if c := s[i]; c >= 'A' && c <= 'Z' || c >= '2' && c <= '7' {
-				if run++; run >= n {
-					return true
-				}
-			} else {
-				run = 0
-			}
-		}
-		return false
-	}
 }

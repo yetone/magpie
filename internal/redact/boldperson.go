@@ -24,6 +24,14 @@ var saidRules = sync.OnceValue(func() (out []rule) {
 	return out
 })
 
+// saidWords are the words of those rules, all together.
+var saidWords = sync.OnceValue(func() (words []string) {
+	for _, r := range saidRules() {
+		words = append(words, r.fold...)
+	}
+	return words
+})
+
 // maxSaidLine is the longest line read so: one with such a label in a reply is
 // short, and a page on one line isn't read over again.
 const maxSaidLine = 1 << 10
