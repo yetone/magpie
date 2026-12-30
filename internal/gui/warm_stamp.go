@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -19,33 +18,29 @@ import (
 // left on its first page took magpie from 49 MB to 186 MB for those
 // minutes, 267 MB at the most, and 2.3 s of CPU, where a page first opened
 // without it waits 0.2 to 0.9 s longer. So it runs only when the indexes
-// may be far behind: by another build, whose index may be another shape
-// (rowSource, cacheVersion), or not for warmFresh. And what it read goes
-// as it ends, unless a page has asked for it.
+// may be far behind: written in another format (warmFormats), or not for
+// warmFresh. And what it read goes as it ends, unless a page has asked for
+// it.
 
 // warmFresh is how old the last warm-up may be before another, so that a
 // page's first open has about a day's sessions to catch up with at most.
 const warmFresh = 24 * time.Hour
 
-// warmStampPath is the file the last warm-up left: which build it was,
-// and, by the file's time, when it ended. It is beside the indexes, so
-// a cache folder cleared takes it along.
+// warmStampPath is the file the last warm-up left: the formats it wrote
+// the indexes in, and, by the file's time, when it ended. It is beside the
+// indexes, so a cache folder cleared takes it along.
 func warmStampPath() string {
 	return filepath.Join(filepath.Dir(sessions.CachePath()), "warmed")
 }
 
-// warmBuild tells this build from another, a developer's with the same
-// Version included; "" when it can't be told.
-var warmBuild = func() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	st, err := os.Stat(exe)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%s %d %d\n", Version, st.Size(), st.ModTime().UnixNano())
+// warmFormats names the formats of the indexes the warm-up brings up to
+// date. It was the build, by its version and its file's size and time, so
+// the first window after every update read the whole history again, when
+// 80 versions in a row had written the indexes the same way. A format that
+// changed is made anew by whoever reads it first: that is worth doing
+// before a page asks.
+var warmFormats = func() string {
+	return usage.IndexFormats() + " " + sessions.IndexFormat() + "\n"
 }
 
 // warmDue is whether the indexes may be far behind the history at now.
@@ -59,20 +54,15 @@ func warmDue(now time.Time) bool {
 		return true
 	}
 	b, err := os.ReadFile(warmStampPath())
-	build := warmBuild()
-	return err != nil || build == "" || string(b) != build
+	return err != nil || string(b) != warmFormats()
 }
 
-// stampWarm notes that this build's warm-up has just ended.
+// stampWarm notes that a warm-up has just ended.
 func stampWarm() {
-	build := warmBuild()
-	if build == "" {
-		return
-	}
 	// one that can't be written has the next open warm up again. The same
 	// bytes aren't written a second time, so the time is set by itself: a
-	// day after its first warm-up, a build warmed up at every open.
-	if path := warmStampPath(); edit.WriteAtomic(path, []byte(build)) == nil {
+	// day after the first warm-up, every open warmed up.
+	if path := warmStampPath(); edit.WriteAtomic(path, []byte(warmFormats())) == nil {
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
 	}

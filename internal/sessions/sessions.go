@@ -1711,6 +1711,16 @@ const cacheVersion = 30
 // file of every agent.
 const cacheBeforePeaks = 29
 
+// IndexFormat names how sessions.json's files were parsed: cacheVersion and
+// parseVersions. The calls' shards have their own (CallCacheVersion).
+func IndexFormat() string {
+	v := "sessions-v" + strconv.Itoa(cacheVersion)
+	for _, agent := range slices.Sorted(maps.Keys(parseVersions)) {
+		v += "," + agent + "=" + strconv.Itoa(parseVersions[agent])
+	}
+	return v
+}
+
 // readsVersion is whether a kept file of cacheVersion v is read.
 func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeaks }
 

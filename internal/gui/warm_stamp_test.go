@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,14 +26,14 @@ func warmHere(t *testing.T) (steps *int) {
 	}
 	forgetStats()
 	steps = new(int)
-	after, shown, build := warmAfter, pageShown, warmBuild
+	after, shown, formats := warmAfter, pageShown, warmFormats
 	asked, over := historyAsked.Load(), coldTurns.over.Load()
 	warmAfter = 0
 	pageShown = func(id string) bool { *steps++; return id == "sessions" }
 	historyAsked.Store(0)
 	coldTurns.over.Store(false)
 	t.Cleanup(func() {
-		warmAfter, pageShown, warmBuild = after, shown, build
+		warmAfter, pageShown, warmFormats = after, shown, formats
 		historyAsked.Store(asked)
 		coldTurns.over.Store(over)
 		forgetStats()
@@ -46,11 +47,12 @@ func statsKeptNow() bool {
 	return statsMemo.m[0] != nil
 }
 
-// A window opened by the build that warmed up less than a day ago reads
-// no history: 49 MB became 190 MB for a page that shows none of it.
-func TestWarmUpOncePerBuildAndDay(t *testing.T) {
-	stamped := func(t *testing.T, build string, age time.Duration) {
-		if err := os.WriteFile(warmStampPath(), []byte(build), 0o600); err != nil {
+// A window opened less than a day after a warm-up that left the indexes in
+// the same formats reads no history: 49 MB became 190 MB for a page that
+// shows none of it.
+func TestWarmUpOncePerFormatAndDay(t *testing.T) {
+	stamped := func(t *testing.T, formats string, age time.Duration) {
+		if err := os.WriteFile(warmStampPath(), []byte(formats), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		at := time.Now().Add(-age)
@@ -64,15 +66,12 @@ func TestWarmUpOncePerBuildAndDay(t *testing.T) {
 		warms bool
 	}{
 		{"never warmed", func(*testing.T) {}, true},
-		{"an hour ago", func(t *testing.T) { stamped(t, warmBuild(), time.Hour) }, false},
-		{"23 hours ago", func(t *testing.T) { stamped(t, warmBuild(), 23*time.Hour) }, false},
-		{"25 hours ago", func(t *testing.T) { stamped(t, warmBuild(), 25*time.Hour) }, true},
-		{"a time to come", func(t *testing.T) { stamped(t, warmBuild(), -time.Hour) }, true},
-		{"by another build", func(t *testing.T) { stamped(t, warmBuild()+"x", time.Hour) }, true},
-		{"by a build that can't be told", func(t *testing.T) {
-			warmBuild = func() string { return "" }
-			stamped(t, "", time.Hour)
-		}, true},
+		{"an hour ago", func(t *testing.T) { stamped(t, warmFormats(), time.Hour) }, false},
+		{"23 hours ago", func(t *testing.T) { stamped(t, warmFormats(), 23*time.Hour) }, false},
+		{"25 hours ago", func(t *testing.T) { stamped(t, warmFormats(), 25*time.Hour) }, true},
+		{"a time to come", func(t *testing.T) { stamped(t, warmFormats(), -time.Hour) }, true},
+		{"in another format", func(t *testing.T) { stamped(t, "x"+warmFormats(), time.Hour) }, true},
+		{"by a magpie that noted its build", func(t *testing.T) { stamped(t, "0.1.8088 61234567 1767132000000000000\n", time.Hour) }, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			steps := warmHere(t)
@@ -85,7 +84,7 @@ func TestWarmUpOncePerBuildAndDay(t *testing.T) {
 			if !coldTurns.over.Load() {
 				t.Fatal("the pages' first asks still take turns")
 			}
-			if warmBuild() != "" && warmDue(time.Now()) {
+			if warmDue(time.Now()) {
 				t.Fatal("the next window would read it again")
 			}
 			// no page asked: nothing stays
@@ -219,6 +218,45 @@ func TestHistoryAskedByItsPagesOnly(t *testing.T) {
 		if historyAsked.Load() != c.asked {
 			t.Errorf("%s: history asked = %03b, want %03b", c.path, historyAsked.Load(), c.asked)
 		}
+	}
+}
+
+// An update reads the history again only when it writes an index another
+// way: by the build, the first window after every update did, ~17 billion
+// instructions and up to 55 MB for indexes that were as they should be.
+func TestWarmUpNotForAnUpdate(t *testing.T) {
+	steps := warmHere(t)
+	was := Version
+	t.Cleanup(func() { Version = was })
+	Version = "0.1.8088"
+	warmHistory()
+	if *steps == 0 {
+		t.Fatal("a first start didn't read the history")
+	}
+	Version = "0.1.8089"
+	if warmDue(time.Now()) {
+		t.Fatal("an update that writes the indexes the same way reads the history again")
+	}
+	for name, formats := range map[string]string{
+		"the calls' and logs' rows": usage.IndexFormats(),
+		"the sessions":              sessions.IndexFormat(),
+	} {
+		b, err := os.ReadFile(warmStampPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if formats == "" || !strings.Contains(string(b), formats) {
+			t.Fatalf("the stamp doesn't name the format of %s: %q", name, b)
+		}
+		at := time.Now()
+		other := strings.Replace(string(b), formats, formats+"0", 1)
+		if err := os.WriteFile(warmStampPath(), []byte(other), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !warmDue(at.Add(time.Minute)) {
+			t.Fatalf("another format of %s isn't read before a page asks", name)
+		}
+		stampWarm()
 	}
 }
 
