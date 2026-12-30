@@ -174,6 +174,7 @@
     <a href="#stays">維持</a>
     <a href="#groups">ルーティンググループ</a>
     <a href="#cli">CLI</a>
+    <a href="#dynamic">動的ルーティングの設定例</a>
     <a href="#templates">既成のグループ</a>
   </aside>
 
@@ -207,10 +208,46 @@ magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' rou
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
     <p>ルーティング：smart、order、rotate、usage、pace、weight、manual、dynamic。維持：auto、session、turn、off、strict。<code>magpie group help</code> ですべての項目が出ます。</p>
+    <h2 id="dynamic"><a class="anchor" href="#dynamic">動的ルーティングの設定例</a></h2>
+    <p><span class="ui">動的ルーティング</span>では、あらかじめモデルを手動で選ぶ必要はありません。アプリの <span class="ui">新しいグループ ▾</span> → <span class="ui">動的ルーティンググループ</span>（または CLI で <code>models=</code> を省く）だけで全チャットモデルが自動で対象になり、<span class="ui">モデル除外リスト</span>（<code>exclude</code>）で不要なモデルやプロバイダー単位（例: <code>ollama/*</code>）を除外できます。<span class="ui">選択したモデル</span>に切り替えて明示的なプールを作ることも可能です。magpie がモデルを最上位・標準・高速の三層へ自動分類し、<code>classifier=</code> を省けば軽量な分類器を自動で選びます。<code>goal</code>（<code>balanced</code>・<code>quality</code>・<code>saver</code>・<code>speed</code>）、<code>floor</code>（<code>auto</code>・<code>fast</code>・<code>workhorse</code>・<code>frontier</code>）、<code>escalate</code>、<code>offload</code> で方針を調整できます。</p>
+    <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="rg-dyn-cli">コピー</button><pre id="rg-dyn-cli"># 1. モデル指定なしで全チャットモデルを対象にする（分類器も自動選択）
+magpie group add "Autopilot" routing=dynamic
+magpie group autopilot                        # 各ティアの現在の候補を確認
+magpie claude group/autopilot                 # Claude Code や任意のエージェントで使う
+
+# 2. 全モデル対象プール＋除外リスト：節約優先、最低ティアを標準以上に制限
+magpie group add "Autopilot" routing=dynamic goal=saver floor=workhorse \
+  exclude='ollama/*,openai/gpt-3.5-turbo'
+
+# 3. ネストしたグループと主・副分類器を指定したプール
+magpie group add "Smart coder" \
+  models=group/opus-anywhere,codex/gpt-6-astra,deepseek/deepseek-v4-flash \
+  routing=dynamic goal=quality \
+  classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
+
+# 4. 動的ポリシーや除外リストを後から変更する
+magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+='*:free'</pre></div>
+    <p>同じ設定を <code>~/.config/magpie/providers.json</code>（<code>"groups"</code> 配列内）で書いた例：</p>
+    <div class="code"><span class="lang">JSON</span><button class="copy" data-copy="rg-dyn-json">コピー</button><pre id="rg-dyn-json">{
+  "id": "autopilot",
+  "name": "Autopilot",
+  "members": [],
+  "match": ["*"],
+  "exclude": ["ollama/*", "openai/gpt-3.5-turbo"],
+  "routing": "dynamic",
+  "classifier": "typesafe/jev-latest",
+  "classifierMore": ["deepseek/deepseek-v4-flash"],
+  "dynamic": {
+    "goal": "saver",
+    "floor": "workhorse"
+  }
+}</pre></div>
+    <p><code>"exclude"</code> には個別の <code>provider/model</code> ID に加えて、ワイルドカード（<code>ollama/*</code>、<code>*:free</code>）、<code>re:</code>、<code>free:</code> パターンを指定できます。明示的なプールにする場合は <code>"match"</code> の代わり（または併用）で <code>"members"</code> にモデルやネストしたグループを並べます。<code>"dynamic"</code> 内で省いた項目は既定値（<code>balanced</code>、最低ティア自動、<code>"noEscalate": false</code>、<code>"noOffload": false</code>）になり、自動エスカレーションや補助呼び出しのオフロードを止めるときは <code>"noEscalate": true</code> や <code>"noOffload": true</code> を指定します。</p>
     <h2 id="templates"><a class="anchor" href="#templates">既成のグループ</a></h2>
     <p><code>magpie group template</code> は、よくある用途のグループを自分のモデルで一度に作ります。</p>
     <ul><li><b>smart</b>：難しいターンは最も強いモデル、簡単なものは安いモデルへ。分類モデルが見分けます。</li><li><b>thrifty</b>：まず安いモデル、高い推論や安いものが失敗したときに最も強いモデル。</li><li><b>steady</b>：最大三つのプロバイダーそれぞれの最も強いモデルを、順に後ろで控えさせます。</li><li><b>dynamic</b>：手持ちのチャットモデルすべてを一つのプールにまとめ、動的ルーティングで送ります。</li></ul>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="rg-tpl">コピー</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
+magpie group template dynamic
 magpie group template steady</pre></div>
 
     <p>使い切る前に各アカウントの残りを見るには <a href="/docs/ja/quota">サブスクリプションとキーの残り枠を見る</a> を参照してください。</p>

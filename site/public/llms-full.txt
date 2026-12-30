@@ -9212,6 +9212,51 @@ magpie claude group/opus-anywhere
 
 Routings: smart, order, rotate, usage, pace, weight, manual, dynamic. Stays: auto, session, turn, off, strict. `magpie group help` lists every field.
 
+## Dynamic routing examples
+
+With Dynamic, you don't need to pick models up front: choose New group ▾ → Dynamic routing group in the app (or omit `models=` in the CLI) to pool every chat model automatically, and add any model or provider (such as `ollama/*`) to the Model blocklist to keep it out. You can also switch to Selected models for a curated pool. magpie sorts the pool into Frontier, Workhorse and Fast tiers, picks a lightweight classifier automatically if you leave `classifier=` out, and tunes each turn by `goal` (`balanced`, `quality`, `saver`, `speed`), `floor` (`auto`, `fast`, `workhorse`, `frontier`), `escalate` and `offload`.
+
+```
+# 1. Zero-config pool of every chat model (no models= needed; auto-picks classifier)
+magpie group add "Autopilot" routing=dynamic
+magpie group autopilot                        # inspect live frontier / workhorse / fast lanes
+magpie claude group/autopilot                 # use in Claude Code (or any agent)
+
+# 2. All chat models with a model/provider blocklist, Quota saver goal and Workhorse floor
+magpie group add "Autopilot" routing=dynamic goal=saver floor=workhorse \
+  exclude='ollama/*,openai/gpt-3.5-turbo'
+
+# 3. Curated pool with a nested group and primary + fallback classifiers
+magpie group add "Smart coder" \
+  models=group/opus-anywhere,codex/gpt-6-astra,deepseek/deepseek-v4-flash \
+  routing=dynamic goal=quality \
+  classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
+
+# 4. Adjust policy guardrails and blocklist at any time
+magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+='*:free'
+```
+
+The same group in `~/.config/magpie/providers.json` (under `"groups"`):
+
+```
+{
+  "id": "autopilot",
+  "name": "Autopilot",
+  "members": [],
+  "match": ["*"],
+  "exclude": ["ollama/*", "openai/gpt-3.5-turbo"],
+  "routing": "dynamic",
+  "classifier": "typesafe/jev-latest",
+  "classifierMore": ["deepseek/deepseek-v4-flash"],
+  "dynamic": {
+    "goal": "saver",
+    "floor": "workhorse"
+  }
+}
+```
+
+`"exclude"` accepts exact `provider/model` IDs as well as glob (`ollama/*`, `*:free`), `re:` or `free:` patterns. For a curated pool, list models or nested groups in `"members"` instead of or alongside `"match"`. Inside `"dynamic"`, omitted fields use their defaults (`balanced`, auto floor, `"noEscalate": false`, `"noOffload": false`); add `"noEscalate": true` or `"noOffload": true` to turn auto-escalation or side-call offload off.
+
 ## Ready-made groups
 
 `magpie group template` makes a group for a common need from your own models in one go:
@@ -9223,6 +9268,7 @@ Routings: smart, order, rotate, usage, pace, weight, manual, dynamic. Stays: aut
 
 ```
 magpie group template            # lists each kind and the models it would take
+magpie group template dynamic
 magpie group template steady
 ```
 

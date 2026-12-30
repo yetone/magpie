@@ -646,6 +646,11 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		}
 	}
 	g.Match, g.Matched = match, nil
+	if ex, err := CleanExcludes(g.Exclude); err == nil {
+		g.Exclude = ex
+	} else {
+		g.Exclude = nil
+	}
 	plans := planPatterns(entries, s.Group, use, replacedPatterns(s.Group, over))
 	instead := g.standIns(entries, plans)
 	for _, p := range plans {

@@ -754,6 +754,9 @@ func (m model) viewGroups() string {
 		if len(g.Match) > 0 {
 			notes = append(notes, trf("%d pattern%s", len(g.Match), plural(len(g.Match))))
 		}
+		if len(g.Exclude) > 0 {
+			notes = append(notes, trf("%d excluded", len(g.Exclude)))
+		}
 		line += "  " + sText.Render(strings.Join(notes, " · "))
 		if room := m.w - lipgloss.Width(line) - 4; room > 10 {
 			line += "  " + sMuted.Render(trunc(members, room))
@@ -844,6 +847,12 @@ func (m model) viewGroup() string {
 				n = sBad.Render(" · " + tr("matches nothing now"))
 			}
 			b.WriteString(pad + "     " + sText.Render(h.Pattern) + n + "\n")
+		}
+	}
+	if len(g.Exclude) > 0 {
+		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("excluded · models and patterns kept out of this group")) + "\n")
+		for _, ex := range g.Exclude {
+			b.WriteString(pad + "     " + sText.Render(ex) + "\n")
 		}
 	}
 	if g.Routing == provider.Dynamic {

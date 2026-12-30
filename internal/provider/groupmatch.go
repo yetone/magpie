@@ -223,6 +223,98 @@ func compileRule(p string) (rule, error) {
 	return rule{ids: x, free: true}, err
 }
 
+// CleanExcludes cleans a group's Exclude list: each item is either a pattern
+// (glob with *, "re:", or "free:") validated like Match, or an exact
+// "provider/model" id kept out of the group's pool. Empty entries are skipped
+// and duplicates removed.
+func CleanExcludes(in []string) ([]string, error) {
+	var out []string
+	for _, raw := range in {
+		p := strings.TrimPrefix(strings.TrimSpace(raw), "magpie/")
+		if scope, ok := strings.CutPrefix(p, FreePrefix); ok {
+			p = FreePrefix + strings.TrimPrefix(strings.TrimSpace(scope), "magpie/")
+		}
+		if p == "" {
+			continue
+		}
+		if IsPattern(p) {
+			if _, err := compileRule(p); err != nil {
+				return nil, err
+			}
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+			continue
+		}
+		if !slices.ContainsFunc(out, func(x string) bool { return !IsPattern(x) && strings.EqualFold(x, p) }) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// excludeMatcher reports whether entry e is excluded by any entry in excludes
+// (exact case-insensitive provider/model id or compiled pattern rule).
+func excludeMatcher(excludes []string) func(Entry) bool {
+	if len(excludes) == 0 {
+		return nil
+	}
+	var rules []rule
+	var exact []string
+	for _, raw := range excludes {
+		p := strings.TrimPrefix(strings.TrimSpace(raw), "magpie/")
+		if p == "" {
+			continue
+		}
+		if IsPattern(p) {
+			if r, err := compileRule(p); err == nil {
+				rules = append(rules, r)
+			}
+		} else {
+			exact = append(exact, p)
+		}
+	}
+	if len(rules) == 0 && len(exact) == 0 {
+		return nil
+	}
+	return func(e Entry) bool {
+		for _, id := range exact {
+			if strings.EqualFold(e.ID, id) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(rules, func(r rule) bool { return r.takes(e) })
+	}
+}
+
+// IsExcluded reports whether member id is excluded by g.Exclude (by exact
+// case-insensitive match or pattern match against the member or its base
+// provider/model id).
+func (g Group) IsExcluded(id string) bool {
+	if len(g.Exclude) == 0 || id == "" {
+		return false
+	}
+	base, _ := MemberAccount(id)
+	base, _ = MemberFast(base)
+	base, _ = MemberEffort(base)
+	for _, raw := range g.Exclude {
+		p := strings.TrimPrefix(strings.TrimSpace(raw), "magpie/")
+		if p == "" {
+			continue
+		}
+		if IsPattern(p) {
+			if PatternMatches(p, id) || (base != id && PatternMatches(p, base)) {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(id, p) || (base != id && strings.EqualFold(base, p)) {
+			return true
+		}
+	}
+	return false
+}
+
 // CleanPatterns are a group's patterns as they are kept: trimmed, each
 // once, every one one magpie can read.
 func CleanPatterns(in []string) ([]string, error) {
@@ -396,9 +488,10 @@ func matchesIn(entries []Entry, g Group) []string {
 		m, _ := memberEffortIn(entries, id)
 		named[m] = true
 	}
+	excluded := excludeMatcher(g.Exclude)
 	var out []string
 	for _, e := range entries {
-		if named[e.ID] || slices.Contains(out, e.ID) {
+		if named[e.ID] || slices.Contains(out, e.ID) || (excluded != nil && excluded(e)) {
 			continue
 		}
 		if slices.ContainsFunc(res, func(r rule) bool { return r.takes(e) }) {
@@ -467,7 +560,7 @@ func placedIn(members, placed []string) []string {
 // is none: that one is a member, here or not. A free rule's scope decides
 // (PatternMatches): whether a model not here is free, nothing here knows.
 func (g *Group) away(entries []Entry, id string) bool {
-	if len(g.Match) == 0 || id == "" || IsGroupRef(id) || IsPattern(id) {
+	if len(g.Match) == 0 || id == "" || IsGroupRef(id) || IsPattern(id) || g.IsExcluded(id) {
 		return false
 	}
 	if _, acct := MemberAccount(id); acct != "" {

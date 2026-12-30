@@ -184,6 +184,12 @@ A **routing group** is several models an agent picks as one, such as `group/dail
 | **`rotate`** | Move to the next member on each turn; with Stays on Auto, a DeepSeek API conversation stays while DeepSeek still has it cached |
 | **`usage`** | Use the least-used member first |
 | **`pace`** | Use the account with the most of its week left per hour until it resets |
+| **`dynamic`** | Pool all chat models by default (with an optional blocklist); a classifier routes each turn to the right tier and reasoning level by difficulty, cache warmth, quota and health |
+
+```sh
+magpie group add "Autopilot" routing=dynamic goal=balanced floor=workhorse exclude='ollama/*'
+magpie claude group/autopilot                                # use it in Claude Code (or any agent)
+```
 
 A conversation **stays with the account that answered it** while the vendor's prompt cache is worth keeping. Groups can contain groups. **[Intent routing](https://usemagpie.ai/docs/intent)** has a small model of your choice read each new turn, so tests go to the strong model and quick questions to the cheap one. The Routing view shows every decision live.
 

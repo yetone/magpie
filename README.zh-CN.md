@@ -184,6 +184,12 @@ Agent 会把读到的东西放进提示词：一个 `.env`、一份配置、一�
 | **`rotate`** | 每一轮换下一个成员；会话保持为自动时，DeepSeek API 上的会话在缓存还在时不换 |
 | **`usage`** | 优先用用得最少的成员 |
 | **`pace`** | 优先用距离重置前每小时剩余周额度最多的账号 |
+| **`dynamic`** | 默认纳入全部对话模型（支持模型黑名单排除），由分类器按每轮难度、缓存、额度和健康度实时选择最合适的档位与推理强度 |
+
+```sh
+magpie group add "Autopilot" routing=dynamic goal=balanced floor=workhorse exclude='ollama/*'
+magpie claude group/autopilot                                # 在 Claude Code 或任意 Agent 中使用
+```
 
 只要厂商的提示词缓存还值得保留，**对话就留在回答它的那个账号上**。路由组可以嵌套。[**意图路由**](https://usemagpie.ai/docs/zh/intent)由你选的一个小模型读每一轮新消息，写测试交给强模型，简单问题交给便宜的模型。路由页实时展示每一次决策。
 

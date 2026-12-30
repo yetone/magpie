@@ -509,6 +509,16 @@ func TestDynamicClassifierFailOpenAndLanesPreview(t *testing.T) {
 	if snap == nil || snap.Frontier == nil || snap.Workhorse == nil || snap.Fast == nil || snap.Total < 4 {
 		t.Fatalf("DynamicLanesOf = %+v", snap)
 	}
+	// Excluding a provider removes its models from live lanes and invalidates the cache.
+	gEx := g
+	gEx.Exclude = []string{"pfront/*"}
+	snapEx := DynamicLanesOf(gEx)
+	if snapEx == nil || snapEx.Total >= snap.Total {
+		t.Fatalf("DynamicLanesOf with Exclude = %+v, want fewer than %d", snapEx, snap.Total)
+	}
+	if snapEx.Frontier != nil && snapEx.Frontier.Provider == "pfront" {
+		t.Fatalf("excluded provider pfront still led Frontier: %+v", snapEx.Frontier)
+	}
 	plan := PlanGroup(g)
 	if plan.Depends != "dynamic" {
 		t.Fatalf("PlanGroup Depends = %q, want dynamic", plan.Depends)

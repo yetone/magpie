@@ -174,6 +174,7 @@
     <a href="#stays">Stays</a>
     <a href="#groups">Routing groups</a>
     <a href="#cli">CLI</a>
+    <a href="#dynamic">Dynamic routing examples</a>
     <a href="#templates">Ready-made groups</a>
   </aside>
 
@@ -207,10 +208,46 @@ magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' rou
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
     <p>Routings: smart, order, rotate, usage, pace, weight, manual, dynamic. Stays: auto, session, turn, off, strict. <code>magpie group help</code> lists every field.</p>
+    <h2 id="dynamic"><a class="anchor" href="#dynamic">Dynamic routing examples</a></h2>
+    <p>With <span class="ui">Dynamic</span>, you don't need to pick models up front: choose <span class="ui">New group ▾</span> → <span class="ui">Dynamic routing group</span> in the app (or omit <code>models=</code> in the CLI) to pool every chat model automatically, and add any model or provider (such as <code>ollama/*</code>) to the <span class="ui">Model blocklist</span> to keep it out. You can also switch to <span class="ui">Selected models</span> for a curated pool. magpie sorts the pool into Frontier, Workhorse and Fast tiers, picks a lightweight classifier automatically if you leave <code>classifier=</code> out, and tunes each turn by <code>goal</code> (<code>balanced</code>, <code>quality</code>, <code>saver</code>, <code>speed</code>), <code>floor</code> (<code>auto</code>, <code>fast</code>, <code>workhorse</code>, <code>frontier</code>), <code>escalate</code> and <code>offload</code>.</p>
+    <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="rg-dyn-cli">Copy</button><pre id="rg-dyn-cli"># 1. Zero-config pool of every chat model (no models= needed; auto-picks classifier)
+magpie group add "Autopilot" routing=dynamic
+magpie group autopilot                        # inspect live frontier / workhorse / fast lanes
+magpie claude group/autopilot                 # use in Claude Code (or any agent)
+
+# 2. All chat models with a model/provider blocklist, Quota saver goal and Workhorse floor
+magpie group add "Autopilot" routing=dynamic goal=saver floor=workhorse \
+  exclude='ollama/*,openai/gpt-3.5-turbo'
+
+# 3. Curated pool with a nested group and primary + fallback classifiers
+magpie group add "Smart coder" \
+  models=group/opus-anywhere,codex/gpt-6-astra,deepseek/deepseek-v4-flash \
+  routing=dynamic goal=quality \
+  classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
+
+# 4. Adjust policy guardrails and blocklist at any time
+magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+='*:free'</pre></div>
+    <p>The same group in <code>~/.config/magpie/providers.json</code> (under <code>"groups"</code>):</p>
+    <div class="code"><span class="lang">JSON</span><button class="copy" data-copy="rg-dyn-json">Copy</button><pre id="rg-dyn-json">{
+  "id": "autopilot",
+  "name": "Autopilot",
+  "members": [],
+  "match": ["*"],
+  "exclude": ["ollama/*", "openai/gpt-3.5-turbo"],
+  "routing": "dynamic",
+  "classifier": "typesafe/jev-latest",
+  "classifierMore": ["deepseek/deepseek-v4-flash"],
+  "dynamic": {
+    "goal": "saver",
+    "floor": "workhorse"
+  }
+}</pre></div>
+    <p><code>"exclude"</code> accepts exact <code>provider/model</code> IDs as well as glob (<code>ollama/*</code>, <code>*:free</code>), <code>re:</code> or <code>free:</code> patterns. For a curated pool, list models or nested groups in <code>"members"</code> instead of or alongside <code>"match"</code>. Inside <code>"dynamic"</code>, omitted fields use their defaults (<code>balanced</code>, auto floor, <code>"noEscalate": false</code>, <code>"noOffload": false</code>); add <code>"noEscalate": true</code> or <code>"noOffload": true</code> to turn auto-escalation or side-call offload off.</p>
     <h2 id="templates"><a class="anchor" href="#templates">Ready-made groups</a></h2>
     <p><code>magpie group template</code> makes a group for a common need from your own models in one go:</p>
     <ul><li><b>smart</b>: hard turns to the strongest model, easy ones to a cheap one, a classifier telling them apart.</li><li><b>thrifty</b>: a cheap model first, the strongest for high reasoning or when the cheap ones fail.</li><li><b>steady</b>: the strongest model of each of up to three providers, each behind the other.</li><li><b>dynamic</b>: every chat model you have in one pool, routed by Dynamic.</li></ul>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="rg-tpl">Copy</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
+magpie group template dynamic
 magpie group template steady</pre></div>
 
     <p>To see what is left of each account before it runs out, see <a href="/docs/quota">Quota left on every subscription and key</a>.</p>

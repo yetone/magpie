@@ -8144,6 +8144,63 @@ The runtime engine lives in `internal/gateway`:
   Every decision is attached as `Route.Dynamic` / `SessionRoute.Dynamic`
   (`*DynamicDecision`) with top candidate score breakdowns.
 
+### Configuration examples
+
+When `Group.Routing == provider.Dynamic` and both `Members` and `Match` are
+empty, `cleanGroup` automatically defaults `Match` to `["*"]` (all served chat
+models). `Group.Exclude` (`json:"exclude,omitempty"`) filters exact
+`provider/model` IDs or glob/`re:`/`free:` patterns out of `matchesIn` and
+`Group.routes()` (and participates in `groupPoolSig` cache invalidation). In
+the GUI, the **New group ▾** toolbar button opens a dropdown offering **Dynamic
+routing group** (pre-selected to All models with an optional Model blocklist and
+top-level Dynamic policy) vs **Standard routing group**.
+
+CLI (`internal/cli/groups_cli.go`):
+
+```sh
+# Zero-config pool of all served chat models (defaults Match to ["*"], auto-picks classifier)
+magpie group add "Autopilot" routing=dynamic
+magpie group autopilot                             # inspect live tier leaders
+
+# All-models pool with blocklist and policy guardrails
+magpie group add "Autopilot" routing=dynamic goal=saver floor=workhorse \
+  exclude='ollama/*,openai/gpt-3.5-turbo'
+
+# Curated pool mixing a nested group and explicit fallback classifiers
+magpie group add "Smart coder" \
+  models=group/opus-anywhere,codex/gpt-6-astra,deepseek/deepseek-v4-flash \
+  routing=dynamic goal=quality \
+  classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
+
+# Update policy controls and blocklist in place
+magpie group set autopilot goal=speed floor=auto escalate=off offload=on exclude+='*:free'
+```
+
+`providers.json` (`Group` entry under `"groups"`):
+
+```json
+{
+  "id": "autopilot",
+  "name": "Autopilot",
+  "members": [],
+  "match": ["*"],
+  "exclude": ["ollama/*", "openai/gpt-3.5-turbo"],
+  "routing": "dynamic",
+  "classifier": "typesafe/jev-latest",
+  "classifierMore": ["deepseek/deepseek-v4-flash"],
+  "dynamic": {
+    "goal": "saver",
+    "floor": "workhorse",
+    "noEscalate": false,
+    "noOffload": false
+  }
+}
+```
+
+`cleanDynamic` omits default fields when saving (`goal` = `"balanced"`,
+`floor` = `""`, `noEscalate` = `false`, `noOffload` = `false`) and drops
+`"dynamic"` entirely when all four are at their defaults.
+
 ## Verification
 
 ```sh

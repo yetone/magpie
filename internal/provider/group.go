@@ -103,7 +103,7 @@ func (g Group) Picked() string {
 }
 
 // routes are the members requests to the group may go to now: a manual
-// group's pick alone, else every one not switched off.
+// group's pick alone, else every one not switched off or excluded.
 func (g Group) routes() []string {
 	if g.Routing == Manual {
 		if p := g.Picked(); p != "" {
@@ -111,7 +111,9 @@ func (g Group) routes() []string {
 		}
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(g.Members), g.IsOff)
+	return slices.DeleteFunc(slices.Clone(g.Members), func(id string) bool {
+		return g.IsOff(id) || g.IsExcluded(id)
+	})
 }
 
 // IsOff is whether the group's member id is switched off.
@@ -238,6 +240,11 @@ type Group struct {
 	// group follows the catalog: read, it has the models they match now
 	// after those it names (see withMatches).
 	Match []string `json:"match,omitempty"`
+	// Exclude are models ("provider/model") or patterns (glob with *, "re:",
+	// or "free:") kept out of the group's pool — e.g. a Dynamic group
+	// pooling all chat models ("*") with a blocklist. Filtered when Match
+	// expands and when routes() builds candidates.
+	Exclude []string `json:"exclude,omitempty"`
 	// Matched are the members the patterns match now, as Members has them
 	// after its own. Derived each time the group is read, never stored.
 	Matched []string `json:"matched,omitempty"`
@@ -726,7 +733,7 @@ func cloneGroups(gs []Group) []Group {
 	}
 	out := make([]Group, len(gs))
 	for i, g := range gs {
-		g.Members, g.Match, g.Matched, g.Placed = slices.Clone(g.Members), slices.Clone(g.Match), slices.Clone(g.Matched), slices.Clone(g.Placed)
+		g.Members, g.Match, g.Exclude, g.Matched, g.Placed = slices.Clone(g.Members), slices.Clone(g.Match), slices.Clone(g.Exclude), slices.Clone(g.Matched), slices.Clone(g.Placed)
 		g.RuleOnly = slices.Clone(g.RuleOnly)
 		g.Off, g.Levels, g.Fast, g.Ultra, g.Standard = slices.Clone(g.Off), slices.Clone(g.Levels), slices.Clone(g.Fast), slices.Clone(g.Ultra), slices.Clone(g.Standard)
 		g.Accounts, g.Seen, g.Keys = slices.Clone(g.Accounts), slices.Clone(g.Seen), slices.Clone(g.Keys)
@@ -953,6 +960,7 @@ func seenIn(id string, was, own []string, entries []Entry) []string {
 func (g Group) own() Group {
 	g.Members = slices.Clone(g.Members)
 	g.Match = slices.Clone(g.Match)
+	g.Exclude = slices.Clone(g.Exclude)
 	g.Matched = slices.Clone(g.Matched)
 	g.Placed = slices.Clone(g.Placed)
 	g.Off = slices.Clone(g.Off)
@@ -3052,6 +3060,14 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	var err error
 	if g.Match, err = CleanPatterns(match); err != nil {
 		return Group{}, err
+	}
+	if g.Exclude, err = CleanExcludes(g.Exclude); err != nil {
+		return Group{}, err
+	}
+	// A Dynamic group needs no models picked up front: default to all chat
+	// models ("*") when neither members nor patterns are named.
+	if g.Routing == Dynamic && len(g.Members) == 0 && len(g.Match) == 0 {
+		g.Match = []string{"*"}
 	}
 	if len(g.Members) == 0 && len(g.Match) == 0 {
 		return Group{}, errors.New("a group needs a model in it, or a pattern its models match")

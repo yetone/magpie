@@ -247,3 +247,65 @@ func TestDynamicShareImportAndTemplate(t *testing.T) {
 		t.Fatalf("SuggestedClassifier = %q", c)
 	}
 }
+
+func TestDynamicDefaultAllModelsAndExclude(t *testing.T) {
+	dynamicTestHome(t)
+
+	// Saving a Dynamic group with no members and no patterns defaults Match to ["*"].
+	if err := SaveGroup(Group{
+		ID:         "auto-all",
+		Name:       "Auto All",
+		Routing:    Dynamic,
+		Classifier: "oa/gpt-6-mini",
+		Exclude:    []string{"oa/*", "anth/claude-sonnet-5.5"},
+	}); err != nil {
+		t.Fatalf("SaveGroup dynamic default all: %v", err)
+	}
+	got, _, ok := FindGroup("group/auto-all")
+	if !ok {
+		t.Fatal("group/auto-all not found")
+	}
+	if !slices.Equal(got.Match, []string{"*"}) {
+		t.Fatalf("Match = %v, want [*]", got.Match)
+	}
+	if !slices.Equal(got.Exclude, []string{"oa/*", "anth/claude-sonnet-5.5"}) {
+		t.Fatalf("Exclude = %v", got.Exclude)
+	}
+	// Excluded provider wildcard and exact model must not appear in Members or routes().
+	for _, id := range got.Members {
+		if strings.HasPrefix(id, "oa/") || id == "anth/claude-sonnet-5.5" {
+			t.Fatalf("excluded model %q leaked into Members: %v", id, got.Members)
+		}
+	}
+	if !slices.Contains(got.Members, "anth/claude-opus-5.5") {
+		t.Fatalf("non-excluded model missing from Members: %v", got.Members)
+	}
+	if !got.IsExcluded("oa/gpt-6-mini") || !got.IsExcluded("anth/claude-sonnet-5.5") || got.IsExcluded("anth/claude-opus-5.5") {
+		t.Fatalf("IsExcluded unexpected results for Exclude=%v", got.Exclude)
+	}
+
+	// Bad regexp in Exclude is rejected.
+	if err := SaveGroup(Group{
+		ID:         "bad-ex",
+		Name:       "Bad Ex",
+		Routing:    Dynamic,
+		Classifier: "oa/gpt-6-mini",
+		Exclude:    []string{"re:[unclosed"},
+	}); err == nil {
+		t.Fatal("expected invalid exclude regexp error")
+	}
+
+	// Share and re-import preserves Exclude.
+	text, err := ShareGroup("auto-all")
+	if err != nil {
+		t.Fatalf("ShareGroup: %v", err)
+	}
+	imp, err := ImportGroup(text)
+	if err != nil {
+		t.Fatalf("ImportGroup: %v", err)
+	}
+	gotImp, _, ok := FindGroup("group/" + imp.ID)
+	if !ok || !slices.Equal(gotImp.Exclude, []string{"oa/*", "anth/claude-sonnet-5.5"}) {
+		t.Fatalf("imported group Exclude = %v", gotImp.Exclude)
+	}
+}

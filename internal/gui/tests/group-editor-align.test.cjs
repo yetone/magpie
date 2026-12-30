@@ -104,7 +104,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=groups");
         const w = await page.evaluate((lang) => Object.fromEntries(["New group", "Edit"].map((k) => [k, lang === "en" ? k : I18N[lang][k]])), lang);
         if (withOne) await page.locator(".rt-group", { hasText: "Glim" }).locator("button", { hasText: w.Edit }).click();
-        else await page.locator("button", { hasText: w["New group"] }).first().click();
+        else {
+          await page.locator("button", { hasText: w["New group"] }).first().click();
+          await page.locator(".row-menu .rm-item").nth(1).click();
+        }
         await page.locator(".rt-gedit").waitFor();
         await openAdvanced(page); // its rows are measured too
         if (withOne) await page.locator(".rt-gedit .rt-pats .fbrow").first().waitFor();

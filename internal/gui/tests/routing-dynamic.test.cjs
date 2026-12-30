@@ -34,7 +34,11 @@ const dynLanes = {
 
 const words = {
   en: {
-    edit: "Edit", save: "Save", routing: "Routing", dynamic: "Dynamic",
+    edit: "Edit", save: "Save", add: "Add", routing: "Routing", dynamic: "Dynamic",
+    newGroup: "New group", dynMenuItem: "Dynamic routing group", stdMenuItem: "Standard routing group",
+    newDynHead: "New dynamic routing group", allModels: "All models", selectedModels: "Selected models",
+    allThree: "All 3 chat models included", exclSummary: "1 of 3 chat models included · 2 excluded",
+    blocklist: "Model blocklist", exclPat: "Exclude pattern", exclTag: "2 excluded",
     balanced: "Balanced", saver: "Quota saver", workhorse: "Workhorse", frontier: "Frontier",
     floorTag: "Floor: Workhorse", allBtn: "All models (*)",
     rulesWait: "The rules wait while Dynamic routing is active.",
@@ -44,7 +48,11 @@ const words = {
     traceTop: "Dynamic top candidates:",
   },
   zh: {
-    edit: "编辑", save: "保存", routing: "路由", dynamic: "动态路由",
+    edit: "编辑", save: "保存", add: "添加", routing: "路由", dynamic: "动态路由",
+    newGroup: "新建组", dynMenuItem: "动态路由组", stdMenuItem: "普通路由组",
+    newDynHead: "新建动态路由组", allModels: "全部模型", selectedModels: "指定模型",
+    allThree: "已纳入全部 3 个对话模型", exclSummary: "已纳入 1/3 个对话模型 · 已排除 2 个",
+    blocklist: "模型黑名单", exclPat: "添加排除模式", exclTag: "排除 2 项",
     balanced: "适中", saver: "省额优先", workhorse: "主力", frontier: "旗舰",
     floorTag: "保底：主力", allBtn: "全部模型 (*)",
     rulesWait: "动态路由开启期间，规则暂不生效。",
@@ -107,7 +115,12 @@ function serve(lang, posts) {
     if (url.pathname === "/api/groups/save") {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push(body);
-      groupsList = groupsList.map((g) => g.id === body.id ? { ...g, ...body, dynamicLanes: body.routing === "dynamic" ? dynLanes : undefined } : g);
+      const exists = groupsList.some((g) => g.id === body.id);
+      if (exists) {
+        groupsList = groupsList.map((g) => g.id === body.id ? { ...g, ...body, dynamicLanes: body.routing === "dynamic" ? dynLanes : undefined } : g);
+      } else {
+        groupsList = [...groupsList, { ...body, ready: true, memberInfo: info, dynamicLanes: body.routing === "dynamic" ? dynLanes : undefined }];
+      }
       return json({ models, pools: [], deciders: [], decisions: [], suggestedClassifier: "c/mini", groups: groupsList });
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
@@ -151,7 +164,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(posts[0].routing, "dynamic");
       assert.equal(posts[0].classifier, "c/mini");
 
-      // 3. Editor displays Dynamic policy, All models (*) quick button, Turn classifier, and hides Rules list.
+      // 3. New group dropdown offers Dynamic vs Standard routing group; Dynamic defaults to All models with optional blocklist.
+      await page.locator("#view-groups .rt-gnew").click();
+      const newMenu = page.locator(".row-menu");
+      await newMenu.waitFor();
+      assert.equal(await newMenu.locator(".rm-item", { hasText: w.dynMenuItem }).isVisible(), true);
+      assert.equal(await newMenu.locator(".rm-item", { hasText: w.stdMenuItem }).isVisible(), true);
+      await newMenu.locator(".rm-item", { hasText: w.dynMenuItem }).click();
+      const newEd = page.locator(".rt-gedit");
+      await newEd.waitFor();
+      await settled(page);
+      assert.ok((await newEd.locator(".ehead b").textContent()).includes(w.newDynHead));
+      assert.equal(await newEd.locator(".rt-dynall-say").textContent(), w.allThree);
+      assert.equal(await newEd.locator(".rt-excl").isVisible(), true, "Model blocklist visible at top level");
+      assert.equal(await newEd.locator(".rt-dynbox").isVisible(), true, "Dynamic policy visible without opening Advanced");
+      assert.equal(await newEd.locator(".rt-classifier").isVisible(), true, "classifier auto-filled and visible");
+      await newEd.locator("input").first().fill("Zero Pick");
+      // Exclude a provider wildcard (a/*) and an exact model (b/sonnet) via blocklist.
+      await newEd.locator(".rt-exclpat").fill("a/*");
+      await newEd.locator(".rt-exclpatadd").click();
+      await newEd.locator(".rt-exclpat").fill("b/sonnet");
+      await newEd.locator(".rt-exclpatadd").click();
+      assert.equal(await newEd.locator(".rt-dynall-say").textContent(), w.exclSummary);
+      await newEd.locator("button.primary", { hasText: w.add }).click();
+      await page.waitForFunction(() => !document.querySelector(".rt-gedit"));
+      const created = posts.at(-1);
+      assert.equal(created.routing, "dynamic");
+      assert.deepEqual(created.match, ["*"]);
+      assert.deepEqual(created.exclude, ["a/*", "b/sonnet"]);
+      assert.equal(created.classifier, "c/mini");
+      assert.equal(await page.locator(".rt-group[data-id=zero-pick] .rt-excltag").textContent(), w.exclTag);
+
+      // 4. Editing an existing Dynamic group switches Selected models -> All models and updates Dynamic policy.
       await card.locator("button", { hasText: w.edit }).click();
       const ed = page.locator(".rt-gedit");
       await ed.waitFor();
@@ -159,10 +203,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok((await ed.innerText()).includes(w.rulesWait));
       assert.equal(await ed.locator(".rt-rules .fbl").isHidden(), true, "rules list hidden in dynamic mode");
       assert.equal(await ed.locator(".rt-classifier").isVisible(), true, "classifier picker visible in dynamic mode");
-      const allBtn = ed.locator(".rt-allbtn");
-      assert.equal(await allBtn.isVisible(), true);
-      await allBtn.click();
-      assert.equal(await allBtn.isHidden(), true, "All models (*) button hides once * is added");
+      await ed.locator(".rt-dynpool .opt", { hasText: w.allModels }).click();
+      assert.equal(await ed.locator(".rt-dynall").isVisible(), true, "All models pool summary shown");
 
       // Change Objective -> Quota saver, Floor -> Frontier, Auto-escalate -> Off, and save.
       const dynBox = ed.locator(".rt-dynbox");
@@ -178,7 +220,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(saved.dynamic, { goal: "saver", floor: "frontier", noEscalate: true, noOffload: false });
       assert.equal(saved.classifier, "c/mini");
 
-      // 4. Trace page renders DynamicDecision lead story and candidate breakdown.
+      // 5. Trace page renders DynamicDecision lead story and candidate breakdown.
       await page.goto("http://magpie.test/?view=routing");
       await page.waitForFunction((lead) => document.documentElement.innerText.includes(lead), w.traceLead);
       const bodyText = await page.evaluate(() => document.documentElement.innerText);

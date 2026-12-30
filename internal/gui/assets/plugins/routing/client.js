@@ -9697,7 +9697,7 @@ function routingPage(part) {
     drawGroupsFree(); // not under someone's hands
   }
   const groupDirty = () => !!gEdit && gEdit.was !== undefined &&
-    (JSON.stringify(gEdit.draft) !== gEdit.was || !!(gEdit.patDraft || gsec.querySelector(".rt-patadd input")?.value || "").trim());
+    (JSON.stringify(gEdit.draft) !== gEdit.was || !!(gEdit.patDraft || gsec.querySelector(".rt-patadd input")?.value || "").trim() || !!(gEdit.exclDraft || gsec.querySelector(".rt-exclpat")?.value || "").trim());
   async function cancelGroup() {
     if (groupDirty() && !(await confirmDiscard())) return false;
     gEdit = null;
@@ -9934,10 +9934,26 @@ function routingPage(part) {
   }
   // the models served now the patterns match, but those the group names
   // (at any reasoning): as provider.matchesIn finds them
-  function matchedBy(patterns, named) {
+  function isExcludedModel(excludes, m) {
+    if (!excludes?.length) return false;
+    const id = typeof m === "string" ? m : m.id;
+    const low = id.toLowerCase();
+    for (const raw of excludes) {
+      const p = String(raw || "").trim().replace(/^magpie\//, "");
+      if (!p) continue;
+      if (isPattern(p)) {
+        const r = patternTest(p);
+        if (r && r(typeof m === "string" ? { id, free: false } : m)) return true;
+      } else if (p.toLowerCase() === low) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function matchedBy(patterns, named, excludes = []) {
     const res = patterns.map(patternTest).filter(Boolean);
     const own = new Set(named.map((id) => splitMember(id)[0]));
-    return (groups?.models || []).filter((m) => !own.has(m.id) && res.some((r) => r(m))).map((m) => m.id);
+    return (groups?.models || []).filter((m) => !own.has(m.id) && !isExcludedModel(excludes, m) && res.some((r) => r(m))).map((m) => m.id);
   }
   // groupHolds: what group g says of a model stays: it is a member, or one its
   // patterns take that isn't here now, as provider.Group.holds has it.
@@ -9959,7 +9975,7 @@ function routingPage(part) {
   const namedOf = (g) => (g.members || []).filter((x) => !(g.matched || []).includes(x));
   // savedOf: a group as groups/save takes it, as it is now: what a change
   // made outside the editor spreads its own over
-  const savedOf = (g) => ({ id: g.id, name: g.name, note: g.note || "", members: namedOf(g), match: g.match || [], routing: g.routing || "", dynamic: g.dynamic ? { ...g.dynamic } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: !!g.sink, noSink: !!g.noSink, waitFull: !!g.waitFull, firstToken: g.firstToken || 0, patience: g.patience || 0, rules: g.rules || [], effort: g.effort || "", classifier: g.classifier || "", classifierMore: g.classifierMore || [], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, levels: g.levels || [], family: g.family || "", fast: g.fast || [], ultra: g.ultra || [], speed: g.speed || "", standard: g.standard || [], off: g.off || [], ruleOnly: g.ruleOnly || [], weights: g.weights || {}, caps: g.caps || {}, effortMaps: g.effortMaps || {}, groupEfforts: g.groupEfforts || {}, accounts: g.accounts || [], unlists: !!g.unlists, listedAs: g.listedAs || "" });
+  const savedOf = (g) => ({ id: g.id, name: g.name, note: g.note || "", members: namedOf(g), match: g.match || [], exclude: g.exclude || [], routing: g.routing || "", dynamic: g.dynamic ? { ...g.dynamic } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: !!g.sink, noSink: !!g.noSink, waitFull: !!g.waitFull, firstToken: g.firstToken || 0, patience: g.patience || 0, rules: g.rules || [], effort: g.effort || "", classifier: g.classifier || "", classifierMore: g.classifierMore || [], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, levels: g.levels || [], family: g.family || "", fast: g.fast || [], ultra: g.ultra || [], speed: g.speed || "", standard: g.standard || [], off: g.off || [], ruleOnly: g.ruleOnly || [], weights: g.weights || {}, caps: g.caps || {}, effortMaps: g.effortMaps || {}, groupEfforts: g.groupEfforts || {}, accounts: g.accounts || [], unlists: !!g.unlists, listedAs: g.listedAs || "" });
   const fixedOf = (id) => subOf(id) ? "" : splitMember(id)[1];
   const fixedWords = (level) => t("{level} reasoning", { level: level.split("+").join(" / ") });
   // a routing group among a group's members: group/<id>
@@ -9975,7 +9991,7 @@ function routingPage(part) {
     return true;
   };
   // editDraftOf: the editor's draft of g as it is now
-  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], ruleOnly: [...(g.ruleOnly || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", dynamic: g.dynamic ? { goal: g.dynamic.goal || "", floor: g.dynamic.floor || "", noEscalate: !!g.dynamic.noEscalate, noOffload: !!g.dynamic.noOffload } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
+  const editDraftOf = (g) => ({ name: g.name, note: g.note || "", listedAs: g.listedAs || "", members: [...g.members], match: [...(g.match || [])], exclude: [...(g.exclude || [])], matched: [...(g.matched || [])], fast: [...(g.fast || [])], ultra: [...(g.ultra || [])], speed: g.speed || "", standard: [...(g.standard || [])], off: [...(g.off || [])], ruleOnly: [...(g.ruleOnly || [])], weights: { ...(g.weights || {}) }, caps: { ...(g.caps || {}) }, effortMaps: Object.fromEntries(Object.entries(g.effortMaps || {}).map(([id, m]) => [id, { ...m }])), groupEfforts: { ...(g.groupEfforts || {}) }, accounts: [...(g.accounts || [])], keys: [...(g.keys || [])], redact: g.redact || "", routing: g.routing || "", dynamic: g.dynamic ? { goal: g.dynamic.goal || "", floor: g.dynamic.floor || "", noEscalate: !!g.dynamic.noEscalate, noOffload: !!g.dynamic.noOffload } : null, pick: g.pick || "", review: g.review || "", affinity: g.affinity || "", noReroute: !!g.noReroute, sink: sinkModeOf(g), waitFull: !!g.waitFull, unlists: !!g.unlists, firstToken: g.firstToken || 0, patience: g.patience || 0, context: g.context || 0, compact: g.compact || 0, output: g.output || 0, classifier: g.classifier || "", classifierMore: [...(g.classifierMore || [])], intentSure: g.intentSure ?? null, classifyPrompt: g.classifyPrompt || "", classifyImage: !!g.classifyImage, effort: g.effort || "", levels: [...(g.levels || [])], rules: (g.rules || []).map(ruleIn).map((r) => ({ ...r, ...(r.more?.length ? { more: [...r.more] } : {}), intent: r.intent || "", agents: [...(r.agents || [])], folders: [...(r.folders || [])], exceptFolders: [...(r.exceptFolders || [])], where: (r.where || []).map((c) => ({ ...c })), time: r.time ? { ...r.time, days: [...(r.time.days || [])] } : null })) });
   // offIn: the members of a group magpie found whose provider is switched
   // off (XYenon on Discord). magpie keeps them in the group so agents on it
   // aren't moved while one is off (#2671), but the gateway skips them, so a
@@ -11039,9 +11055,19 @@ function routingPage(part) {
       const newBtn = el("button", "text primary rt-gnew");
       newBtn.type = "button";
       newBtn.dataset.feature = "groups"; // off with them, as the note says
-      newBtn.append(svg(PLUS, 11, 1.8), el("span", "", t("New group")));
+      newBtn.setAttribute("aria-haspopup", "menu");
+      newBtn.append(svg(PLUS, 11, 1.8), el("span", "", t("New group")), svg(CHEV, 11, 1.6));
       newBtn.title = t("Make a routing group of any models you like — agents pick it as one model");
-      newBtn.onclick = (e) => newGroup(gAway() ? e : undefined);
+      newBtn.onclick = (e) => {
+        e.stopPropagation();
+        const again = agentMenu?.anchor === newBtn;
+        closeAgentMenu();
+        if (again) return;
+        openRowMenu(newBtn, [
+          { name: "Dynamic routing group", icon: SPARK, why: t("All models by default, with optional blocklist; auto-routes each turn"), run: (ev) => newDynamicGroup(gAway() ? ev : undefined) },
+          { name: "Standard routing group", icon: PLUS, why: t("Pick specific models and route by quota, order, weight, speed or rules"), run: (ev) => newGroup(gAway() ? ev : undefined) },
+        ]);
+      };
       gBack.lastChild.textContent = t("Routing"); // in the language now
       const head = [gBack];
       const withQ = all.length > 1 || !!gQ.value;
@@ -14429,6 +14455,11 @@ function routingPage(part) {
       tags.append(el("span", "tag rt-dyngoal", dynGoalWord(g.dynamic?.goal)));
       if (g.dynamic?.floor) tags.append(el("span", "tag rt-dynfloor", t("Floor: {tier}", { tier: dynTierWord(g.dynamic.floor) })));
     }
+    if (g.exclude?.length) {
+      const exTag = el("span", "tag rt-excltag", t("{n} excluded", { n: g.exclude.length }));
+      exTag.title = g.exclude.join(", ");
+      tags.append(exTag);
+    }
     if (g.affinity) tags.append(el("span", "tag", t(AFF_OPTS.find(([id]) => id === g.affinity)?.[1] || "")));
     if (g.sink && sinkable(g.routing || "")) {
       const k = el("span", "tag sink", t("Rate limited to the back"));
@@ -14798,7 +14829,7 @@ function routingPage(part) {
     // whoever opened it, a draft has what the editor and Add read: a group
     // made from a model (newGroupWith) had no fast, and Add threw on it
     // and did nothing (悠悠哥 on Discord)
-    for (const k of ["members", "match", "matched", "fast", "ultra", "standard", "off", "ruleOnly", "levels", "rules", "accounts", "keys"]) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ["members", "match", "exclude", "matched", "fast", "ultra", "standard", "off", "ruleOnly", "levels", "rules", "accounts", "keys"]) if (!Array.isArray(d[k])) d[k] = [];
     if (typeof d.speed !== "string") d.speed = "";
     // a new group's masking starts as Settings › Privacy & Security says
     // (redactNewGroups; bxgz233 on X), whatever opened its editor
@@ -14810,12 +14841,12 @@ function routingPage(part) {
     const ed = el("div", "editor rt-gedit");
     ed.dataset.gslot = g ? g.id : "";
     const h = el("div", "ehead");
-    h.append(el("b", "", g ? g.name : t("New group")));
+    h.append(el("b", "", g ? g.name : d.routing === "dynamic" ? t("New dynamic routing group") : t("New group")));
     if (g?.auto) h.append(el("span", "note", t("found by magpie — saving a change makes it yours")));
     else if (g?.template) h.append(el("span", "note", t("picked by magpie from your models as they change — changing a pick makes it yours")));
     ed.append(h);
     const keys = (i) => { i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") { cancelGroup(); } else if (e.key === "Enter" && (i === name || i === noteIn)) saveBtn.onclick(); }; return i; };
-    const name = keys(input(d.name, t("e.g. Opus anywhere")));
+    const name = keys(input(d.name, d.routing === "dynamic" ? t("e.g. Autopilot") : t("e.g. Opus anywhere")));
     const idHint = el("div", "hint");
     // an existing group's id can change (an auto- one found by magpie too);
     // a new one's is made from its name
@@ -15269,9 +15300,10 @@ function routingPage(part) {
       return b;
     };
     // the routing preview's refresh (groupPlanBox), once it is made
-    let planSoon = () => {};
+    let planSoon = () => {}, drawDynPool = () => {}, drawExcl = () => {}, drawPats = () => {};
     const draw = () => {
       planSoon();
+      drawDynPool();
       drawAccounts();
       drawReview();
       drawCaps();
@@ -15637,10 +15669,141 @@ function routingPage(part) {
     const adds = el("div", "rt-madds");
     adds.append(addBtn, sortBtn);
     box.append(list, adds);
-    draw();
+    // For Dynamic routing groups, offer a top-level All models / Selected
+    // models switch so users need not hand-pick models upfront; in All models
+    // mode, show a compact pool summary with an optional Show models toggle.
+    const dynPoolBar = el("div", "rt-dynpool");
+    const dynAllRow = el("div", "rt-dynall");
+    const mHint = el("div", "hint", t("The first answers for what the model can do. In order, they are tried top first."));
+    drawDynPool = () => {
+      const isDyn = d.routing === "dynamic";
+      const isAll = d.match.includes("*");
+      dynPoolBar.hidden = !isDyn;
+      if (!isDyn) {
+        box.hidden = false;
+        mHint.hidden = false;
+        return;
+      }
+      const modeSeg = segs([["all", t("All models")], ["pick", t("Selected models")]], isAll ? "all" : "pick", (v) => {
+        if (v === "all") {
+          if (!d.match.includes("*")) d.match.push("*");
+          gEdit.showAllModels = false;
+        } else {
+          d.match = d.match.filter((x) => x !== "*");
+        }
+        rematch(); drawPats(); drawExcl(); draw(); drawRules();
+      });
+      dynAllRow.hidden = !isAll;
+      if (isAll) {
+        const allChats = groups?.models || [];
+        const total = allChats.length;
+        const active = d.members.length;
+        const exclN = allChats.filter((m) => isExcludedModel(d.exclude, m)).length;
+        const summary = !total
+          ? t("No chat models available now")
+          : exclN > 0
+            ? t("{n} of {total} chat models included · {excluded} excluded", { n: active, total, excluded: exclN })
+            : t("All {n} chat models included", { n: active });
+        const toggle = el("button", "text rt-dynshow", gEdit.showAllModels ? t("Hide models") : t("Show models ({n})", { n: active }));
+        toggle.type = "button";
+        toggle.hidden = !active;
+        toggle.onclick = () => { gEdit.showAllModels = !gEdit.showAllModels; drawDynPool(); };
+        dynAllRow.replaceChildren(el("span", "rt-dynall-say", summary), toggle);
+      }
+      dynPoolBar.replaceChildren(modeSeg, dynAllRow);
+      box.hidden = isAll && !gEdit.showAllModels;
+      mHint.hidden = isAll;
+    };
     const mw = el("div");
-    mw.append(box, el("div", "hint", t("The first answers for what the model can do. In order, they are tried top first.")));
+    mw.append(dynPoolBar, box, mHint);
     ed.append(el("label", "", t("Models")), mw);
+
+    // Model blocklist (Group.Exclude): models or patterns (e.g. ollama/*)
+    // kept out of the group's pool — shown for Dynamic groups, pattern pools,
+    // or any group with existing exclusions.
+    const exclLab = el("label", "rt-excllab", t("Model blocklist"));
+    const exclW = el("div", "rt-exclwrap");
+    const exclBox = el("div", "fallback rt-excl");
+    const exclList = el("div", "fbl");
+    const exclPickBtn = el("button", "rt-gadd rt-exclbtn");
+    exclPickBtn.type = "button";
+    exclPickBtn.append(svg(PLUS, 11, 1.8), el("span", "", t("Exclude model or provider")));
+    const exclIn = keys(input(gEdit.exclDraft || "", t("e.g. ollama/* or *:free")));
+    exclIn.classList.add("rt-exclpat");
+    exclIn.oninput = () => { if (gEdit) gEdit.exclDraft = exclIn.value; };
+    const exclAddBtn = el("button", "text rt-exclpatadd", t("Exclude pattern"));
+    exclAddBtn.type = "button";
+    const hasExclude = (id) => d.exclude.some((x) => isPattern(id) || isPattern(x) ? x === id : x.toLowerCase() === id.toLowerCase());
+    const toggleExclude = (id) => {
+      if (!id) return;
+      if (hasExclude(id)) d.exclude = d.exclude.filter((x) => !(isPattern(id) || isPattern(x) ? x === id : x.toLowerCase() === id.toLowerCase()));
+      else d.exclude.push(id);
+      rematch(); drawExcl(); draw(); drawRules();
+    };
+    const addExclude = () => {
+      const typed = exclIn.value.trim().replace(/^magpie\//, "");
+      if (!typed) return "";
+      if (isPattern(typed) && !patternTest(typed)) {
+        status(t("{pattern} is not a regular expression magpie can read", { pattern: typed }), "warn");
+        return null;
+      }
+      if (!hasExclude(typed)) d.exclude.push(typed);
+      if (gEdit) gEdit.exclDraft = "";
+      exclIn.value = "";
+      rematch(); drawExcl(); draw(); drawRules();
+      return "";
+    };
+    exclAddBtn.onclick = () => { addExclude(); };
+    exclIn.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") addExclude(); else if (e.key === "Escape") cancelGroup(); };
+    exclPickBtn.onclick = (ev) => {
+      const pMap = new Map();
+      for (const m of groups.models || []) {
+        const pid = m.provider || (m.id.includes("/") ? m.id.slice(0, m.id.indexOf("/")) : "");
+        if (pid && !pMap.has(pid)) pMap.set(pid, { id: pid, name: m.providerName || pid, icon: m.icon || "generic" });
+      }
+      const provOpts = [...pMap.values()].map((p) => ({
+        value: `${p.id}/*`, label: p.name, note: `${t("All models of {provider}", { provider: p.name })} · ${p.id}/*`,
+        icon: p.icon, group: t("Providers"), ref: `${p.id}/*`,
+      }));
+      const modelOpts = newestFirst(groups.models || []).map((x) => ({
+        value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id,
+      }));
+      openPicker({ id: "", name: "", fields: [] }, {
+        key: "exclude", label: "model", value: "", options: [...provOpts, ...modelOpts], multi: true,
+        picked: (id) => hasExclude(id),
+        onPick: (id) => toggleExclude(id),
+      }, exclPickBtn, ev);
+    };
+    drawExcl = () => {
+      const show = d.routing === "dynamic" || d.match.length > 0 || d.exclude.length > 0;
+      exclLab.hidden = exclW.hidden = !show;
+      if (!show) return;
+      exclList.replaceChildren(...d.exclude.map((ex) => {
+        const row = el("div", "fbrow");
+        const c = el("span", "n");
+        if (isPattern(ex)) {
+          const n = patternCount(ex);
+          c.append(el("code", "", ex), el("small", "", patternWords(n)));
+          if (!n) row.classList.add("none");
+        } else {
+          const m = modelOf(ex);
+          row.append(el("span", "lg", memberIcon(ex)));
+          c.append(el("span", "", m ? memberName(ex) : ex), el("small", "", m?.providerName || ex.split("/")[0] || ""));
+        }
+        const rm = el("button", "text", t("Remove"));
+        rm.type = "button";
+        rm.onclick = () => toggleExclude(ex);
+        row.append(c, el("span", "grow"), rm);
+        return row;
+      }));
+    };
+    const exclAdd = el("div", "rt-excladd");
+    exclAdd.append(exclPickBtn, exclIn, exclAddBtn);
+    exclBox.append(exclList, exclAdd);
+    exclW.append(exclBox, el("div", "hint", t("Models or patterns listed here are kept out of this group's pool.")));
+    ed.append(exclLab, exclW);
+
+    draw();
 
     // accounts (duanckham on X): a provider with several accounts, a
     // personal one and a company one, can be held to some of them in this
@@ -15754,7 +15917,7 @@ function routingPage(part) {
     function rematch(o = d) {
       const named = o.members.filter((x) => !o.matched.includes(x)), was = [...named, ...o.matched];
       const placed = o.members.some((x, i) => x !== was[i]);
-      o.matched = matchedBy(o.match, named);
+      o.matched = matchedBy(o.match, named, o.exclude);
       o.members = placed ? [...o.members.filter((x) => named.includes(x) || o.matched.includes(x)), ...o.matched.filter((x) => !o.members.includes(x))] : [...named, ...o.matched];
       // a rule keeps the group's models (held); it goes with its last
       const kept = (x) => groupHolds(x, o);
@@ -15777,7 +15940,7 @@ function routingPage(part) {
       if (!d.match.includes("*")) d.match.push("*");
       redrawPats();
     };
-    const drawPats = () => {
+    drawPats = () => {
       pAddAll.hidden = d.match.includes("*");
       plist.replaceChildren(...d.match.map((p) => {
         const row = el("div", "fbrow"), n = patternCount(p);
@@ -15785,7 +15948,7 @@ function routingPage(part) {
         c.append(el("code", "", p), el("small", "", patternWords(n)));
         if (!n) row.classList.add("none");
         const rm = el("button", "text", t("Remove"));
-        rm.onclick = () => { d.match = d.match.filter((x) => x !== p); (gEdit.cut ||= []).push(p); rematch(); drawPats(); draw(); drawRules(); };
+        rm.onclick = () => { d.match = d.match.filter((x) => x !== p); (gEdit.cut ||= []).push(p); rematch(); drawPats(); drawExcl(); draw(); drawRules(); };
         row.append(c, el("span", "grow"));
         // one that matches nothing: the one its writer most likely meant
         // (provider.PatternMeant), in its place at a click
@@ -15801,7 +15964,7 @@ function routingPage(part) {
     };
     const meantWords = (typed, kept) => t("Patterns match the whole provider/model id, so {typed} matched nothing; added as {kept}", { typed, kept });
     const refusal = (p, why) => why === "id" ? t("A pattern has a * in it, or starts with re:") : t("{pattern} is not a regular expression magpie can read", { pattern: p });
-    const redrawPats = () => { rematch(); drawPats(); draw(); drawRules(); };
+    const redrawPats = () => { rematch(); drawPats(); drawExcl(); draw(); drawRules(); };
     // what was typed, as a pattern the group keeps; "" when it was taken
     // or there was none, an error said where it is seen otherwise. The
     // gateway's word on it (askPatterns) decides: one this file reads is
@@ -15867,7 +16030,8 @@ function routingPage(part) {
     // owner: the form was too much at once). Open when one of them is set,
     // or as it was left while this group is being edited
     const advOf = gEdit;
-    const [adv, advIn] = advFold({ cls: "advanced rt-gadv", editor: true, keep: (open) => { advOf.adv = open; }, open: gEdit.adv ?? !!(listedOf() || d.match.length || d.unlists || d.routing || d.sink === "sink" || d.sink === "" || d.waitFull || d.firstToken || d.patience || Object.keys(d.caps).length || d.context || d.compact || d.output || d.affinity || d.review || d.effort || d.speed || d.classifyPrompt || d.classifyImage || d.intentSure != null || d.levels?.length || d.keys.length || (g ? d.redact : gEdit.masked)) });
+    const dynOnlyAdv = d.routing === "dynamic" && d.match.every((p) => p === "*");
+    const [adv, advIn] = advFold({ cls: "advanced rt-gadv", editor: true, keep: (open) => { advOf.adv = open; }, open: gEdit.adv ?? !!(listedOf() || (!dynOnlyAdv && d.match.length) || d.unlists || (d.routing && d.routing !== "dynamic") || d.sink === "sink" || d.sink === "" || d.waitFull || d.firstToken || d.patience || Object.keys(d.caps).length || d.context || d.compact || d.output || d.affinity || d.review || d.effort || d.speed || d.classifyPrompt || d.classifyImage || d.intentSure != null || d.levels?.length || d.keys.length || (g ? d.redact : gEdit.masked)) });
     // the id agents are given for it in a case of the user's own
     // (煮酒 on Discord: GLM-5.3-Flash for glm-5.3-flash), as a model's
     // Listed as is in its settings; a group magpie found is listed by
@@ -15909,7 +16073,7 @@ function routingPage(part) {
     // editor is open isn't in it (groupshare.Behind)
     if (gEdit && gEdit.sharedAt === undefined) gEdit.sharedAt = (g && groups?.links?.[g.id]?.version) || 0;
     const jumpTo = g && !g.auto ? (r) => jumpInGroup(g.id, planAccount(r), (r.kind !== "provider" && r.who ? whoOnly(r) : "") || r.name || r.provider) : null;
-    const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), fast: d.fast.filter((x) => groupHolds(x, d)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo, (res) => { planned = res; sayHint(); });
+    const gPlan = groupPlanBox(() => ({ id: idOf(), from: g?.id, pinnedSince: pinnedSince(), name: d.name.trim() || idOf(), members: namedOf(d), placed: d.members, match: d.match, exclude: d.exclude, routing: d.routing, pick: d.pick || "", first: firstNow(), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), fast: d.fast.filter((x) => groupHolds(x, d)), speed: d.speed, standard: d.standard, weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), rules: d.rules.filter((r) => r.pause && !bareRule(r) && !noAmount(r)).map(ruleOut) }), jumpTo, (res) => { planned = res; sayHint(); });
     planSoon = gPlan.soon;
     gPlanRefresh = gPlan.refresh;
     const DYN_GOAL_HINTS = {
@@ -15950,12 +16114,19 @@ function routingPage(part) {
     };
     rw.append(routingSegs(withJS(GROUP_ROUTE_OPTS, d.routing).map(([id, n, js]) => [id, t(n), , js]), d.routing, (v) => {
       d.routing = v;
-      if (v === "dynamic") { ensureDynamic(); pickSuggestedClassifier(); }
-      sayHint(); drawFig(); drawDyn(); draw(); drawRules(); drawSink(); drawWaitFull();
+      if (v === "dynamic") {
+        ensureDynamic();
+        pickSuggestedClassifier();
+        if (!d.members.length && !d.match.length) { d.match.push("*"); rematch(); }
+      }
+      sayHint(); drawFig(); drawDyn(); drawPats(); drawExcl(); draw(); drawRules(); drawSink(); drawWaitFull();
     }), rHint, rFig, gPlan.box);
     rw.append(el("div", "hint", t(GROUP_NEST)));
-    advIn.append(el("label", "", t("Routing")), rw, dynLab, dynBox);
+    advIn.append(el("label", "", t("Routing")), rw);
+    ed.append(dynLab, dynBox);
     drawDyn();
+    if (!g && d.match.length && !d.matched.length) { rematch(); draw(); }
+    drawExcl();
     // one rate limited with quota left: its place, or the back
     const kHint = el("div", "hint"), kw = el("div", "sink-wrap"), kLab = el("label", "", t("Rate limited"));
     // Default follows the setting for every group, under the list
@@ -17349,11 +17520,12 @@ function routingPage(part) {
     cancel.onclick = cancelGroup;
     const saveBtn = el("button", "text primary", t(g ? "Save" : "Add"));
     const save = () => {
+      if (addExclude() === null) return exclIn.focus({ preventScroll: true });
       if (addPattern(save) === null) return adv.open = true, pin.focus({ preventScroll: true }); // typed, not added: it is meant
       // a box under Advanced that doesn't read keeps its last good value: never saved as if it did
       const bad = [[firstErr, firstIn], [ctxErr, ctxIn], [cmpErr, cmpIn], [outErr, outIn], [sureErr, sureIn]].find(([e]) => e);
       if (bad) { adv.open = true; bad[1].focus({ preventScroll: true }); return status(bad[0], "warn"); }
-      if (!d.members.length && !d.match.length) { addBtn.focus({ preventScroll: true }); return status(t("A group needs a model in it"), "warn"); }
+      if (!d.members.length && !d.match.length) { addBtn.focus({ preventScroll: true }); return status(t(d.routing === "dynamic" ? "Add at least one model or pattern, or switch to All models" : "A group needs a model in it"), "warn"); }
       d.rules.forEach((r) => { r.intent = (r.intent || "").trim(); });
       // hours: both times, or none and no days; days alone are all day
       const badTime = d.rules.findIndex((r) => {
@@ -17410,7 +17582,7 @@ function routingPage(part) {
       const needCls = d.routing === "dynamic" || d.rules.some((r) => r.intent) || d.effort === "auto";
       saveBtn.classList.add("busy");
       // refused, Add can be pressed again (busy, it takes no clicks)
-      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), sharedAt: gEdit?.sharedAt, name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, routing: d.routing, dynamic: d.routing === "dynamic" ? { goal: d.dynamic?.goal || "balanced", floor: d.dynamic?.floor || "", noEscalate: !!d.dynamic?.noEscalate, noOffload: !!d.dynamic?.noOffload } : (d.dynamic || null), pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && groupHolds(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: needCls ? d.classifier : "", classifierMore: needCls ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => groupHolds(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && groupHolds(x, d)), speed: d.speed, standard: d.standard.filter((x) => groupHolds(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => groupHolds(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => groupHolds(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
+      groupAction("save", { id: idOf(), from: g?.id, pinnedSince: pinnedSince(), sharedAt: gEdit?.sharedAt, name: d.name.trim() || idOf(), note: (d.note || "").trim(), listedAs: listedOf(), members: namedOf(d), placed: d.members, match: d.match, exclude: d.exclude, routing: d.routing, dynamic: d.routing === "dynamic" ? { goal: d.dynamic?.goal || "balanced", floor: d.dynamic?.floor || "", noEscalate: !!d.dynamic?.noEscalate, noOffload: !!d.dynamic?.noOffload } : (d.dynamic || null), pick: d.pick || "", review: (d.members.length > 1 || d.match.length) && groupHolds(d.review, d) ? d.review : "", affinity: d.affinity, noReroute: d.affinity === "strict" && !!d.noReroute, sink: d.sink === "sink" && sinkable(d.routing), noSink: d.sink === "", waitFull: !!d.waitFull, firstToken: d.firstToken || 0, patience: d.patience || 0, rules: cleanRules, effort: d.effort, classifier: needCls ? d.classifier : "", classifierMore: needCls ? d.classifierMore || [] : [], intentSure: d.intentSure ?? null, classifyPrompt: (d.classifyPrompt || "").trim(), classifyImage: !!d.classifyImage, context: d.context || 0, compact: d.compact || 0, output: d.output || 0, levels: own ? d.levels : [], family: g?.family || "", fast: d.fast.filter((x) => groupHolds(x, d)), ultra: d.ultra.filter((x) => d.fast.includes(x) && groupHolds(x, d)), speed: d.speed, standard: d.standard.filter((x) => groupHolds(x, d) && !d.fast.includes(x)), off: d.off.filter((x) => groupHolds(x, d)), ruleOnly: d.ruleOnly.filter((x) => groupHolds(x, d)), weights: Object.fromEntries(Object.entries(d.weights).filter(([x]) => groupHolds(x, d))), caps: Object.fromEntries(Object.entries(d.caps).filter(([x, n]) => groupHolds(x, d) && n > 0)), effortMaps: Object.fromEntries(Object.entries(d.effortMaps).filter(([x, m]) => groupHolds(x, d) && Object.keys(m).length)), groupEfforts: Object.fromEntries(Object.entries(d.groupEfforts).filter(([x, l]) => d.members.includes(x) && l)), accounts: d.accounts.filter((a) => accountPids().includes(a.slice(0, a.indexOf("/")))), keys: d.keys, redact: d.redact || (g || gEdit.masked ? "follow" : ""), unlists: !!d.unlists, template: d.template || "" }, t(g ? "{name} saved" : "{name} added", { name: d.name.trim() || idOf() }))
         .then(() => saveBtn.classList.remove("busy"));
     };
     // what goes wrong is said where it is seen, never a click that does nothing
@@ -17595,12 +17767,34 @@ function routingPage(part) {
     await groupAction("save", { ...savedOf(g), members: [...namedOf(g), id] }, ok, { keepEdit: true });
     return !!groups?.groups.find((x) => x.id === gid)?.members.includes(id);
   };
-  // newGroup: an empty new group's editor, at the list's top
+  // newGroup: an empty new standard group's editor, at the list's top
   async function newGroup(ev) {
     if (groupDirty() && !(await confirmDiscard())) return;
     gSel = null;
     if (gSmart) { gSmartAbort?.abort(); gSmartAbort = null; gSmart = null; gSmartFlow = null; gMorph = [SMART_SLOT, ""]; }
-    gEdit = { id: "", draft: { name: "", members: [], match: [], matched: [], fast: [], ultra: [], off: [], routing: "", affinity: "", rules: [] } };
+    gEdit = { id: "", draft: { name: "", members: [], match: [], exclude: [], matched: [], fast: [], ultra: [], off: [], routing: "", affinity: "", rules: [] } };
+    renderGroups();
+    if (!ev) return;
+    const ed = gList.querySelector(".rt-gedit");
+    if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "center", behavior: "smooth" });
+    ed?.querySelector("input")?.focus({ preventScroll: true });
+  }
+  // newDynamicGroup: a new Dynamic routing group's editor, defaulting to all
+  // chat models ("*") with an optional blocklist and auto-picked classifier.
+  async function newDynamicGroup(ev) {
+    if (groupDirty() && !(await confirmDiscard())) return;
+    gSel = null;
+    if (gSmart) { gSmartAbort?.abort(); gSmartAbort = null; gSmart = null; gSmartFlow = null; gMorph = [SMART_SLOT, ""]; }
+    const cls = [groups?.suggestedClassifier, groups?.deciders?.[0]?.id].find(Boolean) || "";
+    gEdit = {
+      id: "",
+      draft: {
+        name: "", slug: "dynamic-pool", members: [], match: ["*"], exclude: [], matched: [],
+        fast: [], ultra: [], off: [], routing: "dynamic",
+        dynamic: { goal: "balanced", floor: "", noEscalate: false, noOffload: false },
+        classifier: cls, classifierMore: [], affinity: "", rules: [],
+      },
+    };
     renderGroups();
     if (!ev) return;
     const ed = gList.querySelector(".rt-gedit");

@@ -169,6 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   const make = async (page) => {
     await page.locator(".rt-group", { hasText: "Work" }).waitFor();
     await page.locator("#view-groups .rt-gsec > .row-head .rt-gnew").click();
+    await page.locator(".row-menu .rm-item").nth(1).click();
     const ed = page.locator(".rt-gedit");
     await ed.waitFor();
     await ed.locator("input").first().fill("Fresh");
@@ -253,8 +254,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator(".rt-group", { hasText: "Work" }).waitFor();
     const head = page.locator("#view-groups .rt-gsec > .row-head .rt-gnew");
     await head.click();
+    await page.locator(".row-menu .rm-item").nth(1).click();
     await page.locator(".rt-gedit").waitFor();
     await head.click();
+    await page.locator(".row-menu .rm-item").nth(1).click();
     assert.equal(await page.locator("dialog.action-confirm[open]").count(), 0);
     assert.deepEqual(errors, []);
   });

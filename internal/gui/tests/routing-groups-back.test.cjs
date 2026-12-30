@@ -125,6 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Escape");
         assert.equal(await groupsView.isVisible(), true, "Escape in the filter stays");
         await groupsView.locator(".rt-gnew").click();
+        await page.locator(".row-menu .rm-item").nth(1).click();
         await groupsView.locator(".rt-gedit").first().waitFor();
         await groupsView.locator(".rt-gedit button").first().focus();
         await page.keyboard.press("Escape");

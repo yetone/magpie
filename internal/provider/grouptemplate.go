@@ -539,15 +539,15 @@ func followsAfter(g Group, own []string, stored []Group, entries []Entry) string
 // are the same.
 func picksOf(g Group) string {
 	b, _ := json.Marshal(struct {
-		Members, Match, Off, RuleOnly, Fast, Ultra, Standard, Classifiers []string
-		Routing                                                           string
-		Dynamic                                                           *DynamicConfig
-		Rules                                                             []Rule
-		Weights                                                           map[string]float64
-		Caps                                                              map[string]int
-		EffortMaps                                                        map[string]map[string]string
-		GroupEfforts                                                      map[string]string
-	}{nonEmpty(g.Members), nonEmpty(g.Match), nonEmpty(g.Off), nonEmpty(g.RuleOnly), nonEmpty(g.Fast), nonEmpty(g.Ultra), nonEmpty(g.Standard), nonEmpty(g.Classifiers()),
+		Members, Match, Exclude, Off, RuleOnly, Fast, Ultra, Standard, Classifiers []string
+		Routing                                                                    string
+		Dynamic                                                                    *DynamicConfig
+		Rules                                                                      []Rule
+		Weights                                                                    map[string]float64
+		Caps                                                                       map[string]int
+		EffortMaps                                                                 map[string]map[string]string
+		GroupEfforts                                                               map[string]string
+	}{nonEmpty(g.Members), nonEmpty(g.Match), nonEmpty(g.Exclude), nonEmpty(g.Off), nonEmpty(g.RuleOnly), nonEmpty(g.Fast), nonEmpty(g.Ultra), nonEmpty(g.Standard), nonEmpty(g.Classifiers()),
 		g.Routing, g.Dynamic, nonEmptyRules(g.Rules), nonEmptyMap(joinWeights(g.Weights, g.WeightTenths)), nonEmptyMap(g.Caps), nonEmptyMap(g.EffortMaps), nonEmptyMap(g.GroupEfforts)})
 	return string(b)
 }

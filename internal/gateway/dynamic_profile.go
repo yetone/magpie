@@ -199,6 +199,10 @@ func groupPoolSig(g provider.Group) string {
 		b.WriteByte('!')
 		b.WriteString(o)
 	}
+	for _, ex := range g.Exclude {
+		b.WriteByte('-')
+		b.WriteString(ex)
+	}
 	return b.String()
 }
 
