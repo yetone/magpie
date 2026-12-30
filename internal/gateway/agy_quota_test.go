@@ -332,6 +332,38 @@ func TestAgyTUIQuotaRestsTheModelNotTheAccount(t *testing.T) {
 	}
 }
 
+// #11935: agy-tui can put a pool notice under the same code as an
+// account out of credit.
+func TestAgyTUIInsufficientQuota(t *testing.T) {
+	fresh(t)
+	opus := candidate{p: provider.PluginForTest("agy-tui", "agy-tui"), model: "claude-opus-5-5", rest: "agy-tui"}
+	neon := opus
+	neon.model = "gemini-4-neon"
+	until := time.Now().Add(72 * time.Hour).Unix()
+	body := []byte(`{"code":"insufficient_quota","message":"agy-tui: Antigravity quota reached: You've reached your Google AI Pro quota limit. (individual quota reached)","resets_at":` + strconv.FormatInt(until, 10) + `}`)
+	r := (&Server{}).restAfter(&opus, 429, nil, body)
+	if r.Why != failQuota || r.Key != opus.restID() || r.Model != opus.model || r.By != "resets" || r.Until.Unix() != until {
+		t.Errorf("Opus rest: %+v, want its own quota until %d", r, until)
+	}
+	if r, ok := restingOf(neon); ok {
+		t.Errorf("Gemini rests with Opus: %+v", r)
+	}
+	if got := failureOf(&opus, 429, []byte(`{"code":"insufficient_quota","message":"Credits exhausted"}`)); got != failCredit {
+		t.Errorf("credits exhausted: %s", got)
+	}
+	// a relay of the account, behind a key, passes the plugin's words on
+	relay := candidate{p: provider.Provider{ID: "relay"}, model: opus.model, rest: "relay"}
+	r = (&Server{}).restAfter(&relay, 429, nil, body)
+	if r.Why != failQuota || r.Model != relay.model || r.Until.Unix() != until {
+		t.Errorf("the relay's rest: %+v, want the model's alone until %d", r, until)
+	}
+	// another vendor's code says nothing of pools
+	plain := []byte(`{"error":{"code":"insufficient_quota","message":"You exceeded your current quota (individual quota reached)"}}`)
+	if got := failureOf(&relay, 429, plain); got != failCredit {
+		t.Errorf("another vendor's code: %s", got)
+	}
+}
+
 // Through the gateway and the plugin host, as evan-hakuya's group had it:
 // the agy-tui account's Claude model refused with the notice, the next
 // request for its Gemini model on the same account is asked and answers,
