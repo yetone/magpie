@@ -194,7 +194,7 @@
     <ol class="steps">
       <li><b>magpie が自分でグループを見つける</b>二つ以上のプロバイダーが提供するモデルは自動でグループ（auto-&lt;モデル&gt;）になり、設定は不要です。不要なら <span class="ui">グループを自動で作成</span> をオフにします。1 つのプロバイダーだけが提供するモデルもグループにする（あとでプロバイダーを追加しても名前が変わらない）には、詳細設定の <span class="ui">1 つのプロバイダでもグループに</span> をオンにします。</li>
       <li><b>入れられるもの</b>provider/model で書いた任意のモデル、別のグループ（8 段まで）、パターン。<code>openrouter/*:free</code> なら後から増える無料モデルも入ります。パターンの前に <code>free:</code> を付けると、直近のカタログで無料とされたモデルだけになります（例: <code>free:workbuddy/*</code>）。カタログの表示であり、課金されない保証ではありません。</li>
-      <li><b>グループのルーティング</b>上のものに加えて、<span class="ui">重み付け</span>（モデルごとの重み）と <span class="ui">手動</span>（選んだモデルだけ、切り替えなし）があります。</li>
+      <li><b>グループのルーティング</b>上のものに加えて、<span class="ui">重み付け</span>（モデルごとの重み）、<span class="ui">手動</span>（選んだモデルだけ、切り替えなし）、<span class="ui">動的ルーティング</span>（ターンの始めに分類器が判断し、いちばん合うモデルへ。<a href="/docs/ja/start#routing">ルーティング一覧</a>を参照）があります。</li>
       <li><b>ルール</b>ターンの長さ、画像の有無、求められた推論の強さ、エージェントで、ターンを最初にどのモデルへ送るかを決めます。</li>
     </ol>
     <p>推論の強さも決められます。メンバーを <code>:high</code> などに固定するか、分類モデルが各ターンの始めに難しさを判断して low から xhigh を選びます。</p>
@@ -206,11 +206,11 @@ magpie group set opus-anywhere routing=weight weight=claude/claude-opus-5-5=3
 magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' routing=order
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
-    <p>ルーティング：smart、order、rotate、usage、pace、weight、manual。維持：auto、session、turn、off、strict。<code>magpie group help</code> ですべての項目が出ます。</p>
+    <p>ルーティング：smart、order、rotate、usage、pace、weight、manual、dynamic。維持：auto、session、turn、off、strict。<code>magpie group help</code> ですべての項目が出ます。</p>
     <h2 id="templates"><a class="anchor" href="#templates">既成のグループ</a></h2>
     <p><code>magpie group template</code> は、よくある用途のグループを自分のモデルで一度に作ります。</p>
-    <ul><li><b>smart</b>：難しいターンは最も強いモデル、簡単なものは安いモデルへ。分類モデルが見分けます。</li><li><b>thrifty</b>：まず安いモデル、高い推論や安いものが失敗したときに最も強いモデル。</li><li><b>steady</b>：最大三つのプロバイダーそれぞれの最も強いモデルを、順に後ろで控えさせます。</li></ul>
-    <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="rg-tpl">コピー</button><pre id="rg-tpl">magpie group template            # lists smart, thrifty, steady and the models each would take
+    <ul><li><b>smart</b>：難しいターンは最も強いモデル、簡単なものは安いモデルへ。分類モデルが見分けます。</li><li><b>thrifty</b>：まず安いモデル、高い推論や安いものが失敗したときに最も強いモデル。</li><li><b>steady</b>：最大三つのプロバイダーそれぞれの最も強いモデルを、順に後ろで控えさせます。</li><li><b>dynamic</b>：手持ちのチャットモデルすべてを一つのプールにまとめ、動的ルーティングで送ります。</li></ul>
+    <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="rg-tpl">コピー</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
 magpie group template steady</pre></div>
 
     <p>使い切る前に各アカウントの残りを見るには <a href="/docs/ja/quota">サブスクリプションとキーの残り枠を見る</a> を参照してください。</p>

@@ -137,6 +137,7 @@ A group is several models, from one provider or many, that an agent picks as one
 | Free quota by expiry `expiring` | Groups only. The accounts on a free plan, or whose model costs nothing there, first, the one whose free quota is lost soonest first: at its next reset, or when its credits expire if sooner. For an account that also has weekly or monthly quota, its 5-hour reset doesn’t count. A paid one is used only when no free one has quota left, the paid in Quota first’s order. |
 | Free, then cheapest `free-cheap` | Groups only. The accounts on a free plan, or whose model costs nothing there, first, the one whose free quota is lost soonest first, as Free quota by expiry tells it. Once no free one has quota left, the member whose model costs least now, priced as Cheapest first prices it; of those that cost the same, the one whose allowance renews or expires soonest. One with no known price goes after the priced ones, and a used-up one last. |
 | Small context first `fit` | Groups only. Each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests. A member whose window the request is longer than is left out, as under every routing. Members of one size go as Quota first orders them, and one whose window isn’t known goes last. |
+| Dynamic `dynamic` | Groups only. As each new turn begins, the group’s classifier rates how hard it is and what kind of task, and the turn goes to the member that fits it best by speed, health, quota left and what the vendor has cached of the conversation, at a reasoning effort picked for it. magpie sorts the members into Frontier, Workhorse and Fast from their prices, reasoning and size. If the classifier fails or is slow, magpie judges the turn itself and it goes on. The agent’s tool calls stay on the turn’s model, which moves on when the conversation outgrows its context window. Under Dynamic policy: Objective (Balanced, Quality first, Quota saver, Speed first), Minimum tier, Auto-escalate, a tier up with more reasoning after a turn that looped or when you say the last answer didn’t work, and Side-call offload, which sends compaction, titles and small subagents to Fast without asking the classifier. The group’s rules wait while it is on Dynamic. |
 
 | Stays | How long a conversation stays with the account or key that answered it |
 | --- | --- |
@@ -9192,7 +9193,7 @@ A routing group puts models from different providers together: Opus from a Claud
 
 1. **magpie finds groups by itself.** A model two or more of your providers serve becomes a group of them (auto-<model>), with nothing to set. Switch off Find groups on their own if you don't want them. For a group of a model only one provider serves, so agents keep the name when a second one comes, turn on Groups of one provider under Advanced.
 2. **What goes in.** Any model as provider/model, another group (up to 8 deep), or a pattern: `openrouter/*:free` takes in free models the vendor adds later too. `free:` before a pattern keeps only the models the last catalog marks free, as in `free:workbuddy/*`: the vendor's flag, not a promise of no charge.
-3. **A group's routing.** Besides the ones above, a group can go By weight (each model's weight) or Manual (only the model you pick, with no failover).
+3. **A group's routing.** Besides the ones above, a group can go By weight (each model's weight), Manual (only the model you pick, with no failover) or Dynamic (a classifier rates each turn as it begins, and it goes to the model that fits it; see [the routings](https://usemagpie.ai/docs/start#routing)).
 4. **Rules.** Which model a turn goes to first, by its length, an image, the reasoning asked for or the agent.
 
 A group can set reasoning too: a member can be fixed at `:high` and the like, or a classifier rates each turn as it begins and picks low to xhigh.
@@ -9209,7 +9210,7 @@ magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere
 ```
 
-Routings: smart, order, rotate, usage, pace, weight, manual. Stays: auto, session, turn, off, strict. `magpie group help` lists every field.
+Routings: smart, order, rotate, usage, pace, weight, manual, dynamic. Stays: auto, session, turn, off, strict. `magpie group help` lists every field.
 
 ## Ready-made groups
 
@@ -9218,9 +9219,10 @@ Routings: smart, order, rotate, usage, pace, weight, manual. Stays: auto, sessio
 - **smart.** : hard turns to the strongest model, easy ones to a cheap one, a classifier telling them apart.
 - **thrifty.** : a cheap model first, the strongest for high reasoning or when the cheap ones fail.
 - **steady.** : the strongest model of each of up to three providers, each behind the other.
+- **dynamic.** : every chat model you have in one pool, routed by Dynamic.
 
 ```
-magpie group template            # lists smart, thrifty, steady and the models each would take
+magpie group template            # lists each kind and the models it would take
 magpie group template steady
 ```
 

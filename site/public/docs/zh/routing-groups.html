@@ -194,7 +194,7 @@
     <ol class="steps">
       <li><b>magpie 自己会找组</b>两个及以上供应商都提供的模型，自动成为一个组（auto-&lt;模型&gt;），不用设置。不想要可以关掉 <span class="ui">自动创建路由组</span>。只有一个供应商提供的模型也想成组（以后加了供应商，Agent 用的名称不变），打开高级里的 <span class="ui">单个供应商也成组</span>。</li>
       <li><b>组里放什么</b>任意模型，用 provider/model 写；也可以放另一个组（最多 8 层），或者用通配符：<code>openrouter/*:free</code> 会把以后新出的免费模型也加进来。模式前加 <code>free:</code> 只保留最近一次目录标为免费的模型，如 <code>free:workbuddy/*</code>；这是厂商目录的标记，不保证不扣费。</li>
-      <li><b>组的路由方式</b>除了上面几种，组还有 <span class="ui">按权重</span>（按每个模型的权重）和 <span class="ui">手动</span>（只用你选的那个，不切换）。</li>
+      <li><b>组的路由方式</b>除了上面几种，组还有 <span class="ui">按权重</span>（按每个模型的权重）、<span class="ui">手动</span>（只用你选的那个，不切换）和 <span class="ui">动态路由</span>（每一轮开始时由分类器判断，交给最合适的模型；见<a href="/docs/zh/start#routing">各种路由方式</a>）。</li>
       <li><b>规则</b>可以按一轮的长度、是否带图、要求的推理强度或 Agent，决定一轮先交给哪个模型。</li>
     </ol>
     <p>组还能定推理强度：每个成员可以写死 <code>:high</code> 这类强度；或者让分类模型在每轮开始时判断难度，再决定 low 到 xhigh。</p>
@@ -206,11 +206,11 @@ magpie group set opus-anywhere routing=weight weight=claude/claude-opus-5-5=3
 magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' routing=order
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
-    <p>路由方式写法：smart、order、rotate、usage、pace、weight、manual；会话保持写法：auto、session、turn、off、strict。<code>magpie group help</code> 列出全部字段。</p>
+    <p>路由方式写法：smart、order、rotate、usage、pace、weight、manual、dynamic；会话保持写法：auto、session、turn、off、strict。<code>magpie group help</code> 列出全部字段。</p>
     <h2 id="templates"><a class="anchor" href="#templates">现成的组</a></h2>
     <p><code>magpie group template</code> 用你自己的模型一次建好常用的组：</p>
-    <ul><li><b>smart</b>：难的一轮给最强的模型，简单的给便宜的，由分类模型区分。</li><li><b>thrifty</b>：先用便宜模型，要高推理或便宜的都失败时才用最强的。</li><li><b>steady</b>：最多三个供应商各自最强的模型，一个接一个兜底。</li></ul>
-    <div class="code"><span class="lang">终端</span><button class="copy" data-copy="rg-tpl">复制</button><pre id="rg-tpl">magpie group template            # lists smart, thrifty, steady and the models each would take
+    <ul><li><b>smart</b>：难的一轮给最强的模型，简单的给便宜的，由分类模型区分。</li><li><b>thrifty</b>：先用便宜模型，要高推理或便宜的都失败时才用最强的。</li><li><b>steady</b>：最多三个供应商各自最强的模型，一个接一个兜底。</li><li><b>dynamic</b>：你所有的聊天模型放进一个池，用动态路由。</li></ul>
+    <div class="code"><span class="lang">终端</span><button class="copy" data-copy="rg-tpl">复制</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
 magpie group template steady</pre></div>
 
     <p>想在用完前看到每个账号还剩多少，见 <a href="/docs/zh/quota">查看 Claude、Codex 等订阅的剩余额度</a>。</p>
