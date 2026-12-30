@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -195,22 +196,24 @@ func passportOK(v string) bool {
 }
 
 // ibanLen is how long each country's IBAN is.
-var ibanLen = map[string]int{
-	"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27, "BR": 29, "BY": 28,
-	"CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24, "FI": 18,
-	"FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HN": 28, "HR": 21, "HU": 28,
-	"IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20,
-	"LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28,
-	"NL": 18, "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33, "SA": 24,
-	"SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26,
-	"UA": 29, "VA": 22, "VG": 24, "XK": 20, "YE": 30,
-}
+var ibanLen = sync.OnceValue(func() map[string]int {
+	return map[string]int{
+		"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27, "BR": 29, "BY": 28,
+		"CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24, "FI": 18,
+		"FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HN": 28, "HR": 21, "HU": 28,
+		"IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20,
+		"LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28,
+		"NL": 18, "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33, "SA": 24,
+		"SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26,
+		"UA": 29, "VA": 22, "VG": 24, "XK": 20, "YE": 30,
+	}
+})
 
 // ibanOK says v, spaces and all, is an IBAN: its country's length, and
 // mod 97 of it, its first four moved to its end, is 1.
 func ibanOK(v string) bool {
 	v = strings.ReplaceAll(v, " ", "")
-	if n, ok := ibanLen[v[:2]]; !ok || n != len(v) {
+	if n, ok := ibanLen()[v[:2]]; !ok || n != len(v) {
 		return false
 	}
 	r := v[4:] + v[:4]
@@ -391,20 +394,22 @@ func versionHost(h string) bool {
 
 func lineUserOK(v string) bool {
 	l := strings.ToLower(v)
-	return userOK(v) && !inCode(v) && !chatWords[l] && !identParts[l]
+	return userOK(v) && !inCode(v) && !chatWords[l] && !identParts()[l]
 }
 
 // identParts are the words of a variable's or a type's name that holds a
 // user, and never a login of its own: user = current_user, user:
 // UserInfo, login = loginName.
-var identParts = map[string]bool{
-	"user": true, "users": true, "usr": true, "username": true, "name": true, "names": true, "login": true, "logname": true,
-	"account": true, "acct": true, "owner": true, "author": true, "member": true, "person": true, "profile": true,
-	"current": true, "cur": true, "default": true, "target": true, "new": true, "old": true, "my": true, "the": true,
-	"obj": true, "object": true, "info": true, "id": true, "model": true, "data": true, "record": true, "entity": true,
-	"row": true, "item": true, "input": true, "arg": true, "args": true, "param": true, "value": true, "val": true,
-	"str": true, "type": true, "dto": true, "db": true, "auth": true, "session": true, "self": true,
-}
+var identParts = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"user": true, "users": true, "usr": true, "username": true, "name": true, "names": true, "login": true, "logname": true,
+		"account": true, "acct": true, "owner": true, "author": true, "member": true, "person": true, "profile": true,
+		"current": true, "cur": true, "default": true, "target": true, "new": true, "old": true, "my": true, "the": true,
+		"obj": true, "object": true, "info": true, "id": true, "model": true, "data": true, "record": true, "entity": true,
+		"row": true, "item": true, "input": true, "arg": true, "args": true, "param": true, "value": true, "val": true,
+		"str": true, "type": true, "dto": true, "db": true, "auth": true, "session": true, "self": true,
+	}
+})
 
 // notLineIdent says the value of a "User:" line at s[a:b] is written out,
 // not a variable's or a type's name in code. Unquoted, a value made of
@@ -422,7 +427,7 @@ func notLineIdent(s string, a, b int) bool {
 		return true
 	}
 	for _, x := range w {
-		if identParts[strings.ToLower(x)] {
+		if identParts()[strings.ToLower(x)] {
 			return false
 		}
 	}
@@ -448,7 +453,7 @@ func notLineIdent(s string, a, b int) bool {
 //     x), f(developer: str)), but for an id's (uid=501(developer)).
 func nameAlone(s string, a, b int) bool {
 	identByte := func(c byte) bool { return wordByte(c) || c == '$' }
-	if a > 0 && identByte(s[a-1]) || b < len(s) && identByte(s[b]) {
+	if a > 0 && identByte(s[a-1]) && !afterEscape(s, a) || b < len(s) && identByte(s[b]) {
 		return false
 	}
 	if a > 1 && (s[a-1] == '.' || s[a-1] == '-') && identByte(s[a-2]) || b+1 < len(s) && (s[b] == '.' || s[b] == '-') && identByte(s[b+1]) {

@@ -241,7 +241,7 @@ func docName(kind labelKind, v string) bool {
 		if pathValue(v) || v[0] == '/' && (!digit || strings.Count(v, "/") > 1) && docRouteRe.MatchString(v) && !scattered(v) {
 			return true
 		}
-		if i := strings.LastIndexByte(v, '.'); i > 0 && len(v)-i > 2 && (sourceExt[v[i+1:]] || keptIn(v[i+1:])) {
+		if i := strings.LastIndexByte(v, '.'); i > 0 && len(v)-i > 2 && (sourceExt()[v[i+1:]] || keptIn(v[i+1:])) {
 			return true
 		}
 		if a, b, ok := strings.Cut(v, "/"); ok && a == b {

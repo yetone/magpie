@@ -210,8 +210,11 @@ func TestScrubLinksAndFields(t *testing.T) {
 		`upstream said {"api_key":"` + v + `","model":"m"}`:                                                                                 `upstream said {"api_key":"…","model":"m"}`,
 		`upstream said "{\"refresh_token\":\"` + v + `\"}"`:                                                                                 `upstream said "{\"refresh_token\":\"…\"}"`,
 		"X-Api-Key: " + v: "X-Api-Key: …",
-		"-----BEGIN PRIVATE KEY-----\n" + v + "\n" + v + "\n-----END PRIVATE KEY-----": "-----BEGIN PRIVATE KEY-----…",
-		"-----BEGIN RSA PRIVATE KEY-----\n" + v + "\n" + v:                             "-----BEGIN RSA PRIVATE KEY-----…",
+		`upstream said "no\nrefresh_token: ` + v + `"`:                                    `upstream said "no\nrefresh_token: …"`,
+		"Post https://discord.com/api/webhooks/123456789012345678/" + v + v + ": timeout": "Post https://discord.com/api/webhooks/123456789012345678/" + v[:4] + "…: timeout",
+		"Post https://api.telegram.org/bot1234567890:AA" + v[:33] + "/sendMessage: EOF":   "Post https://api.telegram.org/bot1234…/sendMessage: EOF",
+		"-----BEGIN PRIVATE KEY-----\n" + v + "\n" + v + "\n-----END PRIVATE KEY-----":    "-----BEGIN PRIVATE KEY-----…",
+		"-----BEGIN RSA PRIVATE KEY-----\n" + v + "\n" + v:                                "-----BEGIN RSA PRIVATE KEY-----…",
 
 		// nothing of a secret in these
 		"models: https://127.0.0.1:3425/v1/models?limit=20&max_tokens=4096":  "models: https://127.0.0.1:3425/v1/models?limit=20&max_tokens=4096",
@@ -243,6 +246,8 @@ func TestScrubKnowsWhatMaskingDoes(t *testing.T) {
 		{"pypi-", h(80)}, {"dop_v1_", h(64)}, {"SG.", h(22) + "." + h(43)},
 		{"cfut_", h(48)}, {"cfat_", h(48)}, {"cfk_", h(48)}, {"cfoat_", h(48)}, {"v1.0-", h(24) + "-" + h(60)},
 		{"eyJ", "hbGciOiJIUzI1NiJ9.eyJ" + h(30) + "." + h(43)}, {"eyJhIjoi", h(90)},
+		// a few of the table's (vendorkeys.go), for its being asked at all
+		{"nvapi-", h(64)}, {"tvly-", h(32)}, {"ntn_", h(46)}, {"fc-", h(32)}, {"hvs.", h(40)}, {"lsv2_pt_", h(32) + "_" + h(10)},
 	} {
 		whole := key[0] + key[1]
 		if out, _ := redact.Mask("the key "+whole+" was refused", redact.Options{Secrets: true}); strings.Contains(out, whole) {
@@ -250,6 +255,12 @@ func TestScrubKnowsWhatMaskingDoes(t *testing.T) {
 		}
 		if got, want := string(scrub([]byte("the key "+whole+" was refused"))), "the key "+key[0]+"… was refused"; got != want {
 			t.Errorf("%s…: scrub gives %q, want %q", key[0], got, want)
+		}
+		// quoted, as a vendor's answer is
+		for _, before := range []string{`{"error":"not good:\n`, `"{\"error\":\"not good:\\n`, `{"error":"key\u003d`, "GET /cb?next=%2Fa%3Fkey%3D"} {
+			if got, want := string(scrub([]byte(before+whole+" was refused"))), before+key[0]+"… was refused"; got != want {
+				t.Errorf("%s…: scrub gives %q, want %q", key[0], got, want)
+			}
 		}
 	}
 }

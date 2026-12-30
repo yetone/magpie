@@ -37,6 +37,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/termsafe"
 )
 
@@ -215,6 +216,11 @@ func (q quiet) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// start is where a key in a line of text starts: at a word, or after an
+// escape, since much of the log quotes what a vendor or a tool said: in
+// "…\nsk-…" the n is the escape's and no letter of a word before the key.
+const start = `(?:\\(?:[nrtbf]|[xu][0-9a-fA-F]{2,4})|%[0-9a-fA-F]{2}|\b)`
+
 // secrets are what a key or token looks like in a line of text: a private
 // key's block, a bearer or basic credential, a query parameter naming one
 // (a signed link's X-Amz-Signature and X-Goog-Credential are two), the
@@ -225,6 +231,9 @@ func (q quiet) Write(p []byte) (int, error) {
 // vendor, and TestScrubKnowsWhatMaskingDoes has one of each: a shape added
 // there goes here and in that test too.
 //
+// A key starts a word (start), and the rest of what masking knows, the
+// vendors' heads it has in a table, is redact.ScrubKeys'.
+//
 // has is what a line holds, in lower case, for its expression to be looked
 // for at all: most lines hold none, and compile none.
 var secrets = []struct {
@@ -233,31 +242,31 @@ var secrets = []struct {
 	keep string
 }{
 	{[]string{"private key"}, lazyre.New(`(-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----)[^-]*(?:-----END [A-Z0-9 ]*-----)?`), "${1}…"},
-	{[]string{"bearer", "basic"}, lazyre.New(`(?i)\b((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}`), "${1}…"},
+	{[]string{"bearer", "basic"}, lazyre.New(`(?i)(` + start + `(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}`), "${1}…"},
 	{[]string{"="}, lazyre.New(`(?i)([?&#][a-z0-9_.-]*(?:key|token|secret|password|passwd|auth|sig|signature|credential|code)=)[^&\s"'<>]+`), "${1}…"},
 	{[]string{"://"}, lazyre.New(`(://[^\s/:@"'<>]*:)[^\s/"'<>]+@`), "${1}…@"},
-	{[]string{"sk-"}, lazyre.New(`\b(sk-(?:ant-|proj-)?)[A-Za-z0-9_-]{12,}`), "${1}…"},
+	{[]string{"sk-"}, lazyre.New(`(` + start + `sk-(?:ant-|proj-)?)[A-Za-z0-9_-]{12,}`), "${1}…"},
 	{[]string{"_sk_", "_live_", "nvapi-", "tvly-", "glpat-", "pypi-", "github_pat_", "xox", "mgs_"},
-		lazyre.New(`\b([a-z]{2,4}_sk_|(?:sk|rk)_live_|nvapi-|tvly-|glpat-|pypi-|github_pat_|xox[abposr]-|mgs_[a-z2-7]{12}_)[A-Za-z0-9_-]{20,}`), "${1}…"},
+		lazyre.New(`(` + start + `(?:[a-z]{2,4}_sk_|(?:sk|rk)_live_|nvapi-|tvly-|glpat-|pypi-|github_pat_|xox[abposr]-|mgs_[a-z2-7]{12}_))[A-Za-z0-9_-]{20,}`), "${1}…"},
 	// no - or _ in what follows these: xai-, pplx- and the like begin the
 	// names of models and providers too
 	{[]string{"xai-", "gsk_", "hf_", "npm_", "dop_v1_", "pplx-", "csk-"},
-		lazyre.New(`\b(xai-|gsk_|hf_|npm_|dop_v1_|pplx-|csk-)[A-Za-z0-9]{30,}`), "${1}…"},
-	{[]string{"ark-"}, lazyre.New(`\b(ark-)[A-Za-z0-9_-]{28,}`), "${1}…"},
-	{[]string{"cfut_", "cfat_", "cfk_", "cfoat_"}, lazyre.New(`\b(cf(?:ut|at|k|oat)_)[A-Za-z0-9_-]{40,}`), "${1}…"},
-	{[]string{"v1.0-"}, lazyre.New(`\b(v1\.0-)[A-Za-z0-9]{16,}-[A-Za-z0-9]{40,}`), "${1}…"},
-	{[]string{"sg."}, lazyre.New(`\b(SG\.)[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`), "${1}…"},
-	{[]string{"aiza"}, lazyre.New(`\b(AIza)[0-9A-Za-z_-]{20,}`), "${1}…"},
-	{[]string{"ya29."}, lazyre.New(`\b(ya29\.)[A-Za-z0-9_.-]{20,}`), "${1}…"},
-	{[]string{"1//0"}, lazyre.New(`\b(1//0)[A-Za-z0-9_-]{20,}`), "${1}…"},
-	{[]string{"aoaaaaa", "aoraaaa"}, lazyre.New(`\b(ao[ar]A{4})[A-Za-z0-9_-]{40,}(?::[A-Za-z0-9+/=]{20,})?`), "${1}…"},
-	{[]string{"akia", "asia"}, lazyre.New(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`), "${1}…"},
-	{[]string{"gho_", "ghp_", "ghs_", "ghu_", "ghr_"}, lazyre.New(`\b(gh[opsur]_)[A-Za-z0-9]{20,}`), "${1}…"},
-	{[]string{"eyj"}, lazyre.New(`\b(eyJ)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), "${1}…"},
-	{[]string{"eyjhijoi"}, lazyre.New(`\b(eyJhIjoi)[A-Za-z0-9+/_-]{40,}={0,2}`), "${1}…"},
+		lazyre.New(`(` + start + `(?:xai-|gsk_|hf_|npm_|dop_v1_|pplx-|csk-))[A-Za-z0-9]{30,}`), "${1}…"},
+	{[]string{"ark-"}, lazyre.New(`(` + start + `ark-)[A-Za-z0-9_-]{28,}`), "${1}…"},
+	{[]string{"cfut_", "cfat_", "cfk_", "cfoat_"}, lazyre.New(`(` + start + `cf(?:ut|at|k|oat)_)[A-Za-z0-9_-]{40,}`), "${1}…"},
+	{[]string{"v1.0-"}, lazyre.New(`(` + start + `v1\.0-)[A-Za-z0-9]{16,}-[A-Za-z0-9]{40,}`), "${1}…"},
+	{[]string{"sg."}, lazyre.New(`(` + start + `SG\.)[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`), "${1}…"},
+	{[]string{"aiza"}, lazyre.New(`(` + start + `AIza)[0-9A-Za-z_-]{20,}`), "${1}…"},
+	{[]string{"ya29."}, lazyre.New(`(` + start + `ya29\.)[A-Za-z0-9_.-]{20,}`), "${1}…"},
+	{[]string{"1//0"}, lazyre.New(`(` + start + `1//0)[A-Za-z0-9_-]{20,}`), "${1}…"},
+	{[]string{"aoaaaaa", "aoraaaa"}, lazyre.New(`(` + start + `ao[ar]A{4})[A-Za-z0-9_-]{40,}(?::[A-Za-z0-9+/=]{20,})?`), "${1}…"},
+	{[]string{"akia", "asia"}, lazyre.New(`(` + start + `(?:AKIA|ASIA))[0-9A-Z]{16}\b`), "${1}…"},
+	{[]string{"gho_", "ghp_", "ghs_", "ghu_", "ghr_"}, lazyre.New(`(` + start + `gh[opsur]_)[A-Za-z0-9]{20,}`), "${1}…"},
+	{[]string{"eyj"}, lazyre.New(`(` + start + `eyJ)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), "${1}…"},
+	{[]string{"eyjhijoi"}, lazyre.New(`(` + start + `eyJhIjoi)[A-Za-z0-9+/_-]{40,}={0,2}`), "${1}…"},
 	// last, so a key whose shape is known above keeps its first characters
 	{[]string{"key", "token", "secret"},
-		lazyre.New(`(?i)\b((?:x-api-key|x-goog-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|client[_-]?secret|secret[_-]?access[_-]?key)\\?["']?\s*[:=]\s*\\?["']?)[A-Za-z0-9._~+/=|-]{20,}`), "${1}…"},
+		lazyre.New(`(?i)(` + start + `(?:x-api-key|x-goog-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|client[_-]?secret|secret[_-]?access[_-]?key)\\?["']?\s*[:=]\s*\\?["']?)[A-Za-z0-9._~+/=|-]{20,}`), "${1}…"},
 }
 
 // maxEntry is how much of one entry the log keeps: whatever an entry quotes
@@ -280,7 +289,7 @@ func scrub(p []byte) []byte {
 			text = s.re.ReplaceAllString(text, s.keep)
 		}
 	}
-	return []byte(text)
+	return []byte(redact.ScrubKeys(text))
 }
 
 // scrubbed hands each entry to w as scrub has it.

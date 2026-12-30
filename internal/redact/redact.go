@@ -356,7 +356,7 @@ var rules = append([]rule{
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, may: digitRun(17), ok: chineseID, at: orderIDAt, cat: catPersonal},
 	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, may: digitRun(11), at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, may: spacedDigits(12), ok: luhn, at: orderIDAt, cat: catPersonal},
-}, append(moreRules, cryptoRules...)...)
+}, slices.Concat(moreRules, cryptoRules, hookRules)...)
 
 // The rules below have no word to look for, so each ran its pattern
 // over every text a request has: on a Claude Code turn, 1,307 strings too
@@ -1462,7 +1462,7 @@ func wholeWord(s string, a, b int) bool {
 	last, _ := utf8.DecodeLastRuneInString(s[a:b])
 	if wordRune(first) && a > 0 {
 		r, n := utf8.DecodeLastRuneInString(s[:a])
-		if wordRune(r) {
+		if wordRune(r) && !afterEscape(s, a) {
 			return false
 		}
 		if unicode.IsDigit(first) && r == '.' {
@@ -1669,11 +1669,18 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	// a document's or a collaboration page's link is an address, not a
 	// secret (doclink.go), after the other finders so that a value known
 	// from elsewhere is no placeholder in a link of it either
-	found = noAnchors(s, noCharClasses(s, noDocLinks(s, noNumbers(s, noIDs(s, found)))))
+	found = notSecrets(s, found)
+	found = quotedSpans(raw, found, o, escaped)
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}
 	return apply(raw, found, put, o)
+}
+
+// notSecrets is found without the ids, numbers, links and code that only
+// look like a value.
+func notSecrets(s string, found []span) []span {
+	return noAnchors(s, noCharClasses(s, noDocLinks(s, noNumbers(s, noIDs(s, found)))))
 }
 
 // ruleSpans are what the rules, magpie's and the user's own, find in s,
@@ -1731,6 +1738,7 @@ func ruleSpans(s string, o Options) []span {
 			}
 		}
 		if o.Secrets {
+			found = append(found, vendorKeySpans(s)...)     // vendorkeys.go
 			found = append(found, harSpans(s)...)           // har.go
 			found = append(found, markedSpans(s, lower)...) // marked.go
 			found = append(found, boldSpans(s)...)          // boldlabel.go

@@ -387,7 +387,7 @@ func withModel(o Options, texts []string) Options {
 // have (van, de, bin): "local LLM", "User yetone" and claudeKeychain are
 // a program's or a log's words.
 func modelFits(s string, a, b int, kind string, args bool) bool {
-	if a > 0 && wordByte(s[a-1]) && wordByte(s[a]) || b < len(s) && wordByte(s[b-1]) && wordByte(s[b]) {
+	if a > 0 && wordByte(s[a-1]) && wordByte(s[a]) && !afterEscape(s, a) || b < len(s) && wordByte(s[b-1]) && wordByte(s[b]) {
 		return false
 	}
 	v := s[a:b]

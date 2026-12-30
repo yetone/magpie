@@ -44,8 +44,9 @@ var (
 var keyPrefixes = []string{"sk-ant-api03-", "sk-ant-oat01-", "sk-ant-admin01-", "sk-proj-", "sk-svcacct-", "sk-or-v1-", "github_pat_"}
 
 // keyHead is the start of v that names its kind and stays as it is: one of
-// keyPrefixes, or up to four letters and the '-' or '_' after them (sk-,
-// ghp_, xoxb-), or AWS's AKIA and ASIA. A head without its separator could
+// keyPrefixes, a vendor's (nvapi-, lsv2_pt_; vendorkeys.go), or up to four
+// letters and the '-' or '_' after them (sk-, ghp_, xoxb-), or AWS's AKIA
+// and ASIA. A head without its separator could
 // be the key's own random letters, which stay with the user.
 func keyHead(v string) string {
 	for _, p := range keyPrefixes {
@@ -55,6 +56,9 @@ func keyHead(v string) string {
 	}
 	if strings.HasPrefix(v, "AKIA") || strings.HasPrefix(v, "ASIA") {
 		return v[:4]
+	}
+	if h := vendorHead(v); h != "" {
+		return h
 	}
 	for i := 0; i < len(v) && i <= 4; i++ {
 		c := v[i]
@@ -286,9 +290,9 @@ func foldStandIn(kind string) bool { return kind == "USERNAME" || kind == "IP" }
 // where a letter, a digit, '-' or '_' is against it, or a dot before it
 // or before a letter or digit after it, which make it a piece of another
 // name (public-ip-kvxqmrtz.lan); a port, a path or a full stop may
-// follow it.
+// follow it, and the n of a \n before it is no letter of a name.
 func wholeAddr(s string, a, z int) bool {
-	return !(a > 0 && (nameByte(s[a-1]) || s[a-1] == '.') || z < len(s) && nameByte(s[z]) ||
+	return !(a > 0 && (nameByte(s[a-1]) || s[a-1] == '.') && !afterEscape(s, a) || z < len(s) && nameByte(s[z]) ||
 		z+1 < len(s) && s[z] == '.' && nameByte(s[z+1]))
 }
 

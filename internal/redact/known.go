@@ -650,7 +650,7 @@ func knownSpans(s string, o Options) []span {
 // the user's took are also in the middle of a hash).
 func standsAlone(kind, s string, a, b int) bool {
 	before, after := byte(0), byte(0)
-	if a > 0 {
+	if a > 0 && !afterEscape(s, a) {
 		before = s[a-1]
 	}
 	if b < len(s) {

@@ -3,6 +3,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -381,23 +382,25 @@ func fileField(s string, a int) bool {
 		return true // a path's last part
 	}
 	dot := strings.LastIndexByte(name, '.')
-	return dot > 0 && sourceExt[strings.ToLower(name[dot+1:])]
+	return dot > 0 && sourceExt()[strings.ToLower(name[dot+1:])]
 }
 
 // sourceExt are the extensions of files an agent reads and names with a
 // line after them: code, docs and configs. Not .env, .txt, .key or .pem,
 // whose content is what a secret is kept in.
-var sourceExt = map[string]bool{
-	"go": true, "ts": true, "tsx": true, "mts": true, "cts": true, "js": true, "jsx": true, "mjs": true, "cjs": true,
-	"py": true, "pyi": true, "rb": true, "rs": true, "java": true, "kt": true, "kts": true, "swift": true,
-	"c": true, "h": true, "cc": true, "cpp": true, "cxx": true, "hpp": true, "hh": true, "m": true, "mm": true,
-	"cs": true, "fs": true, "php": true, "scala": true, "dart": true, "lua": true, "zig": true, "nim": true,
-	"ex": true, "exs": true, "erl": true, "hs": true, "ml": true, "clj": true, "r": true, "jl": true,
-	"sh": true, "bash": true, "zsh": true, "fish": true, "ps1": true, "vue": true, "svelte": true, "astro": true,
-	"md": true, "mdx": true, "rst": true, "sql": true, "proto": true, "graphql": true, "gradle": true,
-	"html": true, "css": true, "scss": true, "less": true, "json": true, "jsonc": true, "yaml": true, "yml": true,
-	"toml": true, "xml": true, "tf": true, "ipynb": true,
-}
+var sourceExt = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"go": true, "ts": true, "tsx": true, "mts": true, "cts": true, "js": true, "jsx": true, "mjs": true, "cjs": true,
+		"py": true, "pyi": true, "rb": true, "rs": true, "java": true, "kt": true, "kts": true, "swift": true,
+		"c": true, "h": true, "cc": true, "cpp": true, "cxx": true, "hpp": true, "hh": true, "m": true, "mm": true,
+		"cs": true, "fs": true, "php": true, "scala": true, "dart": true, "lua": true, "zig": true, "nim": true,
+		"ex": true, "exs": true, "erl": true, "hs": true, "ml": true, "clj": true, "r": true, "jl": true,
+		"sh": true, "bash": true, "zsh": true, "fish": true, "ps1": true, "vue": true, "svelte": true, "astro": true,
+		"md": true, "mdx": true, "rst": true, "sql": true, "proto": true, "graphql": true, "gradle": true,
+		"html": true, "css": true, "scss": true, "less": true, "json": true, "jsonc": true, "yaml": true, "yml": true,
+		"toml": true, "xml": true, "tf": true, "ipynb": true,
+	}
+})
 
 // pathRoots are the folders an absolute path starts at.
 var pathRoots = []string{
