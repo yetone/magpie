@@ -29,7 +29,8 @@ window.timeZonePref = function timeZonePref(s, keep) {
 };
 
 // zoneOpts is every zone this browser knows, each with its offset this
-// hour, worked out once an hour (Settings is drawn again on each save); a
+// hour, worked out once an hour and only as the menu asks for it (it was
+// 445 formatters at each first look at Settings, the menu never opened); a
 // browser too old to list them offers the one set and UTC.
 let zoneList = null;
 function zoneOpts(zone) {
@@ -43,7 +44,7 @@ function zoneOpts(zone) {
       } catch { return ""; }
     };
     const list = [...new Set([...(zone ? [zone] : []), "UTC", ...names])].sort();
-    zoneList = { hour, opts: list.map((z) => ({ v: z, name: z, note: offset(z) })) };
+    zoneList = { hour, opts: list.map((z) => { let at; return { v: z, name: z, get note() { return at ??= offset(z); } }; }) };
   }
   return zoneList.opts;
 }
