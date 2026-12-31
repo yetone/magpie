@@ -186,8 +186,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction((r) => document.querySelector(r + " .ag-conn")?.getAttribute("aria-checked") === "false", row);
       await s.click();
       await page.waitForFunction((r) => document.querySelector(r + " .ag-conn")?.getAttribute("aria-checked") === "true", row);
-      assert.ok((await page.locator("#status").textContent()).includes(w.connected), await page.locator("#status").textContent());
-      assert.ok((await page.locator("#status").textContent()).includes("Claude Sonnet 5.5"));
+      // (agentnote.js, imported at the first such connect, draws the note
+      // after the switch is on: #10373)
+      await page.locator("#status", { hasText: w.connected }).filter({ hasText: "Claude Sonnet 5.5" }).waitFor({ state: "attached" });
 
       assert.deepEqual(await tops(), top, "no click moved the page");
       assert.deepEqual(dialogs, [], "no native dialog");
