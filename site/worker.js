@@ -23,6 +23,9 @@
 //   /api/partners          {partners: [...]}: the add sheet's and the Plugins
 //                          page's Partners (partners.js),
 //                          their website and key links through /go
+//   /api/scores            how capable each model is, for magpie's Dynamic
+//                          groups (scores.mjs): made from Arena's boards once
+//                          a day; 503 until the first one is
 //   /go/<id>/keys[/<region>], /go/<id>/site[/<region>]
 //                          a partner's key page or website, counted
 //   /go/<id>/home, /go/<id>/readme
@@ -103,6 +106,7 @@ import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from ".
 import { api as liveAPI, ShareLive } from "./live.js";
 import { page as cardPage, ogImage as cardPicture, deckPage } from "./cards.js";
 import { withoutAreas } from "./notes.mjs";
+import { keep as keepScores, table as scoreTable } from "./scores.mjs";
 
 // each shared page's data and room (live.js)
 export { ShareLive };
@@ -211,6 +215,11 @@ export default {
         ctx.waitUntil(capture("magpie partners fetch", { weight: FETCH_SAMPLE, country: country(req) }));
       return json({ partners: served(PARTNERS, now) }, 200, { "Cache-Control": "public, max-age=600" });
     }
+    if (url.pathname === "/api/scores") {
+      const got = await scoreTable(env);
+      if (!got) return json({ error: "no model scores yet" }, 503, NO_STORE);
+      return json(got, 200, { "Cache-Control": "public, max-age=3600" });
+    }
     if (url.pathname.startsWith("/go/")) {
       let id, what, region, to, counted;
       try {
@@ -310,7 +319,8 @@ export default {
     return beacon(await withWall(await env.ASSETS.fetch(req), env, url));
   },
   // the crons (wrangler.jsonc's triggers): every quarter hour the ledger
-  // the Stable channel is chosen from, then the day's Daily pick, and
+  // the Stable channel is chosen from, then the day's Daily pick, the
+  // day's model scores, and
   // Discover's, shared groups' and the library's old counts pruned; every
   // five minutes the newest, the Stable and the Daily release's files into
   // R2
@@ -318,6 +328,7 @@ export default {
     if (event.cron === MIRROR_CRON) ctx.waitUntil(keepFiles(ctx, env));
     else {
       ctx.waitUntil(keepLedger(env, Date.now()).catch((e) => console.log("ledger", String(e))).then(() => keepDaily(env, Date.now())));
+      ctx.waitUntil(keepScores(env, Date.now()).catch((e) => console.log("scores", String(e))));
       ctx.waitUntil(prunePlugins(env));
       ctx.waitUntil(pruneShares(env).catch((e) => console.log("shares", String(e))));
       ctx.waitUntil(pruneGroups(env).catch((e) => console.log("groups", String(e))));

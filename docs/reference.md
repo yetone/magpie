@@ -3012,8 +3012,11 @@ each of these groups ordered by the share used.
   and the turn goes to the member that fits it best by speed, health,
   quota pace and what the vendor has cached of the conversation, at a
   reasoning effort picked for it. magpie sorts the members into three
-  tiers, Frontier, Workhorse and Fast, from what the model list says of
-  them: their prices, reasoning and size, never a fixed list of models.
+  tiers, Frontier, Workhorse and Fast, by how capable each one is: its
+  score on Arena's public leaderboards, fetched once a day, with code and
+  questions scored apart. A model with no score yet is placed by its
+  price, reasoning, size and age. What a model costs counts separately: a
+  turn a cheaper member is good enough for goes to the cheaper one.
   The group needs a classifier; picking Dynamic in the editor picks a
   small one, which you can change. If the classifier fails or is slow,
   magpie judges the turn itself and the turn goes on. The agent's tool

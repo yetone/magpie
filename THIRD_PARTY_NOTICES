@@ -1049,6 +1049,20 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
+Arena leaderboard dataset (model scores)
+------------------------------------------------------------------------
+
+How capable each model is, for Dynamic routing groups, comes from the
+Arena (LMArena) leaderboard dataset.
+
+Upstream: https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset
+License:  Creative Commons Attribution 4.0 International (CC BY 4.0),
+          https://creativecommons.org/licenses/by/4.0/
+Changes:  each model's best score over its effort levels is kept; models
+          the agent board lacks are put on its scale from the web-dev
+          board, else the text board.
+
+------------------------------------------------------------------------
 Inter (year in review)
 ------------------------------------------------------------------------
 

@@ -880,6 +880,7 @@ func Reset() {
 	builtMu.Unlock()
 	resets.Add(1)
 	loadMu.Unlock()
+	dropScores()
 	if Forget != nil {
 		Forget()
 	}
@@ -936,6 +937,9 @@ func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	if onlyIfMissing && Source() != "" {
 		return nil
 	}
+	// the models' scores come from elsewhere: whether models.dev answers or
+	// not (scores.go)
+	defer syncScoresAside(ctx)
 	changed, err := syncProviders(ctx)
 	if err != nil {
 		return err

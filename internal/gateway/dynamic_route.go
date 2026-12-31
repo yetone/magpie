@@ -213,35 +213,41 @@ func weightsForGoal(goal string) dynWeights {
 	}
 }
 
-func fitScore(unitTier, targetTier, goal string, prior float64, extremePrice bool, difficulty float64) float64 {
-	uRank := provider.TierRank(unitTier)
-	tRank := provider.TierRank(targetTier)
-	if uRank < 0 {
-		uRank = 1
+// fitScore is how well a model suits a turn that asks for targetTier, in
+// [0, 1]: whether it is good enough for the task, and whether its price is
+// wasted on it.
+func fitScore(pr dynamicProfile, task, targetTier, goal string, difficulty float64) float64 {
+	have, need := pr.abilityFor(task), tierLine(targetTier)
+	inTier := func(ability float64) float64 {
+		if targetTier == provider.DynamicTierFrontier {
+			// hard work: the better the model, the better the answer
+			return 0.40 + 0.60*ability
+		}
+		return 0.85 + 0.15*ability
 	}
-	if tRank < 0 {
-		tRank = 1
+	rank := func(tier string) int {
+		if r := provider.TierRank(tier); r >= 0 {
+			return r
+		}
+		return 1
 	}
-	var s float64
-	switch d := uRank - tRank; {
-	case d == 0:
-		s = 0.85 + 0.15*prior
-	case d > 0:
-		// Over-provisioned (+1 or +2 tiers).
+	s := inTier(have)
+	switch short := rank(targetTier) - rank(pr.Tier); {
+	case pr.Measured && have < need:
+		// Falls with every point short, so one just under the line is close
+		// behind one just over it.
+		steep := 3.5
 		switch goal {
 		case provider.DynamicGoalQuality:
-			s = 0.95
+			steep = 4.5
 		case provider.DynamicGoalSaver:
-			s = 0.35
+			steep = 1.9
 		case provider.DynamicGoalSpeed:
-			s = 0.60
-		default:
-			s = 0.70
+			steep = 2.2
 		}
-		if d > 1 {
-			s *= 0.85
-		}
-	case d == -1:
+		s = math.Max(0.05, inTier(need)-steep*(need-have))
+	case !pr.Measured && short == 1:
+		// A guess tells the tier and no more.
 		switch goal {
 		case provider.DynamicGoalQuality:
 			s = 0.15
@@ -252,10 +258,26 @@ func fitScore(unitTier, targetTier, goal string, prior float64, extremePrice boo
 		default:
 			s = 0.30
 		}
-	default: // d <= -2
+	case !pr.Measured && short > 1:
 		s = 0.05
 	}
-	if extremePrice && difficulty < 2.8 {
+	if over := rank(pr.PriceTier) - rank(targetTier); over > 0 {
+		// Dearer than the turn is worth (+1 or +2 tiers).
+		waste := 0.70
+		switch goal {
+		case provider.DynamicGoalQuality:
+			waste = 0.95
+		case provider.DynamicGoalSaver:
+			waste = 0.35
+		case provider.DynamicGoalSpeed:
+			waste = 0.60
+		}
+		if over > 1 {
+			waste *= 0.85
+		}
+		s = math.Min(s, waste)
+	}
+	if pr.ExtremePrice && difficulty < 2.8 {
 		s = math.Max(0.05, s-0.50)
 	}
 	return clamp01(s)
@@ -301,9 +323,9 @@ func costScore(u dynamicUnit) float64 {
 	return 0.55
 }
 
-func scoreDynamicUnit(u dynamicUnit, targetTier, floor, goal string, difficulty float64, warmKey string, warmTokens int, allowCache bool, loopedPenalty bool, now time.Time) DynamicCandidate {
+func scoreDynamicUnit(u dynamicUnit, targetTier, floor, goal, task string, difficulty float64, warmKey string, warmTokens int, allowCache bool, loopedPenalty bool, now time.Time) DynamicCandidate {
 	w := weightsForGoal(goal)
-	sQ := fitScore(u.profile.Tier, targetTier, goal, u.profile.Prior, u.profile.ExtremePrice, difficulty)
+	sQ := fitScore(u.profile, task, targetTier, goal, difficulty)
 	sS := speedScore(&u.head, now)
 	sC := costScore(u)
 	sH, _, _, _, _ := dynamicHealth(u.head.p.ID, u.head.model, now)
@@ -583,7 +605,7 @@ func (s *Server) planDynamic(
 		} else if isLightSub {
 			phase = "offload_subagent"
 		}
-		orderIdx, scored := rankDynamicUnits(units, provider.DynamicTierFast, "", goal, 0.2, "", 0, false, "", now)
+		orderIdx, scored := rankDynamicUnits(units, provider.DynamicTierFast, "", goal, dynTaskQA, 0.2, "", 0, false, "", now)
 		win := units[orderIdx[0]]
 		res.cands, res.pl = reorderByUnits(units, orderIdx, cands, pl)
 		res.sentAway = true
@@ -612,7 +634,7 @@ func (s *Server) planDynamic(
 	if within && hadPrev && prev.unitKey != "" {
 		if ui := slices.IndexFunc(units, func(u dynamicUnit) bool { return u.key == prev.unitKey }); ui >= 0 {
 			// Put locked unit first, remaining by current score for failover.
-			orderIdx, scored := rankDynamicUnits(units, maxTier(prev.tier, floor), floor, goal, prev.difficulty, prev.unitKey, 50000, true, "", now)
+			orderIdx, scored := rankDynamicUnits(units, maxTier(prev.tier, floor), floor, goal, prev.task, prev.difficulty, prev.unitKey, 50000, true, "", now)
 			orderIdx = moveToFront(orderIdx, ui)
 			res.cands, res.pl = reorderByUnits(units, orderIdx, cands, pl)
 			if req != nil && !req.ThinkOff && (req.Thinking || req.Effort != "") {
@@ -639,7 +661,7 @@ func (s *Server) planDynamic(
 		if targetTier == "" {
 			targetTier = provider.DynamicTierWorkhorse
 		}
-		orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, max(prev.difficulty, 1.8), "", 0, false, "", now)
+		orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, prev.task, max(prev.difficulty, 1.8), "", 0, false, "", now)
 		win := units[orderIdx[0]]
 		res.cands, res.pl = reorderByUnits(units, orderIdx, cands, pl)
 		if req != nil && !req.ThinkOff && (req.Thinking || req.Effort != "") {
@@ -740,7 +762,7 @@ func (s *Server) planDynamic(
 		}
 	}
 
-	orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, verdict.Difficulty, warmKey, warmTokens, allowCache, avoidUnit, now)
+	orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, verdict.Task, verdict.Difficulty, warmKey, warmTokens, allowCache, avoidUnit, now)
 	win := units[orderIdx[0]]
 	cacheKept := allowCache && win.key == warmKey
 
@@ -820,14 +842,14 @@ func (s *Server) planDynamic(
 	return res
 }
 
-func rankDynamicUnits(units []dynamicUnit, targetTier, floor, goal string, difficulty float64, warmKey string, warmTokens int, allowCache bool, avoidUnit string, now time.Time) ([]int, []DynamicCandidate) {
+func rankDynamicUnits(units []dynamicUnit, targetTier, floor, goal, task string, difficulty float64, warmKey string, warmTokens int, allowCache bool, avoidUnit string, now time.Time) ([]int, []DynamicCandidate) {
 	type pair struct {
 		idx int
 		sc  DynamicCandidate
 	}
 	ps := make([]pair, len(units))
 	for i, u := range units {
-		sc := scoreDynamicUnit(u, targetTier, floor, goal, difficulty, warmKey, warmTokens, allowCache, avoidUnit != "" && u.key == avoidUnit, now)
+		sc := scoreDynamicUnit(u, targetTier, floor, goal, task, difficulty, warmKey, warmTokens, allowCache, avoidUnit != "" && u.key == avoidUnit, now)
 		ps[i] = pair{idx: i, sc: sc}
 	}
 	slices.SortStableFunc(ps, func(a, b pair) int {

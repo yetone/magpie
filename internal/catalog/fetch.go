@@ -29,7 +29,8 @@ import (
 // to a file, is read a piece at a time and takes the old one's place by its
 // name.
 
-// servedFile is one of the files models.dev serves.
+// servedFile is one of the files models.dev serves, or the scores
+// usemagpie.ai does (scores.go).
 type servedFile struct {
 	name string // what an error calls it
 	url  string

@@ -8203,8 +8203,20 @@ The runtime engine lives in `internal/gateway`:
 
 - **Capability profiling & live virtual lanes** ([`dynamic_profile.go`](../../internal/gateway/dynamic_profile.go)):
   `profileModel` classifies every pool member into Frontier, Workhorse, or Fast
-  purely from catalog metadata, maker/seat prices, reasoning capability, and
-  model-size hints — never a hardcoded model allowlist. `DynamicLanesOf`
+  by what it can do: `catalog.Ability`, its Arena scores (see the model scores
+  row of [providers and accounts](providers-accounts.md)), overall, for code
+  and for chat, 1.0 being the best models there are. `measuredTier` draws the
+  lines (`dynFrontierLine`, `dynWorkLine`); a model known from the text board
+  alone (`Rough`) is never Frontier. A model with no score keeps the older
+  guess from maker/seat price, reasoning, age and size words, held to
+  `dynGuessMost` beside a measured one. What it costs is a second axis,
+  `PriceTier`: `fitScore` rates a member by its ability at the turn's task
+  (`abilityFor`: chat for a question, code for coding work), falling smoothly
+  below the tier's line rather than a tier at a time, and caps one whose price
+  is a tier over the need as waste. Both used to be one number
+  from the price, which put Claude Haiku 5.5 ($0.50) under Haiku 4.5 ($5) and
+  gpt-4o ($10) beside Claude Opus 5.5 (`TestDynamicTierByAbility`,
+  `TestDynamicPicksByAbility`, `TestDynamicFitHasNoCliff`). `DynamicLanesOf`
   compiles a TTL-cached dry-run snapshot of live tier leaders for `/api/groups`
   and `magpie group <id>`, invalidated lazily by `dynamicVersion` (no
   background goroutines).

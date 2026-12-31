@@ -8,15 +8,25 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
 // Model capability profiler and live virtual-lanes compiler for Dynamic
-// routing groups. Derives tiers strictly from catalog metadata, maker list
-// prices and size hints — never a hardcoded model-name allowlist.
+// routing groups. What a model can do comes from Arena's leaderboards
+// (catalog.Ability); one they don't have is guessed at from its maker's
+// list price, reasoning and size. There is never a list of model names here.
 
 const (
+	// dynFrontierLine and dynWorkLine are the least ability a Frontier and a
+	// Workhorse model has.
+	dynFrontierLine = 0.72
+	dynWorkLine     = 0.42
+	// dynGuessMost is the most a guess from the price counts for beside
+	// models that were measured: dear isn't proof of the best.
+	dynGuessMost = 0.80
+
 	dynFrontierOut = 10.0
 	dynWorkOut     = 2.0
 	dynTooDear     = 100.0
@@ -25,8 +35,11 @@ const (
 
 // dynamicProfile is one model's inferred capability profile.
 type dynamicProfile struct {
-	Tier         string  // provider.DynamicTierFast / Workhorse / Frontier
+	Tier         string  // provider.DynamicTierFast / Workhorse / Frontier, by what it can do
+	PriceTier    string  // the tier its price is of: what using it on less wastes
 	Prior        float64 // continuous intrinsic capability prior in [0, 1]
+	Measured     bool    // Prior is Arena's, by task in Ability; else guessed from the price
+	Ability      catalog.ModelAbility
 	MakerOut     float64 // USD per million output tokens (maker price preferred)
 	ExtremePrice bool    // > dynTooDear: ultra-expensive deep-research/pro model
 	Small        bool
@@ -71,8 +84,47 @@ type DynamicLanesSnapshot struct {
 	At        time.Time          `json:"at"`
 }
 
-// profileModel builds the capability profile for (p, model) from catalog
-// metadata and pricing signals. entry may be nil when not in catalog.
+// abilityFor is how capable the model is at a task, in [0, 1]: at code for
+// the work on code, at chat for a question, else overall.
+func (pr dynamicProfile) abilityFor(task string) float64 {
+	if !pr.Measured {
+		return min(pr.Prior, dynGuessMost)
+	}
+	switch task {
+	case dynTaskQA:
+		return pr.Ability.Chat
+	case dynTaskSimpleEdit, dynTaskCoding, dynTaskDebug, dynTaskArchitecture, dynTaskRefactor:
+		return pr.Ability.Code
+	}
+	return pr.Ability.Overall
+}
+
+// tierLine is the least ability a model of a tier has.
+func tierLine(tier string) float64 {
+	switch tier {
+	case provider.DynamicTierFrontier:
+		return dynFrontierLine
+	case provider.DynamicTierFast:
+		return 0
+	}
+	return dynWorkLine
+}
+
+// measuredTier is the tier of a measured model. One known only from votes on
+// chat answers is never Frontier: they say too little about agent work.
+func measuredTier(a catalog.ModelAbility) string {
+	switch {
+	case a.Overall >= dynFrontierLine && !a.Rough:
+		return provider.DynamicTierFrontier
+	case a.Overall >= dynWorkLine:
+		return provider.DynamicTierWorkhorse
+	}
+	return provider.DynamicTierFast
+}
+
+// profileModel builds the capability profile for (p, model) from Arena's
+// scores, catalog metadata and pricing signals. entry may be nil when not in
+// catalog.
 func profileModel(p *provider.Provider, model string, entry *provider.Entry, set *settings.Settings, now time.Time) dynamicProfile {
 	var pr dynamicProfile
 	pr.NonChat = provider.IsNonChatModel(model)
@@ -98,7 +150,7 @@ func profileModel(p *provider.Provider, model string, entry *provider.Entry, set
 	if p != nil && !pr.Free {
 		pr.Free = p.FreeModel(model)
 	}
-	// Continuous intrinsic capability prior in [0, 1].
+	// Continuous intrinsic capability prior in [0, 1], guessed from the price.
 	var sPrice float64
 	switch {
 	case pr.MakerOut > 0:
@@ -134,14 +186,21 @@ func profileModel(p *provider.Provider, model string, entry *provider.Entry, set
 
 	// Virtual tier classification.
 	switch {
-	case !pr.Small && !pr.Tiny && !pr.ExtremePrice && (pr.MakerOut >= dynFrontierOut || pr.Prior >= 0.72):
+	case !pr.Small && !pr.Tiny && !pr.ExtremePrice && (pr.MakerOut >= dynFrontierOut || pr.Prior >= dynFrontierLine):
 		pr.Tier = provider.DynamicTierFrontier
-	case !pr.Tiny && !pr.ExtremePrice && (pr.MakerOut >= dynWorkOut || (!pr.Small && pr.Prior >= 0.42)):
+	case !pr.Tiny && !pr.ExtremePrice && (pr.MakerOut >= dynWorkOut || (!pr.Small && pr.Prior >= dynWorkLine)):
 		pr.Tier = provider.DynamicTierWorkhorse
 	case pr.ExtremePrice:
 		pr.Tier = provider.DynamicTierFrontier
 	default:
 		pr.Tier = provider.DynamicTierFast
+	}
+	pr.PriceTier = pr.Tier
+
+	// Where the model was measured, that says what it can do.
+	if a, ok := catalog.Ability(model); ok {
+		pr.Ability, pr.Measured = a, true
+		pr.Prior, pr.Tier = a.Overall, measuredTier(a)
 	}
 	return pr
 }
@@ -250,7 +309,7 @@ func DynamicLanesOf(g provider.Group) *DynamicLanesSnapshot {
 	byTier := map[string][]DynamicLaneLeader{}
 	for _, u := range units {
 		// Score each unit for its own tier so each lane shows its best current leader.
-		sc := scoreDynamicUnit(u, u.profile.Tier, "", goal, 1.5, "", 0, false, false, now)
+		sc := scoreDynamicUnit(u, u.profile.Tier, "", goal, "", 1.5, "", 0, false, false, now)
 		ttft, tps := speedOf(&u.head, now)
 		used := 0.0
 		if al, ok := u.head.allowance(); ok {
