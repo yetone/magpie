@@ -241,6 +241,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(`${engine}: the check off, nothing is tagged`, async (t) => {
     const calls = [];
     const { page, errors, view } = await open(t, engine, "en", 520, calls, true);
+    // the first load's requests end before the reload: WebKit reports one it
+    // cuts short as a page error
+    await page.waitForLoadState("networkidle");
     const asked = page.waitForResponse((r) => r.url().includes("/check/found-skills"));
     await page.reload();
     await asked;
