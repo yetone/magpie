@@ -63,6 +63,17 @@ func TestHungPathFolderIsLeftOut(t *testing.T) {
 	}
 	t.Cleanup(func() { execLookPath = oldLook })
 
+	// The folder that answers has answered before the looks. It has the
+	// hung one's 200ms too, and on a busy runner its stat and open took
+	// longer, so both were left out (#12110).
+	answered := time.Now().Add(30 * time.Second)
+	for !answers(good) {
+		if time.Now().After(answered) {
+			t.Fatal("the folder that answers never counted as answering")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
 	for i := 0; i < 3; i++ {
 		Forget()
 		done := make(chan struct{})
