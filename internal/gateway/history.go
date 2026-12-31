@@ -997,6 +997,8 @@ func sessionRoutesIn(files []dayFile, q SessionAsk, live []Route, most int) (rou
 		room <- struct{}{}
 		go func() {
 			defer func() { <-room; wg.Done() }()
+			defer contained("reading a day of the request history")
+			broken[i] = true // till it is read whole
 			err := readDay(f.path, func(line []byte) bool {
 				if !slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(line, n) }) {
 					return true
