@@ -122,7 +122,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await sub.locator(".n").textContent(), await say("{n} on", { n: 8 }));
       const answered = await say("answered this request");
       assert.equal((await sub.locator("em").textContent()).trim(),
-        [`p1@x.test: ${answered}`, await say("{n} available", { n: 7 }), await say("{n} resting", { n: 1 })].join(" · "));
+        [await say("{n} available", { n: 7 }), await say("{n} resting", { n: 1 })].join(" · "));
+      // which model and account that was, on a line of its own under it
+      assert.equal((await sub.locator(":scope > .pick").textContent()).trim(), `${M} · ChatGPT · p1@x.test: ${answered}`);
       assert.equal(await sub.getAttribute("aria-expanded"), "false");
       assert.equal(await sub.getAttribute("title"), await say("Show what this group routes to"));
       assert.equal(await sub.evaluate((li) => li.classList.contains("on")), true);
@@ -175,6 +177,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: a request to an account in a folded group in the group flies to its heading, which says which and is tagged`, async (t) => {
       const { page, errors, send, say, sub } = await open(t, engine, lang);
       const em = () => sub.locator("em").textContent().then((s) => s.trim());
+      const picked = (want) => page.waitForFunction((want) => document.querySelector(".rt-accts li.rt-sub > .pick")?.textContent.trim() === want, `${M} · ChatGPT · ${want}`);
       const answering = await say("answering…");
       // p3 fails and rests, p4 is asked next and answers
       const r2 = { ...route(2, [
@@ -182,14 +185,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         { id: "chatgpt@p4@x.test", model: M, start: ago(1), done: false },
       ]), order: order(["p2@x.test", "p3@x.test"]) };
       send(r2);
-      await page.waitForFunction((want) => document.querySelector(".rt-accts li.rt-sub em").textContent.startsWith(want), `p4@x.test: ${answering}`);
-      assert.equal(await em(), [`p4@x.test: ${answering}`, await say("{n} available", { n: 6 }), await say("{n} resting", { n: 2 })].join(" · "));
+      await picked(`p4@x.test: ${answering}`);
+      assert.equal(await em(), [await say("{n} available", { n: 6 }), await say("{n} resting", { n: 2 })].join(" · "));
       assert.equal(await sub.evaluate((li) => li.classList.contains("on")), true);
       assert.match(await sub.locator(".tag").textContent(), /^429 · /);
       // no account of it is drawn while it is folded
       assert.equal(await page.locator(".rt-accts > li", { has: page.locator(".who", { hasText: /^p\d@x\.test$/ }) }).count(), 0);
       send({ ...r2, done: true, tries: [r2.tries[0], { ...r2.tries[1], done: true, status: 200, ms: 500 }] });
-      await page.waitForFunction((want) => document.querySelector(".rt-accts li.rt-sub em").textContent.startsWith(want), `p4@x.test: ${await say("answered this request")}`);
+      await picked(`p4@x.test: ${await say("answered this request")}`);
       assert.deepEqual(errors, []);
     });
 

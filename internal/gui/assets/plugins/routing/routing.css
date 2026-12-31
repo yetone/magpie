@@ -172,7 +172,9 @@
 .rt-accts li.rt-sub .chev svg { color: inherit; }
 .rt-accts li.rt-sub:hover .chev { color: var(--fg); }
 .rt-accts li.rt-sub.open .chev { transform: rotate(180deg); }
-.rt-accts li.rt-sub em { flex: 1 0 100%; min-width: 0; white-space: normal; padding-left: 21px; }
+.rt-accts li.rt-sub em { flex: 1 0 100%; min-width: 0; white-space: normal; padding-left: 21px; text-align: left; }
+/* the model answering, its account and what it did, on a line under that */
+.rt-accts li.rt-sub > .pick { flex: 1 0 100%; padding-left: 21px; }
 .rt-accts li.rt-sub:focus { outline: none; }
 .rt-accts li.rt-sub:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a Remote magpie's own routing, hung under its seat (client.js
@@ -260,7 +262,7 @@
 @keyframes rtpick { from { opacity: 0; transform: translateY(-3px); } }
 @keyframes rtpick-fade { from { opacity: 0; } }
 :root[data-motion="reduce"] .rt-accts li > .pick { animation-name: rtpick-fade; }
-.rt-accts li.rt-fold.open > .pick { display: none; }
+.rt-accts li:is(.rt-fold, .rt-sub).open > .pick { display: none; }
 .rt-accts li.on > .pick { color: var(--fg); }
 .rt-accts .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
 .rt-accts li.on { border-color: var(--fg); }

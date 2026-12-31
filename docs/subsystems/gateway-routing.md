@@ -4409,7 +4409,13 @@ the middle of what the window shows of it (`midUp`; #11825,
 `routing-room-in-sight.test.cjs`). A folded route heading counts the
 group's members on under it, as the page's head does, not its rows, which
 are keys and accounts (`onUnder`, `asMembers`;
-`routing-heading-on-count.test.cjs`).
+`routing-heading-on-count.test.cjs`). What the group has left is on the
+line under its name, and under that, in the `.pick` line an account's fold
+has, the model answering or that answered last, its provider and account,
+and what it did (`sayPicked`): of several requests at once, the newest's.
+It is one line, cut short, so the cards under it hold still from one model
+to the next. A provider's own route names its model in the heading and
+doesn't again (`routing-group-live-model.test.cjs`).
 
 The requests and accounts below the stage (`#rtMore` in `routing.css`)
 contain layout and style, so a flight's frame need not lay out that list

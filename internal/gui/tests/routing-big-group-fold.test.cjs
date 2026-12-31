@@ -124,9 +124,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(stageFoot <= viewFoot, `the stage ends at ${stageFoot}, the window at ${viewFoot}`);
       assert.equal(await head.locator(".n").textContent(), await say("{n} on", { n: 13 }));
       const answered = await say("answered this request");
-      const said = (await head.locator("em").textContent()).trim();
-      assert.ok(said.startsWith(`Tencent · sk-…1008: ${answered}`), said);
-      assert.ok(said.includes(await say("{n} available", { n: 13 })), said);
+      const said = (await head.locator(":scope > .pick").textContent()).trim();
+      assert.ok(said.endsWith(` · Tencent · sk-…1008: ${answered}`), said);
+      assert.ok((await head.locator("em").textContent()).includes(await say("{n} available", { n: 13 })));
       assert.equal(await head.getAttribute("aria-expanded"), "false");
       assert.equal((await head.getAttribute("title")).split("\n").pop(), await say("Show where this route goes"));
       assert.equal(await head.evaluate((li) => li.classList.contains("on")), true);
@@ -135,7 +135,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a request answered by another of them flies to the heading, which says so
       send(route(13, 3, 4));
-      await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-route em")?.textContent.includes("sk-…1004"));
+      await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-route > .pick")?.textContent.includes("sk-…1004"));
       assert.deepEqual(await names(), ["route:Big-"]);
 
       // opened from its heading: the page doesn't move, and the heading
