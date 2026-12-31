@@ -40,7 +40,7 @@ func TestEveryReasonHasWords(t *testing.T) {
 						}
 						if code, ok := quotedIn(v.Values[i]); ok {
 							fails++
-							if failWords[code] == "" {
+							if failWords()[code] == "" {
 								t.Errorf("%s (%q in %s) has no words in failWords", name.Name, code, e.Name())
 							}
 						}
@@ -54,7 +54,7 @@ func TestEveryReasonHasWords(t *testing.T) {
 					if r, ok := n.(*ast.ReturnStmt); ok {
 						if code, ok := quotedIn(r.Results[0]); ok {
 							lefts++
-							if leftWords[code] == "" {
+							if leftWords()[code] == "" {
 								t.Errorf("leftWhy's %q has no words in leftWords", code)
 							}
 						}
