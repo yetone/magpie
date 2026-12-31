@@ -197,6 +197,25 @@ nav.open .menu .i-close { display: block; }
 .sponsor .card:hover i { color: var(--ink); transform: translateX(2px); }
 .sponsor .more { display: inline-block; margin-top: 10px; font-size: 12.5px; color: var(--ink3); text-decoration: none; }
 .sponsor .more:hover { color: var(--ink2); }
+/* Become a sponsor: a mailto: link does nothing where no mail app is set up,
+   so the address is shown, to copy or to open in one */
+.sponsor-us { width: min(400px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: var(--shadow); opacity: 0; transform: scale(.96); transition: opacity .15s cubic-bezier(.23,1,.32,1), transform .15s cubic-bezier(.23,1,.32,1), overlay .15s allow-discrete, display .15s allow-discrete; }
+.sponsor-us::backdrop { background: rgba(0,0,0,.4); opacity: 0; transition: opacity .15s cubic-bezier(.23,1,.32,1), overlay .15s allow-discrete, display .15s allow-discrete; }
+.sponsor-us[open] { opacity: 1; transform: none; transition-duration: .22s; }
+.sponsor-us[open]::backdrop { opacity: 1; transition-duration: .22s; }
+@starting-style {
+  .sponsor-us[open] { opacity: 0; transform: scale(.96); }
+  .sponsor-us[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sponsor-us { transform: none; } }
+.sponsor-us h3 { margin: 0; font-size: 17px; }
+.sponsor-us p { margin: 6px 0 16px; font-size: 14px; line-height: 1.5; color: var(--ink2); }
+.sponsor-us .install { gap: 8px; padding-left: 14px; }
+.sponsor-us .install code::before { content: none; }
+@media (max-width: 420px) { .sponsor-us { padding: 20px; } .sponsor-us .install { padding-left: 12px; } .sponsor-us .install code { font-size: 13px; } }
+.sponsor-us .btn { margin-top: 12px; width: 100%; justify-content: center; }
+.sponsor-us .x { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink3); cursor: pointer; }
+.sponsor-us .x:hover { color: var(--ink); background: var(--code); }
 
 .community { text-align: center; padding: 110px 0 0; }
 .community a { display: inline-flex; align-items: center; gap: 16px; max-width: 100%; padding: 16px 22px 16px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; text-decoration: none; text-align: left; transition: border-color .2s, box-shadow .2s, transform .2s; }
@@ -848,6 +867,14 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
   </div>
 </div></footer>
 
+<dialog class="sponsor-us" id="sponsor-us" aria-labelledby="sponsor-us-t">
+  <h3 id="sponsor-us-t" data-i18n="sponsor.become">Become a sponsor</h3>
+  <p data-i18n="sponsor.write">Write to us, and we’ll send you the placements and prices.</p>
+  <div class="install"><code id="sponsor-mail">yetoneful@gmail.com</code><button class="copy" type="button" data-copy="sponsor-mail" data-i18n="copy">Copy</button></div>
+  <a class="btn" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20magpie" data-i18n="sponsor.mailapp">Open mail app</a>
+  <button class="x" type="button" aria-label="Close" data-i18n-attr="aria-label:sponsor.close"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+</dialog>
+
 <script>
 (() => {
   const nav = document.getElementById("nav");
@@ -892,6 +919,15 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
       b.textContent = T("Copied", "已复制", "コピーしました", "Kopiert", "已複製"); setTimeout(() => (b.textContent = T("Copy", "复制", "コピー", "Kopieren", "複製")), 1400);
     } catch {}
   }));
+
+  // Become a sponsor, from the link here or magpie's own (#become-a-sponsor)
+  const us = document.getElementById("sponsor-us");
+  const askUs = () => us.open || us.showModal();
+  document.querySelector(".sponsor .more").addEventListener("click", (e) => { e.preventDefault(); askUs(); });
+  us.addEventListener("click", (e) => { if (e.target === us || e.target.closest(".x")) us.close(); });
+  const asked = () => { if (location.hash === "#become-a-sponsor") askUs(); };
+  addEventListener("hashchange", asked); asked();
+  us.addEventListener("close", () => { if (location.hash === "#become-a-sponsor") history.replaceState(null, "", location.pathname + location.search); });
 
   // Windows and Linux get their own app; arm64 is guessed from the user
   // agent and corrected by the browser when it can tell.
