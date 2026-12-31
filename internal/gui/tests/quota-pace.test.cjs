@@ -157,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = page.locator("#trayPaceRow");
         await row.waitFor();
         assert.equal((await row.locator(".name").textContent()).trim(), want[lang].row, where);
-        assert.equal(await row.evaluate((r) => r.previousElementSibling.id), "trayBirdRow", `${where}: under the magpie icon row`);
+        assert.equal(await row.evaluate((r) => r.previousElementSibling.id), "trayClaudeRow", `${where}: under the rows of magpie's icon and Claude's logo`);
         assert.equal(await row.evaluate((r) => getComputedStyle(r).borderLeftWidth), "0px");
         assert.equal(await row.evaluate((r) => r.scrollWidth <= r.clientWidth + 1 && r.getBoundingClientRect().right <= innerWidth), true, `${where}: the row is cut`);
         const opts = row.locator("#trayPaceSegs .opt");
