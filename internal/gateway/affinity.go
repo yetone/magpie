@@ -32,6 +32,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -2059,11 +2060,23 @@ var refusedSeals = struct {
 }{m: map[string]sealsRefused{}}
 
 type sealsRefused struct {
-	at    time.Time
-	used  time.Time // when a request last went by it (lastUsed)
-	conv  string    // the conversation, whose turn under way keeps it (keepRefused)
+	at   time.Time
+	used time.Time // when a request last went by it (lastUsed)
+	conv string    // the conversation, whose turn under way keeps it (keepRefused)
+	// seals is never written once it is here: a request reads it with
+	// refusedSeals' lock let go, as another of the same conversation is
+	// refused some more (noteRefused puts a new one in its place)
 	seals map[[sha256.Size]byte]bool
 }
+
+// A conversation's refused seals are its caller's own bytes, so they are
+// kept up to a number: refusedSealsMost of one conversation, more than any
+// carries, and refusedSealsKept of all of them. One that is let go is
+// refused, and left out of the retry, once more.
+const (
+	refusedSealsMost = 1 << 14
+	refusedSealsKept = 1 << 19
+)
 
 // sealedItem is what's read of an input item to tell what it has sealed.
 type sealedItem struct {
@@ -2136,14 +2149,46 @@ func noteRefused(key, who string, ss [][sha256.Size]byte) {
 	defer refusedSeals.Unlock()
 	k := key + "|" + who
 	r := refusedSeals.m[k]
-	if r.seals == nil {
-		r.seals = map[[sha256.Size]byte]bool{}
+	// this request's first, the last of them if not all: they are what the
+	// conversation's next one carries
+	seals := make(map[[sha256.Size]byte]bool, min(len(r.seals)+len(ss), refusedSealsMost))
+	for _, s := range ss[max(0, len(ss)-refusedSealsMost):] {
+		seals[s] = true
 	}
-	for _, s := range ss {
-		r.seals[s] = true
+	for s := range r.seals {
+		if len(seals) >= refusedSealsMost {
+			break
+		}
+		seals[s] = true
 	}
-	r.at, r.conv = now, key
+	r.seals, r.at, r.conv = seals, now, key
 	keepRefused(k, r, now)
+	trimSeals(k)
+}
+
+// trimSeals lets go of the conversations longest unused but k till no more
+// than refusedSealsKept seals are remembered. Called with refusedSeals'
+// lock held.
+func trimSeals(k string) {
+	n := 0
+	for _, r := range refusedSeals.m {
+		n += len(r.seals)
+	}
+	if n <= refusedSealsKept {
+		return
+	}
+	others := slices.SortedFunc(maps.Keys(refusedSeals.m), func(a, b string) int {
+		return refusedSeals.m[a].lastUsed().Compare(refusedSeals.m[b].lastUsed())
+	})
+	for _, o := range others {
+		if n <= refusedSealsKept {
+			return
+		}
+		if o != k {
+			n -= len(refusedSeals.m[o].seals)
+			delete(refusedSeals.m, o)
+		}
+	}
 }
 
 // withoutRefused takes out of a Responses request what who already
