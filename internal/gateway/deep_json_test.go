@@ -9,27 +9,33 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// deepJSON is a text of nothing but levels, a megabyte of them. Followed
-// down a call a level it fills the stack these tests leave, which ends the
-// process and not only the request: a red here is the test binary's end.
+// deepJSON is a text of nothing but levels, 262,144 of them. Followed down a
+// call a level it fills the stack these tests leave, which ends the process
+// and not only the request: a red here is the test binary's end.
 func deepJSON() (open, arrays, inString string) {
-	const n = 1 << 20
+	const n = 1 << 18
 	open = strings.Repeat("[", n)
 	return open, open + strings.Repeat("]", n), strings.Repeat(`{\"a\":`, n) + "1" + strings.Repeat("}", n)
 }
 
-// smallStack leaves a goroutine 32 MB of the 1 GB it may have, which takes
-// a text of about 9 MB to fill.
+// smallStack leaves a goroutine 8 MB of the 1 GB it may have, 32 bytes for
+// each of deepJSON's levels: a call takes more. The test is skipped under
+// the race detector, which has nothing to find in one reader's calls and
+// makes reading the brackets so slow that it ran past CI's 8 minutes.
 func smallStack(t *testing.T) {
-	was := debug.SetMaxStack(32 << 20)
+	if raceOn {
+		t.Skip("run without the race detector")
+	}
+	was := debug.SetMaxStack(8 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(was) })
 }
 
 // What a vendor or a relay answers is as deep as it likes: an error, or an
-// event of a stream, of a megabyte of brackets is passed on or said, and
+// event of a stream, of nothing but brackets is passed on or said, and
 // the gateway goes on serving.
 func TestDeepVendorReply(t *testing.T) {
 	smallStack(t)
+	quickRetries(t) // most of these replies are asked for again
 	open, arrays, inString := deepJSON()
 	const js, ev = "application/json", "text/event-stream"
 	replies := map[string]fake{
