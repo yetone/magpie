@@ -97,7 +97,7 @@ func init() {
 	// names, as the built-in does: the homes stay where they are.
 	movers["grok"] = &mover{
 		pkg:    "@magpie-community/opencode-grok-auth",
-		min:    "0.2.19", // 0.2.19: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.2.16: a replayed custom_tool_call or tool search item without an id gets one made from its call_id, which Grok requires (plugins#2150); the reasons for earlier mins are in this line's git history
+		min:    "0.2.22", // 0.2.22: an account synced from another computer finds its sign-in here; 0.2.19: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.2.16: a replayed custom_tool_call or tool search item without an id gets one made from its call_id, which Grok requires (plugins#2150); the reasons for earlier mins are in this line's git history
 		agents: []string{"grok"},
 		out: func() ([]Moving, error) {
 			var out []Moving
