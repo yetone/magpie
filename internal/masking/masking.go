@@ -408,7 +408,7 @@ func modelFound(got [][]redact.Found, min float64) [][]redact.Found {
 	out := make([][]redact.Found, len(got))
 	for i, fs := range got {
 		for _, f := range fs {
-			if f.Score >= min {
+			if redact.AtLeast(f.Score, min) {
 				out[i] = append(out[i], f)
 			}
 		}

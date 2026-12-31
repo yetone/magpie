@@ -47,3 +47,33 @@ func TestKnownModelValuesFollowTheSlider(t *testing.T) {
 		t.Errorf("a rule's value at %v, not known at any slider", sc)
 	}
 }
+
+// A value the model found at exactly the slider's score is known under it,
+// as the model answered the score and as its file gives it back after a
+// restart (a float32: 0.9 is 0.8999999761581421, #12081).
+func TestKnownAtTheSlidersOwnScore(t *testing.T) {
+	const name = "Quentin Marlowe"
+	for _, score := range []float64{0.9, float64(float32(0.9))} {
+		Forget()
+		o := Options{Secrets: true, Personal: true, MinScore: 0.9, Model: func(texts []string) [][]Found {
+			out := make([][]Found, len(texts))
+			for i, s := range texts {
+				if j := strings.Index(s, "met "+name); j >= 0 {
+					out[i] = []Found{{Start: j + 4, End: j + 4 + len(name), Label: "private_person", Score: score}}
+				}
+			}
+			return out
+		}}
+		if out, _ := Mask("I met "+name+" today", o); strings.Contains(out, name) {
+			t.Fatalf("found at %v, not masked: %q", score, out)
+		}
+		if out, _ := Mask("a note from "+name+" came", o); strings.Contains(out, name) {
+			t.Errorf("found at %v, not known under a slider at 0.9: %q", score, out)
+		}
+		o.MinScore = 0.95
+		if out, _ := Mask("another note from "+name+" came", o); !strings.Contains(out, name) {
+			t.Errorf("found at %v, known under a slider at 0.95: %q", score, out)
+		}
+	}
+	Forget()
+}

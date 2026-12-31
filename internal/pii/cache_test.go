@@ -46,3 +46,26 @@ func TestCacheFileLabelsAreShared(t *testing.T) {
 		t.Fatalf("private_url is held %d times, want once", len(urls))
 	}
 }
+
+// A score written to the file and read back reaches the same thresholds as
+// before: the file has a float32 of it (#12081).
+func TestCacheFileScoresReachTheSameThreshold(t *testing.T) {
+	at := []float64{0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95}
+	c := newLRU(1)
+	var fs []redact.Found
+	for i, score := range at {
+		fs = append(fs, redact.Found{Start: i, End: i + 1, Label: "private_person", Score: score})
+	}
+	c.put(sumOf("text"), fs)
+	es, err := decodeCache(encodeCache(c))
+	if err != nil || len(es) != 1 || len(es[0].fs) != len(at) {
+		t.Fatalf("read back %v, %v", es, err)
+	}
+	for i, f := range es[0].fs {
+		for _, least := range at {
+			if was, is := redact.AtLeast(at[i], least), redact.AtLeast(f.Score, least); was != is || was != (at[i] >= least) {
+				t.Errorf("%v under a threshold of %v: %v as answered, %v from the file", at[i], least, was, is)
+			}
+		}
+	}
+}

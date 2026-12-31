@@ -24,6 +24,22 @@ func TestMaskingUsesThePickedModel(t *testing.T) {
 	}
 }
 
+// A find at exactly the threshold is masked, with its score as a plugin's
+// model answered it and as the finds' file gives it back after a restart (a
+// float32). Before, a value scored 0.9 under a threshold of 0.9 was masked
+// until magpie restarted and went as written after (#12081).
+func TestThresholdIsMetAfterARestart(t *testing.T) {
+	for _, at := range []float64{0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95} {
+		for _, score := range []float64{at, float64(float32(at))} {
+			got := [][]redact.Found{{{Start: 0, End: 1, Label: "private_person", Score: score},
+				{Start: 2, End: 3, Label: "private_person", Score: score - 0.01}}}
+			if fs := modelFound(got, at)[0]; len(fs) != 1 || fs[0].Start != 0 {
+				t.Errorf("threshold %v: kept %v, want the one scored %v alone", at, fs, score)
+			}
+		}
+	}
+}
+
 // scored is a model that finds three names, as sure as their scores.
 type scored struct{ pii.Model }
 

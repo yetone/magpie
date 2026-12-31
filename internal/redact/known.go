@@ -426,7 +426,7 @@ func (o Options) coversModelSource(s string, i int, k knownValue, src knownSourc
 		return false
 	}
 	sc := src.score
-	if sc < o.MinScore {
+	if !AtLeast(sc, o.MinScore) {
 		return false
 	}
 	if sc < ruleFound && src.kind == "SECRET" && wordsOnly(k.v) && !assignedSecret(s, i) {
@@ -479,6 +479,14 @@ func (o Options) pluginPersonalKind(kind string) bool {
 
 // ruleFound is a value's score where no model found it.
 const ruleFound = 2
+
+// AtLeast says whether a score reaches the slider's. A model in a plugin
+// may answer any number from 0 to 1, held as it was given until its finds
+// are read back from their file, which has a float32 of it
+// (internal/pii/cache.go): 0.9 is 0.8999999761581421 then, under a slider
+// at 0.9 that masked it before the restart (#12081). Both are compared as
+// the file holds them, so the same digits are the same score either way.
+func AtLeast(score, slider float64) bool { return float32(score) >= float32(slider) }
 
 // scores are the values found, with the model's best score for each
 // (ruleFound where anything else found it); guarded by mu.
@@ -606,7 +614,7 @@ func knownSpans(s string, o Options) []span {
 			}
 			if !sourced {
 				sc, scored := scores[k.v]
-				if scored && sc < o.MinScore {
+				if scored && !AtLeast(sc, o.MinScore) {
 					continue // the model's alone, under the slider
 				}
 				if scored && sc < ruleFound && k.kind == "SECRET" && wordsOnly(k.v) && !assignedSecret(s, i) {
