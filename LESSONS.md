@@ -1498,35 +1498,10 @@ every route and field, not only its own tests.**
   or field; `grep -n` the parity map for the route before pushing.
 - Seen 2× (2026-11-11, 2026-11-12).
 
-**When the whole suite can't run, the run picked instead covers every
-test of the path the change reaches, not the change's own words.**
-- 1dda50ce2a (12-06) asked the last try left again when slow to start
-  (`lastCut` in the gateway's walk). Every suite queue was full, so it
-  ran -race of "the FirstToken, slow-rest and group-budget tests" and
-  shipped. TestGroupSlowMemberAsksTheMemberLeftOut, in the same package,
-  walks the same group with a member resting a moment; the new cut
-  counted the slow member as the last one and asked it twice. Red on
-  all three CI jobs (#9166), and under v0.1.5768 to v0.1.5770.
-- A filter named after the new feature finds the new tests. Name the
-  tests that reach the function you changed instead (`grep -ln` its
-  callers' names in the package's tests), or run the one package
-  whole; a slow package is still cheaper than a red release.
-- Later on 12-06, twice more, both through guard tests outside the
-  packages run. c0d2299e13 ran `go test` of desktopiso, agent and cli,
-  and its new pgrep/pkill call failed internal/proc's
-  TestProcessToolsGoThroughAsk on every CI job until abfa11bda8.
-  313cb0281d made the Routing groups toolbar sticky in --card and said
-  "No Go files changed", so it ran only GUI files. internal/gui's
-  TestWallOverlaysStayOpaque reads every stylesheet, and it was red on
-  ubuntu and macOS until 75e3fe1132.
-- A CSS, JS or fixture change still runs `go test ./internal/gui`: its
-  Go tests read the assets. A new process call runs internal/proc.
-- 12-07: the same test the next day. 3c91ae8a74 made Bring in sticky at
-  a menu's foot in --card, ran its new GUI file in both engines and
-  five languages, and broke TestWallOverlaysStayOpaque on ubuntu and
-  macOS 2/3 at ede028ae3c (fixed in 4c8d27218a). A page of GUI runs is
-  not `go test ./internal/gui`, which took 206s on mote.
-- Seen 2× (2026-12-06, 2026-12-07).
+**When the whole suite can't run, the run picked covers every test of
+the path the change reaches** (a CSS or JS change runs `go test
+./internal/gui`) is in the code standards since 01-01. See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A fix that adds an exception to a rule tests the rule still holds
 where the exception doesn't apply, and updates the doc that states it.**
@@ -2321,6 +2296,13 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **When the whole suite can't run, the run picked covers every test of
+  the path the change reaches** (12-06, 12-07, 01-01). On 01-01
+  6bde2175f6 cut two Routing lines with `overflow: hidden`, said "Not
+  run: the whole Go suite", and TestLabelsClipAtTheirSidesOnly in
+  internal/gui was red under nine tags until 9f2777f6f9. The 12-06 and
+  12-07 evidence (1dda50ce2a, 313cb0281d, 3c91ae8a74) is in the code
+  standards' "Run `./...`" criterion.
 - **A byte or allocation count runs once under -race before it lands**
   (12-09, 12-10, 12-13). On 12-13 36f6f507ae added
   TestWriterStreamAllocates, a TotalAlloc budget of 10 times a 1 MB
