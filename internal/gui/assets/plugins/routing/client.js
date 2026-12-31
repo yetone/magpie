@@ -15847,28 +15847,33 @@ function routingPage(part) {
     accBox.append(accList, el("div", "hint", t("Requests to this group's models spend only the accounts picked here. A provider left on any of its accounts uses them all.")));
     ed.append(accLabel, accBox);
     const accountsOf = (pid) => groups.accounts?.[pid] || [];
-    const accountPids = () => [...new Set(d.members.map((id) => modelOf(id)?.provider).filter((pid) => pid && accountsOf(pid).length))];
+    const accountPids = () => [...new Set(d.members.map((id) => modelOf(id)?.provider).filter((pid) => pid && (accountsOf(pid).length || d.accounts.some((a) => a.startsWith(pid + "/")))))];
     drawAccounts = () => {
       const pids = accountPids();
       accLabel.hidden = accBox.hidden = !pids.length;
       accList.replaceChildren();
       for (const pid of pids) {
-        const all = accountsOf(pid), on = d.accounts.filter((a) => a.startsWith(pid + "/"));
+        const all = accountsOf(pid), picked = d.accounts.filter((a) => a.startsWith(pid + "/"));
+        // one magpie doesn't have now stays picked, so the group isn't let
+        // off to every account; the menu lists it too, to be unticked
+        // (st on Discord: a deleted account nothing could take out)
+        const gone = picked.filter((a) => !all.some((x) => x.id.toLowerCase() === a.toLowerCase()));
+        const on = picked.filter((a) => !gone.includes(a));
         const nameOf = (a) => all.find((x) => x.id === a)?.name || a.slice(pid.length + 1);
-        const pname = all[0]?.providerName || pid;
         const row = el("div", "fbrow");
         const icon = d.members.find((id) => modelOf(id)?.provider === pid);
+        const pname = all[0]?.providerName || modelOf(icon)?.providerName || pid;
         const n = el("span", "n");
         n.append(el("span", "", pname));
         row.append(memberIcon(icon), n, el("span", "grow"));
-        const b = el("button", "rt-cond rt-fixed rt-gacct" + (on.length ? " on" : ""));
+        const b = el("button", "rt-cond rt-fixed rt-gacct" + (picked.length ? " on" : ""));
         b.type = "button";
         // in a span, so a long account name ellipsizes in the row
-        b.append(el("span", "", on.length === 1 ? nameOf(on[0]) : on.length ? t("{n} of its accounts", { n: on.length }) : t("Any of its accounts")));
-        b.title = on.length ? t("This group spends only {accounts} of {provider}", { accounts: on.map(nameOf).join(", "), provider: pname }) : t("This group may spend every account of {provider}", { provider: pname });
+        b.append(el("span", "", on.length === 1 ? nameOf(on[0]) : on.length ? t("{n} of its accounts", { n: on.length }) : gone.length ? t("No account left") : t("Any of its accounts")));
+        b.title = on.length ? t("This group spends only {accounts} of {provider}", { accounts: on.map(nameOf).join(", "), provider: pname }) : gone.length ? t("The accounts picked aren't in magpie now, so this group spends nothing of {provider}", { provider: pname }) : t("This group may spend every account of {provider}", { provider: pname });
         b.setAttribute("aria-label", `${pname}: ${b.textContent}`);
         b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "account", label: "account", value: "", menu: true, multi: true,
-          options: all.map((a) => ({ value: a.id, label: a.name, note: planName(a.plan) || "" })), picked: (v) => d.accounts.includes(v), onPick: (v) => {
+          options: [...all.map((a) => ({ value: a.id, label: a.name, note: planName(a.plan) || "" })), ...gone.map((a) => ({ value: a, label: nameOf(a), note: t("Not in magpie now") }))], picked: (v) => d.accounts.includes(v), onPick: (v) => {
             if (!v) return;
             d.accounts = d.accounts.includes(v) ? d.accounts.filter((x) => x !== v) : [...d.accounts, v];
             draw(); // a member's account the group now leaves out says so

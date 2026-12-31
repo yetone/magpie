@@ -5,8 +5,9 @@
 // one account. Its button says "Any of its accounts" until accounts are
 // ticked in a menu that stays open; one ticked account shows its name, two
 // show how many. Save sends the picks as Group.Accounts. A group whose
-// providers have one account each shows no section. Nothing on the page
-// moves. In every language, Chromium and WebKit, at a wide and a narrow
+// providers have one account each shows no section. An account the group was
+// held to and magpie has no more is in the menu, said to be gone, and can be
+// unticked (st on Discord). Nothing on the page moves. In every language, Chromium and WebKit, at a wide and a narrow
 // window.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -25,21 +26,23 @@ const accounts = {
     { id: "codex/work@corp.example", name: "work@corp.example", provider: "codex", providerName: "Codex", account: true, plan: "Team" },
   ],
 };
-const groups = (members, held) => ({
+const gone = "codex/0000gone";
+const groups = (members, held, kept = []) => ({
   models, pools: [], accounts: held === false ? {} : accounts,
-  groups: [{ id: "work", name: "Work", members, routing: "order", ready: true, accounts: [],
+  groups: [{ id: "work", name: "Work", members, routing: "order", ready: true, accounts: kept,
     memberInfo: members.map((id) => ({ id, ready: true })) }],
 });
 
 const words = {
-  en: { edit: "Edit", save: "Save", accounts: "Accounts", any: "Any of its accounts", two: "2 of its accounts" },
-  zh: { edit: "编辑", save: "保存", accounts: "账号", any: "任一账号", two: "2 个账号" },
-  "zh-TW": { edit: "編輯", save: "儲存", accounts: "帳號", any: "任一帳號", two: "2 個帳號" },
-  ja: { edit: "編集", save: "保存", accounts: "アカウント", any: "どのアカウントでも", two: "2 個のアカウント" },
-  de: { edit: "Bearbeiten", save: "Speichern", accounts: "Konten", any: "Jedes seiner Konten", two: "2 seiner Konten" },
+  en: { edit: "Edit", save: "Save", accounts: "Accounts", any: "Any of its accounts", two: "2 of its accounts", only: "No account left", left: "Not in magpie now" },
+  zh: { edit: "编辑", save: "保存", accounts: "账号", any: "任一账号", two: "2 个账号", only: "没有可用账号", left: "目前不在 magpie 中" },
+  "zh-TW": { edit: "編輯", save: "儲存", accounts: "帳號", any: "任一帳號", two: "2 個帳號", only: "沒有可用帳號", left: "目前不在 magpie 中" },
+  ja: { edit: "編集", save: "保存", accounts: "アカウント", any: "どのアカウントでも", two: "2 個のアカウント", only: "使えるアカウントなし", left: "今は magpie にありません" },
+  de: { edit: "Bearbeiten", save: "Speichern", accounts: "Konten", any: "Jedes seiner Konten", two: "2 seiner Konten", only: "Kein Konto übrig", left: "Derzeit nicht in magpie" },
+  ko: { edit: "편집", save: "저장", accounts: "계정", any: "모든 계정", two: "계정 2개", only: "남은 계정 없음", left: "지금 magpie에 없음" },
 };
 
-function serve(lang, posts, members, held) {
+function serve(lang, posts, members, held, kept) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -53,10 +56,10 @@ function serve(lang, posts, members, held) {
       return json({ mine: true, now: new Date().toISOString(), seq: 1, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
-    if (url.pathname === "/api/groups") return json(groups(members, held));
+    if (url.pathname === "/api/groups") return json(groups(members, held, kept));
     if (url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
-      return json(groups(members, held));
+      return json(groups(members, held, kept));
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -66,7 +69,7 @@ function serve(lang, posts, members, held) {
   };
 }
 
-async function open(engine, lang, width, members, held, t) {
+async function open(engine, lang, width, members, held, t, kept) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 1600 }, reducedMotion: "reduce" })).newPage();
   t.after(async () => {
@@ -80,7 +83,7 @@ async function open(engine, lang, width, members, held, t) {
   page.setDefaultNavigationTimeout(60000);
   const errors = [], posts = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, posts, members, held));
+  await page.route("**/*", serve(lang, posts, members, held, kept));
   await page.goto("http://magpie.test/?view=groups");
   const card = page.locator(".rt-group", { hasText: "Work" });
   await card.waitFor();
@@ -158,6 +161,42 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
+      test(`${engine} ${lang} ${width}px: a removed account can be taken out of a group`, async (t) => {
+        const { page, card, errors, posts } = await open(engine, lang, width, ["codex/gpt-6.1-sol"], true, t, ["codex/me@x.com", gone]);
+        await card.locator("button", { hasText: w.edit }).click();
+        const chip = page.locator(".rt-gaccts .fbrow button.rt-gacct");
+        const said = async () => (await chip.textContent()).trim();
+        // the button counts only the accounts magpie has
+        assert.equal(await said(), "me@x.com");
+        await chip.click();
+        const left = page.locator("#pop:not([hidden]) #list li:not(.group)", { hasText: w.left });
+        await left.waitFor();
+        assert.equal(await page.locator("#pop #list li:not(.group)").count(), 3);
+        assert.equal(await left.count(), 1);
+        assert.match((await left.getAttribute("class")) || "", /\bcur\b/, "it is still picked");
+        // the last account magpie has unticked, the group is held to the
+        // removed one alone, and the button doesn't say it uses any
+        await option(page, "me@x.com").click();
+        assert.equal(await said(), w.only);
+        assert.match((await chip.getAttribute("class")) || "", /\bon\b/);
+        assert((await chip.getAttribute("title")).includes("Codex"));
+        const over = await page.evaluate(() => {
+          const row = document.querySelector(".rt-gaccts .fbrow"), b = row.querySelector(".rt-gacct");
+          return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, row: b.getBoundingClientRect().right - row.getBoundingClientRect().right };
+        });
+        assert(over.page <= 0 && over.row <= 1, `the button fits: ${JSON.stringify(over)}`);
+        if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `ghost-${engine}-${lang}-${width}.png`) });
+        await option(page, "me@x.com").click();
+        await left.click();
+        assert.equal(await said(), "me@x.com");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.querySelector("#pop").hidden);
+        await save(page, w);
+        const sent = posts.filter((p) => p.path === "/api/groups/save").at(-1).body;
+        assert.deepEqual(sent.accounts, ["codex/me@x.com"]);
+        assert.deepEqual(errors, []);
+      });
+
       if (width === 1100) {
         test(`${engine} ${lang}: a group whose providers have one account shows no Accounts`, async (t) => {
           const { page, card, errors, posts } = await open(engine, lang, width, ["rl/glm-5"], false, t);
@@ -165,6 +204,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const ed = page.locator(".rt-gedit");
           await ed.locator("button.primary", { hasText: w.save }).waitFor();
           assert.equal(await ed.locator("> .rt-gacc:visible").count(), 0);
+          await save(page, w);
+          const sent = posts.filter((p) => p.path === "/api/groups/save").at(-1).body;
+          assert.deepEqual(sent.accounts, []);
+          assert.deepEqual(errors, []);
+        });
+
+        test(`${engine} ${lang}: a provider with no account left still shows the one picked`, async (t) => {
+          const { page, card, errors, posts } = await open(engine, lang, width, ["rl/glm-5"], false, t, ["rl/0000gone"]);
+          await card.locator("button", { hasText: w.edit }).click();
+          const chip = page.locator(".rt-gaccts .fbrow button.rt-gacct");
+          assert.equal((await chip.textContent()).trim(), w.only);
+          assert((await chip.getAttribute("title")).includes("Relay"));
+          await chip.click();
+          await page.locator("#pop:not([hidden]) #list li:not(.group)", { hasText: w.left }).click();
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() => document.querySelector("#pop").hidden);
           await save(page, w);
           const sent = posts.filter((p) => p.path === "/api/groups/save").at(-1).body;
           assert.deepEqual(sent.accounts, []);
