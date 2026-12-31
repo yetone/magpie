@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"errors"
 	"math"
 	"strings"
 
@@ -231,3 +232,25 @@ func settleAt(s *settings.Settings, x, y int) bool {
 func keepsPlace(goos string, getenv func(string) string) bool {
 	return !waylandSession(goos, getenv) || strings.HasPrefix(getenv("GDK_BACKEND"), "x11")
 }
+
+// keepWindow saves the settings as edit leaves them, when it says it
+// changed them, over what the file holds at this moment (settings.Edit).
+// The window's size and place are kept half a second after it is shown, or
+// moved, with nobody's press behind it: saved over a Settings read before,
+// up to a second old while a page is answered (filememo.Hold), they put
+// back a setting changed elsewhere meanwhile, the theme among them.
+func keepWindow(edit func(*settings.Settings) bool) error {
+	err := settings.Edit(func(s *settings.Settings) error {
+		if !edit(s) {
+			return errKept
+		}
+		return nil
+	})
+	if errors.Is(err, errKept) {
+		return nil
+	}
+	return err
+}
+
+// errKept keeps keepWindow from writing what is kept already.
+var errKept = errors.New("kept already")
