@@ -1,9 +1,14 @@
 package gui
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -341,4 +346,53 @@ func TestMaximisedKeepsItsScreen(t *testing.T) {
 	if x, y, ok := p.keep(saved, w, h, left, true, []area{main, left}); !ok || x >= 0 {
 		t.Errorf("moved to the left one: keep = %d, %d, %v", x, y, ok)
 	}
+}
+
+// Keeping the window's size and place leaves a setting changed elsewhere a
+// moment before: a page being answered holds what the file said up to a
+// second ago, and the theme set by another magpie was put back to that. In
+// a bubble, so that a slow disk doesn't use up the held second; the file is
+// a minute old, as one written just now is read each time.
+func TestKeepingTheWindowKeepsTheRest(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		if err := settings.Save(settings.Load()); err != nil {
+			t.Fatal(err)
+		}
+		path, old := settings.Path(), time.Now().Add(-time.Minute)
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		defer filememo.Hold()()
+		if s := settings.Load(); s.Theme != "system" {
+			t.Fatalf("the theme is %q at first", s.Theme)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		light := strings.Replace(string(b), `"system"`, `"light"`, 1)
+		if light == string(b) {
+			t.Fatalf("no theme in %s", b)
+		}
+		if err := os.WriteFile(path, []byte(light), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s := settings.Load(); s.Theme != "system" {
+			t.Fatalf("the theme is %q while the page is answered: nothing is held", s.Theme)
+		}
+		if err := keepWindow(func(s *settings.Settings) bool { return settleAt(s, 630, 211) }); err != nil {
+			t.Fatal(err)
+		}
+		if s := settings.Load(); s.Theme != "light" || !slices.Equal(s.WindowAt, []int{630, 211}) {
+			t.Errorf("theme %q, window at %v", s.Theme, s.WindowAt)
+		}
+		was, _ := os.Stat(path)
+		if err := keepWindow(func(s *settings.Settings) bool { return settleAt(s, 630, 211) }); err != nil {
+			t.Errorf("the same place again: %v", err)
+		}
+		if now, _ := os.Stat(path); !os.SameFile(was, now) || !was.ModTime().Equal(now.ModTime()) {
+			t.Error("the same place again was written")
+		}
+	})
 }

@@ -4,6 +4,7 @@ package gui
 
 import (
 	"cmp"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -102,9 +103,8 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 				return
 			}
 			sw, sh := fitScreen(w)
-			if s := settings.Load(); settle(&s, wd, ht, sw, sh, w.IsMaximised()) {
-				settings.Save(s)
-			}
+			maximised := w.IsMaximised()
+			keepWindow(func(s *settings.Settings) bool { return settle(s, wd, ht, sw, sh, maximised) })
 			h.keepAt(w) // a resize by the top or left edge moves it too
 		})
 	})
@@ -588,12 +588,34 @@ func (h *host) keepAt(w *application.WebviewWindow) {
 	h.systemMu.Lock()
 	x, y, ok := h.system.keep(s.WindowAt, wd, ht, now, maximised, areas)
 	h.systemMu.Unlock()
-	if ok && settleAt(&s, x, y) {
-		if err := settings.Save(s); err != nil {
+	if ok {
+		if err := keepWindow(func(s *settings.Settings) bool { return settleAt(s, x, y) }); err != nil {
 			log.Println("window: keeping its place:", err)
 		}
 	}
 }
+
+// keepWindow saves the settings as edit leaves them, when it says it
+// changed them, over what the file holds at this moment (settings.Edit).
+// The window's size and place are kept half a second after it is shown, or
+// moved, with nobody's press behind it: saved over a Settings read before,
+// up to a second old while a page is answered (filememo.Hold), they put
+// back a setting changed elsewhere meanwhile, the theme among them.
+func keepWindow(edit func(*settings.Settings) bool) error {
+	err := settings.Edit(func(s *settings.Settings) error {
+		if !edit(s) {
+			return errKept
+		}
+		return nil
+	})
+	if errors.Is(err, errKept) {
+		return nil
+	}
+	return err
+}
+
+// errKept keeps keepWindow from writing what is kept already.
+var errKept = errors.New("kept already")
 
 // mainRoom is the work area of the screen the main window is on, in the
 // units of its Size, 0s when unknown: DIPs on Windows, points on the Mac,
