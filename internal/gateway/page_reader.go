@@ -99,7 +99,7 @@ func (s *Server) readPage(ctx context.Context, u *url.URL) (title, text, final s
 			if len(text) > webFetchRead {
 				text = strings.ToValidUTF8(text[:webFetchRead], "")
 			}
-			return strings.TrimSpace(got.Title), text, final, nil
+			return fetchClip(got.Title, webFetchTitle), text, final, nil
 		}
 	}
 	fctx, cancel := context.WithTimeout(ctx, webFetchTimeout)

@@ -31,7 +31,8 @@ import (
 // every redirect, so a gateway key's holder can't have magpie read a
 // service only this computer, or the user's network, reaches. A page is
 // read for at most webFetchTimeout and webFetchRead bytes; an HTML page is
-// given as Markdown-like text, other text as it is, anything else refused.
+// given as Markdown-like text (at most webFetchRead of it, from as many tags
+// as page_tags.go reads), other text as it is, anything else refused.
 // A long page comes in parts of max_chars characters, offset naming where
 // the next starts. A search API a plugin gives may read the page in
 // magpie's place, when the user picked it (page_reader.go).
@@ -43,6 +44,8 @@ const (
 	webFetchRead     = 5 << 20
 	webFetchChars    = 20000
 	webFetchMaxChars = 100000
+	webFetchURL      = 16 << 10 // the longest URL read, or redirected to
+	webFetchTitle    = 300      // the most characters of a page's title given
 )
 
 // webFetchClient downloads the page; a test swaps it.
@@ -174,9 +177,14 @@ func fetchPart(final, title, text string, offset, limit int) string {
 	return b.String()
 }
 
+var errLongRedirect = errors.New("it redirects to a URL that is too long")
+
 // fetchPage downloads u and gives its title, its text, and the URL it was
 // read from after redirects.
 func fetchPage(ctx context.Context, u *url.URL) (title, text, final string, err error) {
+	if len(u.String()) > webFetchURL {
+		return "", "", "", errors.New("its URL is too long")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", "", "", err
@@ -195,6 +203,9 @@ func fetchPage(ctx context.Context, u *url.URL) (title, text, final string, err 
 		} else if len(via) >= 10 {
 			return fmt.Errorf("it redirects more than 10 times")
 		}
+		if len(next.URL.String()) > webFetchURL {
+			return errLongRedirect
+		}
 		last = next.URL
 		return nil
 	}
@@ -205,6 +216,10 @@ func fetchPage(ctx context.Context, u *url.URL) (title, text, final string, err 
 		}
 		if errors.Is(err, errPrivateAddress) {
 			return "", "", "", errors.New("it is at a private address (this computer, its network, or a name that resolves to one), which web_fetch doesn't read")
+		}
+		if errors.Is(err, errLongRedirect) {
+			// not err itself, which has the URL in it
+			return "", "", "", errLongRedirect
 		}
 		return "", "", "", err
 	}
@@ -224,7 +239,7 @@ func fetchPage(ctx context.Context, u *url.URL) (title, text, final string, err 
 	mt, _, _ := mime.ParseMediaType(ct)
 	kind := fetchKind(mt)
 	if resp.StatusCode >= 400 {
-		msg := fmt.Sprintf("the site answered %s", resp.Status)
+		msg := "the site answered " + fetchClip(resp.Status, 100)
 		if kind != "" {
 			if t := fetchText(body, ct, kind, last)[1]; strings.TrimSpace(t) != "" {
 				msg += ": " + fetchClip(t, 300)
@@ -233,7 +248,7 @@ func fetchPage(ctx context.Context, u *url.URL) (title, text, final string, err 
 		return "", "", "", fmt.Errorf("%s", msg)
 	}
 	if kind == "" {
-		return "", "", "", fmt.Errorf("it is %s, not a page of text", mt)
+		return "", "", "", fmt.Errorf("it is %s, not a page of text", fetchClip(mt, 100))
 	}
 	got := fetchText(body, ct, kind, last)
 	return got[0], got[1], final, nil
@@ -262,7 +277,7 @@ func fetchText(body []byte, ct, kind string, base *url.URL) [2]string {
 		b, _ := io.ReadAll(r)
 		return [2]string{"", strings.ToValidUTF8(string(b), "�")}
 	}
-	doc, err := html.Parse(r)
+	doc, err := pageTree(r)
 	if err != nil {
 		return [2]string{"", ""}
 	}
@@ -283,12 +298,14 @@ func fetchClip(s string, n int) string {
 func htmlText(doc *html.Node, base *url.URL) [2]string {
 	m := &mdWriter{base: base}
 	m.walk(doc)
-	return [2]string{strings.Join(strings.Fields(m.title), " "), m.done()}
+	return [2]string{fetchClip(m.title, webFetchTitle), m.done()}
 }
 
 type mdWriter struct {
 	b     bytes.Buffer
 	base  *url.URL
+	href  string // the href link is of
+	link  string
 	title string
 	pre   int
 	space bool // a space is owed before the next word
@@ -304,7 +321,10 @@ var mdBlock = map[string]bool{"p": true, "div": true, "section": true, "article"
 func (m *mdWriter) newline(n int) {
 	m.tight = false
 	s := m.b.Bytes()
-	have := len(s) - len(bytes.TrimRight(s, "\n"))
+	have := 0
+	for have < min(n, len(s)) && s[len(s)-1-have] == '\n' {
+		have++
+	}
 	if len(s) == 0 {
 		have = n
 	}
@@ -360,8 +380,10 @@ func hasAttr(n *html.Node, k string) bool {
 	return false
 }
 
+// kids writes what n holds, up to webFetchRead of text in all: a page's
+// long link, or its list's indent, is written once for each line it is on.
 func (m *mdWriter) kids(n *html.Node) {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
+	for c := n.FirstChild; c != nil && m.b.Len() < webFetchRead; c = c.NextSibling {
 		m.walk(c)
 	}
 }
@@ -445,7 +467,7 @@ func (m *mdWriter) walk(n *html.Node) {
 		m.newline(1)
 		m.b.WriteString("```")
 		m.newline(2)
-	case "code":
+	case "code", pageCode:
 		if m.pre > 0 {
 			m.kids(n)
 			return
@@ -464,13 +486,7 @@ func (m *mdWriter) walk(n *html.Node) {
 		m.space = false
 		m.kids(n)
 	case "a":
-		href := strings.TrimSpace(attr(n, "href"))
-		link := ""
-		if href != "" && !strings.HasPrefix(href, "#") {
-			if h, err := m.base.Parse(href); err == nil && (h.Scheme == "http" || h.Scheme == "https") {
-				link = h.String()
-			}
-		}
+		link := m.linkOf(attr(n, "href"))
 		if link == "" || m.pre > 0 {
 			m.kids(n)
 			return
@@ -508,8 +524,27 @@ func (m *mdWriter) walk(n *html.Node) {
 	}
 }
 
+// linkOf is href as an absolute http(s) URL, "" for anything else. The last
+// one is kept: one <a> left open is in every paragraph after it.
+func (m *mdWriter) linkOf(href string) string {
+	if href == m.href {
+		return m.link
+	}
+	m.href, m.link = href, ""
+	if h := strings.TrimSpace(href); h != "" && !strings.HasPrefix(h, "#") {
+		if u, err := m.base.Parse(h); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			m.link = u.String()
+		}
+	}
+	return m.link
+}
+
 func (m *mdWriter) done() string {
-	lines := strings.Split(m.b.String(), "\n")
+	s := m.b.String()
+	if len(s) > webFetchRead {
+		s = strings.ToValidUTF8(s[:webFetchRead], "")
+	}
+	lines := strings.Split(s, "\n")
 	out := make([]string, 0, len(lines))
 	blank := 0
 	for _, l := range lines {

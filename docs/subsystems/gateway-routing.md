@@ -5577,6 +5577,20 @@ default, at most 100000) from `offset`, and says the offset the rest starts
 at. Each call reserves the calling key's limit as a search does.
 `TestWebFetchReadsAPage` and `TestWebFetchOnlyPublic`.
 
+What a page takes grows with its bytes and no faster. An HTML parser opens
+formatting left open again in every paragraph after it, as browsers do, so
+`html.Parse` alone made 590 MB of elements out of a 36 KB page. It is given
+the page as `pageTags` writes it ([`page_tags.go`](../../internal/gateway/page_tags.go)):
+only the text and attributes `htmlText` reads, every piece of text escaped,
+at most 300,000 tags, and formatting as plain elements the parser doesn't
+open again. A new tag or attribute `htmlText` reads goes there too. The
+Markdown stops at 5 MiB as well (a link left open is written in each
+paragraph after it), a title at 300 characters, and a URL over 16 KiB, a
+redirect's among them, is refused. `TestPageTreeGrowsWithThePage`,
+`TestPageTreeReadsSoManyTags`, `TestPageTreeReadsWhatThePageSays` (the text
+is what `html.Parse` alone gives), `TestPageTextIsBounded`,
+`TestPageOfLineEndsIsReadOnce`, `TestWebFetchLongTitleAndURL`.
+
 A search API a plugin gives can read the page in magpie's place
 ([`page_reader.go`](../../internal/gateway/page_reader.go), iwinux on
 Discord): one whose entry has a `read` hook (`SearchVendor.Reads`,
