@@ -94,12 +94,39 @@ type client struct {
 	notes []map[string]any
 }
 
+// ownWD is the folder a test's server says it was started in: one of the
+// test's own. A call with no root saves there, and never in the package's
+// folder, which is the test's working directory (#12070). A file the test
+// leaves in the package's generated-images/ or generated-videos/ is an
+// error.
+func ownWD(t *testing.T) string {
+	t.Helper()
+	had := map[string]bool{}
+	for _, f := range []string{Folder, VideoFolder} {
+		files, _ := os.ReadDir(f)
+		for _, e := range files {
+			had[filepath.Join(f, e.Name())] = true
+		}
+	}
+	t.Cleanup(func() {
+		for _, f := range []string{Folder, VideoFolder} {
+			files, _ := os.ReadDir(f)
+			for _, e := range files {
+				if p := filepath.Join(f, e.Name()); !had[p] {
+					t.Errorf("the test left %s in the package's folder", p)
+				}
+			}
+		}
+	})
+	return t.TempDir()
+}
+
 func start(t *testing.T, g http.Handler, root string) *client {
 	up := httptest.NewServer(g)
 	t.Cleanup(up.Close)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	s := &server{gateway: up.URL, client: http.DefaultClient, enc: json.NewEncoder(outW), agent: "magpie-image/1", pending: map[string]chan rpc{}}
+	s := &server{gateway: up.URL, client: http.DefaultClient, enc: json.NewEncoder(outW), agent: "magpie-image/1", pending: map[string]chan rpc{}, wd: ownWD(t)}
 	go s.serve(inR)
 	t.Cleanup(func() { inW.Close(); outW.Close() })
 	c := &client{t: t, in: inW, out: bufio.NewScanner(outR), root: root}
@@ -326,7 +353,7 @@ func startVideo(t *testing.T, g *vgw, root string) *client {
 	t.Cleanup(up.Close)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	s := &server{gateway: up.URL, client: http.DefaultClient, enc: json.NewEncoder(outW), agent: "magpie-image/1", pending: map[string]chan rpc{}}
+	s := &server{gateway: up.URL, client: http.DefaultClient, enc: json.NewEncoder(outW), agent: "magpie-image/1", pending: map[string]chan rpc{}, wd: ownWD(t)}
 	go s.serve(inR)
 	t.Cleanup(func() { inW.Close(); outW.Close() })
 	c := &client{t: t, in: inW, out: bufio.NewScanner(outR), root: root}
