@@ -29,6 +29,12 @@ import (
 // visible), and the browser process's makes the window again. Each is
 // logged.
 //
+// The browser process serves every window, so there the panel is up beside
+// the main window, and it ends twice within mendGap (#10776, china-ztl):
+// magpie ended on the first call to a webview that was gone, or left the
+// window white the second time. Now both windows go at once, and opening
+// the window brings it back without waiting out the gap.
+//
 // The windows are real, so this runs on the Windows box's signed-in
 // session, not over ssh (session 0).
 const testMendEnv = "MAGPIE_TEST_WEBVIEW_MEND"
@@ -246,6 +252,15 @@ func init() {
 					}
 				}
 			case "browser":
+				application.InvokeSync(func() { h.panelWin() })
+				waitFor("the panel is made", func() bool { return h.panel != nil })
+				waitLoaded("the panel")
+				time.Sleep(time.Second) // its handler, as the main window's
+				var other uint32
+				onMain(func() bool { other = webViewBrowserPID(h.panel); return true })
+				if other != pid {
+					fail("the panel's browser process is %d, the main window's %d", other, pid)
+				}
 				if err := endProcess(pid); err != nil {
 					fail("ending the browser process %d: %v", pid, err)
 				}
@@ -273,6 +288,28 @@ func init() {
 				waitFor("the window is made again", func() bool { return h.main != nil && h.main != first })
 				waitLoaded("after the browser process ended")
 				waitFor("the new window is open", func() bool { return windowOpen(h.main) })
+				if !onMain(func() bool { return h.panel == nil }) {
+					fail("the panel wasn't let go")
+				}
+				time.Sleep(time.Second)
+				second := h.main
+				onMain(func() bool { pid = webViewBrowserPID(second); return true })
+				if err := endProcess(pid); err != nil {
+					fail("ending the browser process %d again: %v", pid, err)
+				}
+				waitFor("the window is let go again", func() bool { return h.main == nil })
+				time.Sleep(3 * time.Second)
+				if !onMain(func() bool { return h.main == nil && h.browserDown != nil }) {
+					fail("the window didn't wait out the gap")
+				}
+				at := time.Now()
+				application.InvokeSync(func() { h.openMain("") })
+				waitFor("the window opened meanwhile is made", func() bool { return h.main != nil })
+				waitLoaded("after the browser process ended again")
+				waitFor("the window opened meanwhile is open", func() bool { return windowOpen(h.main) })
+				if took := time.Since(at); took > mendGap/2 {
+					fail("the window opened meanwhile came after %s", took)
+				}
 			}
 			// drawn, not white
 			time.Sleep(time.Second)

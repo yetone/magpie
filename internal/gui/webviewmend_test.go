@@ -72,3 +72,35 @@ func TestMendGapHoldsOnlyReloadAndRemake(t *testing.T) {
 		}
 	}
 }
+
+// #10776: a second end of the page's process within the gap was "left as it
+// is", and the window stayed white. It is reloaded once the gap is over,
+// a second word of it in the meantime adds nothing, and a page that goes on
+// ending is left after mendTries of them.
+func TestReloadPlan(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	var p reloadPlan
+	next := func(want reloadWhen, wait time.Duration) {
+		t.Helper()
+		if got, d := p.next(now); got != want || d != wait {
+			t.Fatalf("%v after %s, want %v after %s", got, d, want, wait)
+		}
+	}
+	next(reloadNow, 0)
+	now = now.Add(10 * time.Second)
+	next(reloadLater, mendGap-10*time.Second)
+	now = now.Add(5 * time.Second)
+	next(reloadPlanned, 0)
+	now = now.Add(mendGap - 15*time.Second) // the planned one runs
+	for i := 1; i < mendTries; i++ {
+		now = now.Add(time.Second)
+		next(reloadLater, mendGap-time.Second)
+		now = now.Add(mendGap - time.Second)
+	}
+	now = now.Add(time.Second)
+	next(reloadGivenUp, 0)
+	now = now.Add(mendGap)
+	next(reloadNow, 0)
+	now = now.Add(time.Second)
+	next(reloadLater, mendGap-time.Second) // and counts from the start again
+}

@@ -239,3 +239,40 @@ func TestMainGoesThroughPage(t *testing.T) {
 		t.Error("openMain loads a window whose page has come at the address again; only one still loading may be")
 	}
 }
+
+// #10776: while WebView2's browser process is down no window is made, and
+// what was asked for meanwhile is kept: the first page wins over none, a
+// later one over it, and a window someone opened comes in front.
+func TestPendingMainHolds(t *testing.T) {
+	var p pendingMain
+	p.hold("/?view=usage", true, true)
+	if url, quiet, minimised := p.finish(); url != "/?view=usage" || !quiet || !minimised {
+		t.Fatalf("one: %q quiet=%v minimised=%v", url, quiet, minimised)
+	}
+	p.hold("/?view=usage", true, true)
+	p.hold("", false, false)
+	if url, quiet, minimised := p.finish(); url != "/?view=usage" || quiet || minimised {
+		t.Fatalf("opened without a page after one with: %q quiet=%v minimised=%v", url, quiet, minimised)
+	}
+	p.hold("", false, false) // it was open, in front
+	p.hold("/?view=settings", true, false)
+	if url, quiet, minimised := p.finish(); url != "/?view=settings" || quiet || minimised {
+		t.Fatalf("a page asked for quietly after: %q quiet=%v minimised=%v", url, quiet, minimised)
+	}
+	if p.making {
+		t.Fatal("still held after finish")
+	}
+}
+
+func TestPendingRemoteHolds(t *testing.T) {
+	var p pendingRemote
+	p.hold("magpie://a", "A")
+	if link, title := p.finish(); link != "magpie://a" || title != "A" {
+		t.Fatalf("one: %q %q", link, title)
+	}
+	p.hold("magpie://a", "A")
+	p.hold("magpie://b", "B")
+	if link, title := p.finish(); link != "magpie://b" || title != "B" || p.making {
+		t.Fatalf("the last asked for: %q %q making=%v", link, title, p.making)
+	}
+}

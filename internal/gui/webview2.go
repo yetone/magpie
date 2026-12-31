@@ -254,3 +254,29 @@ func webView2FailedNotice(lang, reason, version string) (title, body string) {
 	return "magpie's window didn't open",
 		fmt.Sprintf("WebView2 was not ready in %d starts (runtime %s).\r\n\r\n%s\r\n\r\nEnd any leftover msedgewebview2.exe and open magpie again, or use \"magpie web\" in your browser. The details are in magpie's log.", webView2Tries, version, reason)
 }
+
+// webView2Healthy is how long magpie has run when a WebView2 failure is one
+// of its own, not of the start: the tries before it no longer count, and
+// the window comes back quietly, as a restart by itself has it.
+const webView2Healthy = 10 * time.Minute
+
+// webView2Tried is how many starts failed in a row before this one, which
+// has run for ran.
+func webView2Tried(v string, ran time.Duration) int {
+	if ran >= webView2Healthy {
+		return 0
+	}
+	return webView2Try(v)
+}
+
+// webView2Caller says whether one of names, the functions an error came up
+// through, is Wails' for a WebView2 call that failed. What these errors say
+// ("The group or resource is not in the correct state…", once the browser
+// process has ended) often doesn't name WebView2, and Wails ends magpie for
+// each (#10776).
+func webView2Caller(names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool {
+		return strings.HasSuffix(n, "/edge.(*Chromium).errorCallback") ||
+			strings.HasSuffix(n, "/application.(*windowsWebviewWindow).setupChromium")
+	})
+}

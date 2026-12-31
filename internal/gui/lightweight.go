@@ -308,7 +308,7 @@ func (h *host) makePanelAhead(after time.Duration) {
 			return
 		}
 		application.InvokeSync(func() {
-			if h.panel == nil && !h.makingPanel {
+			if h.panel == nil && !h.makingPanel && h.browserDown == nil {
 				h.panelWin()
 			}
 		})
@@ -321,6 +321,9 @@ func (h *host) makePanelAhead(after time.Duration) {
 func (h *host) panelWin() (w *application.WebviewWindow, again bool) {
 	if h.panel == nil {
 		if h.makingPanel {
+			return nil, false
+		}
+		if h.browserDown != nil {
 			return nil, false
 		}
 		h.makingPanel = true
@@ -352,6 +355,9 @@ func (h *host) mainShown() bool { return h.main != nil && windowUp(h.main) }
 func (h *host) mainAsLeft() (open, minimised bool) {
 	application.InvokeSync(func() {
 		if h.main == nil {
+			// let go to be made again (remakeWindows)
+			minimised = h.mainHeld.making && h.mainHeld.minimised
+			open = h.mainHeld.making && !minimised
 			return
 		}
 		open = windowOpen(h.main)
@@ -371,11 +377,17 @@ func (h *host) mainFullscreen() bool {
 func (h *host) openMain(url string) {
 	h.mainOpens++
 	h.closing.Store(false) // opened again while leaving full screen: it stays
-	hideWebview(h.panel)
 	// the window a restart by itself brings back: up, not in front
 	quiet := quietShow.Swap(false)
 	// and minimised, on the taskbar, if it was (#3495)
 	minimised := quietMinimised.Swap(false) && quiet
+	if h.browserDown != nil {
+		h.panelHeld = false
+		h.mainHeld.hold(url, quiet, minimised)
+		h.askWindow()
+		return
+	}
+	hideWebview(h.panel)
 	h.dockFront(settings.Load(), true, !quiet)
 	if h.main == nil {
 		if !h.mainMake.begin(url, quiet, minimised) {

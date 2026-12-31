@@ -117,6 +117,23 @@ go on through it. Adding a rule or an empty sheet alone lets nothing go. A
 window going out of sight needs none of this: the `magpie-out-of-sight` class
 on the root lets most of it go already.
 
+### Windows' browser process ending
+
+On Windows every window of magpie's (main, panel, remote, artifact) is
+served by WebView2's one browser process. When that ends, each window's
+webview is closed for good, and Wails takes an error from a call to one as
+fatal: it ends magpie. `browserEnded`
+([`webviewremake_app.go`](../../internal/gui/webviewremake_app.go)) lets all
+the windows go together on the first word of it, waits for the old process
+to leave the profile folder, and makes again the ones that were open. No
+window is made meanwhile (`host.browserDown`); one that is asked for is kept
+and opened after. A second end within `mendGap` (30s) waits out the gap, or
+until a window is asked for. A page whose own renderer went is loaded again
+in place, and one held back by the gap is loaded when it is over
+(`reloadPlan`), up to `mendTries` in a row (#10776;
+`TestBrowserEndedLetsEveryWindowGoOnce`, `TestReloadPlan`, and
+`TestWebViewComesBackFromEachProcessEnd` with real windows).
+
 ### What the tray panel's page leaves for later
 
 The panel is a page of its own (`/?mode=panel`), in a web process of its

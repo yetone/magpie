@@ -144,6 +144,18 @@ type host struct {
 	mainMake    pendingMain
 	makingPanel bool
 	remoteMake  pendingRemote
+	// WebView2's browser process ended and the windows are being made
+	// again (webviewremake_app.go): while browserDown isn't nil no window
+	// is made, and what is asked for is held; on the main thread
+	browserDown    *browserWait
+	browserEndedAt time.Time
+	mainHeld       pendingMain
+	remoteHeld     pendingRemote
+	remoteAsked    bool // remoteHeld was asked for, not only open before
+	panelHeld      bool
+	// what the remote window shows, to make it again; on the main thread
+	remoteLink, remoteTitle string
+	artifactWins            *artifactWindows
 	// mainOpens counts openMain's calls, so a panel made by a click shows
 	// once its page has come only if the window wasn't opened meanwhile
 	// (togglePanelNow); on the main thread
@@ -173,6 +185,10 @@ func (h *host) whenReady(fn func()) {
 
 func (h *host) HidePanel() {
 	application.InvokeSync(func() {
+		if h.browserDown != nil {
+			h.panelHeld = false
+			return
+		}
 		hideWebview(h.panel)
 	})
 }
@@ -1165,6 +1181,11 @@ func (h *host) setTrayInBar(inBar bool) {
 func (h *host) togglePanel() { application.InvokeSync(h.togglePanelNow) }
 
 func (h *host) togglePanelNow() {
+	if h.browserDown != nil {
+		h.panelHeld = !h.panelHeld
+		h.askWindow()
+		return
+	}
 	if h.makingPanel || h.loading[h.panel] {
 		return // being made or loaded, it is shown once its page has come
 	}

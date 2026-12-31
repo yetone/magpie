@@ -106,10 +106,50 @@ func webProcessMendFor(reason int) (string, webViewMend) {
 	return fmt.Sprintf("web process ended (reason %d)", reason), mendReload
 }
 
-// mendGap is how soon after a reload or a remake of a window another is
-// not made: a page that brings its renderer down again as it loads would
-// otherwise be reloaded without end. The failure is still logged.
+// mendGap is how soon after a reload of a window's page, or after its
+// windows were made again, another is not made: a page that brings its
+// renderer down again as it loads would otherwise be reloaded without end.
+// One that is due sooner waits for the gap to be over (reloadPlan).
 const mendGap = 30 * time.Second
+
+// mendTries is how many reloads in a row may each wait for the gap before
+// the page is left as it is.
+const mendTries = 5
+
+// reloadPlan says when a window whose page went is loaded again. One held
+// back because of the gap was never made up for, and the window stayed
+// white until magpie was started again (#10776).
+type reloadPlan struct {
+	last  time.Time // the last reload, or the one planned
+	again int       // reloads in a row that waited for the gap
+}
+
+type reloadWhen int
+
+const (
+	reloadNow     reloadWhen = iota
+	reloadLater              // once the gap is over
+	reloadPlanned            // one waits already
+	reloadGivenUp            // mendTries of them brought nothing
+)
+
+// next is what to do about the page that went at now, and how long to wait
+// first.
+func (p *reloadPlan) next(now time.Time) (reloadWhen, time.Duration) {
+	switch {
+	case mendAllowed(mendReload, p.last, now):
+		p.last, p.again = now, 0
+		return reloadNow, 0
+	case p.last.After(now):
+		return reloadPlanned, 0
+	case p.again >= mendTries:
+		return reloadGivenUp, 0
+	}
+	p.again++
+	wait := mendGap - now.Sub(p.last)
+	p.last = now.Add(wait)
+	return reloadLater, wait
+}
 
 // mendAllowed says whether a mend may run at now, the last heavy one
 // (reload or remake) having run at last (zero: never). A redraw always may.

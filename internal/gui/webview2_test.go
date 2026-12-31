@@ -1,7 +1,11 @@
 package gui
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +105,63 @@ func TestAwaitWebView2Folder(t *testing.T) {
 	slept = 0
 	if awaitWebView2Folder(func() bool { return false }, time.Second, 100*time.Millisecond, sleep) || slept != time.Second {
 		t.Fatal(slept)
+	}
+}
+
+// a magpie that ran well for hours and then lost its webview starts again
+// like the first time, not as the last of three tries
+func TestWebView2TriedForgetsAfterAGoodRun(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		ran  time.Duration
+		want int
+	}{
+		{"", time.Second, 0},
+		{"2", time.Second, 2},
+		{"2", webView2Healthy - time.Second, 2},
+		{"2", webView2Healthy, 0},
+	} {
+		if got := webView2Tried(c.v, c.ran); got != c.want {
+			t.Errorf("%q after %s: %d, want %d", c.v, c.ran, got, c.want)
+		}
+	}
+}
+
+// #10776: a call to a webview whose browser process ended comes to Wails'
+// errorCallback with whatever the call said, so it is known by its caller.
+// The names are read from Wails' own source: another version that calls
+// them otherwise fails here.
+func TestWebView2CallerIsWails(t *testing.T) {
+	const wails = "github.com/wailsapp/wails/v3/"
+	callback, setup := wails+"internal/webview2/pkg/edge.(*Chromium).errorCallback", wails+"pkg/application.(*windowsWebviewWindow).setupChromium"
+	for _, names := range [][]string{{"runtime.Callers", callback, "main.main"}, {setup}} {
+		if !webView2Caller(names) {
+			t.Errorf("%q isn't known as WebView2's", names)
+		}
+	}
+	for _, names := range [][]string{nil, {"main.main", wails + "pkg/application.(*App).Run"}, {"example.com/edge.(*Chromium).errorCallbackOther"}} {
+		if webView2Caller(names) {
+			t.Errorf("%q is taken for WebView2's", names)
+		}
+	}
+	out, err := exec.Command("go", "mod", "download", "-json", strings.TrimSuffix(wails, "/")).Output()
+	if err != nil {
+		t.Skip("go mod download:", err)
+	}
+	var mod struct{ Dir string }
+	if err := json.Unmarshal(out, &mod); err != nil || mod.Dir == "" {
+		t.Fatalf("go mod download: %v: %s", err, out)
+	}
+	for file, want := range map[string]string{
+		"internal/webview2/pkg/edge/chromium.go":    ") errorCallback(err error) {",
+		"pkg/application/webview_window_windows.go": ") setupChromium() {",
+	} {
+		src, err := os.ReadFile(filepath.Join(mod.Dir, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), want) {
+			t.Errorf("Wails' %s has no %q", file, want)
+		}
 	}
 }

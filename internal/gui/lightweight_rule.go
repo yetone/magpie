@@ -95,6 +95,14 @@ func (p *pendingMain) begin(url string, quiet, minimised bool) bool {
 	return true
 }
 
+// hold keeps an open for later, merged like begin's, but with the first
+// one's url kept too: no window is being made on it.
+func (p *pendingMain) hold(url string, quiet, minimised bool) {
+	if p.begin(url, quiet, minimised) {
+		p.url = url
+	}
+}
+
 // finish ends an in-flight main-window creation and returns any url requested
 // during it along with the merged reveal flags.
 func (p *pendingMain) finish() (url string, quiet, minimised bool) {
@@ -122,6 +130,13 @@ func (p *pendingRemote) begin(link, title string) bool {
 	p.making = true
 	p.link, p.title = "", ""
 	return true
+}
+
+// hold keeps an open for later, the first one's link and title too.
+func (p *pendingRemote) hold(link, title string) {
+	if p.begin(link, title) {
+		p.link, p.title = link, title
+	}
 }
 
 func (p *pendingRemote) finish() (link, title string) {

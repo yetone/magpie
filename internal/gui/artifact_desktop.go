@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,6 +27,7 @@ type wailsArtifactWindow struct {
 	mu         sync.Mutex
 	app        *application.App
 	artID      string
+	title, url string // what its window is made with
 	w          *application.WebviewWindow
 	tray       *application.SystemTray
 	options    map[string]any
@@ -650,71 +652,176 @@ func (h *host) installArtifactDesktopHost() {
 	}
 	gateway.SetDesktopHostBridge(bridge)
 
-	var mu sync.Mutex
-	wins := map[string]*wailsArtifactWindow{}
+	wins := &artifactWindows{h: h, bridge: bridge, by: map[string]*wailsArtifactWindow{}}
+	h.artifactWins = wins
 	// a page open in its own window gets another address once that is closed
-	artifact.OnMovePage(func(id string) bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return wins[id] != nil && wins[id].win() != nil
-	}, func(string, string) {})
+	artifact.OnMovePage(func(id string) bool { return wins.get(id) != nil }, func(string, string) {})
 	gateway.SetDesktopWindowOpener(func(id, title, url string, width, height int) (gateway.DesktopWindowController, error) {
-		mu.Lock()
-		existing := wins[id]
-		mu.Unlock()
-		if existing != nil && existing.win() != nil {
-			existing.Show()
-			return existing, nil
+		return wins.open(id, title, url, width, height), nil
+	})
+}
+
+// artifactWindows are the pages open in windows of their own, by page.
+type artifactWindows struct {
+	h      *host
+	bridge *wailsDesktopHost
+	mu     sync.Mutex
+	by     map[string]*wailsArtifactWindow
+}
+
+func (a *artifactWindows) get(id string) *wailsArtifactWindow {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.by[id]
+}
+
+// has says whether w is the window of one of them.
+func (a *artifactWindows) has(w *application.WebviewWindow) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, aw := range a.by {
+		if aw.win() == w {
+			return true
 		}
-		if width <= 0 {
-			width = 1024
-		}
-		if height <= 0 {
-			height = 720
-		}
-		width, height = max(width, artifactWindowMinWidth), max(height, artifactWindowMinHeight)
-		aw := &wailsArtifactWindow{
-			app:     h.app,
-			artID:   id,
-			options: map[string]any{"title": title, "width": width, "height": height, "resizable": true},
-			bounds:  map[string]any{"x": 120, "y": 90, "width": width, "height": height},
-		}
+	}
+	return false
+}
+
+// open brings up id's window, made if there is none; not on the main
+// thread: while WebView2's browser process is down it waits until windows
+// can be made again (browserEnded).
+func (a *artifactWindows) open(id, title, url string, width, height int) *wailsArtifactWindow {
+	if width <= 0 {
+		width = 1024
+	}
+	if height <= 0 {
+		height = 720
+	}
+	width, height = max(width, artifactWindowMinWidth), max(height, artifactWindowMinHeight)
+	for {
+		var aw *wailsArtifactWindow
+		var wait chan struct{}
 		application.InvokeSync(func() {
-			h.dockFront(settings.Load(), true, true)
-			w := h.app.Window.NewWithOptions(application.WebviewWindowOptions{
-				Name:      "artifact-" + id,
-				Title:     title,
-				URL:       url,
-				Width:     width,
-				Height:    height,
-				MinWidth:  artifactWindowMinWidth,
-				MinHeight: artifactWindowMinHeight,
-				Zoom:      h.zoom(),
-			})
-			aw.mu.Lock()
-			aw.w = w
-			aw.mu.Unlock()
-			mu.Lock()
-			wins[id] = aw
-			mu.Unlock()
-			solidFrame(w)
-			w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
-				clearArtifactWindowDragRegions(w.NativeWindow())
-				mu.Lock()
-				if wins[id] == aw {
-					delete(wins, id)
-				}
-				mu.Unlock()
-				aw.mu.Lock()
-				aw.w = nil
-				aw.mu.Unlock()
-				aw.RemoveTray()
-				bridge.RemoveTray(id)
-				bridge.UnregisterAllShortcuts(id)
-			})
+			if a.h.browserDown != nil {
+				a.h.askWindow()
+				wait = a.h.browserDown.over
+				return
+			}
+			if aw = a.get(id); aw != nil && aw.win() != nil {
+				return
+			}
+			aw = &wailsArtifactWindow{
+				app:     a.h.app,
+				artID:   id,
+				title:   title,
+				url:     url,
+				options: map[string]any{"title": title, "width": width, "height": height, "resizable": true},
+				bounds:  map[string]any{"x": 120, "y": 90, "width": width, "height": height},
+			}
+			w := a.make(aw, width, height, false)
 			w.Center()
 			showHere(w, true)
+			wait = nil
 		})
-		return aw, nil
+		if wait == nil {
+			aw.Show()
+			return aw
+		}
+		<-wait
+	}
+}
+
+// make makes aw's window, in the middle of the screen until it is placed;
+// on the main thread.
+func (a *artifactWindows) make(aw *wailsArtifactWindow, width, height int, hidden bool) *application.WebviewWindow {
+	h, id := a.h, aw.artID
+	h.dockFront(settings.Load(), true, !hidden)
+	w := h.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:      "artifact-" + id,
+		Title:     aw.title,
+		URL:       aw.url,
+		Width:     width,
+		Height:    height,
+		MinWidth:  artifactWindowMinWidth,
+		MinHeight: artifactWindowMinHeight,
+		Hidden:    hidden,
+		Zoom:      h.zoom(),
 	})
+	aw.mu.Lock()
+	aw.w = w
+	aw.mu.Unlock()
+	a.mu.Lock()
+	a.by[id] = aw
+	a.mu.Unlock()
+	h.mendWebView(w)
+	solidFrame(w)
+	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		clearArtifactWindowDragRegions(w.NativeWindow())
+		if aw.win() != w {
+			return // let go, to be made again (letGo)
+		}
+		a.mu.Lock()
+		if a.by[id] == aw {
+			delete(a.by, id)
+		}
+		a.mu.Unlock()
+		aw.mu.Lock()
+		aw.w = nil
+		aw.mu.Unlock()
+		a.clear(aw)
+	})
+	return w
+}
+
+// clear takes away what aw's page put outside its window.
+func (a *artifactWindows) clear(aw *wailsArtifactWindow) {
+	aw.RemoveTray()
+	a.bridge.RemoveTray(aw.artID)
+	a.bridge.UnregisterAllShortcuts(aw.artID)
+}
+
+// letGo lets go of every window and says how each is made again: where it
+// was, at the size it had, behind the app in front, and hidden if it was.
+// The page holds on to its aw, and sets its tray icon and shortcuts again
+// as it loads. On the main thread; the caller closes the windows off it.
+func (a *artifactWindows) letGo() (closed []*application.WebviewWindow, again []func()) {
+	if a == nil {
+		return nil, nil
+	}
+	a.mu.Lock()
+	open := slices.Collect(maps.Values(a.by))
+	a.mu.Unlock()
+	for _, aw := range open {
+		w := aw.win()
+		if w == nil {
+			continue
+		}
+		up, minimised := windowUp(w), w.IsMinimised()
+		width, height := w.Size()
+		x, y := w.Position()
+		aw.mu.Lock()
+		aw.w = nil
+		aw.mu.Unlock()
+		a.clear(aw)
+		closed = append(closed, w)
+		again = append(again, func() {
+			w := a.make(aw, max(width, artifactWindowMinWidth), max(height, artifactWindowMinHeight), true)
+			switch {
+			case minimised: // its place then is off the screen
+				w.Center()
+			default:
+				w.SetPosition(x, y)
+			}
+			if up {
+				showHere(w, false)
+			}
+			if minimised {
+				w.Minimise()
+			}
+		})
+	}
+	return closed, again
 }

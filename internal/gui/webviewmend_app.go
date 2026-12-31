@@ -4,6 +4,7 @@ package gui
 
 import (
 	"log"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,22 +19,29 @@ import (
 // one's OS, onProcessFailed and onWebProcessGone do nothing.
 func (h *host) mendWebView(w *application.WebviewWindow) {
 	var mu sync.Mutex
-	var last time.Time // the last reload or remake
+	var plan reloadPlan
 	failed := func(what string, m webViewMend) {
-		mu.Lock()
-		now := time.Now()
-		ok := mendAllowed(m, last, now)
-		if ok && (m == mendReload || m == mendRemake) {
-			last = now
+		var wait time.Duration
+		next := reloadNow
+		if m == mendReload { // a remake is counted once for all windows (browserEnded)
+			mu.Lock()
+			next, wait = plan.next(time.Now())
+			mu.Unlock()
 		}
-		mu.Unlock()
-		if !ok {
-			log.Printf("webview (%s window): %s again within %s; left as it is", w.Name(), what, mendGap)
-			return
+		mend := func() { h.mend(w, m) }
+		switch next {
+		case reloadPlanned:
+			log.Printf("webview (%s window): %s; it is to be reloaded already", w.Name(), what)
+		case reloadGivenUp:
+			log.Printf("webview (%s window): %s again, after %d reloads in a row; left as it is", w.Name(), what, mendTries+1)
+		case reloadLater:
+			log.Printf("webview (%s window): %s again within %s; reloading the page in %s", w.Name(), what, mendGap, wait.Round(time.Second))
+			time.AfterFunc(wait, func() { application.InvokeAsync(mend) })
+		default:
+			log.Printf("webview (%s window): %s; %s", w.Name(), what, mendWords[m])
+			// out of the webview's own callback
+			application.InvokeAsync(mend)
 		}
-		log.Printf("webview (%s window): %s; %s", w.Name(), what, mendWords[m])
-		// out of the webview's own callback
-		application.InvokeAsync(func() { h.mend(w, m) })
 	}
 	var once sync.Once
 	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
@@ -59,17 +67,28 @@ func (h *host) mendWebView(w *application.WebviewWindow) {
 	})
 }
 
-// mend does m for w; on the main thread.
+// mend does m for w; on the main thread. A window closed, or let go,
+// meanwhile needs nothing.
 func (h *host) mend(w *application.WebviewWindow, m webViewMend) {
+	if !h.holds(w) {
+		return
+	}
 	switch m {
 	case mendRedraw:
 		redrawShown(w)
 	case mendReload:
+		if runtime.GOOS == "windows" && (w == h.main || w == h.panel) && !windowUp(w) && !h.loading[w] {
+			// nobody sees it, and the page it would load may end as the last
+			// one did: as lightweight mode has it, it is made when next opened
+			log.Printf("webview (%s window): closed; let go until it is opened again", w.Name())
+			go h.letGo(w)
+			return
+		}
 		if err := reloadWebView(w); err != nil {
 			log.Printf("webview (%s window): reload: %v", w.Name(), err)
 		}
 	case mendRemake:
-		go h.remakeWindow(w)
+		h.browserEnded(w)
 	}
 }
 
@@ -99,44 +118,6 @@ func redrawShown(w *application.WebviewWindow) {
 			}
 		})
 	})
-}
-
-// remakeWindow lets w go, as lightweight mode does, and makes the main
-// window again at once if it was open; the panel is made again on its
-// next open. Not on the main thread (winMu).
-func (h *host) remakeWindow(w *application.WebviewWindow) {
-	var open, main bool
-	h.winMu.Lock()
-	application.InvokeSync(func() {
-		switch w {
-		case h.main:
-			main, open = true, windowUp(w)
-			h.main = nil
-			h.gone.Store(w) // its closing hook lets it close
-		case h.panel:
-			h.panel = nil
-			if h.tray != nil {
-				h.tray.AttachWindow(nil) // the untyped nil: no window
-			}
-		default:
-			w = nil // let go already
-		}
-	})
-	h.winMu.Unlock()
-	if w == nil {
-		return
-	}
-	w.Close()
-	if main && open {
-		// a new webview made while the old browser process is still
-		// going down fails, and Wails ends magpie for it
-		awaitBrowserGone()
-		application.InvokeSync(func() {
-			if h.main == nil {
-				h.openMain("")
-			}
-		})
-	}
 }
 
 // mendOnWake draws the open windows again after the computer wakes: a GPU

@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -125,6 +126,22 @@ func instanceHeld(id string) bool {
 // instanceMutex is the name Wails gives the single instance's mutex.
 func instanceMutex(id string) string { return "wails-app-" + id + "-sim" }
 
+// processStart is about when magpie started.
+var processStart = time.Now()
+
+// callers names the functions that led here, the nearest first.
+func callers() (names []string) {
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	for {
+		f, more := frames.Next()
+		names = append(names, f.Function)
+		if !more {
+			return names
+		}
+	}
+}
+
 // webView2Failed is Wails' ErrorHandler; Wails exits as soon as it
 // returns. It logs the error with what is needed to read it, and for a
 // WebView2 failure starts magpie again (up to webView2Tries starts), the
@@ -136,13 +153,18 @@ func webView2Failed(app *application.App, err error) {
 		ver = fmt.Sprint(app.Env.Info().PlatformInfo["WebView2"])
 	}
 	log.Printf("magpie: %v (WebView2 runtime %q, profile folder %s, held by another process: %t)", err, ver, dir, !webView2Free(dir))
-	if !webView2Failure(err) {
+	if !webView2Failure(err) && !webView2Caller(callers()) {
 		return
 	}
-	try := webView2Try(os.Getenv(webView2TryEnv)) + 1
+	ran := time.Since(processStart)
+	try := webView2Tried(os.Getenv(webView2TryEnv), ran) + 1
 	if try < webView2Tries {
 		log.Printf("magpie: starting again (start %d of %d)", try+1, webView2Tries)
+		if ran >= webView2Healthy {
+			markQuietRestart(false)
+		}
 		if rerr := update.Respawn(fmt.Sprintf("%s=%d", webView2TryEnv, try)); rerr != nil {
+			unmarkQuietRestart()
 			log.Println("magpie: starting again:", rerr)
 		} else {
 			return
