@@ -400,6 +400,9 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	}
 	wv, nv, typ := reflect.ValueOf(was), reflect.ValueOf(now), reflect.TypeOf(was)
 	for i := range typ.NumField() {
+		if !typ.Field(i).IsExported() {
+			continue // what the Load it came from had, no setting
+		}
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
 		if sent[name] {
 			continue

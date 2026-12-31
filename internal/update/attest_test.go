@@ -208,7 +208,7 @@ func TestAttestationOnlyWhereItIsOwed(t *testing.T) {
 	if err := settings.Save(settings.Settings{UpdateSource: settings.UpdateSourceSite}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { settings.Save(before) })
+	t.Cleanup(func() { _ = settings.Edit(func(s *settings.Settings) error { *s = before; return nil }) })
 	logged(t)
 	if err := attestedFile(context.Background(), Asset{SHA256: attestedSums, attest: true}, "f"); err != nil {
 		t.Fatal(err)

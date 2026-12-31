@@ -1,6 +1,7 @@
 package masking
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +10,16 @@ import (
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 )
+
+// asJSON is s as settings.json has it.
+func asJSON(t *testing.T, s settings.Settings) string {
+	t.Helper()
+	b, err := json.MarshalIndent(s, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 // What Copy writes on one magpie, imported on another, gives the other
 // the same masking fingerprint (eachg0 on X: the middle magpie masks
@@ -62,8 +73,8 @@ func TestSetImportGivesTheSameFingerprint(t *testing.T) {
 	// nothing outside the set changed
 	keep := before
 	Export(after).Apply(&keep)
-	if !reflect.DeepEqual(keep, after) {
-		t.Errorf("the import changed settings outside masking:\n got %+v\nwant %+v", after, keep)
+	if a, k := asJSON(t, after), asJSON(t, keep); a != k {
+		t.Errorf("the import changed settings outside masking:\n got %s\nwant %s", a, k)
 	}
 	if after.Name != "sub-2" || after.Port != 3490 || after.RedactModelDir != "/data/models" || after.RedactRouteTo != "mine/model" {
 		t.Errorf("this computer's own settings changed: %q %d %q %q", after.Name, after.Port, after.RedactModelDir, after.RedactRouteTo)

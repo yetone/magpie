@@ -93,7 +93,7 @@ func TestRefOfNoFile(t *testing.T) {
 	if a != b || err != nil || a.TextSize != 14 {
 		t.Fatalf("no file: %p %p, text size %d, %v", a, b, a.TextSize, err)
 	}
-	if !reflect.DeepEqual(*a, Load()) {
+	if !reflect.DeepEqual(*a, unnoted(Load())) {
 		t.Error("the defaults aren't Load's")
 	}
 	DefaultTextSize = func() int { return 16 }
@@ -110,11 +110,12 @@ func TestRefOfABrokenFile(t *testing.T) {
 	Ref()
 	writeRaw(t, `{"proxy":"direct","allowIPs":["10.0.0.1"`)
 	want, werr := LoadChecked()
-	if s := Ref(); s == nil || !reflect.DeepEqual(*s, want) {
+	want = unnoted(want)
+	if s := Ref(); s == nil || !reflect.DeepEqual(unnoted(*s), want) {
 		t.Errorf("Ref of a broken file: %+v", s)
 	}
 	s, err := RefChecked()
-	if s == nil || err == nil || werr == nil || !reflect.DeepEqual(*s, want) {
+	if s == nil || err == nil || werr == nil || !reflect.DeepEqual(unnoted(*s), want) {
 		t.Errorf("RefChecked of a broken file: %v, LoadChecked: %v", err, werr)
 	}
 }

@@ -194,7 +194,11 @@ func TestLegacyLANKeyMigrationRetryAndFailure(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0].ID != "migrated" || !keys[0].Off || settings.Load().LANKeyID != "migrated" {
 		t.Fatal("retry duplicated or re-enabled a key", keys, err)
 	}
-	if err := settings.Save(s); err != nil {
+	// not migrated again: s saved a second time would leave the marker, which
+	// it never changed
+	back := settings.Load()
+	back.LANKeyID = ""
+	if err := settings.Save(back); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(Path(), []byte("broken"), 0o600); err != nil {

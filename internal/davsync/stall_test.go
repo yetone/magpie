@@ -455,7 +455,7 @@ func TestGlobalSwitchDialsTheSyncThroughTheNewProxy(t *testing.T) {
 	// the proxies saved below are dead once the test ends: the settings
 	// go back to what they were for the tests after it
 	was := settings.Load()
-	t.Cleanup(func() { settings.Save(was) })
+	t.Cleanup(func() { _ = settings.Edit(func(s *settings.Settings) error { *s = was; return nil }) })
 	get := func() {
 		res, err := syncClient.Get(target.URL)
 		if err != nil {

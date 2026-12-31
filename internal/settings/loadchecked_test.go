@@ -63,7 +63,7 @@ func TestLoadChecked(t *testing.T) {
 	}
 	// the defaults, with the Dock choice an older file's (Hide): a file
 	// nobody can read could be one
-	if s := Load(); !reflect.DeepEqual(s, Settings{}.settleDock().normal()) {
+	if s := unnoted(Load()); !reflect.DeepEqual(s, Settings{}.settleDock().normal()) {
 		t.Fatalf("Load of a garbled file changed: %+v", s)
 	}
 	if err := Save(Load()); err == nil {

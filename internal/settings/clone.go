@@ -66,6 +66,9 @@ func planFor(t reflect.Type) *structPlan {
 	}
 	p := &structPlan{plain: true}
 	for i := range t.NumField() {
+		if t.Field(i).Type == reflect.TypeFor[*origin]() {
+			continue // a copy is read from where its original was
+		}
 		if !plain(t.Field(i).Type) {
 			p.plain = false
 			p.refFields = append(p.refFields, i)

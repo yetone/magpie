@@ -147,6 +147,9 @@ func fill(v reflect.Value) {
 		v.Set(p)
 	case reflect.Struct:
 		for i := range v.NumField() {
+			if v.Type().Field(i).Type == reflect.TypeFor[*origin]() {
+				continue // what a Load notes, which a copy shares
+			}
 			fill(v.Field(i))
 		}
 	case reflect.String:
@@ -186,6 +189,9 @@ func apart(t *testing.T, path string, a, b reflect.Value) {
 		apart(t, path, a.Elem(), b.Elem())
 	case reflect.Struct:
 		for i := range a.NumField() {
+			if a.Type().Field(i).Type == reflect.TypeFor[*origin]() {
+				continue // as in fill
+			}
 			apart(t, path+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
 		}
 	}

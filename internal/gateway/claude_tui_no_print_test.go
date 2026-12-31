@@ -23,7 +23,7 @@ func printMode(t *testing.T, print bool) {
 	// settings are the package's, not the test's (cleanups run last first,
 	// so the first call's is the last)
 	was := settings.Load()
-	t.Cleanup(func() { _ = settings.Save(was) })
+	t.Cleanup(func() { _ = settings.Edit(func(s *settings.Settings) error { *s = was; return nil }) })
 	st := settings.Load()
 	st.ClaudePrintMode = print
 	if err := settings.Save(st); err != nil {

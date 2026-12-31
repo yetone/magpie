@@ -80,6 +80,8 @@ const (
 
 // Settings is what the user chose. "" and "system" both mean "follow the OS".
 type Settings struct {
+	from *origin // what it was read from, for Save; no setting, so two Settings are compared as JSON, not by reflect.DeepEqual
+
 	Theme string `json:"theme,omitempty"` // system | light | dark
 	// Colorblind switches chart series (--c1…--c7) to an Okabe–Ito palette
 	// and gives each quota curve window, and its legend key, a dash of its
@@ -3345,11 +3347,18 @@ func loadChecked() (Settings, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			// a new install: With window is its default
-			return defaultSettingsOwned(), nil
+			s = defaultSettingsOwned()
+			s.from = &origin{path: path, was: defaultsRef()}
+			return s, nil
 		}
-		return s.settleDock().normal(), fmt.Errorf("could not read settings at %s: %w", Path(), err)
+		was := s.settleDock().normal()
+		s = was.clone()
+		s.from = &origin{path: path, was: &was}
+		return s, fmt.Errorf("could not read settings at %s: %w", Path(), err)
 	}
-	return parse(b)
+	s, err = parse(b)
+	s.from = &origin{path: path, raw: b}
+	return s, err
 }
 
 // Defaults are the settings of a new install, with no settings.json:
@@ -3399,12 +3408,9 @@ func parse(b []byte) (Settings, error) {
 		return s.clone().normal(), nil
 	}
 	parsed.Unlock()
-	var s Settings
-	var err error
 	parses.Add(1)
-	perr := json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &s)
-	if perr == nil {
-		s = s.settleDock()
+	s, whole, err := decode(b)
+	if whole {
 		// only what parsed whole is kept: a last good generation read in
 		// its place is read again, as is a file that can't be read at all
 		parsed.Lock()
@@ -3412,6 +3418,16 @@ func parse(b []byte) (Settings, error) {
 		sharedLast.Store(nil)
 		parsed.Unlock()
 		return s.clone().normal(), nil
+	}
+	return s.normal(), err
+}
+
+// decode is parse before normal, with nothing kept: whole says b itself
+// parsed.
+func decode(b []byte) (s Settings, whole bool, err error) {
+	perr := json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &s)
+	if perr == nil {
+		return s.settleDock(), true, nil
 	}
 	// one left all zero by a crash (#1505) is its last good generation
 	bak, ferr := lastgood.Fallback(Path(), b, validSettings)
@@ -3421,7 +3437,7 @@ func parse(b []byte) (Settings, error) {
 	} else if len(bytes.TrimSpace(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")))) != 0 {
 		err = fmt.Errorf("could not read settings at %s: %w", Path(), perr)
 	}
-	return s.settleDock().normal(), err
+	return s.settleDock(), false, err
 }
 
 // parses counts settings.json's parses (Parses).
@@ -3536,10 +3552,13 @@ type portAddr struct {
 var savedAddr atomic.Pointer[portAddr]
 
 // Save validates and writes the settings, preserving current recording
-// consent and which agents' sessions may be read.
+// consent and which agents' sessions may be read. Of a Settings Load gave,
+// it writes what was changed in it, onto what the file holds now (over.go):
+// a save elsewhere since that Load stays. One made without reading the
+// file is written whole.
 func Save(s Settings) error {
 	defer lockFile()()
-	return save(s, false)
+	return saveOnto(s)
 }
 
 // ProviderGroup is one of the user's groups on the Providers page: a name,
@@ -3995,7 +4014,7 @@ func Edit(edit func(*Settings) error) error {
 	if err := edit(&s); err != nil {
 		return err
 	}
-	return save(s, false)
+	return save(s, false) // whole, whatever edit put in its place
 }
 
 // save is called under fileMu. Only the consent setter may replace recording.

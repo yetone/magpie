@@ -20,7 +20,7 @@ import (
 // or the run needs what only -p takes.
 func TestClaudeTUIChosen(t *testing.T) {
 	was := settings.Load()
-	t.Cleanup(func() { _ = settings.Save(was) })
+	t.Cleanup(func() { _ = settings.Edit(func(s *settings.Settings) error { *s = was; return nil }) })
 	claudeTUIRuns = true
 	t.Cleanup(func() { claudeTUIRuns = false })
 	here := claudeCLI{path: "/usr/local/bin/claude"}
@@ -184,7 +184,7 @@ func TestClaudeMachineWhy(t *testing.T) {
 		t.Skip("no interactive mode on " + runtime.GOOS)
 	}
 	was := settings.Load()
-	t.Cleanup(func() { _ = settings.Save(was) })
+	t.Cleanup(func() { _ = settings.Edit(func(s *settings.Settings) error { *s = was; return nil }) })
 	claudeTUIRuns = true
 	t.Cleanup(func() { claudeTUIRuns = false })
 	here := claudeCLI{path: "/usr/local/bin/claude"}

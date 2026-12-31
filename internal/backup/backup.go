@@ -938,7 +938,7 @@ func Restore(b Bundle, parts Parts) (Result, error) {
 				b.AccountGroups = &all
 			}
 		}
-		if err := settings.Save(s); err != nil {
+		if err := settings.SaveOver(cur, s); err != nil {
 			return r, err
 		}
 		// the groups before the keys that name them

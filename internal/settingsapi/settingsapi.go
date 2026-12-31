@@ -151,7 +151,7 @@ func Apply(body []byte, web bool) (in, cur settings.Settings, err error) {
 	if err != nil {
 		return in, cur, err
 	}
-	if err := settings.Save(in); err != nil {
+	if err := settings.SaveOver(cur, in); err != nil {
 		return in, cur, err
 	}
 	// whether agents are told every model takes images follows Vision
