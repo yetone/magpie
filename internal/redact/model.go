@@ -2,6 +2,7 @@ package redact
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -417,10 +418,13 @@ func modelFits(s string, a, b int, kind string, args bool) bool {
 		if hexRe.MatchString(v) && strings.ContainsAny(v, "abcdef") || versionRe.MatchString(v) || !numberLike(v) {
 			return false
 		}
+		if numberList(s, a, b) || risingNumbers(s, a, b) {
+			return cued(s, a, accountCues)
+		}
 		return strings.Trim(v, digits) != "" || cued(s, a, accountCues)
 	case "PHONE":
 		if !numberLike(v) || countDigits(v) < 7 || epochNumber(v) || decimalRe.MatchString(v) || mathValue(v) || unicode.IsLetter(rune(v[0])) ||
-			notOnePhone(s, a, v) || amountOrCount(s, a, b) || idWordBefore(s, a, false) {
+			notOnePhone(s, a, v) || numberList(s, a, b) || amountOrCount(s, a, b) || idWordBefore(s, a, false) {
 			return false
 		}
 		return strings.Trim(v, digits) != "" || v[0] == '0' || cued(s, a, phoneCues)
@@ -1223,6 +1227,66 @@ func notOnePhone(s string, a int, v string) bool {
 	return a > 0 && s[a-1] == '-' && (a == 1 || !wordByte(s[a-2]))
 }
 
+// numberList says s[a:b] is the words a shell takes one at a time: a for
+// loop's (for p in 1080 7890 7891; do) or an array's (PORTS=(1080 7890)).
+// The model took the ports a command tried for one account's number, and
+// the agent read a placeholder in its own command (sppp on Discord,
+// 12-31). Each word is a small number: a loop over whole account numbers
+// is no list of ports.
+func numberList(s string, a, b int) bool {
+	a, b = wholeNumbers(s, a, b)
+	words := strings.Fields(s[a:b])
+	if len(words) < 2 || slices.ContainsFunc(words, func(w string) bool { return len(w) > 5 || strings.Trim(w, digits) != "" }) {
+		return false
+	}
+	before, after := s[max(0, a-80):a], strings.TrimLeft(s[b:], " ")
+	if arrayLead.MatchString(before) {
+		return strings.HasPrefix(after, ")")
+	}
+	return loopLead.MatchString(before) &&
+		(after == "" || after[0] == ';' || after[0] == '\n' || strings.HasPrefix(after, `\n`))
+}
+
+// wholeNumbers widens s[a:b] to every number written on with it, since a
+// model's span may leave out some of a list's.
+func wholeNumbers(s string, a, b int) (int, int) {
+	in := func(c byte) bool { return c == ' ' || c >= '0' && c <= '9' }
+	for a > 0 && in(s[a-1]) {
+		a--
+	}
+	for a < b && s[a] == ' ' {
+		a++
+	}
+	for b < len(s) && in(s[b]) {
+		b++
+	}
+	for b > a && s[b-1] == ' ' {
+		b--
+	}
+	return a, b
+}
+
+// risingNumbers says s[a:b] is five numbers or more that only go up, not all
+// of one length and none above a port's 65535, as ports or counts are
+// listed (80 443 1080 7890 10808). An account's groups are of one length,
+// or have a zero before them, or fall somewhere.
+func risingNumbers(s string, a, b int) bool {
+	a, b = wholeNumbers(s, a, b)
+	words := strings.Fields(s[a:b])
+	if len(words) < 5 || len(words[0]) == len(words[len(words)-1]) {
+		return false
+	}
+	last := 0
+	for _, w := range words {
+		n, err := strconv.Atoi(w)
+		if err != nil || w[0] < '1' || w[0] > '9' || n <= last || n > 65535 {
+			return false
+		}
+		last = n
+	}
+	return true
+}
+
 func countDigits(v string) int {
 	n := 0
 	for i := 0; i < len(v); i++ {
@@ -1255,7 +1319,10 @@ var (
 	hexRe = lazyre.New(`^[0-9a-f]{7,64}$`)
 	// an EVM chain's address: 0x and 40 hex digits, in either case or
 	// mixed (EIP-55's checksum)
-	evmRe     = lazyre.New(`^0[xX][0-9a-fA-F]{40}$`)
+	evmRe = lazyre.New(`^0[xX][0-9a-fA-F]{40}$`)
+	// what stands before a shell's list of words: for p in, PORTS=(
+	loopLead  = lazyre.New(`\bfor [A-Za-z_]\w* in +$`)
+	arrayLead = lazyre.New(`\b[A-Za-z_]\w*=\( *$`)
 	decimalRe = lazyre.New(`^\d+\.\d+$`)
 	// a date at the start of a value: 2026-11-28, 2026/11/28, 2026.11.28
 	dateLead = lazyre.New(`^(?:19|20)\d\d([-/.])(?:0?[1-9]|1[0-2])([-/.])(?:0?[1-9]|[12]\d|3[01])(?:$|[^0-9])`)
