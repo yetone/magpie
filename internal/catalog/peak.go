@@ -118,9 +118,9 @@ func (p Price) AtPeak() Price {
 // is a day off already, and a weekend day worked in exchange stays a
 // weekend day for DeepSeek, whose peak is Monday to Friday). It needs a
 // year added each November, when the notice for the next year comes out:
-// TestCNHolidaysCoverThisYear fails in a year it doesn't have. A year it
-// doesn't have counts no holiday, so its weekdays are all at peak hours'
-// price, the most a call could have cost.
+// TestCNHolidaysCoverThisYear fails from the December before a year it
+// doesn't have. A year it doesn't have counts no holiday, so its weekdays
+// are all at peak hours' price, the most a call could have cost.
 var cnHolidays = map[int][]string{
 	// 国务院办公厅关于2026年部分节假日安排的通知, 2025-11-04
 	// (https://www.news.cn/politics/20251104/88bcffd88ae249e58c699b8772548e3d/c.html)
@@ -131,6 +131,17 @@ var cnHolidays = map[int][]string{
 		"05-01", "05-02", "05-03", "05-04", "05-05", // 劳动节
 		"06-19", "06-20", "06-21", // 端午节
 		"09-25", "09-26", "09-27", // 中秋节
+		"10-01", "10-02", "10-03", "10-04", "10-05", "10-06", "10-07", // 国庆节
+	},
+	// 国务院办公厅关于2027年部分节假日安排的通知, 2026-11-05
+	// (https://www.gov.cn/zhengce/content/202611/content_7085101.htm)
+	2027: {
+		"01-01", "01-02", "01-03", // 元旦
+		"02-05", "02-06", "02-07", "02-08", "02-09", "02-10", "02-11", "02-12", "02-13", // 春节
+		"04-03", "04-04", "04-05", // 清明节
+		"05-01", "05-02", "05-03", "05-04", "05-05", // 劳动节
+		"06-09",                                                       // 端午节
+		"09-15",                                                       // 中秋节
 		"10-01", "10-02", "10-03", "10-04", "10-05", "10-06", "10-07", // 国庆节
 	},
 }

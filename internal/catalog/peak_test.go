@@ -36,6 +36,10 @@ func TestPeakHours(t *testing.T) {
 		{"2026-10-05", false, true},  // a Monday in the National Day break
 		{"2026-02-16", false, true},  // a Monday in the Spring Festival break
 		{"2026-10-09", true, true},   // a Friday after the break
+		{"2027-01-01", false, true},  // a Friday, New Year's Day
+		{"2027-02-12", false, true},  // a Friday, the Spring Festival break's last weekday
+		{"2027-06-09", false, true},  // a Wednesday, the Dragon Boat Festival, one day only
+		{"2027-06-10", true, true},   // the Thursday after it
 	} {
 		for hm, peak := range edges {
 			tm := at(c.day, hm)
@@ -144,10 +148,10 @@ func TestPriceIn(t *testing.T) {
 }
 
 // cnHolidays needs each year's days added once the State Council's notice
-// is out (each November): this fails in a year it doesn't have, so the
-// table is never silently a year behind.
+// is out (each November): this fails from December in a year whose next one
+// it doesn't have, a month before that year's calls are priced wrong.
 func TestCNHolidaysCoverThisYear(t *testing.T) {
-	if y := time.Now().In(chinaTime).Year(); len(cnHolidays[y]) == 0 {
+	if y := time.Now().In(chinaTime).AddDate(0, 0, 31).Year(); len(cnHolidays[y]) == 0 {
 		t.Fatalf("cnHolidays has no %d: add the State Council's notice for it", y)
 	}
 	for y, days := range cnHolidays {
