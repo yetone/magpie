@@ -760,11 +760,6 @@
     const sum = sumIn(el("p", "pm-sum", summary(l)), l);
     const meta = el("div", "pm-meta");
     if (kindOf(l)) meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook", l.tip));
-    if (l.own) {
-      const o = el("span", "pm-chip", t("Its own words"));
-      o.title = t("Its name and summary are what the package says of itself in its package.json: nobody reviewed them");
-      meta.append(o);
-    }
     window.pluginRisk?.(meta, l);
     if (l.github) meta.append(stars(l.github.stars));
     window.pmCounts?.chips(meta, l.package);
@@ -923,6 +918,9 @@
       const u = el("span", "pm-chip warn");
       u.append(el("span", "dot"), el("span", "", t("Unreviewed")));
       u.title = t("repositories their authors tagged {topic} — magpie doesn't review them; read the code before you install one", { topic });
+      // the name and summary may be the package's own (#3608): said here,
+      // not by a chip beside it, which read as a fault (LockUrLep on X)
+      if (l.own) u.title += "\n" + t("Its name and summary are what the package says of itself in its package.json: nobody reviewed them");
       by.append(u);
     }
     return by;

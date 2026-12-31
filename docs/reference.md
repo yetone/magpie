@@ -1871,8 +1871,8 @@ OpenCode ignores:
   is its card's line under Discover → Unofficial, on GitHub, in the window's
   language (zh-TW reads `zh`), else in English, else GitHub's description.
   A sentence a language: one line of at most 300 bytes, a language code of
-  at most 12; anything else is ignored. A card that shows a name or a
-  summary of the package's own says "Its own words": nobody reviewed them.
+  at most 12; anything else is ignored. The tip of the card's "Unreviewed"
+  says when the name or the summary is the package's own.
 - **An API key's field**: a `type: "api"` method's `label` titles the key's
   field, as OpenCode's dialog does (one that only says "API key" reads
   "<provider> API key"), and its `placeholder` is the hint inside the field
