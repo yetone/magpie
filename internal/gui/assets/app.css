@@ -917,7 +917,10 @@ body.window :is(#view-agents, #view-sessions, #view-providers, #view-routing, #v
 /* a view takes focus (tabIndex -1) only so the keys scroll it after a click;
    a ring round the whole list there marks nothing a reader can act on (#1601) */
 .view:focus { outline: none; }
-.view > .view-room { flex: none; pointer-events: none; } /* see "where the reader is" */
+/* see "where the reader is"; never the browser's scroll anchor: WebKit took
+   it for one and went down with it as a longer page came in above it, so
+   Settings' About opened at its end */
+.view > .view-room { flex: none; pointer-events: none; overflow-anchor: none; }
 /* Windows and Linux draw a classic scrollbar, arrows and all; a thin rounded
    thumb instead, like the overlay one macOS shows (left as it is there) */
 :where(body:not(.mac)) ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
