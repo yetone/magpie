@@ -277,7 +277,12 @@ const maxEntry = 256 << 10
 // scrub is p as the log has it: at most maxEntry, with no control character
 // but newline and tab (what a vendor or a plugin said would otherwise drive
 // the terminal the log is read in: set its clipboard, its title, move over
-// other lines), and whatever looks like a key or token masked.
+// other lines), and whatever looks like a key or token masked. Only an entry's
+// first line begins at the line's start; those after it are indented, as
+// the runtime indents a panic's own. An entry quotes what others wrote (a
+// refused request's path, a vendor's error), and a line break in it would
+// otherwise begin a line that reads as magpie's own, or as a crash's
+// (crashFirst).
 func scrub(p []byte) []byte {
 	if n := len(p); n > maxEntry {
 		p = fmt.Appendf(bytes.ToValidUTF8(p[:maxEntry:maxEntry], nil), "… (%d more bytes)\n", n-maxEntry)
@@ -289,7 +294,12 @@ func scrub(p []byte) []byte {
 			text = s.re.ReplaceAllString(text, s.keep)
 		}
 	}
-	return []byte(redact.ScrubKeys(text))
+	text = redact.ScrubKeys(text)
+	// after the masking, whose shapes know a line break but no indent
+	if n := len(text) - 1; n > 0 { // the last byte is the entry's own break
+		text = strings.ReplaceAll(text[:n], "\n", "\n\t") + text[n:]
+	}
+	return []byte(text)
 }
 
 // scrubbed hands each entry to w as scrub has it.

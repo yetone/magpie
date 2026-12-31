@@ -271,7 +271,7 @@ func TestScrubKnowsWhatMaskingDoes(t *testing.T) {
 // (OSC 52) or the title, or write over other lines.
 func TestNoControlCharacterReachesTheLog(t *testing.T) {
 	said := "relay said \x1b]52;c;cm0gLXJm\x07ok\r\u009b2Jover\x7f, sk-ant-\x1bapi03-abcdefghijklmnopqrstuv\n\tnext"
-	want := "relay said ]52;c;cm0gLXJmok2Jover, sk-ant-…\n\tnext"
+	want := "relay said ]52;c;cm0gLXJmok2Jover, sk-ant-…\n\t\tnext"
 	was := os.Stderr
 	t.Cleanup(func() { os.Stderr = was; Stop() })
 	p := filepath.Join(t.TempDir(), "stderr")
@@ -301,6 +301,76 @@ func TestNoControlCharacterReachesTheLog(t *testing.T) {
 		if i := strings.IndexAny(got, "\x1b\x07\r\u009b\x7f"); i >= 0 {
 			t.Errorf("%s has the control character %q", name, got[i])
 		}
+	}
+}
+
+// A line break in what an entry quotes begins no line of its own at the
+// line's start: a request refused before any key is asked is logged with its
+// path, and "%0A" in it wrote whole lines that read as magpie's, or as the
+// crash the next start looks for.
+func TestNoEntryWritesAnothersLine(t *testing.T) {
+	was := os.Stderr
+	t.Cleanup(func() { os.Stderr = was; Stop() })
+	p := filepath.Join(t.TempDir(), "stderr")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	os.Stderr = f
+
+	path, err := Start("0.1.test", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := strings.Count(read(t, path), "\n")
+	asked := "/x\n2027/01/01 03:00:00 gateway: let in 203.0.113.9 by the user's key\n" +
+		"panic: made up\nfatal error: made up\nruntime stack:\ngoroutine 1 [running]:\nmain.main()\n\n"
+	log.Printf("gateway: refused GET %s from 203.0.113.9", asked)
+	log.Printf("gateway: refused GET %s", asked) // the break is the entry's end too
+	log.Print("the next entry")
+	Stop() // to stderr alone, as `magpie serve` logs
+	log.Printf("alone: refused GET %s from 203.0.113.9", asked)
+	os.Stderr = was
+
+	file := read(t, path)
+	for name, got := range map[string]string{
+		"the file": strings.Join(strings.SplitAfter(file, "\n")[began:], ""),
+		"stderr":   read(t, p),
+	} {
+		var own []string
+		for _, line := range strings.Split(got, "\n") {
+			if line != "" && !strings.HasPrefix(line, "\t") {
+				own = append(own, line)
+			}
+		}
+		for _, line := range own {
+			if !strings.Contains(line, "refused GET /x") && !strings.HasSuffix(line, "the next entry") && !strings.Contains(line, "magpie 0.1.test") &&
+				!strings.Contains(line, "ended: ") {
+				t.Errorf("%s has a line no entry begins: %q", name, line)
+			}
+		}
+		if !strings.Contains(got, "\n\tpanic: made up\n") {
+			t.Errorf("%s lost what the request said: %q", name, got)
+		}
+	}
+	if got := crashIn([]byte(file), os.Getpid()); got != "" {
+		t.Errorf("a request's path is read as a crash: %q", got)
+	}
+}
+
+// Keys on an entry's later lines are masked as on its first, a private key
+// over several lines among them.
+func TestScrubMasksLaterLines(t *testing.T) {
+	block := "-----BEGIN PRIVATE KEY-----\n" + hexOf("a", 64) + "\n" + hexOf("b", 64) + "\n-----END PRIVATE KEY-----"
+	got := string(scrub([]byte("the vendor said:\n" + block + "\nAuthorization: Bearer abcdefghijklmnop1234\n")))
+	for _, kept := range []string{hexOf("a", 64), hexOf("b", 64), "abcdefghijklmnop1234"} {
+		if strings.Contains(got, kept) {
+			t.Errorf("%q is in the log: %q", kept, got)
+		}
+	}
+	if !strings.HasPrefix(got, "the vendor said:\n\t") || !strings.HasSuffix(got, "\n\tAuthorization: Bearer …\n") {
+		t.Errorf("scrub gives %q", got)
 	}
 }
 
