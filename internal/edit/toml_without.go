@@ -41,8 +41,12 @@ func TOMLUnder(raw []byte, name string) (rest []byte, tables map[string][]byte, 
 // puts there and the agents' own parsers skip. toml.Unmarshal takes the
 // mark for the first key's text ("invalid character at start of key: ï",
 // #8795), so every TOML read outside this package goes through here
-// (TestTOMLReadsGoThroughUnmarshalTOML).
+// (TestTOMLReadsGoThroughUnmarshalTOML). A file nested too deeply is an
+// error (TOMLParser).
 func UnmarshalTOML(data []byte, v any) error {
+	if tomlTooDeep(data) {
+		return errTOMLDeep
+	}
 	return toml.Unmarshal(TrimBOM(data), v)
 }
 
@@ -55,8 +59,10 @@ func tomlUnder(raw []byte, name string, group bool) (rest []byte, groups map[str
 	if !bytes.Contains(raw, []byte(name)) {
 		return raw, nil, false
 	}
-	var p unstable.Parser
-	p.Reset(raw)
+	p, err := TOMLParser(raw)
+	if err != nil {
+		return raw, nil, false
+	}
 	var out []byte
 	cut := false // a table under name was found
 	kept := 0    // where the text kept since the last cut starts; -1 while cutting
@@ -128,8 +134,10 @@ func validateTOMLProjectsFast(data []byte) bool {
 	if len(data) < 2048 || !bytes.Contains(data, []byte("projects")) || !utf8.Valid(data) {
 		return false
 	}
-	var p unstable.Parser
-	p.Reset(data)
+	p, err := TOMLParser(data)
+	if err != nil {
+		return false
+	}
 	var rest []byte
 	kept := 0
 	inProject := false

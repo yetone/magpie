@@ -270,9 +270,8 @@ func tomlDescendant(parts, parent []string) bool {
 }
 
 func tomlHeaderParts(name string) []string {
-	var p unstable.Parser
-	p.Reset([]byte("[" + name + "]"))
-	if !p.NextExpression() || p.Expression().Kind != unstable.Table {
+	p, err := TOMLParser([]byte("[" + name + "]"))
+	if err != nil || !p.NextExpression() || p.Expression().Kind != unstable.Table {
 		return nil
 	}
 	var parts []string

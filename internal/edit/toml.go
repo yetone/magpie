@@ -682,8 +682,11 @@ func parseTOMLFile(lines []string) (tomlFile, error) {
 // parseTOMLSource is parseTOMLFile of src, whose lines (split at "\n") are
 // lines: the caller that already holds the text passes it, not a copy.
 func parseTOMLSource(src []byte, lines []string) (tomlFile, error) {
-	p := unstable.Parser{KeepComments: true}
-	p.Reset(src)
+	p, err := TOMLParser(src)
+	if err != nil {
+		return tomlFile{}, err
+	}
+	p.KeepComments = true
 	shapeOf := tomlShaper(lines)
 	root := tomlTableSpan{to: len(lines)}
 	var tables []tomlTableSpan
@@ -782,7 +785,7 @@ func parseTOMLSource(src []byte, lines []string) (tomlFile, error) {
 		}
 	}
 	if err := p.Error(); err != nil {
-		return tomlFile{}, tomlParseError(&p, err)
+		return tomlFile{}, tomlParseError(p, err)
 	}
 	if err := finishKey(len(lines)); err != nil {
 		return tomlFile{}, err
@@ -867,12 +870,14 @@ func SplitLines(s string) []string { return splitLines(s) }
 func validateTOML(data []byte) error {
 	// Check syntax first so EOF errors use the same nil-highlight-safe
 	// diagnostics as reads, before the decoder checks TOML definitions.
-	var p unstable.Parser
-	p.Reset(data)
+	p, err := TOMLParser(data)
+	if err != nil {
+		return err
+	}
 	for p.NextExpression() {
 	}
 	if err := p.Error(); err != nil {
-		return tomlParseError(&p, err)
+		return tomlParseError(p, err)
 	}
 	if err := validateTOMLDefinitions(data); err != nil {
 		if de, ok := err.(*toml.DecodeError); ok {

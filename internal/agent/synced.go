@@ -109,8 +109,10 @@ func topKeys(isTOML bool) func([]byte) ([]string, error) {
 // whole parse checks each table's name against the ones before it: ~200ms
 // of a start, each time the file was read again.
 func tomlTopKeys(b []byte) ([]string, error) {
-	var p unstable.Parser
-	p.Reset(edit.TrimBOM(b))
+	p, err := edit.TOMLParser(edit.TrimBOM(b))
+	if err != nil {
+		return nil, err
+	}
 	var keys []string
 	inTable := false
 	for p.NextExpression() {

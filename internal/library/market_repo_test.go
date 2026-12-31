@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -179,5 +180,35 @@ func TestEnvInputsOne(t *testing.T) {
 	ins := envInputs([]byte("Set `FOO_TOKEN` first.\n```json\n{\"mcpServers\":{\"x\":{\"command\":\"uvx\",\"env\":{\"FOO_TOKEN\":\"<your token>\",\"lower\":\"x\"}}}}\n```\n"))
 	if len(ins) != 1 || !ins[0].Required || !ins[0].Secret || ins[0].Placeholder != "" || ins[0].Description != "Set `FOO_TOKEN` first." {
 		t.Fatalf("%+v", ins)
+	}
+}
+
+// A repository whose pyproject.toml is a megabyte of open brackets isn't
+// followed down: that filled the stack, which ends magpie and not only the
+// search. The 32 MB left here stand for the 1 GB a goroutine has.
+func TestMarketRepoNestedTooDeeply(t *testing.T) {
+	sandbox(t)
+	fakeSources(t)
+	was := debug.SetMaxStack(32 << 20)
+	defer debug.SetMaxStack(was)
+	asked := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/pyproject.toml") {
+			asked = true
+			w.Write([]byte("a = " + strings.Repeat("[", 1<<20-10)))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	rawURL = func(repo, ref, path string) string { return srv.URL + "/" + repo + "/" + path }
+	list, err := MarketServers("https://github.com/someone/else#subdirectory=server")
+	if !asked {
+		t.Fatalf("its pyproject.toml wasn't read: %v %v", list, err)
+	}
+	for _, m := range list {
+		if m.Match {
+			t.Errorf("offered %+v", m)
+		}
 	}
 }
