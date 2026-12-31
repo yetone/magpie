@@ -44,6 +44,26 @@ func (noSchemaLoads) Load(url string) (any, error) {
 	return nil, fmt.Errorf("the schema refers to %s, outside itself", url)
 }
 
+// mostSchemaWork is what compiling a request's schema may take, and again
+// each check of a call against it: about 2 s and 200 MB. 9,000 schemas
+// with 3,000 patterns take a third of it. Without a bound, a schema of 1
+// KB whose definitions each refer twice to the next took hours, and one
+// of 9 KB with three long patterns 400 MB.
+const mostSchemaWork = 20_000_000
+
+// mostSchemaSaid is how much is told of what is wrong with a schema, or
+// with a call: 1 KB of schema can have 32 MB to say.
+const mostSchemaSaid = 8 << 10
+
+// schemaWhy is err in at most about mostSchemaSaid bytes.
+func schemaWhy(err error) string {
+	var long interface{ Short(most int) string }
+	if errors.As(err, &long) {
+		return cutBytes(long.Short(mostSchemaSaid), 2*mostSchemaSaid)
+	}
+	return cutBytes(err.Error(), mostSchemaSaid)
+}
+
 // compileAnswerSchema compiles a request's schema to check the answer
 // tool's calls against: as draft-07 without a $schema of its own, as
 // Claude Code's -p reads one.
@@ -55,13 +75,14 @@ func compileAnswerSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
 	c.UseLoader(noSchemaLoads{})
+	c.MostWork(mostSchemaWork)
 	const loc = "urn:answer.json"
 	if err := c.AddResource(loc, doc); err != nil {
 		return nil, fmt.Errorf("the JSON schema can't be used: %v", err)
 	}
 	s, err := c.Compile(loc)
 	if err != nil {
-		return nil, fmt.Errorf("the JSON schema can't be used: %v", err)
+		return nil, fmt.Errorf("the JSON schema can't be used: %s", schemaWhy(err))
 	}
 	return s, nil
 }
@@ -75,15 +96,15 @@ func (r *subscriptionRun) answer(w http.ResponseWriter, args json.RawMessage) {
 	r.mu.Unlock()
 	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(args))
 	if err == nil {
-		err = schema.Validate(v)
+		err = schema.ValidateWithin(v, mostSchemaWork)
 	}
 	if err != nil {
-		var ve *jsonschema.ValidationError
-		why := err.Error()
-		if errors.As(err, &ve) {
-			why = ve.Error()
+		text := "The input doesn't fit the schema: " + schemaWhy(err) + "\nCall the tool again with input that fits."
+		var much *jsonschema.TooMuchWorkError
+		if errors.As(err, &much) { // neither fits nor doesn't
+			text = "The input can't be checked against the schema: " + much.Error() + ".\nCall the tool again with shorter, simpler input."
 		}
-		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": "The input doesn't fit the schema: " + why + "\nCall the tool again with input that fits."}}, IsError: true})
+		writeJSON(w, 200, mcpToolResult{Content: []map[string]any{{"type": "text", "text": text}}, IsError: true})
 		return
 	}
 	r.mu.Lock()

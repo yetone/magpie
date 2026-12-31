@@ -117,7 +117,7 @@ func (c *objCompiler) compileDraft4(s *Schema) error {
 		if m := c.enqueueMap("patternProperties"); m != nil {
 			s.PatternProperties = map[Regexp]*Schema{}
 			for pname, sch := range m {
-				re, err := c.c.roots.regexpEngine(pname)
+				re, err := c.c.roots.room.regexp(c.c.roots.regexpEngine, pname)
 				if err != nil {
 					return &InvalidRegexError{c.up.format("patternProperties"), pname, err}
 				}
@@ -165,7 +165,7 @@ func (c *objCompiler) compileDraft4(s *Schema) error {
 		s.MinLength = c.intVal("minLength")
 		s.MaxLength = c.intVal("maxLength")
 		if pat := c.strVal("pattern"); pat != nil {
-			s.Pattern, err = c.c.roots.regexpEngine(*pat)
+			s.Pattern, err = c.c.roots.room.regexp(c.c.roots.regexpEngine, *pat)
 			if err != nil {
 				return &InvalidRegexError{c.up.format("pattern"), *pat, err}
 			}
@@ -360,6 +360,7 @@ func (c *objCompiler) enqueueRef(pname string) (*Schema, error) {
 
 func (c *objCompiler) enqueueRefVal(ref string) (*Schema, error) {
 	baseURL := c.res.id
+	c.c.roots.room.spend(4 + (len(baseURL)+len(ref))/32)
 	// baseURL := c.r.baseURL(c.up.ptr)
 	uf, err := baseURL.join(ref)
 	if err != nil {
@@ -489,6 +490,7 @@ func (c *objCompiler) numVal(pname string) *big.Rat {
 	}
 	switch v.(type) {
 	case json.Number, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		c.c.roots.room.number(v)
 		if n, ok := new(big.Rat).SetString(fmt.Sprint(v)); ok {
 			return n
 		}

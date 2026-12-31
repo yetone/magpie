@@ -12,6 +12,7 @@ type roots struct {
 	regexpEngine RegexpEngine
 	vocabularies map[string]*Vocabulary
 	assertVocabs bool
+	room         *room
 }
 
 func newRoots() *roots {
@@ -44,6 +45,7 @@ func (rr *roots) addRoot(u url, doc any) (*root, error) {
 		doc:                 doc,
 		resources:           map[jsonPointer]*resource{},
 		subschemasProcessed: map[jsonPointer]struct{}{},
+		room:                rr.room,
 	}
 	if err := rr.collectResources(r, doc, u, "", dialect{rr.defaultDraft, nil}); err != nil {
 		return nil, err
@@ -117,6 +119,7 @@ func (rr *roots) _collectResources(r *root, sch any, base url, schPtr jsonPointe
 			return &ParseIDError{loc.String()}
 		}
 		base = uf.url
+		rr.room.spend(20 + len(base)/8)
 		res = newResource(schPtr, base)
 	} else if schPtr.isEmpty() {
 		// root resource
@@ -124,6 +127,7 @@ func (rr *roots) _collectResources(r *root, sch any, base url, schPtr jsonPointe
 	}
 
 	if res != nil {
+		rr.room.spend(len(r.resources) * (256 + len(base)) / 1024)
 		found := false
 		for _, res := range r.resources {
 			if res.id == base {
@@ -147,6 +151,7 @@ func (rr *roots) _collectResources(r *root, sch any, base url, schPtr jsonPointe
 		}
 	}
 
+	rr.room.spend(4 + len(r.resources)*(256+len(base))/1024)
 	var baseRes *resource
 	for _, res := range r.resources {
 		if res.id == base {
@@ -164,6 +169,7 @@ func (rr *roots) _collectResources(r *root, sch any, base url, schPtr jsonPointe
 	}
 
 	// process subschemas
+	rr.room.spend((len(draft.subschemas) + children(obj)) * (16 + len(schPtr)) / 16)
 	subschemas := map[jsonPointer]any{}
 	for _, sp := range draft.subschemas {
 		ss := sp.collect(obj, schPtr)
@@ -237,7 +243,7 @@ func (rr *roots) addSubschema(r *root, ptr jsonPointer) error {
 func (rr *roots) validate(r *root, v any, ptr jsonPointer) error {
 	dialect := r.resource(ptr).dialect
 	meta := dialect.getSchema(rr.assertVocabs, rr.vocabularies)
-	if err := meta.validate(v, rr.regexpEngine, meta, r.resources, rr.assertVocabs, rr.vocabularies); err != nil {
+	if err := meta.validate(v, rr.regexpEngine, meta, r.resources, rr.assertVocabs, rr.vocabularies, rr.room); err != nil {
 		up := urlPtr{r.url, ptr}
 		return &SchemaValidationError{URL: up.String(), Err: err}
 	}

@@ -13,16 +13,16 @@ import (
 )
 
 func (sch *Schema) Validate(v any) error {
-	return sch.validate(v, nil, nil, nil, false, nil)
+	return sch.validate(v, nil, nil, nil, false, nil, nil)
 }
 
-func (sch *Schema) validate(v any, regexpEngine RegexpEngine, meta *Schema, resources map[jsonPointer]*resource, assertVocabs bool, vocabularies map[string]*Vocabulary) error {
+func (sch *Schema) validate(v any, regexpEngine RegexpEngine, meta *Schema, resources map[jsonPointer]*resource, assertVocabs bool, vocabularies map[string]*Vocabulary, room *room) error {
 	vd := validator{
 		v:            v,
 		vloc:         make([]string, 0, 8),
 		sch:          sch,
-		scp:          &scope{sch, "", 0, nil},
-		uneval:       unevalFrom(v, sch, false),
+		scp:          &scope{sch, "", 0, nil, 0, 0},
+		uneval:       unevalFrom(v, sch, false, room),
 		errors:       nil,
 		boolResult:   false,
 		regexpEngine: regexpEngine,
@@ -30,6 +30,7 @@ func (sch *Schema) validate(v any, regexpEngine RegexpEngine, meta *Schema, reso
 		resources:    resources,
 		assertVocabs: assertVocabs,
 		vocabularies: vocabularies,
+		room:         room,
 	}
 	if _, err := vd.validate(); err != nil {
 		verr := err.(*ValidationError)
@@ -65,6 +66,7 @@ type validator struct {
 	resources    map[jsonPointer]*resource // resources which should be validated with their dialect
 	assertVocabs bool
 	vocabularies map[string]*Vocabulary
+	room         *room
 }
 
 func (vd *validator) validate() (*uneval, error) {
@@ -81,7 +83,9 @@ func (vd *validator) validate() (*uneval, error) {
 	}
 
 	// check cycle --
+	vd.room.spend(2 + vd.scp.same/16)
 	if scp := vd.scp.checkCycle(); scp != nil {
+		vd.room.spend(vd.scp.depth * vd.scp.depth / 64)
 		return nil, vd.error(&kind.RefCycle{
 			URL:              s.Location,
 			KeywordLocation1: vd.scp.kwLoc(),
@@ -96,6 +100,9 @@ func (vd *validator) validate() (*uneval, error) {
 
 	// type --
 	if s.Types != nil && !s.Types.IsEmpty() {
+		if t == numberType && s.Types.contains(integerType) {
+			vd.room.number(v)
+		}
 		matched := s.Types.contains(t) || (s.Types.contains(integerType) && t == numberType && isInteger(v))
 		if !matched {
 			return nil, vd.error(&kind.Type{Got: t.String(), Want: s.Types.ToStrings()})
@@ -104,7 +111,7 @@ func (vd *validator) validate() (*uneval, error) {
 
 	// const --
 	if s.Const != nil {
-		ok, k := equals(v, *s.Const)
+		ok, k := equals(v, *s.Const, vd.room)
 		if k != nil {
 			return nil, vd.error(k)
 		} else if !ok {
@@ -117,8 +124,9 @@ func (vd *validator) validate() (*uneval, error) {
 		matched := s.Enum.types.contains(typeOf(v))
 		if matched {
 			matched = false
+			vd.room.spend(len(s.Enum.Values) / 8)
 			for _, item := range s.Enum.Values {
-				ok, k := equals(v, item)
+				ok, k := equals(v, item, vd.room)
 				if k != nil {
 					return nil, vd.error(k)
 				} else if ok {
@@ -135,6 +143,12 @@ func (vd *validator) validate() (*uneval, error) {
 	// format --
 	if s.Format != nil {
 		var err error
+		if str, ok := v.(string); ok {
+			vd.room.spend(2 + len(str)/16)
+			if s.Format.Name == "regex" {
+				vd.room.pattern(str)
+			}
+		}
 		if s.Format.Name == "regex" && vd.regexpEngine != nil {
 			err = vd.regexpEngine.validate(v)
 		} else {
@@ -224,6 +238,8 @@ func (vd *validator) objValidate(obj map[string]any) {
 	}
 
 	// dependencies --
+	vd.room.spend((len(obj) + len(s.Dependencies) + len(s.DependentSchemas) + len(s.DependentRequired)) / 4)
+
 	for pname, dep := range s.Dependencies {
 		if _, ok := obj[pname]; ok {
 			switch dep := dep.(type) {
@@ -252,7 +268,7 @@ func (vd *validator) objValidate(obj map[string]any) {
 
 		// patternProperties --
 		for regex, sch := range s.PatternProperties {
-			if regex.MatchString(pname) {
+			if vd.room.match(regex, pname) {
 				evaluated = true
 				vd.addErr(vd.validateVal(sch, pvalue, pname))
 			}
@@ -263,6 +279,7 @@ func (vd *validator) objValidate(obj map[string]any) {
 			switch additional := s.AdditionalProperties.(type) {
 			case bool:
 				if !additional {
+					vd.room.spend(1)
 					additionalPros = append(additionalPros, pname)
 				}
 			case *Schema:
@@ -291,7 +308,7 @@ func (vd *validator) objValidate(obj map[string]any) {
 				meta = res.dialect.getSchema(vd.assertVocabs, vd.vocabularies)
 				sch = meta
 			}
-			if err := sch.validate(pname, vd.regexpEngine, meta, resources, vd.assertVocabs, vd.vocabularies); err != nil {
+			if err := sch.validate(pname, vd.regexpEngine, meta, resources, vd.assertVocabs, vd.vocabularies, vd.room); err != nil {
 				verr := err.(*ValidationError)
 				verr.InstanceLocation = vd.vloc
 				verr.SchemaURL = s.PropertyNames.Location
@@ -341,7 +358,7 @@ func (vd *validator) arrValidate(arr []any) {
 
 	// uniqueItems --
 	if s.UniqueItems && len(arr) > 1 {
-		i, j, k := duplicates(arr)
+		i, j, k := duplicates(arr, vd.room)
 		if k != nil {
 			vd.addError(k)
 		} else if i != -1 {
@@ -433,6 +450,7 @@ func (vd *validator) arrValidate(arr []any) {
 func (vd *validator) strValidate(str string) {
 	s := vd.sch
 
+	vd.room.spend(len(str) / 64)
 	strLen := -1
 	if s.MinLength != nil || s.MaxLength != nil {
 		strLen = utf8.RuneCount([]byte(str))
@@ -454,7 +472,7 @@ func (vd *validator) strValidate(str string) {
 
 	// pattern --
 	if s.Pattern != nil {
-		if !s.Pattern.MatchString(str) {
+		if !vd.room.match(s.Pattern, str) {
 			vd.addError(&kind.Pattern{Got: str, Want: s.Pattern.String()})
 		}
 	}
@@ -502,7 +520,7 @@ func (vd *validator) strValidate(str string) {
 			meta = res.dialect.getSchema(vd.assertVocabs, vd.vocabularies)
 			sch = meta
 		}
-		if err = sch.validate(*deserialized, vd.regexpEngine, meta, resources, vd.assertVocabs, vd.vocabularies); err != nil {
+		if err = sch.validate(*deserialized, vd.regexpEngine, meta, resources, vd.assertVocabs, vd.vocabularies, vd.room); err != nil {
 			verr := err.(*ValidationError)
 			verr.InstanceLocation = vd.vloc
 			verr.SchemaURL = s.Location
@@ -515,13 +533,17 @@ func (vd *validator) strValidate(str string) {
 func (vd *validator) numValidate(v any) {
 	s := vd.sch
 
-	var numVal *big.Rat
-	num := func() *big.Rat {
-		if numVal == nil {
-			numVal, _ = new(big.Rat).SetString(fmt.Sprintf("%v", v))
-		}
-		return numVal
+	if s.Minimum == nil && s.Maximum == nil && s.ExclusiveMinimum == nil && s.ExclusiveMaximum == nil && s.MultipleOf == nil {
+		return
 	}
+
+	vd.room.number(v)
+	numVal, ok := new(big.Rat).SetString(fmt.Sprintf("%v", v))
+	if !ok { // an exponent past a million
+		vd.addError(&kind.InvalidJsonValue{Value: v})
+		return
+	}
+	num := func() *big.Rat { return numVal }
 
 	// minimum --
 	if s.Minimum != nil && num().Cmp(s.Minimum) < 0 {
@@ -545,6 +567,7 @@ func (vd *validator) numValidate(v any) {
 
 	// multipleOf
 	if s.MultipleOf != nil {
+		vd.room.quo(num(), s.MultipleOf)
 		if q := new(big.Rat).Quo(num(), s.MultipleOf); !q.IsInt() {
 			vd.addError(&kind.MultipleOf{Got: num(), Want: s.MultipleOf})
 		}
@@ -658,7 +681,8 @@ func (vd *validator) unevalValidate() {
 
 func (vd *validator) validateSelf(sch *Schema, refKw string, boolResult bool) error {
 	scp := vd.scp.child(sch, refKw, vd.scp.vid)
-	uneval := unevalFrom(vd.v, sch, !vd.uneval.isEmpty())
+	vd.room.enter(scp)
+	uneval := unevalFrom(vd.v, sch, !vd.uneval.isEmpty(), vd.room)
 	subvd := validator{
 		v:            vd.v,
 		vloc:         vd.vloc,
@@ -672,10 +696,12 @@ func (vd *validator) validateSelf(sch *Schema, refKw string, boolResult bool) er
 		resources:    vd.resources,
 		assertVocabs: vd.assertVocabs,
 		vocabularies: vd.vocabularies,
+		room:         vd.room,
 	}
 	subvd.handleMeta()
 	uneval, err := subvd.validate()
 	if err == nil {
+		vd.room.spend((len(vd.uneval.props) + len(vd.uneval.items)) / 2)
 		vd.uneval.merge(uneval)
 	}
 	return err
@@ -684,7 +710,8 @@ func (vd *validator) validateSelf(sch *Schema, refKw string, boolResult bool) er
 func (vd *validator) validateVal(sch *Schema, v any, vtok string) error {
 	vloc := append(vd.vloc, vtok)
 	scp := vd.scp.child(sch, "", vd.scp.vid+1)
-	uneval := unevalFrom(v, sch, false)
+	vd.room.enter(scp)
+	uneval := unevalFrom(v, sch, false, vd.room)
 	subvd := validator{
 		v:            v,
 		vloc:         vloc,
@@ -698,6 +725,7 @@ func (vd *validator) validateVal(sch *Schema, v any, vtok string) error {
 		resources:    vd.resources,
 		assertVocabs: vd.assertVocabs,
 		vocabularies: vd.vocabularies,
+		room:         vd.room,
 	}
 	subvd.handleMeta()
 	_, err := subvd.validate()
@@ -707,7 +735,8 @@ func (vd *validator) validateVal(sch *Schema, v any, vtok string) error {
 func (vd *validator) validateValue(sch *Schema, v any, vpath []string) error {
 	vloc := append(vd.vloc, vpath...)
 	scp := vd.scp.child(sch, "", vd.scp.vid+1)
-	uneval := unevalFrom(v, sch, false)
+	vd.room.enter(scp)
+	uneval := unevalFrom(v, sch, false, vd.room)
 	subvd := validator{
 		v:            v,
 		vloc:         vloc,
@@ -721,6 +750,7 @@ func (vd *validator) validateValue(sch *Schema, v any, vpath []string) error {
 		resources:    vd.resources,
 		assertVocabs: vd.assertVocabs,
 		vocabularies: vd.vocabularies,
+		room:         vd.room,
 	}
 	subvd.handleMeta()
 	_, err := subvd.validate()
@@ -731,11 +761,8 @@ func (vd *validator) metaResource(sch *Schema) *resource {
 	if sch != vd.meta {
 		return nil
 	}
-	ptr := ""
-	for _, tok := range vd.instanceLocation() {
-		ptr += "/"
-		ptr += escape(tok)
-	}
+	ptr := jsonPtr(vd.vloc)
+	vd.room.spend(1 + len(vd.vloc)/2 + len(ptr)/16)
 	return vd.resources[jsonPointer(ptr)]
 }
 
@@ -767,6 +794,7 @@ func (vd *validator) validateRef(sch *Schema, kw string) error {
 }
 
 func (vd *validator) resolveRecursiveAnchor(fallback *Schema) *Schema {
+	vd.room.spend(vd.scp.depth / 4)
 	sch := fallback
 	scp := vd.scp
 	for scp != nil {
@@ -779,6 +807,7 @@ func (vd *validator) resolveRecursiveAnchor(fallback *Schema) *Schema {
 }
 
 func (vd *validator) resolveDynamicAnchor(name string, fallback *Schema) *Schema {
+	vd.room.spend(vd.scp.depth / 4)
 	sch := fallback
 	scp := vd.scp
 	for scp != nil {
@@ -823,6 +852,7 @@ func (vd *validator) error(kind ErrorKind) *ValidationError {
 	if vd.boolResult {
 		return &ValidationError{}
 	}
+	vd.room.spend(12 + len(vd.vloc))
 	return &ValidationError{
 		SchemaURL:        vd.sch.Location,
 		InstanceLocation: vd.instanceLocation(),
@@ -848,12 +878,14 @@ func (vd *validator) addErrors(errors []*ValidationError, kind ErrorKind) {
 }
 
 func (vd *validator) findMissing(obj map[string]any, reqd []string) []string {
+	vd.room.spend(1 + len(reqd)/4)
 	var missing []string
 	for _, pname := range reqd {
 		if _, ok := obj[pname]; !ok {
 			if vd.boolResult {
 				return []string{} // non-nil
 			}
+			vd.room.spend(1)
 			missing = append(missing, pname)
 		}
 	}
@@ -875,10 +907,18 @@ type scope struct {
 	vid int
 
 	parent *scope
+
+	// depth is how many parents there are, same how many of them, counted
+	// from here, check the same value.
+	depth, same int
 }
 
 func (sc *scope) child(sch *Schema, refKeyword string, vid int) *scope {
-	return &scope{sch, refKeyword, vid, sc}
+	same := 0
+	if vid == sc.vid {
+		same = sc.same + 1
+	}
+	return &scope{sch, refKeyword, vid, sc, sc.depth + 1, same}
 }
 
 func (sc *scope) checkCycle() *scope {
@@ -917,11 +957,12 @@ type uneval struct {
 	items map[int]struct{}
 }
 
-func unevalFrom(v any, sch *Schema, callerNeeds bool) *uneval {
+func unevalFrom(v any, sch *Schema, callerNeeds bool, room *room) *uneval {
 	uneval := &uneval{}
 	switch v := v.(type) {
 	case map[string]any:
 		if !sch.allPropsEvaluated && (callerNeeds || sch.UnevaluatedProperties != nil) {
+			room.spend(len(v))
 			uneval.props = map[string]struct{}{}
 			for k := range v {
 				uneval.props[k] = struct{}{}
@@ -929,6 +970,7 @@ func unevalFrom(v any, sch *Schema, callerNeeds bool) *uneval {
 		}
 	case []any:
 		if !sch.allItemsEvaluated && (callerNeeds || sch.UnevaluatedItems != nil) && sch.numItemsEvaluated < len(v) {
+			room.spend(len(v))
 			uneval.items = map[int]struct{}{}
 			for i := sch.numItemsEvaluated; i < len(v); i++ {
 				uneval.items[i] = struct{}{}

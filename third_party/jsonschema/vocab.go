@@ -99,7 +99,7 @@ func (ctx *ValidatorContext) AddErr(err error) {
 }
 
 func (ctx *ValidatorContext) Equals(v1, v2 any) (bool, error) {
-	b, k := equals(v1, v2)
+	b, k := equals(v1, v2, ctx.vd.room)
 	if k != nil {
 		return false, ctx.vd.error(k)
 	}
@@ -107,7 +107,7 @@ func (ctx *ValidatorContext) Equals(v1, v2 any) (bool, error) {
 }
 
 func (ctx *ValidatorContext) Duplicates(arr []any) (int, int, error) {
-	i, j, k := duplicates(arr)
+	i, j, k := duplicates(arr, ctx.vd.room)
 	if k != nil {
 		return -1, -1, ctx.vd.error(k)
 	}

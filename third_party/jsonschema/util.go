@@ -283,7 +283,7 @@ func quote(s string) string {
 	return "'" + s[1:len(s)-1] + "'"
 }
 
-func equals(v1, v2 any) (bool, ErrorKind) {
+func equals(v1, v2 any, room *room) (bool, ErrorKind) {
 	switch v1 := v1.(type) {
 	case map[string]any:
 		v2, ok := v2.(map[string]any)
@@ -291,11 +291,12 @@ func equals(v1, v2 any) (bool, ErrorKind) {
 			return false, nil
 		}
 		for k, val1 := range v1 {
+			room.spend(1 + len(k)/256)
 			val2, ok := v2[k]
 			if !ok {
 				return false, nil
 			}
-			if ok, k := equals(val1, val2); !ok || k != nil {
+			if ok, k := equals(val1, val2, room); !ok || k != nil {
 				return ok, k
 			}
 		}
@@ -306,7 +307,8 @@ func equals(v1, v2 any) (bool, ErrorKind) {
 			return false, nil
 		}
 		for i := range v1 {
-			if ok, k := equals(v1[i], v2[i]); !ok || k != nil {
+			room.spend(1)
+			if ok, k := equals(v1[i], v2[i], room); !ok || k != nil {
 				return ok, k
 			}
 		}
@@ -318,11 +320,16 @@ func equals(v1, v2 any) (bool, ErrorKind) {
 		return ok && v1 == v2, nil
 	case string:
 		v2, ok := v2.(string)
+		if ok && len(v1) == len(v2) {
+			room.spend(len(v1) / 256)
+		}
 		return ok && v1 == v2, nil
 	case json.Number, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		if typeOf(v2) != numberType {
 			return false, nil
 		}
+		room.number(v1)
+		room.number(v2)
 		num1, ok1 := new(big.Rat).SetString(fmt.Sprint(v1))
 		num2, ok2 := new(big.Rat).SetString(fmt.Sprint(v2))
 		return ok1 && ok2 && num1.Cmp(num2) == 0, nil
@@ -331,11 +338,12 @@ func equals(v1, v2 any) (bool, ErrorKind) {
 	}
 }
 
-func duplicates(arr []any) (int, int, ErrorKind) {
+func duplicates(arr []any, room *room) (int, int, ErrorKind) {
 	if len(arr) <= 20 {
+		room.spend(len(arr))
 		for i := 1; i < len(arr); i++ {
 			for j := 0; j < i; j++ {
-				if ok, k := equals(arr[i], arr[j]); ok || k != nil {
+				if ok, k := equals(arr[i], arr[j], room); ok || k != nil {
 					return j, i, k
 				}
 			}
@@ -347,12 +355,13 @@ func duplicates(arr []any) (int, int, ErrorKind) {
 	h := new(maphash.Hash)
 	for i, item := range arr {
 		h.Reset()
-		writeHash(item, h)
+		writeHash(item, h, room)
 		hash := h.Sum64()
 		indexes, ok := m[hash]
 		if ok {
 			for _, j := range indexes {
-				if ok, k := equals(item, arr[j]); ok || k != nil {
+				room.spend(1)
+				if ok, k := equals(item, arr[j], room); ok || k != nil {
 					return j, i, k
 				}
 			}
@@ -363,7 +372,8 @@ func duplicates(arr []any) (int, int, ErrorKind) {
 	return -1, -1, nil
 }
 
-func writeHash(v any, h *maphash.Hash) ErrorKind {
+func writeHash(v any, h *maphash.Hash, room *room) ErrorKind {
+	room.spend(1)
 	switch v := v.(type) {
 	case map[string]any:
 		_ = h.WriteByte(0)
@@ -373,13 +383,13 @@ func writeHash(v any, h *maphash.Hash) ErrorKind {
 		}
 		slices.Sort(props)
 		for _, prop := range props {
-			writeHash(prop, h)
-			writeHash(v[prop], h)
+			writeHash(prop, h, room)
+			writeHash(v[prop], h, room)
 		}
 	case []any:
 		_ = h.WriteByte(1)
 		for _, item := range v {
-			writeHash(item, h)
+			writeHash(item, h, room)
 		}
 	case nil:
 		_ = h.WriteByte(2)
@@ -391,11 +401,17 @@ func writeHash(v any, h *maphash.Hash) ErrorKind {
 			_ = h.WriteByte(0)
 		}
 	case string:
+		room.spend(len(v) / 256)
 		_ = h.WriteByte(4)
 		_, _ = h.WriteString(v)
 	case json.Number, float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		room.number(v)
 		_ = h.WriteByte(5)
-		num, _ := new(big.Rat).SetString(fmt.Sprint(v))
+		num, ok := new(big.Rat).SetString(fmt.Sprint(v))
+		if !ok { // an exponent past a million
+			_, _ = h.WriteString(fmt.Sprint(v))
+			return nil
+		}
 		_, _ = h.Write(num.Num().Bytes())
 		_, _ = h.Write(num.Denom().Bytes())
 	default:
@@ -444,6 +460,15 @@ type SchemaValidationError struct {
 
 func (e *SchemaValidationError) Error() string {
 	return fmt.Sprintf("%q is not valid against metaschema: %v", e.URL, e.Err)
+}
+
+// Short is Error with the metaschema's errors cut as [ValidationError.Short]
+// cuts them.
+func (e *SchemaValidationError) Short(most int) string {
+	if err, ok := e.Err.(*ValidationError); ok {
+		return fmt.Sprintf("%q is not valid against metaschema: %v", e.URL, err.Short(most))
+	}
+	return e.Error()
 }
 
 // --

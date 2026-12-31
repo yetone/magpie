@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"golang.org/x/text/language"
@@ -43,7 +44,7 @@ func (e *ValidationError) skip() bool {
 	return false
 }
 
-func (e *ValidationError) display(sb *strings.Builder, verbose bool, indent int, absKwLoc string, p *message.Printer) {
+func (e *ValidationError) display(sb *strings.Builder, verbose bool, indent int, absKwLoc string, p *message.Printer, most int) {
 	if !e.skip() {
 		if indent > 0 {
 			sb.WriteByte('\n')
@@ -76,7 +77,10 @@ func (e *ValidationError) display(sb *strings.Builder, verbose bool, indent int,
 		}
 	}
 	for _, cause := range e.Causes {
-		cause.display(sb, verbose, indent, absKwLoc, p)
+		if most > 0 && sb.Len() > most {
+			return
+		}
+		cause.display(sb, verbose, indent, absKwLoc, p, most)
 	}
 }
 
@@ -84,9 +88,24 @@ func (e *ValidationError) Error() string {
 	return e.LocalizedError(defaultPrinter)
 }
 
+// Short is Error cut after about most bytes. A failing check can hold
+// hundreds of thousands of causes, and one cause a whole enum.
+func (e *ValidationError) Short(most int) string {
+	var sb strings.Builder
+	e.display(&sb, false, 0, "", defaultPrinter, most)
+	s := sb.String()
+	if len(s) <= most {
+		return s
+	}
+	for most > 0 && !utf8.RuneStart(s[most]) {
+		most--
+	}
+	return s[:most] + "\n… and more"
+}
+
 func (e *ValidationError) LocalizedError(p *message.Printer) string {
 	var sb strings.Builder
-	e.display(&sb, false, 0, "", p)
+	e.display(&sb, false, 0, "", p, 0)
 	return sb.String()
 }
 
@@ -96,7 +115,7 @@ func (e *ValidationError) GoString() string {
 
 func (e *ValidationError) LocalizedGoString(p *message.Printer) string {
 	var sb strings.Builder
-	e.display(&sb, true, 0, "", p)
+	e.display(&sb, true, 0, "", p, 0)
 	return sb.String()
 }
 

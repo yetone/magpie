@@ -158,6 +158,7 @@ func (c *Compiler) enqueue(q *queue, up urlPtr) *Schema {
 	if sch := q.get(up); sch != nil {
 		return sch
 	}
+	c.roots.room.spend(50 + len(up.ptr)/4) // a Schema is ~800 bytes
 	sch := newSchema(up)
 	q.append(sch)
 	return sch
@@ -175,7 +176,8 @@ func (c *Compiler) MustCompile(loc string) *Schema {
 }
 
 // Compile compiles json-schema at given loc.
-func (c *Compiler) Compile(loc string) (*Schema, error) {
+func (c *Compiler) Compile(loc string) (sch *Schema, err error) {
+	defer c.roots.room.bound(&err)
 	ensureDrafts()
 	return c.compile(loc)
 }
@@ -212,6 +214,7 @@ func (c *Compiler) doCompile(up urlPtr) (*Schema, error) {
 		if err := c.roots.ensureSubschema(sch.up); err != nil {
 			return nil, err
 		}
+		c.roots.room.spend(4 + len(sch.up.ptr)/8)
 		r := c.roots.roots[sch.up.url]
 		v, err := sch.up.lookup(r.doc)
 		if err != nil {
@@ -222,7 +225,7 @@ func (c *Compiler) doCompile(up urlPtr) (*Schema, error) {
 		}
 		compiled++
 	}
-	for _, sch := range *q {
+	for _, sch := range q.schemas {
 		c.schemas[sch.up] = sch
 	}
 	return c.schemas[up], nil
@@ -238,6 +241,7 @@ func (c *Compiler) compileValue(v any, sch *Schema, r *root, q *queue) error {
 	// if resource, enqueue dynamic anchors for compilation
 	if sch.DraftVersion >= 2020 && sch.up == sch.resource.up {
 		res := r.resource(sch.up.ptr)
+		c.roots.room.spend(len(res.anchors) * (8 + len(res.dynamicAnchors)) / 32)
 		for anchor, anchorPtr := range res.anchors {
 			if slices.Contains(res.dynamicAnchors, anchor) {
 				up := urlPtr{sch.up.url, anchorPtr}
@@ -295,26 +299,29 @@ func (c *Compiler) compileObject(obj map[string]any, sch *Schema, r *root, q *qu
 
 // queue --
 
-type queue []*Schema
+type queue struct {
+	schemas []*Schema
+	byPtr   map[urlPtr]*Schema
+}
 
 func (q *queue) append(sch *Schema) {
-	*q = append(*q, sch)
+	q.schemas = append(q.schemas, sch)
+	if q.byPtr == nil {
+		q.byPtr = map[urlPtr]*Schema{}
+	}
+	q.byPtr[sch.up] = sch
 }
 
 func (q *queue) at(i int) *Schema {
-	return (*q)[i]
+	return q.schemas[i]
 }
 
 func (q *queue) len() int {
-	return len(*q)
+	return len(q.schemas)
 }
 
 func (q *queue) get(up urlPtr) *Schema {
-	i := slices.IndexFunc(*q, func(sch *Schema) bool { return sch.up == up })
-	if i != -1 {
-		return (*q)[i]
-	}
-	return nil
+	return q.byPtr[up]
 }
 
 // regexp --

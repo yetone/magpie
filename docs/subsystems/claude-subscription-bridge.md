@@ -1223,6 +1223,18 @@ fit a `pattern`. A schema the compiler can't take is a 400 before any
 run (`TestClaudeTUISchemaAnswer`, `TestClaudeTUISchemaAskedOnce`,
 `TestAnswerTool`).
 
+The schema is the caller's, and its size says little of what it takes:
+1 KB of definitions that each refer twice to the next took hours to
+check a call against, and 9 KB of repeated patterns 400 MB to compile.
+So compiling it, and each check, has `mostSchemaWork` to spend
+(`third_party/jsonschema/room.go`, changed for it). A schema that takes
+more is a 400, "it takes too much work to check"; a call that can't be
+checked within it is told so and is never the answer. What is wrong with
+a schema or a call is told in a few KB (`mostSchemaSaid`)
+(`TestAnswerSchemaWorkIsBounded`, `TestAnswerCheckWorkIsBounded`,
+`TestAnswerRefusalIsShort`, `TestAnswerNumberPastReading`; large real
+ones still fit, `TestAnswerSchemaRoomForLarge`).
+
 No value of a request's goes on a run's command line or in its
 environment over `startValueMax` (`claudetui.StartValueMax`, 16KiB):
 Linux refuses to start a program with one argument or variable over

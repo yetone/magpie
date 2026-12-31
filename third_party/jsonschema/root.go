@@ -11,6 +11,7 @@ type root struct {
 	doc                 any
 	resources           map[jsonPointer]*resource
 	subschemasProcessed map[jsonPointer]struct{}
+	room                *room
 }
 
 func (r *root) rootResource() *resource {
@@ -18,7 +19,11 @@ func (r *root) rootResource() *resource {
 }
 
 func (r *root) resource(ptr jsonPointer) *resource {
+	steps, size := 0, 0
+	defer func() { r.room.spend(1 + steps/4 + size/1024) }()
 	for {
+		steps++
+		size += len(ptr)
 		if res, ok := r.resources[ptr]; ok {
 			return res
 		}
@@ -61,6 +66,7 @@ func (r *root) resolve(uf urlFrag) (*urlPtr, error) {
 		res = r.rootResource()
 	} else {
 		// look for resource with id==uf.url
+		r.room.spend(1 + len(r.resources)/4)
 		for _, v := range r.resources {
 			if v.id == uf.url {
 				res = v
@@ -135,12 +141,14 @@ func (r *root) collectAnchors(sch any, schPtr jsonPointer, res *resource) error 
 }
 
 func (r *root) clone() *root {
+	r.room.spend(1 + len(r.subschemasProcessed))
 	processed := map[jsonPointer]struct{}{}
 	for k := range r.subschemasProcessed {
 		processed[k] = struct{}{}
 	}
 	resources := map[jsonPointer]*resource{}
 	for k, v := range r.resources {
+		r.room.spend(20 + len(v.anchors)/2 + len(v.dynamicAnchors)/8)
 		resources[k] = v.clone()
 	}
 	return &root{
@@ -148,6 +156,7 @@ func (r *root) clone() *root {
 		doc:                 r.doc,
 		resources:           resources,
 		subschemasProcessed: processed,
+		room:                r.room,
 	}
 }
 
