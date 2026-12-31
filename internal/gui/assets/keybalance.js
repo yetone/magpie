@@ -112,7 +112,7 @@ function keyBalancePill(p, k) {
       money.classList.toggle("bad", n == null);
       day.toggleAttribute("aria-invalid", n != null && !until);
       if (n == null) { status(t("Credit that expires is an amount above 0, in the balance's currency"), "err"); return amount.focus(NO_SCROLL); }
-      if (!until) { status(t("The last day is a date from today on, as 2026-12-31"), "err"); return day.focus(NO_SCROLL); }
+      if (!until) { status(t("The last day is a date from today on, as {day}", { day: dayOf(new Date()) }), "err"); return day.focus(NO_SCROLL); }
       closeProtoMenu();
       expiring({ amount: n, until });
     };

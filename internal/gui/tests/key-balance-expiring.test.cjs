@@ -102,19 +102,19 @@ const lang = (o) => ({ ...o, left: (v) => o.left.replace("{usd}", v), expIn: (a,
 const words = {
   en: lang({ left: "≈{usd} left", expIn: "{amount} expires in {n} days", expTomorrow: "{amount} expires tomorrow", inN: "Expires in {n} days", tomorrow: "Expires tomorrow",
     today: "Expires today", exp: "Add credit that expires…", head: "Add credit that expires", add: "Add", remove: "Remove {amount}", noexp: "No credit that expires",
-    badAmount: "Credit that expires is an amount above 0, in the balance's currency", badDay: "The last day is a date from today on, as 2026-12-31", gone: "no longer counts" }),
+    badAmount: "Credit that expires is an amount above 0, in the balance's currency", badDay: "The last day is a date from today on, as {day}", gone: "no longer counts" }),
   zh: lang({ left: "≈{usd} 剩余", expIn: "{amount} {n} 天后到期", expTomorrow: "{amount} 明天到期", inN: "{n} 天后到期", tomorrow: "明天到期",
     today: "今天到期", exp: "添加限期额度…", head: "添加限期额度", add: "添加", remove: "去掉 {amount}", noexp: "去掉限期额度",
-    badAmount: "限期额度是大于 0 的金额，用余额的货币", badDay: "最后一天是今天或以后的日期，如 2026-12-31", gone: "已不再计入" }),
+    badAmount: "限期额度是大于 0 的金额，用余额的货币", badDay: "最后一天是今天或以后的日期，如 {day}", gone: "已不再计入" }),
   "zh-TW": lang({ left: "≈{usd} 剩餘", expIn: "{amount} {n} 天後到期", expTomorrow: "{amount} 明天到期", inN: "{n} 天後到期", tomorrow: "明天到期",
     today: "今天到期", exp: "新增限期額度…", head: "新增限期額度", add: "新增", remove: "移除 {amount}", noexp: "去掉限期額度",
-    badAmount: "限期額度是大於 0 的金額，用餘額的貨幣", badDay: "最後一天是今天或以後的日期，如 2026-12-31", gone: "已不再計入" }),
+    badAmount: "限期額度是大於 0 的金額，用餘額的貨幣", badDay: "最後一天是今天或以後的日期，如 {day}", gone: "已不再計入" }),
   ja: lang({ left: "残り ≈{usd}", expIn: "{amount} は {n} 日後に失効", expTomorrow: "{amount} は明日で失効", inN: "{n} 日後に失効", tomorrow: "明日で失効",
     today: "今日で失効", exp: "期限付きクレジットを追加…", head: "期限付きクレジットを追加", add: "追加", remove: "{amount} を外す", noexp: "期限付きクレジットなし",
-    badAmount: "期限付きクレジットは 0 より大きい金額です（残高の通貨で）", badDay: "最終日は今日以降の日付です（例: 2026-12-31）", gone: "もう数えません" }),
+    badAmount: "期限付きクレジットは 0 より大きい金額です（残高の通貨で）", badDay: "最終日は今日以降の日付です（例: {day}）", gone: "もう数えません" }),
   de: lang({ left: "≈{usd} übrig", expIn: "{amount} läuft in {n} Tagen ab", expTomorrow: "{amount} läuft morgen ab", inN: "Läuft in {n} Tagen ab", tomorrow: "Läuft morgen ab",
     today: "Läuft heute ab", exp: "Ablaufendes Guthaben hinzufügen…", head: "Ablaufendes Guthaben hinzufügen", add: "Hinzufügen", remove: "{amount} entfernen", noexp: "Kein ablaufendes Guthaben",
-    badAmount: "Ablaufendes Guthaben ist ein Betrag über 0, in der Währung des Guthabens", badDay: "Der letzte Tag ist ein Datum ab heute, etwa 2026-12-31", gone: "zählt nicht mehr" }),
+    badAmount: "Ablaufendes Guthaben ist ein Betrag über 0, in der Währung des Guthabens", badDay: "Der letzte Tag ist ein Datum ab heute, etwa {day}", gone: "zählt nicht mehr" }),
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -244,7 +244,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await amount.press("Enter");
         await page.waitForTimeout(200);
         assert.equal(posts.length, n, "a day gone by was posted");
-        assert.equal(await page.locator("#status").textContent(), w.badDay);
+        // its example is today, a day the form takes, never a fixed date that runs out (#11995)
+        assert.equal(await page.locator("#status").textContent(), w.badDay.replace("{day}", dayIn(0)));
         assert.equal(await form.isVisible(), true, "a refused day closed the form");
         // Escape leaves it, nothing posted
         await page.keyboard.press("Escape");
