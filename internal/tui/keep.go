@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/daemon"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -114,7 +116,7 @@ func serveInBackground() (int, string, error) {
 		return 0, "", err
 	}
 	defer f.Close()
-	cmd := proc.Command(exe, "serve")
+	cmd := serveCommand(exe)
 	cmd.Stdout, cmd.Stderr = f, f
 	detach(cmd)
 	// reaped if it ends while this process runs: a released one stayed
@@ -123,6 +125,14 @@ func serveInBackground() (int, string, error) {
 		return 0, "", err
 	}
 	return cmd.Process.Pid, log, nil
+}
+
+// serveCommand is `magpie serve` of the magpie at exe, which goes on with
+// what is magpie's alone in the environment (ownenv).
+func serveCommand(exe string) *exec.Cmd {
+	cmd := proc.Command(exe, "serve")
+	cmd.Env = ownenv.With(os.Environ())
+	return cmd
 }
 
 // wslHere: this Linux is a WSL distro.

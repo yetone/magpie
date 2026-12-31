@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -78,11 +79,12 @@ var startWait = 20 * time.Second
 // (AwaitPredecessor), for the one that started it to know.
 const startedEnv = "MAGPIE_STARTED"
 
-// launch starts a program with args and env, detached from this one; the
-// channel is closed when it exits, and kill ends it. A var for tests.
+// launch starts a magpie with args and env, detached from this one, and
+// gives it what is magpie's alone in the environment (ownenv); the channel
+// is closed when it exits, and kill ends it. A var for tests.
 var launch = func(exe string, args, env []string) (<-chan struct{}, func(), error) {
 	cmd := proc.Command(exe, args...)
-	cmd.Env = env
+	cmd.Env = ownenv.With(env)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	detach(cmd)
 	if err := cmd.Start(); err != nil {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -40,10 +41,11 @@ func detach(cmd *exec.Cmd) {
 
 // Reexec starts exe with args and env in this console and returns, for
 // the caller to exit: Windows can't run another program in a process's
-// place, so the new version goes on printing where this one did.
+// place, so the new version goes on printing where this one did. It gets
+// what is magpie's alone in the environment (ownenv).
 func Reexec(exe string, args, env []string) error {
 	cmd := proc.Command(exe, args...)
-	cmd.Env = env
+	cmd.Env = ownenv.With(env)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return proc.StartReaped(cmd)
 }

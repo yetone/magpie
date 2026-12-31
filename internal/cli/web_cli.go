@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/stats"
 	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
@@ -174,7 +175,7 @@ func webLinkCmd(args []string) error {
 		printDaemonWeb(a, k)
 		return nil
 	}
-	k := os.Getenv("MAGPIE_WEB_KEY")
+	k := ownenv.Get(ownenv.WebKey)
 	if k == "" {
 		return errors.New("magpie web link: MAGPIE_WEB_KEY isn't set here, and a key made for one run is only in what that run printed; start magpie web with MAGPIE_WEB_KEY to keep one key")
 	}
@@ -194,7 +195,7 @@ var stdoutKept = func() bool { return !isTerminal(os.Stdout) || gateway.InContai
 // change magpie and see its keys, and a log is kept, copied and pasted into
 // reports. Only MAGPIE_WEB_KEY's, which `magpie web link` prints again: a
 // key made for one run is nowhere else.
-func keyLeftOut() bool { return os.Getenv("MAGPIE_WEB_KEY") != "" && stdoutKept() }
+func keyLeftOut() bool { return ownenv.Get(ownenv.WebKey) != "" && stdoutKept() }
 
 // webLinkHint is the command that prints the link of the page on addr.
 func webLinkHint(addr string) string {
@@ -242,7 +243,7 @@ func printWeb(w *gui.Web) {
 		fmt.Println(muted.Render("  through your proxy"), l)
 	}
 	carries := "this run's key (MAGPIE_WEB_KEY keeps one across runs)"
-	if os.Getenv("MAGPIE_WEB_KEY") != "" {
+	if ownenv.Get(ownenv.WebKey) != "" {
 		carries = "MAGPIE_WEB_KEY"
 	}
 	if hidden {

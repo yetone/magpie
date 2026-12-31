@@ -5207,7 +5207,9 @@ On Linux `host.docker.internal` is there only for a container given
 For the browser UI run the image with `magpie web --addr 0.0.0.0:3430 --no-open`
 in place of the default `serve`, and open the link
 `docker exec magpie magpie web link` prints. Set `MAGPIE_WEB_KEY` to keep one
-key across restarts, and a browser stays signed in for 400 days;
+key across restarts, and a browser stays signed in for 400 days (agents and
+tools magpie starts aren't handed it, nor `MAGPIE_UPDATE_HOOK`, its token and
+`MAGPIE_OTEL_HEADERS`);
 `docker logs magpie` then has the page's addresses without the key. Without it
 the link with this run's key is in that log alone, and a browser stays signed
 in, closed and opened again too, until magpie starts again with a new key. Set

@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/daemon"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
+	"github.com/yetone/magpie/internal/ownenv"
 	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 )
 
@@ -247,7 +248,7 @@ func keepTLS(noTLS bool) {
 // daemonInstall installs the service, serving the page as w says.
 func daemonInstall(w daemonWeb) error {
 	a, k := daemon.Web()
-	o, err := webOptions(w, a, k, os.Getenv("MAGPIE_WEB_KEY"))
+	o, err := webOptions(w, a, k, ownenv.Get(ownenv.WebKey))
 	if err != nil {
 		return err
 	}

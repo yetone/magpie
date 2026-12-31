@@ -2,10 +2,13 @@ package tui
 
 import (
 	"errors"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/daemon"
+	"github.com/yetone/magpie/internal/ownenv"
 )
 
 // zaidu259434 on X: magpie in WSL, its agents failed once magpie tui was
@@ -69,5 +72,19 @@ func TestKeepGatewayAsTheTerminalQuits(t *testing.T) {
 	d = setup("linux", true, false, false, nil)
 	if msg := keepGateway(true); d.installed || d.bg || d.started || !strings.HasPrefix(msg, gone) || !strings.Contains(msg, "magpie autostart off") {
 		t.Errorf("app at login: %+v %q", *d, msg)
+	}
+}
+
+// The magpie left in the background goes on with what this one took out of
+// its environment as it started: the headers telemetry is sent with, say.
+func TestServeInBackgroundGetsItsOwnEnvironment(t *testing.T) {
+	t.Setenv(ownenv.OTelHeaders, "x-key=a")
+	ownenv.Take()
+	t.Cleanup(func() { ownenv.Drop(ownenv.OTelHeaders) })
+	if slices.Contains(os.Environ(), ownenv.OTelHeaders+"=x-key=a") {
+		t.Fatal("still in this one's environment")
+	}
+	if env := serveCommand("magpie").Env; !slices.Contains(env, ownenv.OTelHeaders+"=x-key=a") {
+		t.Errorf("not in %q", env)
 	}
 }

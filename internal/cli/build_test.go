@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/ownenv"
 )
 
 // Main names the build for the catalog: usage asks what its saved sums
@@ -28,6 +29,34 @@ func TestMainNamesTheBuildForPrices(t *testing.T) {
 	}
 	if key := catalog.DiskKey(); !strings.HasSuffix(key, "|v0.1.4242") {
 		t.Errorf("the catalog is named %s, without the build", key)
+	}
+}
+
+// What opens or updates magpie itself, and telemetry's login, is out of its
+// environment before anything it starts can inherit it (#12057).
+func TestMainTakesItsOwnEnvironment(t *testing.T) {
+	v, build, args := version, catalog.Build, os.Args
+	t.Cleanup(func() {
+		version, catalog.Build, os.Args = v, build, args
+		for _, name := range ownenv.Names {
+			ownenv.Drop(name)
+		}
+	})
+	for _, home := range []string{"HOME", "USERPROFILE", "home"} {
+		t.Setenv(home, "")
+	}
+	for _, name := range ownenv.Names {
+		t.Setenv(name, "kept from what it starts")
+	}
+	os.Args = []string{"magpie", "version"}
+	printed(t, func() error { Main("v0.1.4242"); return nil })
+	for _, name := range ownenv.Names {
+		if _, ok := os.LookupEnv(name); ok {
+			t.Errorf("%s is still in the environment", name)
+		}
+		if ownenv.Get(name) == "" {
+			t.Errorf("magpie itself lost %s", name)
+		}
 	}
 }
 

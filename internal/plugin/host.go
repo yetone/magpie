@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/magpie/internal/helperexe"
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/shelf"
@@ -3162,6 +3163,17 @@ func hostEnv(env []string) []string {
 	addr := hostAddr(env)
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
+		if ownenv.Is(k) {
+			// opens the whole page of a `magpie web`, from another computer
+			// too, updates its container or signs in to a collector: no
+			// plugin has a use for them, and what one prints or sends of its
+			// environment (or an agent it runs) is kept elsewhere. magpie
+			// has taken them out of its own by now (ownenv.Take); this holds
+			// where it hasn't. The rest is the user's own: plugins read
+			// their keys there, and the agents they run push over
+			// SSH_AUTH_SOCK (#12020).
+			continue
+		}
 		switch strings.ToUpper(k) {
 		case "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY":
 			out = append(out, "MAGPIE_"+k+"="+netproxy.ForBun(v))
@@ -3171,13 +3183,6 @@ func hostEnv(env []string) []string {
 			// an empty one is Settings' (hostAddr)
 		case "MAGPIE_EXE", "MAGPIE_HELPER_EXE", "MAGPIE_LOCAL_KEY":
 			// this magpie's own, below
-		case "MAGPIE_WEB_KEY", "MAGPIE_UPDATE_HOOK", "MAGPIE_UPDATE_HOOK_TOKEN":
-			// opens the whole page of a `magpie web`, from another computer
-			// too, or updates its container: no plugin has a use for them,
-			// and what one prints or sends of its environment (or an agent it
-			// runs) is kept elsewhere. The rest is the user's own: plugins
-			// read their keys there, and the agents they run push over
-			// SSH_AUTH_SOCK (#12020).
 		default:
 			out = append(out, e)
 		}

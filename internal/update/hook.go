@@ -11,12 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -41,8 +41,8 @@ func HookOf(s settings.Settings) Hook {
 	if u := strings.TrimSpace(s.UpdateHook); u != "" {
 		return Hook{URL: u, Token: strings.TrimSpace(s.UpdateHookToken)}
 	}
-	if u := strings.TrimSpace(os.Getenv("MAGPIE_UPDATE_HOOK")); u != "" {
-		return Hook{URL: u, Token: strings.TrimSpace(os.Getenv("MAGPIE_UPDATE_HOOK_TOKEN")), Env: true}
+	if u := strings.TrimSpace(ownenv.Get(ownenv.UpdateHook)); u != "" {
+		return Hook{URL: u, Token: strings.TrimSpace(ownenv.Get(ownenv.UpdateHookToken)), Env: true}
 	}
 	return Hook{}
 }

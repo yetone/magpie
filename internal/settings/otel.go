@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/ownenv"
 )
 
 // OTel is the optional OTLP/HTTP metadata export. Endpoint is the base URL,
@@ -77,7 +78,7 @@ func OTelExport() (OTel, error) {
 	if v, ok := os.LookupEnv("MAGPIE_OTEL_ENDPOINT"); ok {
 		o.Endpoint = strings.TrimRight(strings.TrimSpace(v), "/")
 	}
-	if v, ok := os.LookupEnv("MAGPIE_OTEL_HEADERS"); ok {
+	if v, ok := ownenv.Lookup(ownenv.OTelHeaders); ok {
 		o.Headers = map[string]string{}
 		if v != "" {
 			for _, h := range strings.Split(v, ",") {

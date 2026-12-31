@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/rosetta"
 	"github.com/yetone/magpie/internal/settings"
@@ -722,6 +723,7 @@ func startShell(script string) error {
 	}
 	defer r.Close()
 	cmd := proc.Command(shellPath, "-c", "printf . >&3; exec 3>&-; "+script)
+	cmd.Env = ownenv.With(os.Environ()) // every script ends in magpie, opened again
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	cmd.ExtraFiles = []*os.File{w} // its fd 3, to say it runs on
 	detach(cmd)

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"syscall"
 
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -31,10 +32,11 @@ func detach(cmd *exec.Cmd) {
 
 // Reexec runs exe in this process's place with args and env: the same
 // process, in the same terminal or under the same service manager, now
-// running the new version (magpie web's restart to update).
+// running the new version (magpie web's restart to update). It is magpie
+// again, so it gets what is magpie's alone in the environment (ownenv).
 func Reexec(exe string, args, env []string) error {
 	proc.EndProbes() // the new version doesn't know them, nor waits on them
-	return proc.Exec(exe, append([]string{exe}, args...), env)
+	return proc.Exec(exe, append([]string{exe}, args...), ownenv.With(env))
 }
 
 // trialStart: nothing here refuses a build that downloaded whole.

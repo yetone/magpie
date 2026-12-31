@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/ownenv"
 )
 
 // A plugin is told this magpie's executable, for `tui-helper`, and one
@@ -53,9 +55,10 @@ func TestHostNotToldMagpiesOwnKeys(t *testing.T) {
 	env := hostEnv(append([]string{
 		"MAGPIE_WEB_KEY=0123456789abcdef", "magpie_web_key=0123456789abcdef",
 		"MAGPIE_UPDATE_HOOK=http://tower:8080/v1/update", "MAGPIE_UPDATE_HOOK_TOKEN=t0ken",
+		"MAGPIE_WEB_RUNKEY=0123456789abcdef0123456789abcdef", "MAGPIE_OTEL_HEADERS=Authorization=Basic%20eA==",
 	}, kept...))
 	for _, e := range env {
-		if k, _, _ := strings.Cut(strings.ToUpper(e), "="); k == "MAGPIE_WEB_KEY" || strings.HasPrefix(k, "MAGPIE_UPDATE_HOOK") {
+		if k, _, _ := strings.Cut(strings.ToUpper(e), "="); ownenv.Is(k) {
 			t.Errorf("a plugin is told %s", k)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/yetone/magpie/internal/coderun"
+	"github.com/yetone/magpie/internal/ownenv"
 	fmt "github.com/yetone/magpie/internal/termsafe/termfmt"
 	"log"
 	"os"
@@ -288,6 +289,8 @@ var (
 // Main runs magpie with os.Args, at the version the build was stamped with.
 func Main(v string) {
 	version, catalog.Build = v, v
+	// before anything is started: what it starts inherits its environment
+	ownenv.Take()
 	log.SetOutput(applog.Stderr())
 	// before anything looks a name up: on Android, Go's resolver finds no
 	// resolv.conf and asks this machine's port 53, where nothing answers

@@ -26,6 +26,7 @@ import (
 
 	"github.com/yetone/magpie/internal/duplex"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/update"
@@ -83,7 +84,7 @@ var webReexec atomic.Bool
 
 // webRunKey hands a run's own key to the version it restarts into, so the
 // browser's cookie still opens the page (#111).
-const webRunKey = "MAGPIE_WEB_RUNKEY"
+const webRunKey = ownenv.WebRunKey
 
 // StartWeb serves the page on addr (host:port), as the given version of
 // magpie, which keeps itself up to date as the app does. Every request needs the
@@ -231,13 +232,13 @@ const webCookieAge = 400 * 24 * time.Hour
 // MAGPIE_WEB_KEY names one — for a page kept running as a service, which
 // browsers then stay signed in to across restarts. fixed says which.
 func webKey() (key string, fixed bool, err error) {
-	if k := os.Getenv(webRunKey); k != "" {
-		os.Unsetenv(webRunKey) // the run's alone, not its children's
-		if len(k) == 32 && strings.Trim(k, "0123456789abcdef") == "" && os.Getenv("MAGPIE_WEB_KEY") == "" {
+	if k := ownenv.Get(webRunKey); k != "" {
+		ownenv.Drop(webRunKey) // the run's alone, not its children's
+		if len(k) == 32 && strings.Trim(k, "0123456789abcdef") == "" && ownenv.Get(ownenv.WebKey) == "" {
 			return k, false, nil
 		}
 	}
-	if k := os.Getenv("MAGPIE_WEB_KEY"); k != "" {
+	if k := ownenv.Get(ownenv.WebKey); k != "" {
 		if err := CheckWebKey(k); err != nil {
 			return "", false, err
 		}
