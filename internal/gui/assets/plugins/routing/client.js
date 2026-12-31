@@ -3067,7 +3067,9 @@ function routingPage(part) {
   function show(c) {
     capLo = !!c.lo;
     if (c.s.card) { cap.replaceChildren(c.s.card()); setTip(cap, c.s.parts); }
-    else { cap.replaceChildren(...partEls(c.s.parts)); cap.removeAttribute("title"); }
+    // in one element: the caption is a flex box, which made each part a
+    // column of its own and dropped the space beside an account's name
+    else { cap.replaceChildren(partsEl("span", "", c.s.parts)); cap.removeAttribute("title"); }
     rerun(cap, "in", "rtin"); capAt = performance.now();
     if (capHold.h) capHeld();
   }
