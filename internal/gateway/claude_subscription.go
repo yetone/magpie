@@ -5811,6 +5811,16 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			r.mu.Lock()
 			atOnce := time.Since(r.answeredAt) < sameMessageGap
 			r.mu.Unlock()
+			if len(args) == 0 || string(args) == "null" {
+				// Its input isn't written yet (#4611): it is held back
+				// from now on, so its message tells it whole even when
+				// that message is read before the call's own turn below
+				// (#12082). Marked only then, a message read first was
+				// taken for one left out and the call was told by nothing.
+				pmu.Lock()
+				unheard[id] = true
+				pmu.Unlock()
+			}
 			time.AfterFunc(callFirst, func() {
 				defer contained("a call Claude Code made before its message")
 				pmu.Lock()

@@ -773,7 +773,13 @@ it), the call is a reply of its own: a message with that one `tool_use`
 calls too). The first message written after such a call is the one that
 made it. Its rows are left out (`lateID`), and its usage is billed with the
 next reply. A call in that message that wasn't made yet becomes its own
-reply when it is made (`written`). Only the calls awaited as a left-out
+reply when it is made (`written`). A call that comes with no input yet
+(Claude Code 2.1.314 makes a message's calls while their input is still
+streamed, #4611) is held back (`unheard`) from the moment it comes, and
+its message is not left out: it tells the call with its whole input.
+Held back only at the call's own turn, a message read before that turn
+was taken for one left out, and the call was told by nothing, so the
+reply never ended (#12082). Only the calls awaited as a left-out
 message began (`owed`) are given up on when another message comes
 without them; a call told by itself after that waits for the next
 message. Claude Code 2.1.339 writes every message only after its calls'

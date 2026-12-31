@@ -296,6 +296,47 @@ func TestClaudeTUICallWithNoInputYetWaitsForItsMessage(t *testing.T) {
 	c.answer("toolu_b") // the result, once the client has run it
 }
 
+// Such a call's message may be read before the call's own turn to tell
+// the client comes: on a busy machine, or when Claude Code writes the
+// message within callFirst of the call. The message still tells it whole
+// (#12082); taken for a message left out, it told the call to no one and
+// the reply never ended.
+func TestClaudeTUICallWithNoInputWrittenBeforeItsTurn(t *testing.T) {
+	c := newTUICalls(t)
+	first := c.run.segment
+	c.call("toolu_a", `{"p":1}`)
+	if _, calls, _, _, raw := c.reply(first); len(calls) != 1 || calls[0] != `toolu_a{"p":1}` {
+		t.Fatalf("first reply %v:\n%s", calls, raw)
+	}
+	seg := c.answer("toolu_a")
+	// the second call's turn comes well after its message is read, and
+	// the message is written once the call is made
+	callFirst = time.Second
+	made := make(chan struct{})
+	c.run.mu.Lock()
+	onCall := c.run.onCall
+	c.run.onCall = func(id, name string, args json.RawMessage) {
+		onCall(id, name, args)
+		close(made)
+	}
+	c.run.mu.Unlock()
+	c.call("toolu_b", "") // its input not written yet: no arguments at all
+	select {
+	case <-made:
+	case <-time.After(5 * time.Second):
+		t.Fatal("toolu_b's call never reached the run")
+	}
+	c.write(
+		tuiRow("msg_late", tuiCall("toolu_a", 1), "tool_use", 40),
+		tuiRow("msg_late", tuiCall("toolu_b", 2), "tool_use", 40),
+	)
+	text, calls, stop, _, raw := c.reply(seg)
+	if text != "" || len(calls) != 1 || calls[0] != `toolu_b{"p":2}` || stop != "tool_use" {
+		t.Fatalf("second reply %q %v %q:\n%s", text, calls, stop, raw)
+	}
+	c.answer("toolu_b")
+}
+
 // se is a stream_event line, as the helper tells what its tap read.
 func se(event string) string { return `{"type":"stream_event","event":` + event + `}` }
 
