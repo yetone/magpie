@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.42", // 0.1.42: Go's requests say command-code 1.100.3, the version npm has (plugins#3112); 0.1.41: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.1.40: a tool name comes in without the white space round it (plugins#3002); 0.1.39: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
+		min:    "0.1.46", // 0.1.46: a WebP says how large it is before it is decoded; 0.1.42: Go's requests say command-code 1.100.3, the version npm has (plugins#3112); 0.1.41: a tool schema whose $refs multiply is held to a bound, so it no longer holds up the plugin host; 0.1.40: a tool name comes in without the white space round it (plugins#3002); 0.1.39: a streamed reply that breaks off is an error for an agent that doesn't speak Chat itself, so Claude Code and Codex ask again (jjaychen1e, plugins#2685); 0.1.38: a Codex thread with custom tool calls compacts; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
