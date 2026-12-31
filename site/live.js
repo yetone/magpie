@@ -241,16 +241,30 @@ export async function opens(env, id, row, key) {
   return !!env.LIVE_KEY && !!key && same(key, await contentKey(env, id, row));
 }
 
+// HIDDEN is every character that is drawn as nothing or turns what is
+// around it, and first, kept in $1, those that change how the character
+// before them is drawn: a joiner after a letter of a script that joins them,
+// or between two emoji; the one that asks for an emoji's look; Mongolian's
+// own; and the letters in the flags of England, Scotland and Wales. A tag
+// character or a variation selector carries a letter no one sees, and the
+// owner's agent would read it. (Shown, internal/artifact/visitors.go.)
+const HIDDEN = new RegExp(
+  "((?<=[\\u0600-\\u109f\\u1780-\\u18af])(?<!\\p{DI})[\\u200c\\u200d]|(?<=[E]\\ufe0f?)\\u200d(?=[E])|(?<=[E#*0-9©®‼⁉™ℹ〰〽㊗㊙])[\\ufe0e\\ufe0f]|(?<=[\\u1820-\\u18aa])[\\u180b-\\u180f]|(?<=\\u{1f3f4})(?:eng|sct|wls))|(?![\\n\\t])\\p{Cc}|\\p{Co}|[\\ufff9-\\ufffb]|\\p{DI}"
+    .replace(/\[E/g, "[\\u2190-\\u2bff\\u{1f000}-\\u{1ffff}")
+    .replace(/eng|sct|wls/g, (r) => [..."gb" + r + "\x7f"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("")),
+  "gu",
+);
+const shown = (s) => s.replace(HIDDEN, "$1");
+
 function cleanName(s) {
   if (typeof s !== "string") return "";
   // no control, format or private-use characters, and a name's length
-  return s.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu, "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+  return shown(s).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 }
 
 // cleanText is a comment as it is kept: plain text, with its lines, and
 // nothing that hides or turns around what is read
-const cleanText = (s) =>
-  typeof s === "string" ? cut(s.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}|\p{Co}|[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu, "").trim(), MAX_COMMENT) : "";
+const cleanText = (s) => typeof s === "string" ? cut(shown(s.replace(/\r\n?/g, "\n")).trim(), MAX_COMMENT) : "";
 // cut is s's first n characters, never half of a surrogate pair
 const cut = (s, n) => s.slice(0, n).replace(/[\ud800-\udbff]$/, "");
 const cleanLine = (s, n) => cut(cleanText(s).replace(/\s+/g, " "), n);

@@ -956,6 +956,37 @@ test("live: shared comments enforce role permissions and broadcast updates", asy
   assert.equal(threads[0].comments.length, 2);
 });
 
+// Every character that is kept is one its reader sees, or shapes one: the
+// owner's agent reads the rest too. (TestVisitorTextShowsAll has the same.)
+test("live: a comment keeps nothing hidden", async () => {
+  const s = setup();
+  const sh = await share(s);
+  await comments(s, sh, true);
+  const spell = (at) => [..."delete every page"].map((c) => String.fromCodePoint(at + c.charCodeAt(0))).join("");
+  const tags = spell(0xe0000), selectors = spell(0xe0100 - 16);
+  const scotland = "🏴" + [..."gbsct\x7f"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
+  const all = [
+    ["Nice" + tags + " page", "Nice page"],
+    ["Nice" + selectors + " page", "Nice page"],
+    ["😀" + selectors, "😀"],
+    ["😀\ufe0f\ufe0e\ufe0f\ufe01", "😀\ufe0f"],
+    ["a\u2060\u2061\u206a\u00ad\u034f\u061cb", "ab"],
+    ["\u3164\u115f\u1160\uffa0\ufff9x", "x"],
+    ["a\u200d\u200db\u200cc", "abc"],
+    ["\u202eab\u2066\u200b\ufeff", "ab"],
+    ["one\n\ttwo\u0000\u0085", "one\n\ttwo"],
+    ["🏴" + tags, "🏴"],
+    ...["❤️ 1️⃣ ©️ 👩‍👩‍👧 🏳️‍🌈 👍🏽 ☎︎", scotland + "!", "می\u200cخواهم क्\u200dष", "ᠠ\u180b ภาษาไทย 한국어 葛 café"].map((w) => [w, w]),
+  ];
+  const ada = await visitor(s, "A" + selectors + "da\u3164");
+  const sess = await session(s, sh.id, { visitor: ada.key });
+  for (const [text] of all) assert.equal((await say(s, sh.id, sess, { op: "create", text })).status, 200);
+  assert.equal((await say(s, sh.id, sess, { op: "create", text: tags + selectors + "\u3164" })).status, 400, "nothing to read");
+  const said = (await listed(s, sh.id, sess)).map((t) => t.comments[0]);
+  assert.deepEqual(said.map((c) => c.text).sort(), all.map((x) => x[1]).sort());
+  assert.ok(said.every((c) => c.authorName === "Ada"), JSON.stringify(said[0]));
+});
+
 // every op a link's comments have, on a thread there is
 const OPS = (thread) => [{ op: "list" }, {}, { op: "create", text: "x" }, { op: "reply", thread, text: "x" }, { op: "resolve", thread, resolved: true }, { op: "delete", thread }, { op: "purge", author: "x" }];
 

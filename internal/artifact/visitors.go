@@ -172,19 +172,89 @@ const pathStep = `[a-z][a-z0-9-]*:nth-of-type\([1-9][0-9]{0,5}\)`
 // control characters but newlines and tabs, and none that turns the text
 // around or can't be seen.
 func visitorText(s string, most int) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return r
-		case unicode.IsControl(r), r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x200b, r == 0x200e, r == 0x200f, r == 0xfeff:
-			return -1
-		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
+	s = Shown(strings.ToValidUTF8(s, ""))
 	if len(s) > most {
 		s = strings.ToValidUTF8(s[:most], "")
 	}
 	return strings.TrimSpace(s)
+}
+
+// Shown is s without its control characters, but newlines and tabs, and
+// without the characters that are drawn as nothing or turn what is around
+// them, except where one does its work (works). A tag character or a
+// variation selector carries a letter no one sees, and an agent reads it:
+// the owner would send it words they weren't shown. site/live.js cleans
+// what a link's visitors write the same way (HIDDEN).
+func Shown(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool { return r != '\n' && r != '\t' && (unicode.IsControl(r) || unseen(r)) }) < 0 {
+		return s
+	}
+	rs := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	for i, r := range rs {
+		if r == '\n' || r == '\t' || !unicode.IsControl(r) && (!unseen(r) || works(rs, i)) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// unseen is whether r is drawn as nothing: Unicode's own list of such
+// (Default_Ignorable_Code_Point), and the marks of an annotation.
+func unseen(r rune) bool {
+	if r < 0xad {
+		return false
+	}
+	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) ||
+		// the signs that go before a number in Arabic are drawn, and those
+		// that place hieroglyphs move what is
+		unicode.Is(unicode.Cf, r) && !unicode.Is(unicode.Prepended_Concatenation_Mark, r) && (r < 0x13430 || r > 0x1345f)
+}
+
+// works is whether rs[i], which is drawn as nothing, changes how the
+// character before it is drawn: a joiner after a letter of a script that
+// joins them, or between two emoji; the one that asks for an emoji's look;
+// Mongolian's own; and the letters in the flags of England, Scotland and
+// Wales. One of them alone, each time.
+func works(rs []rune, i int) bool {
+	at := func(j int) rune {
+		if j < 0 || j >= len(rs) {
+			return 0
+		}
+		return rs[j]
+	}
+	emoji := func(r rune) bool { return r >= 0x2190 && r <= 0x2bff || r >= 0x1f000 && r <= 0x1ffff }
+	r, before := rs[i], at(i-1)
+	switch {
+	case r == 0x200c || r == 0x200d:
+		if (before >= 0x600 && before <= 0x109f || before >= 0x1780 && before <= 0x18af) && !unseen(before) {
+			return true
+		}
+		if before == 0xfe0f {
+			before = at(i - 2)
+		}
+		return r == 0x200d && emoji(before) && emoji(at(i+1))
+	case r == 0xfe0e || r == 0xfe0f:
+		return emoji(before) || strings.ContainsRune("#*0123456789©®‼⁉™ℹ〰〽㊗㊙", before)
+	case r >= 0x180b && r <= 0x180f:
+		return before >= 0x1820 && before <= 0x18aa
+	case r >= 0xe0061 && r <= 0xe007f:
+		for j := i - 1; j >= max(0, i-6); j-- {
+			if rs[j] == 0x1f3f4 {
+				end := min(len(rs), j+7)
+				flag := string(rs[j+1 : end])
+				return flag == flagOf("gbeng") || flag == flagOf("gbsct") || flag == flagOf("gbwls")
+			}
+		}
+	}
+	return false
+}
+
+// flagOf is the tag characters that spell a part of a country after a black
+// flag, and the one that ends them.
+func flagOf(region string) string {
+	return strings.Map(func(r rune) rune { return r + 0xe0000 }, region+"\x7f")
 }
 
 // kept is c as this computer keeps it. Who the owner is, is the site's

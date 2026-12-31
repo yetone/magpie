@@ -1685,7 +1685,17 @@ What the link's page does with them (asked for by GeorgeGogoC on X), in
   versions.
 - Bounds (live.js): 2,000 characters a comment, 1,000 comments a link and
   200 of one visitor's, 300 writes an hour an address, 80 characters of a
-  place's label and 512 of its quote. A visitor deletes their own; the
+  place's label and 512 of its quote. What a visitor writes keeps no
+  character that is drawn as nothing or turns the text around, tag
+  characters and variation selectors that spell a word among them, unless
+  it shapes the one before it (an emoji's look, a joiner in Persian):
+  `HIDDEN` in `live.js`, `Shown` in `visitors.go` for a local link's and
+  for what an older site kept, and once more in `visitorPrompt`, so the
+  owner's agent reads what the owner did (`TestVisitorTextShowsAll`,
+  `TestVisitorPromptHidesNothing`, "a comment keeps nothing hidden"). A
+  comment the viewer posts themselves is kept the same way, since a page
+  may write it for them (`CheckCommentText`, `TestCommentHidesNothing`). A
+  visitor deletes their own; the
   owner deletes any, or all of one visitor's (`purge`). Whoever started a
   thread resolves it, or the owner.
 - `list` answers `seq`, a count of all that was written, resolved or

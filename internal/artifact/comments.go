@@ -217,7 +217,8 @@ func commentInvalid(f string, a ...any) error {
 
 // CheckCommentText is the contract's rule for a comment's text: plain
 // text, not empty, at most 4 KiB, no control characters but newlines
-// and tabs.
+// and tabs. A page may write the text for the viewer, who only reads it
+// before Send: what they can't see there (Shown) isn't kept.
 func CheckCommentText(s string) (string, error) {
 	if strings.TrimSpace(s) == "" {
 		return "", commentInvalid("a comment has text")
@@ -233,11 +234,14 @@ func CheckCommentText(s string) (string, error) {
 			return "", commentInvalid("a comment has no control characters but newlines and tabs")
 		}
 	}
+	if s = Shown(s); strings.TrimSpace(s) == "" {
+		return "", commentInvalid("a comment has text that can be seen")
+	}
 	return s, nil
 }
 
 // plainLine is s cut to most bytes, on a rune, with control characters
-// made spaces.
+// made spaces and nothing in it that can't be seen (Shown).
 func plainLine(s string, most int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -245,7 +249,7 @@ func plainLine(s string, most int) string {
 		}
 		return r
 	}, strings.ToValidUTF8(s, ""))
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(Shown(s))
 	for len(s) > most {
 		_, size := utf8.DecodeLastRuneInString(s)
 		s = s[:len(s)-size]

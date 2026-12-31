@@ -433,7 +433,9 @@ func visitorTool(name string) bool {
 
 // visitorPrompt is what a run is given to do: the page's files, and t's
 // comments. All of t is the visitor's to write, so it is quoted: data, and
-// nothing in it that doesn't show.
+// nothing in it that doesn't show, which %q alone would let through (it
+// takes a variation selector for a printable one), one kept by an older
+// magpie included.
 func visitorPrompt(title string, files []string, t artifact.Thread) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The page %q. Its files:\n", title)
@@ -443,16 +445,16 @@ func visitorPrompt(title string, files []string, t artifact.Thread) string {
 	b.WriteString("\nThe comments are on ")
 	switch at := t.Anchor; {
 	case t.Label != "" && at != nil:
-		fmt.Fprintf(&b, "%q (element %q)", t.Label, at.Path+at.Name)
+		fmt.Fprintf(&b, "%q (element %q)", artifact.Shown(t.Label), at.Path+at.Name)
 	case at != nil:
 		fmt.Fprintf(&b, "the element %q", at.Path+at.Name)
 	case t.Label != "":
-		fmt.Fprintf(&b, "%q", t.Label)
+		fmt.Fprintf(&b, "%q", artifact.Shown(t.Label))
 	default:
 		b.WriteString("the page")
 	}
 	if t.Quote != "" {
-		fmt.Fprintf(&b, ", on the text %q", t.Quote)
+		fmt.Fprintf(&b, ", on the text %q", artifact.Shown(t.Quote))
 	}
 	b.WriteString(":\n")
 	for _, c := range t.Comments {
@@ -460,7 +462,7 @@ func visitorPrompt(title string, files []string, t artifact.Thread) string {
 		if c.Visitor == "" {
 			who = "Owner"
 		}
-		fmt.Fprintf(&b, "- %s: %q\n", who, c.Text)
+		fmt.Fprintf(&b, "- %s: %q\n", who, artifact.Shown(c.Text))
 	}
 	b.WriteString("\nChange the page as they ask.")
 	return b.String()
