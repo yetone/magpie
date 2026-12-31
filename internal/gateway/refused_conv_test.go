@@ -67,7 +67,8 @@ func TestRefusedConversationPassesOverWhoRefused(t *testing.T) {
 }
 
 // A rule's refused condition sends a conversation a member refused to
-// the rule's model from its next turn; one never refused stays with the
+// the rule's model from its next turn (within the turn:
+// TestRefusedWithinTurnMovesToItsRule); one never refused stays with the
 // group's order.
 func TestRuleRefusedConditionDecides(t *testing.T) {
 	a, b, c := refusedConvGroup(t, provider.Rule{Use: "c/m", Where: []provider.Cond{{Field: "refused", Op: "is"}}})

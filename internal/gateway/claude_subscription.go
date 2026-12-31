@@ -5746,6 +5746,8 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			provider.NoteClaudeSignInWorked(user, r.loginVersion, own)
 		}
 		if inside || cut {
+			// asked again the same model answers, and nobody fell back
+			fell := refused && model != "" && model != replyModel
 			inside, cut, refused, syntheticRefusal, refusedDetails = false, false, false, false, nil
 			before, this = before.plus(this, false), Usage{}
 			// Claude Code's fallback model answering: a reply told
@@ -5753,7 +5755,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			// its prompt is the reply's, the messages before billed as
 			// its Deferred (after)
 			v := usage(u)
-			v.restart = true
+			v.restart, v.fellBack = true, fell
 			if model == replyModel {
 				model = ""
 			}
@@ -10465,6 +10467,9 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 		came := false  // of the reply, or of what its agent did, anything
 		unpasted := "" // the refusal the turn is asked again for
 		see := func(ev Event) bool {
+			if ev.Usage.fellBack {
+				noteFellBack(r.Context())
+			}
 			switch ev.Kind {
 			case KAlive:
 				if sw.quiet() >= keepaliveGap {
@@ -10540,6 +10545,9 @@ func relayFailing(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	var said relayText
 	var stop string
 	for ev := range events {
+		if ev.Usage.fellBack {
+			noteFellBack(r.Context())
+		}
 		switch ev.Kind {
 		case KText:
 			said.add(ev.Text)

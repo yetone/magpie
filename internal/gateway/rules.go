@@ -44,9 +44,12 @@ type RuleHit struct {
 	// afresh
 	Waits bool `json:"waits,omitempty"`
 	// Grown: within the turn the conversation grew past what the model it
-	// was on can take, so the rules were looked at again — the one time a
-	// turn moves
-	Grown  bool   `json:"grown,omitempty"`
+	// was on can take, so the rules were looked at again. Only this, Turned
+	// and Step move a turn
+	Grown bool `json:"grown,omitempty"`
+	// Turned: within the turn a member turned the conversation away, so the
+	// rules that ask about it were looked at again (refusedWithin)
+	Turned bool   `json:"turned,omitempty"`
 	Turn   int    `json:"turn"`             // the user's turns so far
 	Tokens int    `json:"tokens"`           // how long the request was taken to be
 	Images bool   `json:"images,omitempty"` // it carries an image
@@ -716,6 +719,11 @@ func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, ag
 			keepRule(key, turnRule{turn: turn, said: tr.said, nth: tr.nth, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down, reqs: tr.reqs + 1, upAt: tr.upAt, downAt: tr.downAt}, now)
 			return hit
 		}
+		if turned, ok := refusedWithin(g, hit, q); ok {
+			hit = turned
+			keepRule(key, turnRule{turn: turn, said: tr.said, nth: tr.nth, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down, reqs: tr.reqs + 1, upAt: tr.upAt, downAt: tr.downAt}, now)
+			return hit
+		}
 		if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
 			// held on the hard rule from here: the next turn reads it as
 			// on that rule (keepsMember's ruleIntent). A turn moved down
@@ -964,6 +972,31 @@ func outgrown(g provider.Group, ctx map[string]int, held *RuleHit, q provider.Ru
 	}
 	out := *held
 	out.Held, out.Waits, out.Grown = false, false, true
+	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
+	return &out, true
+}
+
+// refusedWithin is the rule a request within a turn moves by once a member
+// has turned its conversation away (RuleRequest.Refused): the one matched
+// now, where it or the rule the turn is on asks about that. A subagent's
+// whole run is one turn, so waiting for the next would be never (#9705).
+func refusedWithin(g provider.Group, held *RuleHit, q provider.RuleRequest) (*RuleHit, bool) {
+	if !q.Refused {
+		return nil, false
+	}
+	i := provider.MatchRule(g.Rules, q)
+	if i < 0 || g.Rules[i].Use == held.Use {
+		return nil, false
+	}
+	asks := provider.RulesRead(g.Rules[i:i+1], "refused")
+	if n := held.N; !asks && n >= 1 && n <= len(g.Rules) {
+		asks = provider.RulesRead(g.Rules[n-1:n], "refused")
+	}
+	if !asks {
+		return nil, false
+	}
+	out := *held
+	out.Held, out.Waits, out.Turned = false, false, true
 	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
 	return &out, true
 }

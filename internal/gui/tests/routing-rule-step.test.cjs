@@ -82,6 +82,9 @@ const routes = {
     return { ...r, model: "main", group: { id: "main", name: "Main", members: ["a/strong", "b/light"], via: ["smart", "smart"], subs: [{ id: "smart", name: "Smart" }] },
       rule: { turn: 3, tokens: 48000 }, nested: [{ group: "smart", name: "Smart", rule: downRule(false) }] };
   },
+  // moved within the turn because the conversation was refused in it
+  turned: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart,
+    rule: { n: 1, use: "a/strong", when: ["refused"], turn: 3, tokens: 48000, turned: true } }),
   // moved down, then stuck there and moved back up: the step up is told
   back: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart,
     rule: { ...stepRule({ why: "repeated", depth: 7 }, false), down: downRule(false).down } }),
@@ -95,6 +98,38 @@ const routes = {
 
 // what it says, in each language: every piece shows
 const words = {
+  "turned": {
+    "en": [
+      "Within turn 3 the conversation was refused, so rule 1 (",
+      ") moves it to a/strong.",
+      "answered this conversation last, but within turn 3 the conversation was refused, so the group's rule 1 moves it to a/strong."
+    ],
+    "zh": [
+      "第 3 轮中会话被拒答过，按规则 1（",
+      "）换到 a/strong。",
+      "上一次应答了这个会话，但第 3 轮中会话被拒答过，组的规则 1 把它换到 a/strong。"
+    ],
+    "zh-TW": [
+      "第 3 輪中會話被拒答過，按規則 1（",
+      "）換到 a/strong。",
+      "上一次回應了這個會話，但第 3 輪中會話被拒答過，路由組的規則 1 把它換到 a/strong。"
+    ],
+    "ja": [
+      "ターン 3 の中で会話が拒否されたため、ルール 1（",
+      "）が a/strong に移します。",
+      "がこの会話に最後に応答しましたが、ターン 3 の中で会話が拒否されたため、グループのルール 1 が a/strong に移します。"
+    ],
+    "de": [
+      "In Runde 3 wurde die Unterhaltung abgelehnt, daher verschiebt Regel 1 (",
+      ") sie zu a/strong.",
+      "hat diese Unterhaltung zuletzt beantwortet, aber in Runde 3 wurde sie abgelehnt, daher verschiebt Regel 1 der Gruppe sie zu a/strong."
+    ],
+    "ko": [
+      "3번째 turn 중에 대화가 거부되어 1번 규칙(",
+      ")에 따라 a/strong에 넘겨요.",
+      "3번째 turn 중에 대화가 거부되어 그룹의 1번 규칙에 따라 a/strong에 넘겨요."
+    ]
+  },
   "step": {
     "en": [
       "Within turn 3 the tool rounds on b/light failed the same way twice, so rule 1 (",

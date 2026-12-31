@@ -3432,6 +3432,15 @@ status after a refusal is that error (a retry that failed), not a
 refusal. A fallback that answers is a 200 with no refusal anywhere, so
 nothing moves to another account.
 
+Claude Code keeps the session on the fallback model from there, so a group
+may want the conversation elsewhere (koohoko, #9705). When another model
+than the one that refused answers, the continuing `KUsage` carries
+`fellBack`, and the bridge tells the gateway (`noteFellBack`) before the
+reply's end reaches the client. It counts for the group's rule "refused
+earlier in this conversation" only; see `noteConvFellBack` in
+[gateway routing](gateway-routing.md). The same model answering when asked
+again is no fallback.
+
 The model that went on is told on the continuing `KUsage` as `Model` and
 `Served`: a stream has named its model at `message_start` and can't
 change it, but the try records the fallback model (`Served`, `Swapped`),

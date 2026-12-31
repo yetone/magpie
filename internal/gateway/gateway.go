@@ -6880,6 +6880,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// the entry point its Claude Code run takes, for the
 				// try's row (Try.Entry)
 				ctx, entryOf = withEntry(ctx)
+				who := c
+				ctx = withFellBack(ctx, func() { noteConvFellBack(refusedKey(), &who) })
 			}
 			if autoPicks(&c) {
 				// the reply names the pick it went as last (#256: it
