@@ -1007,7 +1007,9 @@ model alone; kautism on Discord); a group magpie found (`auto/<model>`,
 one model several providers serve) is the key's when it may use every
 provider's model in it. A key that names accounts and no model may use a
 group of yours made only of those accounts' providers' models, as it may
-every such model. A bare name that is both a group of yours and a model
+every such model. A key that names a group and accounts may use that group on
+those accounts, and none of their providers' other models (falconzyx,
+#12105): list `<provider>/*` too for those. A bare name that is both a group of yours and a model
 the key may use is that model for the key. A key with no models
 listed may use every model.
 

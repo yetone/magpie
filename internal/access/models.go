@@ -89,12 +89,17 @@ func (who Identity) MCPOff() bool {
 // providers' models (Linka on Discord: ticking an account and no model
 // narrows the key to that account, never leaves it every model of every
 // other provider, #905), and one that lists models and no account is held
-// to those alone, as it always was. A regular expression, or a wildcard
-// before a model's last "/", may name any provider's models, so beside
-// one no account adds its provider: the key is never wider than its
-// list. An account kept out ("<provider>/!<ref>", LeiWang_2000 on X)
-// adds nothing: a key that only keeps some out may use every model. A
-// key held to no model (NoModels) stays so.
+// to those alone, as it always was. A regular expression, a routing group
+// ("group/…", "auto/…"), or a wildcard before a model's last "/", may name
+// any provider's models, so beside one no account adds its provider: the
+// key is never wider than its list (falconzyx, #12105: a key given
+// auto/claude-opus-5-6 and group/chatgpt, held to a Claude and a Codex
+// account, might ask for every model of both). What a group's members are
+// now isn't asked: a key would grow the day one is taken out of it. A key
+// meant for both lists "<provider>/*" too. An account kept out
+// ("<provider>/!<ref>", LeiWang_2000 on X) adds nothing: a key that only
+// keeps some out may use every model. A key held to no model (NoModels)
+// stays so.
 func HeldModels(models, accounts []string) []string {
 	if !picksAccounts(accounts) || slices.Equal(models, []string{NoModels}) {
 		return models
@@ -124,17 +129,44 @@ func HeldModels(models, accounts []string) []string {
 }
 
 // narrows says the model entry m picks some of provider pid's models, or
-// may: one of pid's own ("<pid>/…"), a regular expression, or one with a
-// wildcard before its last "/" (any provider's).
+// may: one of pid's own ("<pid>/…"), a regular expression, a routing group
+// (its members are any provider's), or one with a wildcard that pid's
+// models may match.
 func narrows(m, pid string) bool {
-	if IsPattern(m) {
+	if IsPattern(m) || groupBeside(m, pid) {
 		return true
 	}
-	if len(m) > len(pid) && m[len(pid)] == '/' && strings.EqualFold(m[:len(pid)], pid) {
+	own := pid + "/"
+	if len(m) >= len(own) && strings.EqualFold(m[:len(own)], own) {
 		return true
 	}
-	i := strings.LastIndex(m, "/")
-	return i > 0 && strings.Contains(m[:i], "*")
+	star := strings.IndexByte(m, '*')
+	if star < 0 {
+		return false
+	}
+	// "office/*-mini" names a Remote magpie's office/codex/gpt-5-mini too
+	return strings.LastIndex(m, "/") > star || star <= len(own) && strings.EqualFold(m[:star], own[:star])
+}
+
+// groupBeside says the model entry m names routing groups, this magpie's
+// or, for the provider of a Remote magpie's own account
+// ("<remote>/<provider>"), that magpie's ("<remote>/group/…").
+func groupBeside(m, pid string) bool {
+	if routingGroupEntry(m) {
+		// a provider of the user's own may be named "auto", saved before
+		// the id was kept for the groups magpie finds
+		head, _, _ := strings.Cut(m, "/")
+		return !strings.EqualFold(head, "auto") || provider.AutoRefsOn()
+	}
+	for {
+		remote, under, ok := strings.Cut(pid, "/")
+		if !ok || len(m) <= len(remote) || m[len(remote)] != '/' || !strings.EqualFold(m[:len(remote)], remote) {
+			return false
+		}
+		if m, pid = m[len(remote)+1:], under; routingGroupEntry(m) {
+			return true
+		}
+	}
 }
 
 // Restricted says the key may use only the models or accounts it lists.

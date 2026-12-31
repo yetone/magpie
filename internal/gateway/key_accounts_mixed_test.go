@@ -172,3 +172,79 @@ func TestGatewayKeyAccountBesideAnotherProvidersModel(t *testing.T) {
 }
 
 const chatAcme = `{"model":"acme/m1","messages":[{"role":"user","content":"hi"}]}`
+
+// falconzyx, #12105: a key shared with others listed three routing groups
+// and was held to a Claude and a Codex account; the accounts gave it every
+// model of both providers, so it was answered for models no group of its
+// list holds. A key may use the groups it lists, on its accounts, and is
+// refused their providers' other models and the groups it doesn't list,
+// on every route a model reaches it by.
+func TestGatewayKeyAccountBesideAGroup(t *testing.T) {
+	fresh(t)
+	plan := &fake{t: t, ctype: "application/json", reply: `{"id":"from-plan","choices":[]}`}
+	spare := &fake{t: t, ctype: "application/json", reply: `{"id":"from-spare","choices":[]}`}
+	twoProviders(t, plan, spare)
+	for _, g := range []provider.Group{
+		{Name: "Solo", Members: []string{"plan/m1"}, Routing: provider.Ordered},
+		{Name: "Twin", Members: []string{"plan/m1", "plan/m9"}, Routing: provider.Ordered},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, secrets := newCaller(t, "Shared", "Both")
+	for i, ms := range [][]string{{"group/solo"}, {"group/solo", "plan/*"}} {
+		if _, err := access.Update("models-key", access.Change{Key: keys[i].ID, Models: ms}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := access.Update("accounts-key", access.Change{Key: keys[i].ID, Accounts: []string{"plan/" + provider.KeyID("k")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := New().Handler()
+	do := func(secret, method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	listed := func(secret string) (ids []string) {
+		t.Helper()
+		var l struct{ Data []struct{ ID string } }
+		if w := do(secret, "GET", "/v1/models", ""); json.Unmarshal(w.Body.Bytes(), &l) != nil {
+			t.Fatal(w.Body.String())
+		}
+		for _, m := range l.Data {
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	if ids := listed(secrets[0]); !slices.Equal(ids, []string{"group/solo"}) {
+		t.Errorf("a key that lists group/solo alone is shown %v", ids)
+	}
+	if ids := listed(secrets[1]); !slices.Contains(ids, "group/solo") || !slices.Contains(ids, "plan/m1") {
+		t.Errorf("a key that lists plan/* too is shown %v", ids)
+	}
+	if w := do(secrets[0], "GET", "/v1/models/plan/m1", ""); w.Code == 200 {
+		t.Error("a model the key doesn't list was found", w.Body.String())
+	}
+	asks := []struct{ path, body string }{
+		{"/v1/chat/completions", `{"model":"%","messages":[{"role":"user","content":"hi"}]}`},
+		{"/v1/responses", `{"model":"%","input":"hi"}`},
+		{"/v1/messages", `{"model":"%","max_tokens":9,"messages":[{"role":"user","content":"hi"}]}`},
+	}
+	for _, model := range []string{"plan/m1", "m1", "group/twin"} {
+		for _, a := range asks {
+			before := plan.calls + spare.calls
+			if w := do(secrets[0], "POST", a.path, strings.Replace(a.body, "%", model, 1)); w.Code != 403 || plan.calls+spare.calls != before {
+				t.Errorf("%s for %s: %d %s", a.path, model, w.Code, w.Body.String())
+			}
+		}
+	}
+	for _, c := range []struct{ secret, model string }{{secrets[0], "group/solo"}, {secrets[1], "group/solo"}, {secrets[1], "plan/m1"}} {
+		if w := do(c.secret, "POST", asks[0].path, strings.Replace(asks[0].body, "%", c.model, 1)); w.Code != 200 || !strings.Contains(w.Body.String(), "from-plan") {
+			t.Errorf("%s: %d %s", c.model, w.Code, w.Body.String())
+		}
+	}
+}
