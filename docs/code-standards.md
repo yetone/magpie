@@ -122,6 +122,18 @@ listed as not run, never left out.
    nogui ./internal/gui` and every nogui test run of the package stopped
    at "undefined: keepWindow" until 7b4b962c0e, 53 minutes later. Code a
    test calls sits in a file built under every tag the test is.
+   On 01-01 b222affdea (the catalog asks models.dev with an ETag) ran
+   eight packages whole and moved the catalog's three requests into one
+   function. internal/redirect's TestEveryClientHasARule lists each
+   function that makes a request without that package's redirect rule,
+   and fails on a name that no longer makes one. It still named the
+   three and not the new one, and was red on main for 17 minutes,
+   until b4688895d3.
+   v0.1.8157, v0.1.8158 and v0.1.8159 were tagged on red trees. The
+   CI run at b222affdea was cancelled by the next push, and the one at
+   5ec2c360e5 went red on ubuntu, that test alone, only after the fix
+   had landed. A change that moves, renames or adds a function that
+   makes a request runs internal/redirect.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
    every package that uses what it changed: Windows CI only compiles
    the tests, so a Windows-only red shows nowhere else. On 12-11
