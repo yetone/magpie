@@ -2153,7 +2153,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
    next moves nothing */
 .rt-flow-detail { flex: none; box-sizing: border-box; height: 110px; padding: 13px 18px 12px; border-top: 1px solid var(--line-2); display: grid; grid-template-rows: 18px 18px minmax(0, 1fr); gap: 6px; overflow: hidden; font-size: 12px; }
 .rt-flow-detail > div { min-width: 0; }
-.rt-flow-it, .rt-flow-parts { display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+.rt-flow-it, .rt-flow-parts { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; overflow: var(--line-clip, hidden); }
 .rt-flow-it .ic { flex: none; width: 16px; height: 16px; }
 .rt-flow-it b { flex: none; font-weight: calc(600 + var(--ui-shift, 0)); }
 .rt-flow-it .who { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; color: var(--muted); }
