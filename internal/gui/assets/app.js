@@ -9686,15 +9686,18 @@ function drawEditor(p, presetID) {
     };
     const urlWrap = el("div", "stack");
     urlWrap.append(seg, url);
-    // the APIs a detection found: URLs set, a 404/405 one cleared
-    const useDetected = (rs) => {
+    // the APIs a detection found: URLs set, a 404/405 one cleared (as typed,
+    // or as that API was asked at it), and the tab moved to one that
+    // answered, unless its own did (stay: one model's pick leaves it)
+    const useDetected = (rs, stay) => {
       carried = null;
       for (const x of rs) {
+        const u = (draft[x.protocol] || "").trim().replace(/\/+$/, "");
         if (x.ok) draft[x.protocol] = x.base;
-        else if ((x.status === 404 || x.status === 405) && (draft[x.protocol] || "").trim().replace(/\/+$/, "") === x.base) draft[x.protocol] = "";
+        else if ((x.status === 404 || x.status === 405) && [u, respellURL(u, x.protocol)].includes(x.base)) draft[x.protocol] = "";
       }
-      const v = draft[apiField[draft.api]] ? draft.api : ["openai", "responses", "anthropic", "gemini", "decide"].find((a) => draft[apiField[a]]);
-      showApi(v || draft.api);
+      const apis = [draft.api, "openai", "responses", "anthropic", "gemini", "decide"];
+      showApi(!stay && apis.find((a) => rs.some((x) => x.ok && x.protocol === apiField[a])) || apis.find((a) => draft[apiField[a]]) || draft.api);
       draft.onModelPrefs?.(); // the APIs a model can be given follow the URLs
     };
     draft.onV1 = (rs) => {
@@ -11155,7 +11158,7 @@ function detectAPIs(p, base, use) {
           b.title = t("Staged in Model settings and made with the Save; Auto there gives it back");
           b.onclick = () => {
             stageAPI(pm, x.protocol);
-            if (!draft[x.protocol]) use(r.results);
+            if (!draft[x.protocol]) use(r.results, true);
             for (const o of acts.querySelectorAll(".pick-api")) o.classList.toggle("on", o === b);
             draft.onModelPrefs?.();
             status(t("{model} is asked on {api} once saved", { model: m, api: label }), "ok");

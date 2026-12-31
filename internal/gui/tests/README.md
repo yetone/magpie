@@ -2682,6 +2682,15 @@ Test says the API it was asked on ("answered via Responses"). No click moves
 the page, nothing has a left-border accent, and every string has its
 Chinese. The API is faked.
 
+`provider-detect-tab.test.cjs` holds the Base URL's tab to the detection
+taken (the owner: a relay's root typed under OpenAI compatible, where only
+Anthropic answered), in Chromium and WebKit, in every language: "Use these"
+moves the tab, its thumb and the URL to an API that answered, and the Save
+carries it as baseAPI; the tab stays when its own API answered, and when one
+saved model alone is asked on another API; an API not found at …/v1 of the
+root typed loses that root. The click moves nothing on the page. The API is
+faked.
+
 `provider-add-test.test.cjs` tests a provider being added, before its Save
 (star_flow_ai on X: a model could be tested only once the provider was saved
 and its form opened again), in Chromium and WebKit, English and Chinese:
