@@ -67,9 +67,37 @@ type agyWorldT struct {
 	google   *atomic.Int32
 	refuse   atomic.Bool
 	googleUp atomic.Bool
+	during   atomic.Pointer[func()] // run while Google is asked
 }
 
 func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
+	t.Helper()
+	w := agySwitchSeams(t)
+	agyPluginAdded(t, agyCLIID, "Antigravity CLI", agyCLIPackage)
+	auth := map[string]any{
+		"agy-cli#bbbbbb": map[string]any{"type": "api", "key": "agy:homeb0001", "metadata": map[string]any{"email": "b@x.com", "agyHome": "homeb0001"}},
+	}
+	if ownListed {
+		auth["agy-cli"] = map[string]any{"type": "api", "key": "agy", "metadata": map[string]any{"email": "a@x.com"}}
+	}
+	writePluginAuth(t, auth)
+	w.bHome = agyAccountHome("homeb0001")
+	if err := os.MkdirAll(filepath.Dir(agyTokenFile(w.bHome)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyTokenFile(w.bHome), []byte(agyValue("b@x.com", "rb", "acc-b", time.Now().Add(-time.Minute))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSwitchOnly(agyCLIID, true); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// agySwitchSeams is what a test about signing agy in to an account needs
+// before any account is listed: a sandbox HOME, a@x.com in the stand-in
+// keyring, and Google's token endpoint answered by the test.
+func agySwitchSeams(t *testing.T) *agyWorldT {
 	t.Helper()
 	home := signIn(t)
 	t.Setenv("MAGPIE_BUN", "") // nothing here runs a plugin
@@ -101,6 +129,9 @@ func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
 	agyRunning(t) // nothing runs on agy's sign-in, whatever runs here
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.google.Add(1)
+		if f := w.during.Load(); f != nil {
+			(*f)()
+		}
 		_ = r.ParseForm()
 		if !w.googleUp.Load() {
 			rw.WriteHeader(http.StatusBadGateway)
@@ -117,34 +148,30 @@ func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
 	oldURL := googleTokenURL
 	googleTokenURL = srv.URL
 	t.Cleanup(func() { googleTokenURL = oldURL })
+	return w
+}
 
+// agyPluginAdded lists the plugin that serves id, without running it.
+func agyPluginAdded(t *testing.T, id, name, pkg string) {
+	t.Helper()
+	agyPluginsAdded(t, plugin.Provider{ID: id, Name: name, Spec: pkg})
+}
+
+func agyPluginsAdded(t *testing.T, ps ...plugin.Provider) {
+	t.Helper()
 	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": agyCLIPackage}}})
+	var specs []map[string]any
+	for _, p := range ps {
+		specs = append(specs, map[string]any{"spec": p.Spec})
+	}
+	b, _ := json.Marshal(map[string]any{"plugins": specs})
 	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	plugin.UseCached([]plugin.Provider{{ID: agyCLIID, Name: "Antigravity CLI", Spec: agyCLIPackage}})
+	plugin.UseCached(ps)
 	t.Cleanup(func() { plugin.UseCached(nil) })
-	auth := map[string]any{
-		"agy-cli#bbbbbb": map[string]any{"type": "api", "key": "agy:homeb0001", "metadata": map[string]any{"email": "b@x.com", "agyHome": "homeb0001"}},
-	}
-	if ownListed {
-		auth["agy-cli"] = map[string]any{"type": "api", "key": "agy", "metadata": map[string]any{"email": "a@x.com"}}
-	}
-	writePluginAuth(t, auth)
-	w.bHome = agyAccountHome("homeb0001")
-	if err := os.MkdirAll(filepath.Dir(agyTokenFile(w.bHome)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(agyTokenFile(w.bHome), []byte(agyValue("b@x.com", "rb", "acc-b", time.Now().Add(-time.Minute))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetSwitchOnly(agyCLIID, true); err != nil {
-		t.Fatal(err)
-	}
-	return w
 }
 
 func agyAuthEmails(t *testing.T) map[string]string {
@@ -163,7 +190,11 @@ func agyAuthEmails(t *testing.T) map[string]string {
 
 func agyFirst(t *testing.T) string {
 	t.Helper()
-	for _, l := range Logins(agyCLIID) {
+	return agyFirstOf(agyCLIID)
+}
+
+func agyFirstOf(id string) string {
+	for _, l := range Logins(id) {
 		if l.Active {
 			return l.User
 		}

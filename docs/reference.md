@@ -3359,6 +3359,15 @@ switch` refuses as before, naming what is running, and changes nothing.
 agy started with a Gemini API key or Vertex AI in its environment isn't
 switched. The warm-up sends nothing on these accounts.
 
+Antigravity (agy TUI)'s accounts have the same tick (or `magpie accounts
+switch-only agy-tui on`), and everything here holds for them but one
+thing: each has a home of its own, so magpie goes on serving requests on
+them. A switch copies the account's sign-in to where agy keeps its own.
+It refuses when agy is signed in to an account that isn't in the plugin's
+list, since the switch would lose that sign-in: add the account there
+first. agy has one sign-in, so one of the two plugins switches it:
+ticking it for one unticks it for the other.
+
 These calls go straight to Google, not through magpie, so they are under
 Usage › Requests › Not through magpie, read from agy's and the app's own
 session files with their models and tokens. magpie notes each switch it
@@ -3370,7 +3379,7 @@ Code profile (each on a sign-in of its own) still says Local session.
 
 Switching is by hand unless you turn on *Switch agy's account
 automatically*, shown under the tick once it is on (or `magpie accounts
-auto-switch agy-cli on`). Then, when the account agy is on has used its
+auto-switch agy-cli on`, or `agy-tui`). Then, when the account agy is on has used its
 allowance, the whole account or one of its pools of models (Gemini,
 Claude & GPT), magpie signs agy in to the next account that is on and
 has room there, once agy and the app have quit; till then it waits and

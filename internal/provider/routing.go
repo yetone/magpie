@@ -230,13 +230,16 @@ func SetKeepLogin(id string, keep bool) error {
 // sign-in between its accounts (Provider.SwitchOnly): Codex's requests
 // never sent through the gateway for account failover, Claude's and
 // Antigravity CLI's accounts serving no request through the gateway
-// (KeptToAgent). Off, each is as before.
+// (KeptToAgent). Antigravity (agy TUI)'s accounts, each with a home of its
+// own, go on serving. agy has one sign-in, so one of agy-cli and agy-tui
+// switches it: ticked for one, the other's is unticked. Off, each is as
+// before.
 func SetSwitchOnly(id string, on bool) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
 	}
-	agy := p.ID == agyCLIID && p.IsPlugin()
+	agy := agySwitchable(p)
 	if !agy && (p.Account == nil || p.Account.Agent != p.ID || p.ID != "codex" && p.ID != "claude") {
 		return fmt.Errorf("magpie doesn't route %s's own requests for account failover", p.Name)
 	}
@@ -256,6 +259,18 @@ func SetSwitchOnly(id string, on bool) error {
 	}
 	if agy {
 		defer forgetAgyOn() // AgyOnHeld reads the keyring again once ticked
+	}
+	if on && agy {
+		other := agyTUIID
+		if p.ID == agyTUIID {
+			other = agyCLIID
+		}
+		if o, err := Find(other); err == nil && o.IsPlugin() && o.SwitchOnly {
+			o.SwitchOnly, o.AutoSwitch = false, false
+			if err := Save(*o); err != nil {
+				return err
+			}
+		}
 	}
 	return Save(*p)
 }
@@ -302,7 +317,7 @@ func SetAutoSwitch(id string, on bool) error {
 		p.AutoSwitch, p.AutoSwitchSet = on, true
 		return Save(*p)
 	}
-	if p.ID != agyCLIID || !p.IsPlugin() {
+	if !agySwitchable(p) {
 		return fmt.Errorf("magpie switches no sign-in of %s's by itself this way", p.Name)
 	}
 	if on && !p.SwitchOnly {

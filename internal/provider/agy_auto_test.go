@@ -133,9 +133,15 @@ func (c *agyAskedCount) count() int { c.mu.Lock(); defer c.mu.Unlock(); return c
 // each read asked for.
 func agyUsage(t *testing.T, by map[string]SubscriptionQuota) *agyAskedCount {
 	t.Helper()
+	return agyUsageOf(t, agyCLIID, by)
+}
+
+// agyUsageOf is agyUsage for the accounts of id.
+func agyUsageOf(t *testing.T, id string, by map[string]SubscriptionQuota) *agyAskedCount {
+	t.Helper()
 	asked := &agyAskedCount{}
 	LoginUsageVia(func(_ context.Context, agent string) map[string]SubscriptionQuota {
-		if agent != agyCLIID {
+		if agent != id {
 			return nil
 		}
 		asked.add()

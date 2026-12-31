@@ -141,7 +141,7 @@ func UsageUnread(agent string) string {
 			// read when the user asks, each account (agyTUICardFetches)
 			why = "usage read only when you ask: magpie quota refresh agy-tui <account>"
 		}
-		if pp.ID == agyCLIID && agyAutoSwitching() {
+		if pp.ID == agySwitcher() && agyAutoSwitching() {
 			why += "; Switch by itself reads the account agy is on, and app.log says why it didn't switch"
 		}
 		return why

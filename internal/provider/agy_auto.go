@@ -261,11 +261,15 @@ func agyHasRoom(q SubscriptionQuota, pools []string, share float64, caps WindowC
 // switch agy's sign-in and Switch by itself are both on. Unread, it
 // doesn't: the keyring is written only on the user's word.
 func agyAutoSwitching() bool {
-	p, err := Find(agyCLIID)
-	return err == nil && p.IsPlugin() && p.SwitchOnly && p.AutoSwitch && !leftAlone(agyCLIID)
+	id := agySwitcher()
+	if id == "" {
+		return false
+	}
+	p, err := Find(id)
+	return err == nil && p.AutoSwitch && !leftAlone(id)
 }
 
-// nextAgyLogin is the agy-cli account agy should be signed in to instead
+// nextAgyLogin is the account, agy-cli's or agy-tui's, agy should be signed in to instead
 // of the one it is on (from), when that one is spent: the first other
 // account that is on, signed in, and has room in every pool from is past
 // its line in. ok is false when agy should stay; then why, when not "",
@@ -276,10 +280,11 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	if !agyAutoSwitching() {
 		return "", "", false, ""
 	}
+	id := agySwitcher()
 	// the account agy is really on, read from its keyring, not magpie's
 	// own pick: signed in outside magpie, agy is on another (qq101251 on
 	// GitHub, #8429), and that one's usage is what says it is spent
-	ls := Logins(agyCLIID)
+	ls := Logins(id)
 	s := MarkAgyOn(ls)
 	if s.Unread != "" {
 		return "", "", false, "agy's sign-in couldn't be read (" + s.Unread + "), so the account it is on is unknown"
@@ -295,19 +300,19 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	}
 	if from == "" {
 		if s.On != "" {
-			return "", "", false, fmt.Sprintf("agy is signed in to %s, which isn't one of agy-cli's accounts in magpie", s.On)
+			return "", "", false, fmt.Sprintf("agy is signed in to %s, which isn't one of %s's accounts in magpie", s.On, id)
 		}
-		return "", "", false, "agy is signed in to no agy-cli account magpie has"
+		return "", "", false, fmt.Sprintf("agy is signed in to no %s account magpie has", id)
 	}
 	if len(spares) == 0 {
-		return "", "", false, fmt.Sprintf("%s is the only agy-cli account that is on and signed in", from)
+		return "", "", false, fmt.Sprintf("%s is the only %s account that is on and signed in", from, id)
 	}
-	share, _ := loginSwitching(agyCLIID)
+	share, _ := loginSwitching(id)
 	now := time.Now()
 	// the one reading of agy's usage magpie makes by itself (usageWithheld),
 	// as printOnly: agy -p /usage alone (pluginLoginQuota)
 	ctx = agySwitchReading(ctx)
-	q, known := someLoginUsage(ctx, agyCLIID, from)[from]
+	q, known := someLoginUsage(ctx, id, from)[from]
 	// agy's ACP server refused a turn on from's quota since the last
 	// switch: spent now, whatever the reading says yet (#8384, #8429)
 	kind, refused := agyQuotaSpent(from, AgySwitchedAt(), now)
@@ -321,7 +326,7 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	var pools []string
 	all := true
 	if known && q.Error == "" {
-		pools, all = agyPoolsPast(q, share, AccountCapsOf(agyCLIID, from), now)
+		pools, all = agyPoolsPast(q, share, AccountCapsOf(id, from), now)
 	}
 	if !all && len(pools) == 0 && refused {
 		pools = agyQuotaPools(q, kind)
@@ -334,9 +339,9 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 		log.Printf("agy: agy's ACP server was refused on %s's %s quota (RESOURCE_EXHAUSTED, 429); looking for an account with room now", from, kind)
 	}
 	// the spares only once the one agy is on is spent (someLoginUsage)
-	u := someLoginUsage(ctx, agyCLIID, spares...)
+	u := someLoginUsage(ctx, id, spares...)
 	for _, user := range spares {
-		if q, known := u[user]; known && agyHasRoom(q, pools, share, AccountCapsOf(agyCLIID, user), now) {
+		if q, known := u[user]; known && agyHasRoom(q, pools, share, AccountCapsOf(id, user), now) {
 			return from, user, true, ""
 		}
 	}
@@ -428,9 +433,13 @@ func SwitchAgyWhenSpent(ctx context.Context) (to string, waiting bool, err error
 // idle ACP servers alone are ended for it (agyEndIdleAcp), never the
 // Antigravity app.
 func switchAgyWhenFree(ctx context.Context, from, to string) (string, bool, error) {
-	err := switchLoginBy(agyCLIID, to, true)
+	id := agySwitcher()
+	if id == "" { // turned off since the look
+		return "", false, nil
+	}
+	err := switchLoginBy(id, to, true)
 	if busy, _, _ := agyBusy(err); busy != nil && !busy.App && agyEndIdleAcp(ctx, *busy, to) {
-		err = switchLoginBy(agyCLIID, to, true)
+		err = switchLoginBy(id, to, true)
 	}
 	// a turn under way holds it back as what runs does: made at a later
 	// look, not logged as a failure at each one
@@ -459,7 +468,7 @@ func switchAgyWhenFree(ctx context.Context, from, to string) (string, bool, erro
 	if err != nil {
 		return "", false, err
 	}
-	share, _ := loginSwitching(agyCLIID)
+	share, _ := loginSwitching(id)
 	log.Printf("agy: %s has used %g%% or more of its allowance; signed it in to %s", from, share, to)
 	return to, false, nil
 }

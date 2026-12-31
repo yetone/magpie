@@ -19,6 +19,20 @@ import (
 // agy-cli's id) or not, and two of its accounts, a@x.com first.
 func agyCLIHome(t *testing.T, added bool) {
 	t.Helper()
+	id := ""
+	if added {
+		id = provider.AgyCLIID
+	}
+	agyPluginHome(t, id, map[string]any{
+		"agy-cli":        map[string]any{"type": "api", "key": "agy", "metadata": map[string]any{"email": "a@x.com"}},
+		"agy-cli#bbbbbb": map[string]any{"type": "api", "key": "agy:homeb0001", "metadata": map[string]any{"email": "b@x.com", "agyHome": "homeb0001"}},
+	})
+}
+
+// agyPluginHome is a sandbox home with the fake plugin added under id
+// ("" for none), signed in as signIns.
+func agyPluginHome(t *testing.T, id string, signIns map[string]any) {
+	t.Helper()
 	home := testenv.TempDir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -28,12 +42,12 @@ func agyCLIHome(t *testing.T, added bool) {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	t.Cleanup(func() { plugin.UseCached(nil) })
 	plugin.UseCached(nil)
-	if !added {
+	if id == "" {
 		t.Setenv("MAGPIE_BUN", "") // nothing here runs a plugin
 		return
 	}
 	t.Setenv("MAGPIE_BUN", testenv.Bun(t))
-	t.Setenv("FAKE_ID", provider.AgyCLIID)
+	t.Setenv("FAKE_ID", id)
 	t.Cleanup(plugin.Settle)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -41,10 +55,7 @@ func agyCLIHome(t *testing.T, added bool) {
 	if _, err := plugin.Add(ctx, abs); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{
-		"agy-cli":        map[string]any{"type": "api", "key": "agy", "metadata": map[string]any{"email": "a@x.com"}},
-		"agy-cli#bbbbbb": map[string]any{"type": "api", "key": "agy:homeb0001", "metadata": map[string]any{"email": "b@x.com", "agyHome": "homeb0001"}},
-	})
+	b, _ := json.Marshal(signIns)
 	if err := os.MkdirAll(filepath.Dir(plugin.AuthPath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +100,93 @@ func TestAccountsSwitchAntigravityIsAgyCLIs(t *testing.T) {
 	}
 	if _, err := said(t, func() error { return accountsCmd([]string{"accounts", "switch", "agy-cli", "c@x.com"}) }); err == nil {
 		t.Fatal("switched to an account agy-cli hasn't")
+	}
+}
+
+// agyTUIHome is agyCLIHome with agy-tui added in agy-cli's place.
+func agyTUIHome(t *testing.T) {
+	t.Helper()
+	agyPluginHome(t, provider.AgyTUIID, map[string]any{
+		"agy-tui":        map[string]any{"type": "api", "key": "agy-tui:homea0001", "metadata": map[string]any{"email": "a@x.com", "agyHome": "homea0001"}},
+		"agy-tui#bbbbbb": map[string]any{"type": "api", "key": "agy-tui:homeb0001", "metadata": map[string]any{"email": "b@x.com", "agyHome": "homeb0001"}},
+	})
+}
+
+// agy-tui's accounts switch agy's own sign-in as agy-cli's do (Paid_Lin on
+// X): the terminal names agy-tui wherever it named agy-cli, and says that
+// magpie goes on serving requests on them.
+func TestAccountsSwitchOnlyAgyTUI(t *testing.T) {
+	agyTUIHome(t)
+	old := agyOn
+	agyOn = func() (string, string, error) { return "b@x.com", "Credential Manager", nil }
+	t.Cleanup(func() { agyOn = old })
+	run := func(args ...string) (string, error) {
+		return said(t, func() error { return accountsCmd(append([]string{"accounts"}, args...)) })
+	}
+	first := func() string {
+		ls := provider.Logins(provider.AgyTUIID)
+		if len(ls) != 2 {
+			t.Fatalf("agy-tui lists %d accounts", len(ls))
+		}
+		return ls[0].User
+	}
+
+	// off: a switch moves magpie's order alone, and says how agy follows
+	if out, err := run("switch-only", "agy-tui"); err != nil || !strings.HasPrefix(out, "off") {
+		t.Fatalf("switch-only agy-tui: %v, printed %q", err, out)
+	}
+	if out, err := run("switch", "antigravity", "b@x.com"); err == nil || !strings.Contains(err.Error(), "switch-only agy-tui on") {
+		t.Fatalf("switch antigravity with switch-only off: %v, printed %q", err, out)
+	}
+	if got := first(); got != "a@x.com" {
+		t.Fatalf("agy-tui's first after a refused switch = %q", got)
+	}
+	out, err := run("switch", "agy-tui", "b@x.com")
+	if err != nil || first() != "b@x.com" {
+		t.Fatalf("switch agy-tui: %v, first %q, printed %q", err, first(), out)
+	}
+	if !strings.Contains(out, "stay signed in as they are") || !strings.Contains(out, "switch-only agy-tui on") {
+		t.Fatalf("printed %q; want it to say agy wasn't switched", out)
+	}
+
+	// on: said with what stays, and the list names the account agy is on
+	out, err = run("switch-only", "agy-tui", "on")
+	if err != nil || !provider.SwitchOnly("agy-tui") {
+		t.Fatalf("switch-only agy-tui on: %v, printed %q", err, out)
+	}
+	if !strings.Contains(out, "accounts switch agy-tui <email>") || !strings.Contains(out, "goes on serving requests") {
+		t.Fatalf("switch-only agy-tui on printed %q", out)
+	}
+	if out, err = run("switch-only", "agy-tui"); err != nil || !strings.HasPrefix(out, "on") || !strings.Contains(out, "goes on serving requests") {
+		t.Fatalf("switch-only agy-tui: %v, printed %q", err, out)
+	}
+	// agy is on the first of them: nothing to say
+	if out, err = run("agy-tui"); err != nil || strings.Contains(out, "outside magpie") {
+		t.Fatalf("accounts agy-tui: %v, printed %q", err, out)
+	}
+	agyOn = func() (string, string, error) { return "a@x.com", "Credential Manager", nil }
+	if out, err = run("agy-tui"); err != nil || !strings.Contains(out, "are signed in to a@x.com (Credential Manager), not b@x.com") {
+		t.Fatalf("accounts agy-tui with agy on another account: %v, printed %q", err, out)
+	}
+	if out, err = run("antigravity"); err != nil {
+		t.Fatalf("accounts antigravity: %v, printed %q", err, out)
+	}
+
+	// auto-switch
+	if out, err = run("auto-switch", "agy-tui", "on"); err != nil {
+		t.Fatalf("auto-switch agy-tui on: %v, printed %q", err, out)
+	}
+	if p, err := provider.Find(provider.AgyTUIID); err != nil || !p.AutoSwitch || !p.SwitchOnly {
+		t.Fatalf("after auto-switch on: %+v, %v", p, err)
+	}
+	if out, err = run("switch-only", "agy-tui", "off"); err != nil {
+		t.Fatalf("switch-only agy-tui off: %v, printed %q", err, out)
+	}
+	if p, err := provider.Find(provider.AgyTUIID); err != nil || p.AutoSwitch || p.SwitchOnly {
+		t.Fatalf("after switch-only off: %+v, %v", p, err)
+	}
+	if out, err = run("switch-only", "agy"); err == nil || !strings.Contains(err.Error(), "agy-tui") {
+		t.Fatalf("switch-only agy: %v, printed %q", err, out)
 	}
 }
 

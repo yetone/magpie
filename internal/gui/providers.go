@@ -933,7 +933,7 @@ type accountJSON struct {
 	// (provider.UsageWithheld), so each row says why, not "No allowance
 	// reported" (KorwinTeo on X)
 	NoUsage bool `json:"noUsage,omitempty"`
-	// agy-cli's: the account agy and the Antigravity app are really
+	// agy-cli's or agy-tui's: the account agy and the Antigravity app are really
 	// signed in to, which its row is marked by (provider.MarkAgyOn, #1762)
 	provider.AgySignIn
 }
@@ -1608,7 +1608,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	if p.KeptToAgent() {
 		out.KeptTo = p.KeptAgentName()
 	}
-	if p.AutoSwitch && p.ID == "agy-cli" {
+	if p.AutoSwitch && (p.ID == provider.AgyCLIID || p.ID == provider.AgyTUIID) {
 		out.AgyWait = provider.AgyWaiting()
 	}
 	out.AgentChoices, out.OnlyAgents = agentChoicesOf(p), p.OnlyAgents
@@ -1841,7 +1841,10 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			asked := provider.UsageReadWhenAsked(p.ID) && (pp.ID == provider.AgyCLIID || pp.Usage)
 			out.Account.NoUsage = provider.UsageWithheld(pp.ID) && !asked
 			out.Account.Logins = provider.Logins(p.ID)
-			if pp.ID == provider.AgyCLIID {
+			// agy's sign-in is marked on the rows of the plugin that
+			// switches it: agy-tui's while its Only switch agy's sign-in is
+			// on, or else agy-cli's
+			if s := provider.AgySwitcher(); pp.ID == s || s == "" && pp.ID == provider.AgyCLIID {
 				out.Account.AgySignIn = markAgyOn(out.Account.Logins)
 			}
 			if out.Icon == "" || out.Icon == "generic" {

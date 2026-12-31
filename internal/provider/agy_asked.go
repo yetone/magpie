@@ -154,7 +154,10 @@ func agyRefreshed(ctx context.Context, pp plugin.Provider) (cardRefresh, bool) {
 // agyOnAmong is ls with the account agy is signed in to marked Active
 // (MarkAgyOn), and why none is when none can be.
 func agyOnAmong(ls []Login) (Login, string) {
-	s := MarkAgyOn(ls)
+	var s AgySignIn
+	if agySwitchesKeyring() { // not while agy-tui's accounts are switched
+		s = MarkAgyOn(ls)
+	}
 	if s.Unread != "" {
 		return Login{}, "agy's sign-in couldn't be read (" + s.Unread + "), so the account it is on is unknown"
 	}

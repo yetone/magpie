@@ -291,12 +291,32 @@ func AgySwitchedAt() time.Time {
 	return t
 }
 
+// agySwitcher is whose accounts agy's own sign-in is switched between:
+// agy-cli's or agy-tui's (Paid_Lin on X), whichever has Only switch agy's
+// sign-in ticked (SetSwitchOnly keeps it to one), "" for neither. Unread,
+// neither: the keyring is written only on the user's word.
+func agySwitcher() string {
+	for _, id := range []string{agyCLIID, agyTUIID} {
+		if p, err := Find(id); err == nil && p.SwitchOnly && p.IsPlugin() {
+			return id
+		}
+	}
+	return ""
+}
+
+// AgySwitcher is agySwitcher for the pages and the terminal.
+func AgySwitcher() string { return agySwitcher() }
+
 // agySwitchesKeyring says a switch of agy-cli's accounts is a switch of
-// agy's own sign-in: the user ticked Only switch agy's sign-in. Unread,
-// it isn't: the keyring is written only on the user's word.
-func agySwitchesKeyring() bool {
-	p, err := Find(agyCLIID)
-	return err == nil && p.SwitchOnly && p.IsPlugin()
+// agy's own sign-in. What magpie keeps of agy-cli's accounts for it
+// (agy_asked.go) is asked by this; agy-tui's accounts each have a home of
+// their own and keep none of it.
+func agySwitchesKeyring() bool { return agySwitcher() == agyCLIID }
+
+// agySwitchable: p's accounts are Google's in a form agy signs in with, so
+// it can have Only switch agy's sign-in.
+func agySwitchable(p *Provider) bool {
+	return p.IsPlugin() && (p.ID == agyCLIID || p.ID == agyTUIID)
 }
 
 // AgyOn is the account agy is signed in to, read from where agy keeps its
@@ -308,7 +328,7 @@ func agySwitchesKeyring() bool {
 // was signed in outside magpie (#1762), so `magpie accounts` shows this
 // one beside it.
 func AgyOn() (email, where string, err error) {
-	if !agySwitchesKeyring() {
+	if agySwitcher() == "" {
 		return "", "", nil
 	}
 	kr, err := agyKeyringHere()
@@ -349,7 +369,7 @@ const agyOnFor = 15 * time.Second
 // is read outside the lock, so a slow read holds no other caller up
 // beyond its own.
 func AgyOnHeld() (email, where string, err error) {
-	if !agySwitchesKeyring() {
+	if agySwitcher() == "" {
 		return "", "", nil
 	}
 	h := &agyOnHeld
@@ -416,21 +436,26 @@ func MarkAgyOn(ls []Login) AgySignIn {
 // its built-in or the withdrawn Antigravity plugin serves them. Once the
 // built-in is retired its saved list serves nothing, and reordering it
 // moved neither agy nor the Antigravity app while saying it had (#1762):
-// agy's sign-in is switched as agy-cli's, with Only switch agy's sign-in
-// on, which writes the keyring entry both read. With agy-cli not added,
-// or that off, the switch is refused, saying which.
+// agy's sign-in is switched as agy-cli's or agy-tui's, whichever has Only
+// switch agy's sign-in on, which writes the keyring entry both read. With
+// neither added, or that off, the switch is refused, saying which.
 func AntigravitySwitchesAs() (string, error) {
 	if _, own := pluginOfAgent("antigravity"); own || !BuiltinRetired("antigravity") {
 		return "antigravity", nil
 	}
-	id := PluginID(agyCLIID)
-	if _, ok := PluginOf(id); !ok {
+	if s := agySwitcher(); s != "" {
+		return PluginID(s), nil
+	}
+	// neither switches agy yet: the hint names the one that is added,
+	// agy-cli when both are
+	id := agyCLIID
+	if _, ok := PluginOf(PluginID(agyCLIID)); !ok {
+		id = agyTUIID
+	}
+	if _, ok := PluginOf(PluginID(id)); !ok {
 		return "", errors.New("Antigravity's built-in is retired and its saved accounts serve nothing; agy's accounts are agy-cli's, which isn't added: magpie accounts add antigravity adds it; nothing was changed")
 	}
-	if !agySwitchesKeyring() {
-		return "", errors.New("Antigravity's built-in is retired and its saved accounts serve nothing; agy and the Antigravity app are switched as agy-cli's accounts with Only switch agy's sign-in on: magpie accounts switch-only agy-cli on; nothing was changed")
-	}
-	return id, nil
+	return "", fmt.Errorf("Antigravity's built-in is retired and its saved accounts serve nothing; agy and the Antigravity app are switched as %[1]s's accounts with Only switch agy's sign-in on: magpie accounts switch-only %[1]s on; nothing was changed", id)
 }
 
 // agyAuthOf is an agy-cli sign-in in plugin-auth.json: the email it is

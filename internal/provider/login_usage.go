@@ -378,7 +378,7 @@ func loginUsageParts(ctx context.Context, agent string, only func(user string) b
 	out := map[string]SubscriptionQuota{}
 	logins, ok := usageLogins(agent)
 	switching := isAgySwitchReading(ctx)
-	if pp, isPlugin := pluginOfAgent(agent); switching && isPlugin && pp.ID == agyCLIID {
+	if pp, isPlugin := pluginOfAgent(agent); switching && isPlugin && (pp.ID == agyCLIID || pp.ID == agyTUIID) {
 		logins, ok = pluginAskableLogins(pp), true
 	}
 	if !ok {

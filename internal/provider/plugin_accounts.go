@@ -341,6 +341,10 @@ func switchPluginLogin(pp plugin.Provider, user string) error {
 		defer forgetAgyOn() // what the GUI shows reads it again
 		return switchAgyLogin(pp, user)
 	}
+	if pp.ID == agyTUIID && agySwitcher() == agyTUIID {
+		defer forgetAgyOn()
+		return switchAgyTUILogin(pp, user)
+	}
 	return switchSideLogin(pluginAgent(pp), user, pluginSide(pp))
 }
 

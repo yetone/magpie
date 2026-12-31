@@ -192,7 +192,7 @@ func switchAroundAgyApp(agent, user string) (pick *AgyPick, err error, done bool
 // turn under way.
 func agyHold(agent, user string, r AgyRunning, turn, stillOpen bool) *AgyPick {
 	from := ""
-	for _, l := range Logins(agyCLIID) {
+	for _, l := range Logins(agent) {
 		if l.Active {
 			from = l.User
 		}
@@ -315,7 +315,12 @@ func retryAgyPick(ctx context.Context) {
 	if !picked {
 		return
 	}
-	if p, err := Find(agyCLIID); err == nil && !p.SwitchOnly {
+	// an unread config drops nothing
+	id := agyCLIID
+	if pp, ok := PluginOf(agent); ok {
+		id = pp.ID
+	}
+	if p, err := Find(id); err == nil && !p.SwitchOnly {
 		log.Printf("agy: the switch to %s is dropped: Only switch agy's sign-in is off", to)
 		agyPickDone()
 		return
