@@ -103,6 +103,15 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.equal(await page.evaluate(() => !!document.activeElement.closest("#modal")), true);
       await page.keyboard.press("Shift+Tab");
       assert.equal(await page.evaluate(() => !!document.activeElement.closest("#modal")), true);
+      // Linux's own window names the key of Shift+Tab "Unidentified"; from the
+      // first control it went on out of the dialog
+      assert.deepEqual(await page.locator("#modal").evaluate((modal) => {
+        const all = [...modal.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')]
+          .filter((c) => !c.disabled && c.getClientRects().length && !c.closest("[inert]"));
+        all[0].focus();
+        const went = all[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Unidentified", code: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+        return [went, document.activeElement === all.at(-1)];
+      }), [false, true], "Shift+Tab goes round to the last control");
       await modal.getByRole("button", { name: closeName, exact: true }).click();
       await modal.waitFor({ state: "hidden" }); // untouched form needs no confirmation
       await row.click();

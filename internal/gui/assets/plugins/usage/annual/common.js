@@ -59,7 +59,7 @@ export function prepareDialog(box) {
     if (e.key === "Escape") {
       e.preventDefault();
       box.close();
-    } else if (e.key === "Tab") {
+    } else if (e.key === "Tab" || e.code === "Tab") {
       const all = stops();
       const i = all.indexOf(e.composedPath()[0]);
       if (i >= 0 && i !== (e.shiftKey ? 0 : all.length - 1)) return;

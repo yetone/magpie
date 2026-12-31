@@ -4074,7 +4074,7 @@ function openRowMenu(anchor, acts, at) {
   const scroll = (e) => { if (scrollCloses(box, e)) closeAgentMenu(); };
   const keys = (e) => {
     const k = items.indexOf(document.activeElement);
-    if (e.key === "Tab") closeAgentMenu();
+    if (e.key === "Tab" || e.code === "Tab") closeAgentMenu();
     else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
       stepFocus(e, items, k);
     }
@@ -7612,7 +7612,7 @@ function confirmAction(title, message, action) {
     // Keep the underlying editor's Escape handlers from seeing this dialog.
     dialog.addEventListener("keydown", (event) => {
       event.stopPropagation();
-      if (event.key !== "Tab") return;
+      if (event.key !== "Tab" && event.code !== "Tab") return;
       const boundary = event.shiftKey ? cancel : accept;
       if (document.activeElement !== boundary) return;
       event.preventDefault();
@@ -8875,7 +8875,7 @@ function modalBackground(inert) {
   }
 }
 $("#modal").addEventListener("keydown", (e) => {
-  if (e.key !== "Tab") return;
+  if (e.key !== "Tab" && e.code !== "Tab") return; // WebKitGTK names Shift+Tab's key "Unidentified"
   const modal = e.currentTarget;
   const controls = [...modal.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')]
     .filter((element) => !element.disabled && element.getClientRects().length && !element.closest("[inert]"));
