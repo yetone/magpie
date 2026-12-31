@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -310,6 +311,53 @@ func (p *Provider) RPMLimit() int {
 	return min(max(n, 0), MaxRPMLimit)
 }
 
+// MaxWindowRequests and MaxWindowMinutes bound a limit on requests in a
+// longer window: 7 days, the longest a plan's own window is.
+const (
+	MaxWindowRequests = 10000
+	MaxWindowMinutes  = 7 * 24 * 60
+)
+
+// WindowLimit is how many requests each of p's keys or accounts may send
+// the vendor in any stretch of per, 0 for no limit: the provider's
+// WindowRequests in its WindowMinutes, read from providers.json for an
+// account made afresh, as RPMLimit reads its.
+func (p *Provider) WindowLimit() (n int, per time.Duration) {
+	n, m := p.WindowRequests, p.WindowMinutes
+	if n == 0 && m == 0 && p.Account != nil {
+		if s, ok := storedPicks(p.ID); ok {
+			n, m = s.WindowRequests, s.WindowMinutes
+		}
+	}
+	n, m = normalWindow(n, m)
+	return n, time.Duration(m) * time.Minute
+}
+
+// normalWindow is a WindowRequests and WindowMinutes as saved: each held to
+// its bound, and one without the other none.
+func normalWindow(n, minutes int) (int, int) {
+	if n <= 0 || minutes <= 0 {
+		return 0, 0
+	}
+	return min(n, MaxWindowRequests), min(minutes, MaxWindowMinutes)
+}
+
+// MinutesInWords is a window of so many minutes in words: "30 minutes",
+// "5 hours", "2 days", and "90 minutes" where it is no whole hour.
+func MinutesInWords(minutes int) string {
+	n, unit := minutes, "minute"
+	switch {
+	case minutes >= 48*60 && minutes%(24*60) == 0:
+		n, unit = minutes/(24*60), "day"
+	case minutes >= 60 && minutes%60 == 0:
+		n, unit = minutes/60, "hour"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}
+
 // MaxSessionsLimit bounds a limit on conversations at once.
 const MaxSessionsLimit = 1000
 
@@ -340,6 +388,23 @@ func CheckSessions(n int) error {
 func CheckRPM(n int) error {
 	if n < 0 || n > MaxRPMLimit {
 		return fmt.Errorf("a limit on requests a minute is from 0 (none) to %d, not %d", MaxRPMLimit, n)
+	}
+	return nil
+}
+
+// CheckWindow says what is wrong with a limit of n requests in so many
+// minutes, nil when nothing is. Both 0 is no limit; one of them alone says
+// nothing a key could be held to, so it is refused, not read as none.
+func CheckWindow(n, minutes int) error {
+	switch {
+	case n < 0 || n > MaxWindowRequests:
+		return fmt.Errorf("the requests in a window are from 0 (no limit) to %d, not %d", MaxWindowRequests, n)
+	case minutes < 0 || minutes > MaxWindowMinutes:
+		return fmt.Errorf("a window of requests is from 1 minute to 7 days, not %d minutes", minutes)
+	case n > 0 && minutes == 0:
+		return errors.New("a limit on the requests in a window needs its time too")
+	case n == 0 && minutes > 0:
+		return errors.New("a limit on the requests in a window needs its number of requests too")
 	}
 	return nil
 }
@@ -509,6 +574,20 @@ func SetRPM(id string, n int) error {
 		return err
 	}
 	p.MaxRPM = n
+	return Save(*p)
+}
+
+// SetWindow sets how many requests each of the provider's keys or accounts
+// may send in any so many minutes, 0 and 0 for no limit.
+func SetWindow(id string, n, minutes int) error {
+	if err := CheckWindow(n, minutes); err != nil {
+		return err
+	}
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	p.WindowRequests, p.WindowMinutes = n, minutes
 	return Save(*p)
 }
 

@@ -411,7 +411,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			if res != nil {
 				if live, got, err = nat.live(res); err != nil {
 					res.Body.Close()
-					res, code, err = nil, 502, fmt.Errorf("%s: %v", provider.HostOf(nat.url), err)
+					res, code, err = nil, 502, fmt.Errorf("%s: %w", provider.HostOf(nat.url), err)
 				}
 			}
 		} else if nat != nil {
@@ -423,7 +423,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			}
 			if err == nil {
 				if b, got, natIn, natOut, err = nat.answer(ctx, b); err != nil {
-					code, err = 502, fmt.Errorf("%s: %v", provider.HostOf(nat.url), err)
+					code, err = 502, fmt.Errorf("%s: %w", provider.HostOf(nat.url), err)
 				}
 			}
 		} else {
@@ -460,6 +460,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			continue
 		}
 		code, err = agentLeft(r, code, err)
+		code, err = windowTold(w.Header(), c.p, code, err)
 		call.Status = code
 		in, outTokens := retrievedTokens(b), answeredTokens(b)
 		if nat != nil {

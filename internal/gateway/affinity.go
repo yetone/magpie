@@ -156,7 +156,9 @@ type Affinity struct {
 	// onto its credits answered it, set to spend them only after
 	// everything else, and one not on its credits leads: lastBehind),
 	// "busy" (its plugin says the model is busier than settings.BusyLoad
-	// and one that isn't leads, at a new turn: busyBehind),
+	// and one that isn't leads, at a new turn: busyBehind), "window" (its
+	// provider's window of requests is used up, and one with room leads,
+	// within a turn too: windowBehind),
 	// "strict" (Stays: Strict, kept whatever it is), "lead" (put with the
 	// key or account its session's main conversation is on: withSession),
 	// "probe" (a group or keys routed Speed first gave its turn to one not
@@ -376,12 +378,14 @@ func noteSticks() {
 // flushSticks writes what noteSticks has waiting: the gateway calls it as
 // it ends, so the magpie it hands over to, or the next start, reads it.
 // What a group's rules kept of each conversation, what the user's turns
-// said of each model and how fast each answered go with it.
+// said of each model, how fast each answered and the requests counted
+// against each window go with it.
 func flushSticks() {
 	flushSticksAt(sticksPath())
 	flushRulesAt(rulesPath())
 	learned.flush()
 	speeds.flush()
+	flushWindows()
 }
 
 // FlushSticks is flushSticks, for magpie ending on a signal before the
@@ -1295,6 +1299,13 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// to the reserve now, read "reserve", as if the reserve kept it
 		// (NiroD721 on X)
 		a.Why = "resting"
+	case windowBehind(pl.order, at):
+		// its window of requests is used up (request_window.go), and one
+		// with room leads: it goes there within a turn too, as the next
+		// request here would be turned away, and stays there, by its cache,
+		// once this one has room again. Before "reserve", as a rest is: its
+		// seat is the next one's meanwhile
+		a.Why = "window"
 	case at < len(pl.order) && pl.order[at].Reserve > 0:
 		// held back, its provider's accounts at once taken by those
 		// before it (keepAtOnce): asked when they all failed, it keeps no
@@ -1366,7 +1377,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// Within a turn it stays; Stays: Session and Strict, the user's
 		// own, keep it where it is
 		a.Why = "hours"
-	case !a.Within && !rotate && mode == "" && at > 0 && probeLead(&cs[0]) && pl.order[0].Rest == nil:
+	case !a.Within && !rotate && mode == "" && at > 0 && probeLead(&cs[0]) && pl.order[0].fresh():
 		// Speed first gives one request in routes.ProbeEvery of those it
 		// decides to one not measured lately, and a new turn is one: kept
 		// for its cache, an agent's session never had another tried at
@@ -1378,7 +1389,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// request (speedKept); Stays: Session or Strict, the user's own,
 		// keep it where it is
 		a.Why = "probe"
-	case !a.Within && !rotate && mode == "" && at > 0 && st.probed && pl.order[0].Rest == nil && !pl.order[0].Aside:
+	case !a.Within && !rotate && mode == "" && at > 0 && st.probed && pl.order[0].fresh() && !pl.order[0].Aside:
 		// a probe's turn answered it, so its member is measured now: the
 		// turn after goes where routing puts first by speed, as it would
 		// have gone but for the probe, not kept on the probe's cache
@@ -1388,7 +1399,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// one key or account it has (#1016), or every one used up — it
 		// doesn't move
 		a.Why = "spent"
-	case !a.Within && !rotate && mode == "" && at > 0 && pl.order[0].Rest == nil && !pl.order[0].Aside && weightedAhead(&cs[0], &cs[at]):
+	case !a.Within && !rotate && mode == "" && at > 0 && pl.order[0].fresh() && !pl.order[0].Aside && weightedAhead(&cs[0], &cs[at]):
 		// routed by weight, the one that kept it has run more than
 		// weightSlack requests further over its share than the round's
 		// pick: the new turn goes to the pick, sent the conversation
@@ -1397,7 +1408,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// a turn it stays; Stays: Session or Strict, the user's own,
 		// keep it where it is
 		a.Why = "share"
-	case !rotate && mode == "" && at > 0 && st.resummed(a.summed) && pl.order[0].Rest == nil && !pl.order[0].Aside:
+	case !rotate && mode == "" && at > 0 && st.resummed(a.summed) && pl.order[0].fresh() && !pl.order[0].Aside:
 		// its agent compacted the conversation since: of what the vendor
 		// cached only the tools and the system prompt are of use still, so
 		// moving costs little here, within a turn too. An agent left to work by itself
@@ -1490,7 +1501,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 // provider's own only when it can take the request. A routing group's
 // members are never fallbacks, so its own affinity is as it was.
 func backToMain(order []Weighed, at int) bool {
-	return at > 0 && at < len(order) && order[at].Fallback && !order[0].Fallback && order[0].Rest == nil
+	return at > 0 && at < len(order) && order[at].Fallback && !order[0].Fallback && order[0].fresh()
 }
 
 // backToFirst says whether, in a group routed In order, the one ready
@@ -1502,7 +1513,7 @@ func backToMain(order []Weighed, at int) bool {
 // fallback. restLast puts a resting one behind every ready one, so the
 // first is ready only when it isn't resting.
 func backToFirst(cs []candidate, order []Weighed, at int, accounts bool) bool {
-	if at <= 0 || at >= len(order) || at >= len(cs) || order[0].Rest != nil || order[0].Aside {
+	if at <= 0 || at >= len(order) || at >= len(cs) || !order[0].fresh() || order[0].Aside {
 		return false
 	}
 	if accounts {
@@ -1523,7 +1534,7 @@ func backToFirst(cs []candidate, order []Weighed, at int, accounts bool) bool {
 // member, nor of one listed after it. restLast puts a resting one behind
 // every ready one, so the first is ready only when it isn't resting.
 func backFromStandIn(cs []candidate, order []Weighed, at int) bool {
-	if at <= 0 || at >= len(order) || at >= len(cs) || order[0].Rest != nil || order[0].Aside {
+	if at <= 0 || at >= len(order) || at >= len(cs) || !order[0].fresh() || order[0].Aside {
 		return false
 	}
 	return cs[0].place > 0 && cs[0].place < cs[at].place
@@ -1551,7 +1562,7 @@ func standsInFor(c *candidate, cs []candidate, order []Weighed) bool {
 		}
 		for _, w := range order {
 			if w.ID == o.rest && w.Model == o.model && w.Fixed == o.effort {
-				if w.Rest != nil || w.Known && w.Used >= provider.SpentShareOf(o.p.Routing) && !w.CreditsFirst {
+				if !w.fresh() || w.Known && w.Used >= provider.SpentShareOf(o.p.Routing) && !w.CreditsFirst {
 					return true
 				}
 				break
@@ -1666,7 +1677,7 @@ func leastHeldAt(scope, key string, cs []candidate, pl planned, ready bool) ([]c
 	seat := func(c candidate) string { return seatOf(c.who(), c.model, c.effort) }
 	best := -1
 	for i, c := range cs {
-		if pl.order[i].Rest != nil || pl.order[i].Aside || standsIn(pl.order, i) || lastBehind(pl.order, i) || busyBehind(pl.order, i) || behind[i] || ready && i > 0 && !readyForNew(pl.order, i) {
+		if pl.order[i].Rest != nil || pl.order[i].Aside || standsIn(pl.order, i) || lastBehind(pl.order, i) || busyBehind(pl.order, i) || windowBehind(pl.order, i) || behind[i] || ready && i > 0 && !readyForNew(pl.order, i) {
 			continue
 		}
 		if best < 0 || held[seat(c)] < held[seat(cs[best])] {
@@ -1710,7 +1721,7 @@ func spendsOn(c *candidate) string {
 // of while one whose allowance is known leads (unreadBehind).
 func readyForNew(order []Weighed, i int) bool {
 	w := order[i]
-	return w.Rest == nil && !w.Aside && !standsIn(order, i) && !(w.Known && w.Used >= lowShare && !w.CreditsFirst && !(w.WeekLow && w.Used < usedShare)) && !lastBehind(order, i) && !busyBehind(order, i) && !unreadBehind(order, i)
+	return w.Rest == nil && !w.Aside && !standsIn(order, i) && !(w.Known && w.Used >= lowShare && !w.CreditsFirst && !(w.WeekLow && w.Used < usedShare)) && !lastBehind(order, i) && !busyBehind(order, i) && !windowBehind(order, i) && !unreadBehind(order, i)
 }
 
 // unreadBehind says whether order[i] is a key (a relay, an API key: no
@@ -1877,7 +1888,7 @@ func withSession(scope, key string, named bool, a *Affinity, own stick, had bool
 			sticks.opening[key] = stick{rest: cs[0].rest, who: cs[0].who(), model: cs[0].model, effort: cs[0].effort, at: now, pin: pinOf(cs[0].p)}
 		}
 	}
-	if a.Kept && i == 0 || !a.Kept && i == 0 && pl.order[0].Rest != nil {
+	if a.Kept && i == 0 || !a.Kept && i == 0 && !pl.order[0].fresh() {
 		return cs, pl // where it is already
 	}
 	a.Kept, a.Why, a.LeadModel, a.Spread = false, "lead", lead.model, 0
@@ -1925,7 +1936,7 @@ func after(cs []candidate, pl planned, at int) ([]candidate, planned) {
 	behind := spentBehind(cs, time.Now())
 	for d := 1; d < len(cs); d++ {
 		i := (at + d) % len(cs)
-		if pl.order[i].Rest != nil || pl.order[i].Aside || standsIn(pl.order, i) || lastBehind(pl.order, i) || busyBehind(pl.order, i) || behind[i] {
+		if pl.order[i].Rest != nil || pl.order[i].Aside || standsIn(pl.order, i) || lastBehind(pl.order, i) || busyBehind(pl.order, i) || windowBehind(pl.order, i) || behind[i] {
 			continue // a turn goes round the keys routed over only
 		}
 		if i > 0 {

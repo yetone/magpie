@@ -122,6 +122,10 @@ func noRests() {
 	limitNotices.m = map[string]LimitNotice{}
 	limitNotices.Unlock()
 	noticesDropped.Store(false)
+	windowsOut.mu.Lock()
+	windowsOut.m = nil
+	windowsOut.n.Store(0)
+	windowsOut.mu.Unlock()
 }
 
 func post(t *testing.T, path, body string) (int, string) {

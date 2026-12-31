@@ -280,10 +280,12 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <ul>
       <li><b>1 分あたりの制限による 429。</b>1 分あたりの上限で返る Gemini の 429 “You exceeded your current quota … Please retry in 33s” は、プランの使い切りではなくレート制限として扱います。Vertex AI の <code>requests_per_minute_per_project</code> も同じです。キーは 1 分休み、そのたびに倍になり、<code>rest-cap</code> まで延びます。</li>
       <li><b>速さを抑える。</b><code>rpm</code> はキーごとに 1 分あたりのリクエスト数を抑えます。超えた分は空きを待ち、2 分待っても空かなければ 429 を返します。</li>
+      <li><b>決めた回数で次のキーへ。</b><code>window</code> で、キーごとに 30 分・5 時間・2 日など（最長 7 日）の間に送るリクエスト数を決められます。その数に達すると、すぐ次のキーに切り替わります。使えるキーがなければ、いつ試せるかを書いた 429 を返します。</li>
       <li><b>クォータ切れ。</b><code>quota-rest</code> は、クォータを使い切ったキーを休ませる長さです。既定は 15 分、最長 8 日で、時刻を指定してそこまで休ませることもできます。</li>
       <li><b>支出上限とフォールバック。</b><code>spend-cap</code> はキーを 1 日・1 か月・合計のドル額で止め、<code>fallback</code> は Gemini がクォータ切れや停止のときのリクエストの行き先を決めます。</li>
     </ul>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ex-keys">コピー</button><pre id="ex-keys">magpie provider rpm google 10
+magpie provider window google 100 5h
 magpie provider spend-cap google &lt;key&gt; 20 month
 magpie provider fallback google google-vertex/gemini-3.1-pro-preview</pre></div>
 

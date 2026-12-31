@@ -1701,6 +1701,8 @@ function routingPage(part) {
     for (const x of r.order.filter((x) => x.sessionsFull)) of(x, x.sessionsFree
       ? t("{who} has no room for another session ({n} at once): a place is free at {time}.", { who: who(x), n: x.sessionsFull, time: freeClock(x.sessionsFree) })
       : t("{who} has no room for another session ({n} at once): each has a request running.", { who: who(x), n: x.sessionsFull }));
+    // sent as many requests as its Requests in a window lets it have
+    for (const x of r.order.filter((x) => x.windowFull)) of(x, t("{who} has been sent its {n} requests in {d}: the others go before it until {time}.", { who: who(x), n: x.windowFull, d: dur(x.windowMinutes * 60e3), time: freeClock(x.windowFree) }));
     for (const x of r.order.slice(1).filter((x) => !x.signedOut)) {
       // behind the first by a group's weights or its order, which take
       // each member whole: not by what x has left (Creat.wu: a group in
@@ -1773,6 +1775,7 @@ function routingPage(part) {
     switch (a.why) {
       case "resting": return t("{who} answered this conversation last, but it is resting, so the conversation moves.", { who: last });
       case "spent": return t("{who} answered this conversation last, but its allowance is all but used up, so the conversation moves.", { who: last });
+      case "window": return t("{who} answered this conversation last, but it has been sent all the requests its window allows, so the conversation moves.", { who: last });
       case "reserve": return t("{who} answered this conversation last, but it is in reserve while those before it in the list can take requests, so the conversation moves back to them.", { who: last });
       case "credits": return t("{who} answered this conversation last, but it is on its credits now, set to spend them only after everything else, so the conversation moves to {first}.", { who: last, first: who(r.order[0]) });
       case "gone": return t("{who} answered this conversation last, but it is no longer one to route to.", { who: last });

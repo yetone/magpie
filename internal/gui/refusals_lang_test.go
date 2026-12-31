@@ -16,7 +16,7 @@ import (
 // refusers are the functions a provider's Save, and its keys', is refused
 // by; a method by its type's name too.
 var refusers = map[string][]string{
-	"../provider": {"save", "Vertex.check", "Provider.checkAddresses", "checkAccountProxies", "CertPath", "CheckQueue", "CheckRPM",
+	"../provider": {"save", "Vertex.check", "Provider.checkAddresses", "checkAccountProxies", "CertPath", "CheckQueue", "CheckRPM", "CheckWindow",
 		"CheckSessions", "PriceRateOK", "TopUpRateOK", "RateReadHoursOK", "KeyPriceRateOK", "KeyRateFactorOK",
 		"CheckRateWindows", "ExtraBodyOK", "ReplyHeadersOK", "RequestHeadersOK", "displayNameFor", "Rename", "AddKey", "AddKeys"},
 	"../settings":  {"CheckProxy", "CheckProxyIn", "RetryRulesOK", "ParseCodes"},

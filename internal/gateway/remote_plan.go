@@ -191,7 +191,7 @@ func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan, rests bo
 		}
 	}
 	for _, row := range pl.Rows {
-		add(row, row.Rest == nil && !row.SignedOut && !row.Paused)
+		add(row, row.fresh() && !row.SignedOut && !row.Paused)
 	}
 	for _, row := range pl.Out {
 		add(row, false)

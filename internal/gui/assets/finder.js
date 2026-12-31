@@ -331,7 +331,7 @@ const USE_TABS = [["usage", "Overview", "allowances quota"], ["requests", "Reque
 // when says whether this provider's editor has it
 const PROV_FIELDS = [["Models", "model"], ["Accounts", "keys", (p) => p.account || p.keyList?.length], ["API key", "token", (p) => !p.account && !p.keyList?.length],
   ["Endpoints", "base url address", (p) => !p.account], ["Proxy"], ["Fallback"], ["Context window"], ["Max output", "tokens", (p) => !p.account],
-  ["Concurrency"], ["Requests per minute", "rpm rate limit"], ["Price rate"], ["Free for me"], ["Headers", "", (p) => !p.account], ["Extra body", "", (p) => !p.account]];
+  ["Concurrency"], ["Requests per minute", "rpm rate limit"], ["Requests in a window", "rate limit hours"], ["Price rate"], ["Free for me"], ["Headers", "", (p) => !p.account], ["Extra body", "", (p) => !p.account]];
 
 let groupsAsked = false; // Routing's script, for its groups (places)
 

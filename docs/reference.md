@@ -3211,6 +3211,20 @@ it, bound how many requests wait for each key or account and for how long. A
 request that finds the queue full, or has waited that long, goes to the next
 one too; with none left its agent gets a 429.
 
+**When an account has sent enough requests.** *Requests per minute* and
+*Requests in a window*, in the same fold, count what each key or account
+sends the vendor, retries included. Past the first a request waits for room,
+up to 2 minutes. The second is for minutes to days: with `100` in `5 hours`
+each account sends 100 requests in any 5 hours (up to 10000 in 7 days), and
+the next account, key or member of the routing group takes the one after at
+once, also in a group that waits for a full member. The account has its
+place in the order back once a quarter of its requests are more than 5 hours
+old. With none left the agent gets a 429 that says when to try again.
+Nothing rests for it, and the count lasts over a restart. From the terminal
+it is `magpie provider window <id> 100 5h` (`off` clears it), in the
+management API's `save` `windowRequests` and `windowMinutes`, both or
+neither.
+
 **How often, and at which errors.** Settings › Models › Advanced
 has *Retries*: how many times a failed request is asked again before its
 agent is told (Default is magpie's own, two for a busy moment, three for a
@@ -4362,9 +4376,10 @@ by one, oldest first, `[]` when idle: `id`, `agent`, `model` and
 `provider` (once routed), `session` when the agent sends one, `started`
 and `ms` since, and `phase` only where the gateway knows it: `slot`
 waiting in a key's or account's queue, `rpm` waiting for room in the
-minute, `upstream` out at the vendor (sent, or its reply streaming). No
-prompt, reply or key is in it. The read asks no vendor and isn't counted
-itself, so it can be polled every second. It answers as
+minute or in its window of requests, `upstream` out at the vendor (sent, or
+its reply streaming). No prompt, reply or key is in it. The read asks no
+vendor and isn't counted itself, so it can be polled every second. It
+answers as
 `/v1/magpie/quotas` does: this machine, another only with a gateway key,
 and never a held key.
 

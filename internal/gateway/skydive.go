@@ -169,6 +169,7 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		call.RequestBody, call.RequestTruncated = sess.asked()
 		tried := side.try(c)
 		ans, err := s.skydiveOffer(r.Context(), c.p, c.model, sess.offer)
+		window := ofWindow(err)
 		if err != nil {
 			sess.drop()
 			if msg := c.p.MaskError(err.Error()); msg != err.Error() {
@@ -189,6 +190,9 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 			} else if sess.bridge != nil {
 				call.told = sess.notes
 			}
+		}
+		if window != nil {
+			ans.status, err = windowTold(w.Header(), c.p, ans.status, window)
 		}
 		ans.status, err = agentLeft(r, ans.status, err)
 		call.Status, call.Millis, call.Fallback = ans.status, time.Since(start).Milliseconds(), strings.Join(skipped, "; ")
@@ -259,7 +263,7 @@ func skydiveSeats(cs []candidate, order []Weighed, routing string) map[string]sk
 		seat := skydiveSeat{plan: skydivePlan(c.p), rests: !c.full(now).IsZero()}
 		if i < len(order) {
 			seat.rests = seat.rests || order[i].Rest != nil
-			seat.behind = order[i].Aside || standsIn(order, i) || lastBehind(order, i) || busyBehind(order, i)
+			seat.behind = order[i].Aside || standsIn(order, i) || lastBehind(order, i) || busyBehind(order, i) || windowBehind(order, i)
 			seat.low = routingOf(routing) != provider.Rotate && !readyForNew(order, i)
 		}
 		out[c.who()] = seat

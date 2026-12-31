@@ -143,7 +143,7 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 			u := &units[idx]
 			u.idxs = append(u.idxs, i)
 			if !u.awake {
-				if _, resting := c.resting(); !resting {
+				if c.takesNow() {
 					u.awake, u.head = true, c
 				}
 			}
@@ -155,7 +155,6 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 			ent = &eCopy
 		}
 		prof := profileModel(&c.p, c.model, ent, set, now)
-		_, resting := c.resting()
 		u := dynamicUnit{
 			key:        key,
 			label:      lbl,
@@ -163,7 +162,7 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 			head:       c,
 			idxs:       []int{i},
 			profile:    prof,
-			awake:      !resting,
+			awake:      c.takesNow(),
 			free:       prof.Free,
 		}
 		if al, ok := c.allowance(); ok {
@@ -192,11 +191,10 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 				continue
 			}
 			prof := profileModel(&c.p, c.model, nil, set, now)
-			_, resting := c.resting()
 			pos[key] = len(units)
 			units = append(units, dynamicUnit{
 				key: key, label: lbl, providerID: c.p.ID, head: c, idxs: []int{i},
-				profile: prof, awake: !resting, free: prof.Free, outPrice: prof.MakerOut,
+				profile: prof, awake: c.takesNow(), free: prof.Free, outPrice: prof.MakerOut,
 			})
 		}
 	}

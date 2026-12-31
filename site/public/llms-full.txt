@@ -2403,11 +2403,13 @@ One OpenRouter provider can hold several keys: press Add another key under it, o
 - **Spend caps..** `spend-cap` stops a key at a dollar amount a day, a month or in all, as the Usage tab prices its calls; routing then goes on to the other keys and the fallbacks.
 - **Fallbacks..** `fallback` names where requests go when OpenRouter is out of quota or down: another provider’s model or a routing group.
 - **Free models..** OpenRouter’s free models take 20 requests a minute. `rpm` holds each key to a rate: one request more waits for room, up to 2 minutes, then gets a 429 with a `Retry-After`.
+- **The next key after a number of requests..** `window` lets each key send a number of requests in any 30 minutes, 5 hours or 2 days, up to 7 days. After that the next key takes over at once. With no key left, the agent gets a 429 that says when to try again.
 - **Free-model 429s..** When a free model is refused by the shared pool of the provider serving it, magpie rests that model only and keeps the other free models in use. Any other 429 on a free model is OpenRouter’s account-wide free limit, and the key rests.
 - **A pool of free models..** A routing group can take every free model OpenRouter lists with the pattern `openrouter/*:free`, today’s and those it lists later.
 
 ```
 magpie provider rpm openrouter 20
+magpie provider window openrouter 100 5h
 magpie provider spend-cap openrouter <key> 20 month
 magpie provider fallback openrouter deepseek/deepseek-v4-pro
 magpie group add my-free-pool models='openrouter/*:free' routing=order
@@ -2688,11 +2690,13 @@ One Google Gemini provider can hold several keys: press Add another key under it
 
 - **Per-minute 429s..** Gemini’s 429 “You exceeded your current quota … Please retry in 33s” for a per-minute limit is read as a rate limit, not a used-up plan, and so is Vertex AI’s `requests_per_minute_per_project`. The key rests from a minute, doubling, up to `rest-cap`.
 - **Holding to a rate..** `rpm` holds each key to a number of requests a minute: one request more waits for room, up to 2 minutes, then gets a 429.
+- **The next key after a number of requests..** `window` lets each key send a number of requests in any 30 minutes, 5 hours or 2 days, up to 7 days. After that the next key takes over at once. With no key left, the agent gets a 429 that says when to try again.
 - **Out of quota..** `quota-rest` sets how long a key rests once its quota is spent: 15 minutes by default, up to 8 days, or until a time of day.
 - **Spend caps and fallbacks..** `spend-cap` stops a key at a dollar amount a day, a month or in all, and `fallback` names where requests go when Gemini is out of quota or down.
 
 ```
 magpie provider rpm google 10
+magpie provider window google 100 5h
 magpie provider spend-cap google <key> 20 month
 magpie provider fallback google google-vertex/gemini-3.1-pro-preview
 ```

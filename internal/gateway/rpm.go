@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,10 @@ import (
 // next goes a minute after the limit-th from the end. Times only grow, so
 // the list stays in order; one taken back (its agent gone) only leaves
 // more room. Nothing waits while holding rpms.mu.
+//
+// WindowRequests in WindowMinutes (CryptoSarom on X) is a second limit of
+// the same requests over a longer window, minutes to days: request_window.go.
+// Both count in one list, and a request goes when both have room.
 
 // rpmWindow is the rolling window MaxRPM counts over; tests shorten it.
 var rpmWindow = time.Minute
@@ -70,21 +75,86 @@ var (
 	}
 )
 
-// rpms are the times of the requests of each key or account with a MaxRPM.
+// reqLimits are the limits a key's or account's requests are counted
+// against: minute a minute (MaxRPM), and window in any stretch of per
+// (WindowRequests in WindowMinutes); 0 is none.
+type reqLimits struct {
+	minute int
+	window int
+	per    time.Duration
+}
+
+// limitsOf is what p holds each of its keys or accounts to.
+func limitsOf(p *provider.Provider) reqLimits {
+	l := reqLimits{minute: p.RPMLimit()}
+	l.window, l.per = p.WindowLimit()
+	return l
+}
+
+// any says whether there is a limit to count for.
+func (l reqLimits) any() bool { return l.minute > 0 || l.window > 0 }
+
+// span is how long a request counted against l stays counted.
+func (l reqLimits) span() time.Duration {
+	if l.window > 0 {
+		return max(l.per+rpmSlack, rpmSpan())
+	}
+	return rpmSpan()
+}
+
+// room is when a request at now could go by l, ts the requests counted, in
+// order: now, or once the one that has to leave its minute or its window
+// first has left it; long says the window is the one it waits for.
+func (l reqLimits) room(ts []time.Time, now time.Time) (at time.Time, long bool) {
+	at = now
+	if l.minute > 0 && len(ts) >= l.minute {
+		if t := ts[len(ts)-l.minute].Add(rpmSpan()); t.After(at) {
+			at = t
+		}
+	}
+	if l.window > 0 && len(ts) >= l.window {
+		if t := ts[len(ts)-l.window].Add(l.per + rpmSlack); t.After(at) {
+			at, long = t, true
+		}
+	}
+	return at, long
+}
+
+// now is the clock l is counted on. A window is counted on the wall clock:
+// the one a time.Time carries beside it stands still while a Mac sleeps,
+// and a lid closed for the night would add the night to the window.
+func (l reqLimits) now() time.Time {
+	if l.window > 0 {
+		return rpmNow().Round(0)
+	}
+	return rpmNow()
+}
+
+// rpms are the times of the requests of each key or account with a MaxRPM
+// or a window of requests.
 type rpms struct {
 	mu sync.Mutex
 	m  map[string][]time.Time
+	// win is the window each one in m is counted over, none for a MaxRPM
+	// alone; file is where those are kept (request_window.go)
+	win  map[string]reqLimits
+	file windowFile
 }
 
 // errRPM turns a request away that would wait longer than it may for room
-// in the minute: after is how long until it could go.
+// in the minute, or in the window of per (0: the minute): after is how long
+// until it could go.
 type errRPM struct {
 	limit int
+	per   time.Duration
 	after time.Duration
 	wait  time.Duration
 }
 
 func (e *errRPM) Error() string {
+	if e.per > 0 {
+		return fmt.Sprintf("%d requests in %s is its limit, and the next could go in %s", e.limit, provider.MinutesInWords(int(e.per/time.Minute)), spanSaid(max(e.after-rpmSlack, time.Second)))
+	}
 	return fmt.Sprintf("%d requests a minute is its limit, and the next could go in %.0fs, longer than a request waits (%.0fs)", e.limit, math.Ceil(e.after.Seconds()), e.wait.Seconds())
 }
 
@@ -101,14 +171,22 @@ func rpmWait(p provider.Provider) time.Duration {
 	return rpmLongest
 }
 
-// prune drops who's times a minute (and rpmSlack) old or older, at now.
-func (l *rpms) prune(who string, now time.Time) []time.Time {
+// prune drops who's times that lim no longer counts at now: a minute (and
+// rpmSlack) old or older, or with a window as old as that. With a window,
+// one further ahead than a request waits is let go too: the clock was set
+// back since, and it would count for that much longer.
+func (l *rpms) prune(who string, lim reqLimits, now time.Time) []time.Time {
 	ts := l.m[who]
 	i := 0
-	for i < len(ts) && !ts[i].After(now.Add(-rpmSpan())) {
+	for i < len(ts) && !ts[i].After(now.Add(-lim.span())) {
 		i++
 	}
 	ts = ts[i:]
+	if lim.window > 0 {
+		for len(ts) > 0 && ts[len(ts)-1].Sub(now) > windowAhead {
+			ts = ts[:len(ts)-1]
+		}
+	}
 	if len(ts) == 0 {
 		delete(l.m, who)
 		return nil
@@ -117,29 +195,48 @@ func (l *rpms) prune(who string, now time.Time) []time.Time {
 	return ts
 }
 
-// reserve takes who's next time to go, at most longest from now (0: no
-// bound): now when the minute has room, else a minute (and rpmSlack) after
-// the limit-th from the end.
-func (l *rpms) reserve(who string, limit int, longest time.Duration, now time.Time) (time.Time, error) {
+// reserve takes who's next time to go, at most longest from now: now when
+// lim has room, else once it has. With longest 0, for a request a try under
+// way makes, there is no bound, and only the minute is waited for: a window
+// counts it, but holds back no try it let begin, which could wait hours.
+func (l *rpms) reserve(who string, lim reqLimits, longest time.Duration, now time.Time) (time.Time, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.m == nil {
-		l.m = map[string][]time.Time{}
+		l.m, l.win = map[string][]time.Time{}, map[string]reqLimits{}
 	}
-	ts := l.prune(who, now)
-	at := now
-	if len(ts) >= limit {
-		at = ts[len(ts)-limit].Add(rpmSpan())
+	ts := l.prune(who, lim, now)
+	waits := lim
+	if longest <= 0 {
+		waits.window = 0
 	}
+	at, long := waits.room(ts, now)
 	if d := at.Sub(now); longest > 0 && d > longest {
-		return time.Time{}, &errRPM{limit: limit, after: d, wait: longest}
+		return time.Time{}, l.full(who, lim, ts, long, d, longest, now)
 	}
-	l.m[who] = append(ts, at)
+	// in its place: one that waits for the window goes after one a try
+	// under way makes meanwhile
+	i := len(ts)
+	for i > 0 && ts[i-1].After(at) {
+		i--
+	}
+	l.m[who] = slices.Insert(ts, i, at)
+	l.counted(who, lim, now)
 	return at, nil
 }
 
+// full is why a request for who is turned away: d from now is when it could
+// go, by lim's window when long, else by its minute.
+func (l *rpms) full(who string, lim reqLimits, ts []time.Time, long bool, d, longest time.Duration, now time.Time) error {
+	if !long {
+		return &errRPM{limit: lim.minute, after: d, wait: longest}
+	}
+	noteWindow(who, lim, ts, true, now)
+	return &errRPM{limit: lim.window, per: lim.per, after: d, wait: longest}
+}
+
 // giveBack takes back a time to go that wasn't used, its agent gone.
-func (l *rpms) giveBack(who string, at time.Time) {
+func (l *rpms) giveBack(who string, lim reqLimits, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	ts := l.m[who]
@@ -149,21 +246,22 @@ func (l *rpms) giveBack(who string, at time.Time) {
 			break
 		}
 	}
+	l.counted(who, lim, lim.now())
 	if len(l.m[who]) == 0 {
 		delete(l.m, who)
 	}
 }
 
-// wait waits for room in who's minute and counts the request in it. It
-// answers how long it waited, and an *errRPM, with nothing counted, when
-// the wait would be longer than longest, or ctx's error when ctx ended
-// first, its time given back. A limit of 0 counts nothing.
-func (l *rpms) wait(ctx context.Context, who string, limit int, longest time.Duration) (time.Duration, error) {
-	if limit <= 0 {
+// wait waits for room in who's minute and window and counts the request in
+// them. It answers how long it waited, and an *errRPM, with nothing counted,
+// when the wait would be longer than longest, or ctx's error when ctx ended
+// first, its time given back. No limit counts nothing.
+func (l *rpms) wait(ctx context.Context, who string, lim reqLimits, longest time.Duration) (time.Duration, error) {
+	if !lim.any() {
 		return 0, nil
 	}
-	now := rpmNow()
-	at, err := l.reserve(who, limit, longest, now)
+	now := lim.now()
+	at, err := l.reserve(who, lim, longest, now)
 	if err != nil {
 		return 0, err
 	}
@@ -181,15 +279,15 @@ func (l *rpms) wait(ctx context.Context, who string, limit int, longest time.Dur
 		// the wait ends before its place is given back, so once the place
 		// is back nothing is left to send it
 		stop()
-		l.giveBack(who, at)
-		return rpmNow().Sub(now), ctx.Err()
+		l.giveBack(who, lim, at)
+		return lim.now().Sub(now), ctx.Err()
 	}
 }
 
 // free says whether a request for who would go at once: no limit, or room
-// in its minute.
-func (l *rpms) free(who string, limit int) bool {
-	if limit <= 0 {
+// in its minute and its window.
+func (l *rpms) free(who string, lim reqLimits) bool {
+	if !lim.any() {
 		return true
 	}
 	l.mu.Lock()
@@ -197,7 +295,9 @@ func (l *rpms) free(who string, limit int) bool {
 	if l.m == nil {
 		return true
 	}
-	return len(l.prune(who, rpmNow())) < limit
+	now := lim.now()
+	at, _ := lim.room(l.prune(who, lim, now), now)
+	return !at.After(now)
 }
 
 // used is how many requests of who's are counted in its minute now, to go
@@ -205,15 +305,18 @@ func (l *rpms) free(who string, limit int) bool {
 func (l *rpms) used(who string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.m == nil {
-		return 0
+	n, since := 0, rpmNow().Add(-rpmSpan())
+	for _, t := range l.m[who] {
+		if t.After(since) {
+			n++
+		}
 	}
-	return len(l.prune(who, rpmNow()))
+	return n
 }
 
 // rpmTicket, on a request's context, counts each request made with it
-// against who's MaxRPM as it goes out (rpmTransport), waiting at most
-// longest (0: no bound). paid is a place the forward loop took already,
+// against who's limits as it goes out (rpmTransport), waiting at most
+// longest (0: as long as the minute takes, reserve). paid is a place the forward loop took already,
 // which the first request uses; try marks the forward loop's ticket for
 // provider id's try.
 type rpmTicket struct {
@@ -221,7 +324,7 @@ type rpmTicket struct {
 	id      string
 	try     bool
 	who     string
-	limit   int
+	lim     reqLimits
 	longest time.Duration
 	paid    atomic.Bool
 }
@@ -240,13 +343,13 @@ func meterWho(p provider.Provider) string {
 	return p.ID
 }
 
-// metered is ctx with requests made with it counted against p's MaxRPM
-// for who, "" for p's own key or account. One counted for who already is
+// metered is ctx with requests made with it counted against p's limits
+// (limitsOf) for who, "" for p's own key or account. One counted for who already is
 // kept, and so is the forward loop's for a try of p: a try's own requests
 // are counted against the key or account the try is of.
 func (s *Server) metered(ctx context.Context, p provider.Provider, who string) context.Context {
-	limit := p.RPMLimit()
-	if limit <= 0 {
+	lim := limitsOf(&p)
+	if !lim.any() {
 		return ctx
 	}
 	if who == "" {
@@ -255,7 +358,7 @@ func (s *Server) metered(ctx context.Context, p provider.Provider, who string) c
 	if t, ok := ctx.Value(rpmKey{}).(*rpmTicket); ok && (t.who == who || t.try && t.id == p.ID) {
 		return ctx
 	}
-	return context.WithValue(ctx, rpmKey{}, &rpmTicket{l: &s.rpms, who: who, limit: limit, longest: rpmWait(p)})
+	return context.WithValue(ctx, rpmKey{}, &rpmTicket{l: &s.rpms, who: who, lim: lim, longest: rpmWait(p)})
 }
 
 // paidFor is ctx whose first request to who is counted already: the
@@ -263,20 +366,20 @@ func (s *Server) metered(ctx context.Context, p provider.Provider, who string) c
 // ask after the vendor refused a beta or a shape) wait as long as it
 // takes: the try is under way, and turned away it would rest its key or
 // account for nothing. That is never long, the minute's places to come
-// being bounded by rpmWait.
+// being bounded by rpmWait; the window counts them without a wait (reserve).
 func (s *Server) paidFor(ctx context.Context, p provider.Provider, who string) context.Context {
-	t := &rpmTicket{l: &s.rpms, id: p.ID, try: true, who: who, limit: p.RPMLimit()}
+	t := &rpmTicket{l: &s.rpms, id: p.ID, try: true, who: who, lim: limitsOf(&p)}
 	t.paid.Store(true)
 	return context.WithValue(ctx, rpmKey{}, t)
 }
 
 // rpmTransport counts each request whose context has a ticket against its
-// MaxRPM before it goes out, waiting for room in the minute.
+// limits before it goes out, waiting for room in the minute and the window.
 type rpmTransport struct{ next http.RoundTripper }
 
 func (t rpmTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if tk, ok := r.Context().Value(rpmKey{}).(*rpmTicket); ok && !tk.paid.CompareAndSwap(true, false) {
-		if _, err := tk.l.wait(r.Context(), tk.who, tk.limit, tk.longest); err != nil {
+		if _, err := tk.l.wait(r.Context(), tk.who, tk.lim, tk.longest); err != nil {
 			if r.Body != nil {
 				r.Body.Close()
 			}

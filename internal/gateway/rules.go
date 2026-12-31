@@ -1747,7 +1747,7 @@ func ruleOrder(hit *RuleHit, ms []provider.Member) []provider.Member {
 // when none is ready.
 func ruleFirst(ms []provider.Member, cs []candidate, pl planned, own int, home map[int]bool) (out []candidate, _ planned, lead int) {
 	rank := func(i int) int {
-		if pl.order[i].Rest != nil || pl.order[i].SignedOut {
+		if !pl.order[i].fresh() || pl.order[i].SignedOut {
 			return -1
 		}
 		at := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(&cs[i], m) })
@@ -1830,7 +1830,7 @@ func ruleOver(hit *RuleHit, ms []provider.Member, cs []candidate, pl planned, af
 		}
 		best := -1
 		for i := range cs {
-			if p := place(i); p >= 0 && pl.order[i].Rest == nil && !pl.order[i].SignedOut && (best < 0 || p < best) {
+			if p := place(i); p >= 0 && pl.order[i].fresh() && !pl.order[i].SignedOut && (best < 0 || p < best) {
 				best = p
 			}
 		}

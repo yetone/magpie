@@ -45,7 +45,7 @@
 <url><loc>https://usemagpie.ai/docs/free-models</loc><lastmod>2026-11-13</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/fx</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/gemini-cli-models</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/gemini</loc><lastmod>2026-11-13</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/gemini</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/glm</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/goose</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/grok-app</loc><lastmod>2026-11-12</lastmod></url>
@@ -92,7 +92,7 @@
 <url><loc>https://usemagpie.ai/docs/openhanako</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/openmausbot</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/openpencil</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/openrouter</loc><lastmod>2026-12-09</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/openrouter</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/paimon</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/paseo</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/pencil</loc><lastmod>2026-11-12</lastmod></url>
@@ -172,7 +172,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/free-models</loc><lastmod>2026-11-13</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/fx</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/gemini-cli-models</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/gemini</loc><lastmod>2026-12-25</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/gemini</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/glm</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/goose</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/grok-app</loc><lastmod>2026-12-25</lastmod></url>
@@ -219,7 +219,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/openhanako</loc><lastmod>2026-12-25</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/openmausbot</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/openpencil</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/openrouter</loc><lastmod>2026-12-25</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/openrouter</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/paimon</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/paseo</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/pencil</loc><lastmod>2026-11-12</lastmod></url>
@@ -299,7 +299,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/free-models</loc><lastmod>2026-11-13</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/fx</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/gemini-cli-models</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/gemini</loc><lastmod>2026-11-13</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/gemini</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/glm</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/goose</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/grok-app</loc><lastmod>2026-11-12</lastmod></url>
@@ -345,7 +345,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/openhanako</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/openmausbot</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/openpencil</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/openrouter</loc><lastmod>2026-12-09</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/openrouter</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/paimon</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/paseo</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/pencil</loc><lastmod>2026-11-12</lastmod></url>

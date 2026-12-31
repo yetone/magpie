@@ -1408,6 +1408,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, err = agentLeft(r, code, err)
+	code, err = windowTold(w.Header(), p, code, err)
 	b, remote, custom, field, onKey := v.answer, v.remote, v.custom, v.field, v.onKey
 	call.Millis, call.Status = time.Since(start).Milliseconds(), code
 	var started map[string]any

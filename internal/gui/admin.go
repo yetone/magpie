@@ -579,6 +579,7 @@ var adminProviderFree = map[string]bool{
 
 	"maxconcurrency": true, "maxaccounts": true, "queuelimit": true, "queuewait": true,
 	"noqueue": true, "firsttoken": true, "maxrpm": true, "maxsessions": true,
+	"windowrequests": true, "windowminutes": true,
 	"maximages": true, "imageside": true, "limit": true, "ratewindows": true,
 	"limitrestoff": true, "raterestoff": true, "limitrestcap": true, "retryinplaceoff": true,
 	"retrycount": true, "retrycodes": true, "passcodes": true, "restcap": true,

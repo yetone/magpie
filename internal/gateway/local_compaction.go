@@ -46,7 +46,7 @@ func stayCompacted(scope, key string, kin []string, a *Affinity, cs []candidate,
 		return cs, pl
 	}
 	switch a.Why {
-	case "strict", "gone", "resting", "reserve", "credits":
+	case "strict", "gone", "resting", "reserve", "credits", "window":
 		return cs, pl
 	}
 	lead := indexOf(cs, func(c *candidate) bool { return c.chatGPT() })
@@ -67,7 +67,7 @@ func stayCompacted(scope, key string, kin []string, a *Affinity, cs []candidate,
 			at = indexOf(cs, func(c *candidate) bool { return c.chatGPT() && c.who() == st.who && same(c) })
 		}
 	}
-	if at < 0 || pl.order[at].Rest != nil || pl.order[at].Reserve > 0 || lastBehind(pl.order, at) {
+	if at < 0 || pl.order[at].Rest != nil || pl.order[at].Reserve > 0 || lastBehind(pl.order, at) || windowBehind(pl.order, at) {
 		return cs, pl
 	}
 	if at != lead {

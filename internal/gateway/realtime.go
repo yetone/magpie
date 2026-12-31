@@ -269,6 +269,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		call.Fallback = strings.Join(skipped, "; ")
+		code, err = windowTold(w.Header(), try.p, code, err)
 		msg := err.Error()
 		if len(skipped) > 0 {
 			msg += " (tried first: " + call.Fallback + ")"
@@ -599,7 +600,7 @@ func (s *Server) dialRealtime(ctx context.Context, r *http.Request, p provider.P
 		if timedOut {
 			return nil, http.StatusGatewayTimeout, fmt.Errorf("%s didn't open the session in %s", host, realtimeDial)
 		}
-		return nil, http.StatusBadGateway, fmt.Errorf("%s: %v", host, err)
+		return nil, http.StatusBadGateway, fmt.Errorf("%s: %w", host, err)
 	}
 	// the connection is the session's: cancel ends it with ctx
 	context.AfterFunc(ctx, cancel)

@@ -457,7 +457,8 @@ func perKeyBarred(p *provider.Provider, model string, from provider.Protocol) (o
 // lane gave way to the next account, laneMate, and every busy refusal
 // rested one). The ones kept are those not resting first, so an account
 // at the end of its quota hands its seat to the next in the list, and
-// gets it back once it is back; those resting fill seats only when fewer
+// gets it back once it is back, and so does one whose window of requests
+// is used up (request_window.go); those resting fill seats only when fewer
 // than n are not, and those signed out only after them (signed_out.go).
 // The user's order, not routing's, says who is first, so the set stays the
 // same request to request under In turn or By usage. n of 0 keeps them all.
@@ -471,8 +472,9 @@ func keepAtOnce(n int, out, aside []candidate) ([]candidate, []candidate) {
 		byRank[i] = i
 	}
 	slices.SortStableFunc(byRank, func(a, b int) int { return all[a].rank - all[b].rank })
-	const ready, rests, gone = 0, 1, 2
+	const ready, spent, rests, gone = 0, 1, 2, 3
 	signedOut := provider.SignedOut()
+	now := rpmNow().Round(0)
 	state := make([]int, len(all))
 	for i := range all {
 		c := &all[i]
@@ -480,11 +482,13 @@ func keepAtOnce(n int, out, aside []candidate) ([]candidate, []candidate) {
 			state[i] = gone
 		} else if resting {
 			state[i] = rests
+		} else if _, used := c.windowSpent(now); used {
+			state[i] = spent
 		}
 	}
 	keep := make([]bool, len(all))
 	kept := 0
-	for _, st := range []int{ready, rests, gone} {
+	for _, st := range []int{ready, spent, rests, gone} {
 		for _, i := range byRank {
 			if kept < n && state[i] == st && !keep[i] {
 				keep[i], kept = true, kept+1
@@ -1978,7 +1982,9 @@ func asideOf(cs []candidate, q *provider.Provider, fallback bool, from provider.
 // (lacking) behind all, those in their own order. Ahead of the
 // resting, a model its plugin says is busier than the user's
 // settings.BusyLoad (busyOf) goes behind the ready ones: it answers, only
-// after a wait in its vendor's queue (axelburks on Discord). An account
+// after a wait in its vendor's queue (axelburks on Discord). Behind that
+// one goes a key or account whose window of requests is used up
+// (windowSpent), until a quarter of it is free. An account
 // signed out (provider.SignedOut) goes behind them all, whatever else it
 // is: asked only when nothing else is left (signed_out.go).
 func restLast(out []candidate, pl planned) ([]candidate, planned) {
@@ -1986,14 +1992,17 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 		pl.order[0].Rest = restOn(&out[0]) // tried all the same: there is no other
 		pl.order[0].CreditsLast = out[0].creditsLast(time.Now())
 		pl.order[0].SignedOut = provider.SignedOut().Out(&out[0].p)
+		pl.order[0].windowUsed(&out[0], rpmNow().Round(0))
 		return out, pl
 	}
 	now := time.Now()
+	clock := rpmNow().Round(0) // the one windows are counted on
 	over := settings.Ref().BusyLoad
 	signedOut := provider.SignedOut()
 	const (
 		ready = iota
 		busy
+		used
 		rests
 		last
 		lack
@@ -2029,6 +2038,8 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 			place[i] = last
 		case rest != nil:
 			place[i] = rests
+		case w.windowUsed(c, clock):
+			place[i] = used
 		case isBusy:
 			w.Busy = load
 			place[i] = busy

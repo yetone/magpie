@@ -540,7 +540,7 @@ func TestRPMWaitsAndGiveBacksTogether(t *testing.T) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i%4)*100*time.Millisecond+50*time.Millisecond)
 			defer cancel()
-			l.wait(ctx, "x", 3, 0)
+			l.wait(ctx, "x", reqLimits{minute: 3}, 0)
 		}()
 	}
 	done := make(chan struct{})
@@ -561,7 +561,7 @@ func TestRPMReserve(t *testing.T) {
 	var l rpms
 	t0 := time.Now()
 	at := func(d time.Duration, longest time.Duration) (time.Duration, error) {
-		got, err := l.reserve("x", 2, longest, t0.Add(d))
+		got, err := l.reserve("x", reqLimits{minute: 2}, longest, t0.Add(d))
 		return got.Sub(t0), err
 	}
 	for _, c := range []struct{ now, want time.Duration }{
@@ -583,12 +583,12 @@ func TestRPMReserve(t *testing.T) {
 	if !ok || e.retryAfter() != "150" {
 		t.Fatalf("past the longest: %v, want an errRPM in 150s", err)
 	}
-	l.giveBack("x", t0.Add(130*time.Second))
-	l.giveBack("x", t0.Add(120*time.Second))
+	l.giveBack("x", reqLimits{minute: 2}, t0.Add(130*time.Second))
+	l.giveBack("x", reqLimits{minute: 2}, t0.Add(120*time.Second))
 	if got, err := at(31*time.Second, 2*time.Minute); err != nil || got != 120*time.Second {
 		t.Fatalf("after two given back: %s %v, want 120s", got, err)
 	}
-	if l.free("x", 0) != true {
+	if l.free("x", reqLimits{}) != true {
 		t.Fatal("no limit isn't free")
 	}
 }
@@ -605,14 +605,14 @@ func TestRPMReserveKeepsTheSlack(t *testing.T) {
 		{0, 0}, {10 * time.Second, 61 * time.Second},
 		{70 * time.Second, 122 * time.Second}, // a minute and the slack after 61
 	} {
-		got, err := l.reserve("x", 1, 0, t0.Add(c.now))
+		got, err := l.reserve("x", reqLimits{minute: 1}, 0, t0.Add(c.now))
 		if err != nil || got.Sub(t0) != c.want {
 			t.Fatalf("at %s: %s %v, want %s", c.now, got.Sub(t0), err, c.want)
 		}
 	}
 	l = rpms{}
-	l.reserve("x", 1, 0, t0)
-	if got, _ := l.reserve("x", 1, 0, t0.Add(60500*time.Millisecond)); got.Sub(t0) != 61*time.Second {
+	l.reserve("x", reqLimits{minute: 1}, 0, t0)
+	if got, _ := l.reserve("x", reqLimits{minute: 1}, 0, t0.Add(60500*time.Millisecond)); got.Sub(t0) != 61*time.Second {
 		t.Fatalf("half a second into the slack: %s, want 61s", got.Sub(t0))
 	}
 }

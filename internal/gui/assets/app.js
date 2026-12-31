@@ -7877,8 +7877,8 @@ function concurrencyField(p) {
   // the rest wait in reserve (01huadalang: ZCode bans 3 per IP)
   const accounts = input(draft.maxAccounts ?? "", p?.pluginAccounts ? t("{n}, as its plugin says", { n: p.pluginAccounts }) : t("No limit"), "number");
   accounts.classList.add("max-accounts");
-  // conversations at once (gakiclin1 on X), and what a limit typed wrong
-  // says, from provlimits.js, fetched with advgroups.js (advMod) so the
+  // requests in a longer window (CryptoSarom on X), conversations at once
+  // (gakiclin1 on X), and what a limit typed wrong says, from provlimits.js, fetched with advgroups.js (advMod) so the
   // rows are drawn whole and Advanced measured once
   const ses = self.sessionsField ? sessionsField() : [el("span")];
   if (!self.sessionsField) ses[0].hidden = 1, import("./provlimits.js").then(() => ses[0].isConnected && ses[0].replaceWith(...sessionsField()), () => {});
@@ -8121,7 +8121,7 @@ function limitRestBody(body, d) {
 function advancedSet(d, p) {
   return (d.headers || []).some(([k]) => (k || "").trim()) || !!(d.extraBody || "").trim() || !!(d.replyHeaders || d.passHeaders || "").trim() ||
     !!d.proxyMode || Object.values(d.accountProxies || {}).some((x) => x?.mode) || Object.values({ ...d.keyPriceRates, ...(d.endpointPriceRates || p?.endpointPriceRates) }).some((v) => String(v).trim()) ||
-    [d.concurrency, d.maxAccounts, d.queueLimit, d.queueWait, d.firstToken, d.maxRPM, d.maxSessions, d.priceRate, d.topUpRate ?? p?.topUpRate, d.contexts, d.outputs, d.compacts, p?.displayName].some((v) => String(v ?? "").trim()) ||
+    [d.concurrency, d.maxAccounts, d.queueLimit, d.queueWait, d.firstToken, d.maxRPM, d.windowRequests, d.maxSessions, d.priceRate, d.topUpRate ?? p?.topUpRate, d.contexts, d.outputs, d.compacts, p?.displayName].some((v) => String(v ?? "").trim()) ||
     !!d.rateWindows?.length ||
     !!(d.searches || d.authHeader || d.passUserAgent === false || d.unredacted || d.countFree || d.billing || d.pinUpstream || d.nativeCompaction || d.balanceToken || d.limitRestOff || d.rateRestOff || d.limitRestCap || d.noQueue || d.retryInPlaceOff || d.retryCount != null || d.retryCodes || d.passCodes || d.noBalanceProbe || d.http1 || d.socket || d.imageFilesOff || d.nativeFetch || d.flex || d.passErrors || p?.streamOff || p?.streamOnly || p?.replayReasoning || d.clientCert || d.serverCA || d.serverPin || d.resolve) ||
     !!d.fallback?.length || !!(p?.balanceToken?.set || p?.maxImages || p?.imageSide || p?.budgets) ||
@@ -8139,21 +8139,26 @@ function priceRateError(ed) {
 // on X).
 function concurrencyDraft(p) {
   const s = (k, z) => (z ? p?.[k] != null : p?.[k]) ? String(p[k]) : "";
-  return { concurrency: s("maxConcurrency", 1), priceRate: s("priceRate"), queueLimit: s("queueLimit"), queueWait: s("queueWait"), noQueue: !!p?.noQueue,
-    firstToken: s("firstToken"), maxRPM: s("maxRPM"), maxSessions: s("maxSessions"), maxAccounts: s("maxAccounts", 1), keyPriceRates: { ...p?.keyPriceRates },
+  return { concurrency: s("maxConcurrency", 1), priceRate: s("priceRate"), noQueue: !!p?.noQueue,
+    ...Object.fromEntries(Object.keys(QUEUE_MOST).map((k) => [k, s(k)])), maxAccounts: s("maxAccounts", 1), keyPriceRates: { ...p?.keyPriceRates },
     endpointPriceRates: { ...p?.endpointPriceRates } };
 }
-// queueOfDraft: { queueLimit, queueWait, firstToken, maxRPM, maxSessions } as saved, 0 for none, or { bad },
+// QUEUE_MOST: the limits typed as a whole number, each with the most it takes
+const QUEUE_MOST = { queueLimit: 10000, queueWait: 3600, firstToken: 600, maxRPM: 10000, windowRequests: 10000, windowMinutes: 10080, maxSessions: 1000 };
+// queueOfDraft: QUEUE_MOST's limits as saved, 0 for none, or { bad },
 // with noQueue when the draft has it (left out, a save keeps it)
 function queueOfDraft() {
   const out = {};
   if (draft.noQueue != null) out.noQueue = !!draft.noQueue;
-  for (const [k, max] of [["queueLimit", 10000], ["queueWait", 3600], ["firstToken", 600], ["maxRPM", 10000], ["maxSessions", 1000]]) {
+  for (const [k, max] of Object.entries(QUEUE_MOST)) {
     const v = String(draft[k] ?? "").trim();
     if (!v) { out[k] = 0; continue; }
     if (!/^\d+$/.test(v) || +v > max) return { bad: k };
     out[k] = +v;
   }
+  // no number of requests is no window, whatever its time says
+  if (!out.windowRequests) out.windowMinutes = 0;
+  else if (!out.windowMinutes) return { bad: "windowMinutes" };
   return out;
 }
 // queueError, what a limit typed wrong says, is in provlimits.js, which

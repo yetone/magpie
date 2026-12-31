@@ -5029,6 +5029,9 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .proxy-form .proxy-group-add { flex: none; }
 @media (prefers-reduced-motion: reduce) { .proxy-members.sorting .proxy-member { transition: none; } }
 .editor :is(input.concurrency, input.queue-limit, input.queue-wait, input.first-token)[type] { width: 12em; max-width: 100%; }
+.editor .window-limit { display: flex; align-items: center; gap: 8px; }
+.editor .window-limit > span { flex: none; color: var(--muted); font-size: 12.5px; }
+.editor .window-limit input.window-time[type] { flex: none; width: 64px; }
 .editor input[type="number"] { -moz-appearance: textfield; }
 .editor input[type="number"]::-webkit-inner-spin-button, .editor input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* each of a subscription's accounts with a proxy of its own: its name

@@ -278,10 +278,12 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>支出上限。</b><code>spend-cap</code> で、キーごとに 1 日・1 か月・累計のドル上限を決められます。金額は使用量タブの計算で数え、上限に達するとルーティングはほかのキーとフォールバックに移ります。</li>
       <li><b>フォールバック。</b><code>fallback</code> で、OpenRouter の枠が尽きたときや落ちたときの行き先を決めます。別のプロバイダのモデルか、ルーティンググループです。</li>
       <li><b>無料モデル。</b>OpenRouter の無料モデルは 1 分あたり 20 リクエストまでです。<code>rpm</code> でキーごとの速さを抑えられます。超えた分は空きを待ち、2 分待っても空かなければ <code>Retry-After</code> 付きの 429 になります。</li>
+      <li><b>決めた回数で次のキーへ。</b><code>window</code> で、キーごとに 30 分・5 時間・2 日など（最長 7 日）の間に送るリクエスト数を決められます。その数に達すると、すぐ次のキーに切り替わります。使えるキーがなければ、いつ試せるかを書いた 429 を返します。</li>
       <li><b>無料モデルの 429。</b>無料モデルを提供しているプロバイダの共有プールに断られた場合、magpie はそのモデルだけを休ませ、ほかの無料モデルは使い続けます。無料モデルのそれ以外の 429 は OpenRouter のアカウント全体の無料枠によるもので、キーが休みます。</li>
       <li><b>無料モデルのプール。</b>ルーティンググループに <code>openrouter/*:free</code> というパターンを入れると、OpenRouter が載せている無料モデルがすべて入ります。あとから載ったものも加わります。</li>
     </ul>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ex-keys">コピー</button><pre id="ex-keys">magpie provider rpm openrouter 20
+magpie provider window openrouter 100 5h
 magpie provider spend-cap openrouter &lt;key&gt; 20 month
 magpie provider fallback openrouter deepseek/deepseek-v4-pro
 magpie group add my-free-pool models='openrouter/*:free' routing=order

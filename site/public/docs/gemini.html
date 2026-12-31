@@ -280,10 +280,12 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <ul>
       <li><b>Per-minute 429s.</b> Gemini’s 429 “You exceeded your current quota … Please retry in 33s” for a per-minute limit is read as a rate limit, not a used-up plan, and so is Vertex AI’s <code>requests_per_minute_per_project</code>. The key rests from a minute, doubling, up to <code>rest-cap</code>.</li>
       <li><b>Holding to a rate.</b> <code>rpm</code> holds each key to a number of requests a minute: one request more waits for room, up to 2 minutes, then gets a 429.</li>
+      <li><b>The next key after a number of requests.</b> <code>window</code> lets each key send a number of requests in any 30 minutes, 5 hours or 2 days, up to 7 days. After that the next key takes over at once. With no key left, the agent gets a 429 that says when to try again.</li>
       <li><b>Out of quota.</b> <code>quota-rest</code> sets how long a key rests once its quota is spent: 15 minutes by default, up to 8 days, or until a time of day.</li>
       <li><b>Spend caps and fallbacks.</b> <code>spend-cap</code> stops a key at a dollar amount a day, a month or in all, and <code>fallback</code> names where requests go when Gemini is out of quota or down.</li>
     </ul>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="ex-keys">Copy</button><pre id="ex-keys">magpie provider rpm google 10
+magpie provider window google 100 5h
 magpie provider spend-cap google &lt;key&gt; 20 month
 magpie provider fallback google google-vertex/gemini-3.1-pro-preview</pre></div>
 

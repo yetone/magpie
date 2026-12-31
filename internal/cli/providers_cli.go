@@ -195,6 +195,10 @@ const providerUsage = `usage:
                                           member at once, else is turned away with a 429
   magpie provider rpm <id> [n|off]        how many requests each account or key sends the vendor in any minute;
                                           one more waits for room, up to 2 minutes, then is turned away with a 429
+  magpie provider window <id> [<n> <time>|off]
+                                          how many requests each account or key sends the vendor in any 30m, 5h or
+                                          2d (up to 7d); past them the next account serves, or none does until the
+                                          first of them is that old (a 429)
   magpie provider sessions <id> [n|off]   how many conversations each account or key serves at once; a new one
                                           past them goes to the next account, idle 30 minutes frees one
   magpie provider first-token <id> [seconds|off]
@@ -892,6 +896,8 @@ func providerCmd(args []string) error {
 		return queueCmd(rest)
 	case "rpm":
 		return rpmCmd(rest)
+	case "window":
+		return windowCmd(rest)
 	case "sessions":
 		return sessionLimitCmd(rest)
 	case "first-token":
@@ -3082,6 +3088,55 @@ func rpmCmd(rest []string) error {
 		fmt.Printf("%s · each account or key: at most %d requests a minute\n", p.Name, n)
 	} else {
 		fmt.Printf("%s · each account or key: no limit on requests a minute\n", p.Name)
+	}
+	return nil
+}
+
+// windowCmd shows, or sets, how many requests each of a provider's accounts
+// or keys sends the vendor in any stretch of so long (CryptoSarom on X),
+// after which its next account serves.
+func windowCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 3 {
+		return fmt.Errorf("magpie provider window <id> [<n> <time>|off]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		n, minutes := 0, 0
+		off := false
+		switch strings.ToLower(strings.TrimSpace(rest[1])) {
+		case "off", "none", "no", "-":
+			off = true
+		}
+		switch {
+		case off && len(rest) > 2:
+			return fmt.Errorf("off takes no time: magpie provider window %s off", p.ID)
+		case !off:
+			if n, err = strconv.Atoi(strings.TrimSpace(rest[1])); err != nil || n < 1 {
+				return fmt.Errorf("the requests in a window are a whole number, or off, not %q", rest[1])
+			}
+			if len(rest) < 3 {
+				return fmt.Errorf("the requests in a window need its time too: magpie provider window %s %d 5h", p.ID, n)
+			}
+			d, err := lastWindow(strings.ToLower(rest[2]))
+			if err != nil || d%time.Minute != 0 {
+				return fmt.Errorf("the time is whole minutes, hours or days, as 30m, 5h or 2d, not %q", rest[2])
+			}
+			minutes = int(d / time.Minute)
+		}
+		if err := provider.SetWindow(p.ID, n, minutes); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if n, per := p.WindowLimit(); n > 0 {
+		fmt.Printf("%s · each account or key: at most %s in %s\n", p.Name, plural(n, "request"), provider.MinutesInWords(int(per/time.Minute)))
+	} else {
+		fmt.Printf("%s · each account or key: no limit on the requests in a window\n", p.Name)
 	}
 	return nil
 }

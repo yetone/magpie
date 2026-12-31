@@ -171,6 +171,7 @@ func (s *Server) ListenerFile() (*os.File, error) {
 // than 2s.
 func (s *Server) HandOff() {
 	s.handedOff.Store(true)
+	s.rpms.letGo() // it counts the windows of requests from here
 	s.stopAccepting()
 }
 

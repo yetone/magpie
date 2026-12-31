@@ -578,6 +578,12 @@ type Weighed struct {
 	// place up, nil while each has a request out (saidSessionsFull)
 	SessionsFull int        `json:"sessionsFull,omitempty"`
 	SessionsFree *time.Time `json:"sessionsFree,omitempty"`
+	// WindowFull: its provider's requests in WindowMinutes, when it has been
+	// sent that many: tried after every ready candidate until WindowFree,
+	// when a quarter of them are free again (restLast, request_window.go)
+	WindowFull    int        `json:"windowFull,omitempty"`
+	WindowMinutes int        `json:"windowMinutes,omitempty"`
+	WindowFree    *time.Time `json:"windowFree,omitempty"`
 	// Busy: the load its plugin reported for the model, a percent over
 	// the user's settings.BusyLoad, so it was tried after every ready
 	// candidate that isn't (restLast)

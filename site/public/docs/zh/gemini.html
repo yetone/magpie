@@ -280,10 +280,12 @@ magpie opencode google/gemini-3.1-pro-preview</pre></div>
     <ul>
       <li><b>每分钟限流的 429。</b>Gemini 因每分钟限额返回的 429「You exceeded your current quota … Please retry in 33s」，magpie 视为限流而不是额度用完；Vertex AI 的 <code>requests_per_minute_per_project</code> 也一样。Key 先暂停一分钟，之后每次翻倍，最长到 <code>rest-cap</code>。</li>
       <li><b>控制速度。</b><code>rpm</code> 给每个 Key 限定每分钟的请求数：超出的请求排队等空位，最多等 2 分钟，再等不到就返回 429。</li>
+      <li><b>发满次数就换下一个 Key。</b><code>window</code> 给每个 Key 设定一段时间内最多发多少个请求，这段时间可以是 30 分钟、5 小时或 2 天，最长 7 天。发满后马上换下一个 Key；没有 Key 可换时返回 429，并写明什么时候可以再试。</li>
       <li><b>额度用完。</b><code>quota-rest</code> 设定额度用完后 Key 暂停多久：默认 15 分钟，最长 8 天，也可以暂停到某个时刻。</li>
       <li><b>花费上限与备用模型。</b><code>spend-cap</code> 给 Key 设一个每天、每月或总计的美元上限；<code>fallback</code> 指定 Gemini 额度用完或挂掉时请求去哪。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider rpm google 10
+magpie provider window google 100 5h
 magpie provider spend-cap google &lt;key&gt; 20 month
 magpie provider fallback google google-vertex/gemini-3.1-pro-preview</pre></div>
 

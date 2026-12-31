@@ -1207,6 +1207,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	// and the rate limits and quotas still shown on their rows
 	// (limit_notice.go)
 	loadNotices()
+	// and the requests counted against each window of them
+	// (request_window.go)
+	s.rpms.keepAt(windowsPath())
 	// a socket handed over (handover.go): the magpie that had it stops
 	// accepting once told this one serves on it
 	if ack := takeAck(); ack != nil {
@@ -1410,6 +1413,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 			// has its next request read before Shutdown, which closes one
 			// it reads after it began unanswered (#3568, #3451)
 			s.stopAccepting()
+			// that one counts the windows of requests from here
+			s.rpms.saveWindows()
+			s.rpms.letGo()
 			s.unread.wait(c)
 		}
 		cutsNothing := s.handingOver() || s.grace.Load() > 0
@@ -1456,6 +1462,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		provider.FlushQuotaHistory() // the accounts' readings since the last write
 		provider.FlushClientShapes() // the headers a test asked as Claude Code or Codex goes with
 		flushSticks()                // who answered which conversation, for the next start or the magpie handed over to
+		s.rpms.letGo()               // its windows' counts went with that
 		redact.FlushSent()           // how each text sent was masked, so the next start sends it the same
 		// the MCP servers the hub started end with the gateway, and so do the
 		// browsers an agent left open at an artifact
@@ -3499,10 +3506,10 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		// nor on one that works in a folder on this computer, for an agent
 		// that isn't connected here (local_folder.go)
 		counts, _, _ = notElsewhere(r.Context(), counts, planned{})
-		// a count doesn't wait for room in a MaxRPM's minute: one with
-		// none now is left out, and where none has room the estimate
-		// below says the count (rpm.go)
-		counts = lessThose(counts, func(c *candidate) bool { return !s.rpms.free(c.who(), c.p.RPMLimit()) })
+		// a count doesn't wait for room in a MaxRPM's minute, nor in a
+		// window of requests: one with none now is left out, and where
+		// none has room the estimate below says the count (rpm.go)
+		counts = lessThose(counts, func(c *candidate) bool { return !s.rpms.free(c.who(), limitsOf(&c.p)) })
 		// of those resting, only the one back soonest (#1799)
 		counts = probeOne(counts)
 		// a conversation that stays strictly where it is is counted
@@ -3530,7 +3537,7 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		// (accept_as_sent.go, #8954)
 		res, err := s.forward(withAgentAccept(r.Context()), c.p, provider.Anthropic, model, "/v1/messages/count_tokens", counted, r.Header)
 		if tooMany := (*errRPM)(nil); errors.As(err, &tooMany) {
-			break // its minute filled since: nobody rests, the estimate answers
+			break // its minute or its window filled since: nobody rests, the estimate answers
 		}
 		if err != nil {
 			if pluginHostErr(err) {
@@ -5485,6 +5492,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	mendable := false                       // one refused as signed out may answer the next request (refusedForGood)
 	var other *Try                          // the first failure that wasn't an allowance run out, nor a sign-in's or key's refused
 	var spent *Try                          // the first that was an allowance run out, or a cap: told for a last one signed out
+	var usedUp *shutWindow                  // of those passed over for a window of requests used up, the one with room first (request_window.go)
 	var resort *Try                         // the failure that had the members roomy left out asked after all
 	var forbade []forbidden                 // the plain 403s and 5xx rested so far (forbiddenAlike)
 	sameRefusal := false                    // the last try's 5xx was a mate's word for word: the request's
@@ -5753,6 +5761,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// nothing is held against this one (lan_reach.go)
 			skipped = append(skipped, c.label()+": "+unreachableSaid)
 			continue
+		}
+		if e := s.windowShut(&c); e != nil {
+			// its provider's window of requests is used up here, for
+			// longer than a request waits: the next is asked at once,
+			// whatever would have had this one waited for, a kept turn or
+			// a group that waits for a full member among them, with
+			// nothing held against it. The last one there is to ask is
+			// turned away below, where it would wait (request_window.go)
+			usedUp = soonerWindow(usedUp, &c, e)
+			s.trace.update(tr, func(t *Route) { t.Order = saidWindowFull(t.Order, &c) })
+			if i < len(cands)-1 && !allHeld(cands[i+1:]) {
+				skipped = append(skipped, c.label()+": "+e.Error())
+				if spent == nil {
+					spent = &Try{Status: http.StatusTooManyRequests, Error: laneMessage(&c, e, 0)}
+				}
+				continue
+			}
+			cands = cands[:i+1]
 		}
 		if slowAsk != "" && slowAsk != c.restID() {
 			letSlowAsk(slowAsk)
@@ -6941,6 +6967,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			inKey, err := keySlot(ctx)
 			inKey, nearInKey = inKey+nearInKey, 0
 			inKey, nearTurn = inKey+nearTurn, 0 // the turn waited for near its cap is queued too (#10763)
+			if err == nil {
+				if e := s.windowShut(&c); e != nil {
+					err = e // no slot is waited for, nor taken, for it
+				}
+			}
 			if err == nil && handed.release != nil {
 				// it left a full lane's queue for this one, whose slot it
 				// took as it did (waitMate): the wait there is its queue
@@ -6958,12 +6989,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					move = func() (bool, time.Time) {
 						// in a group that waits for a full member, one
 						// that rests meanwhile (failed, out of quota), or is
-						// signed out, is no longer only full: the request
-						// may go to any member with room, as in any group
+						// signed out, or its window of requests used up,
+						// is no longer only full: the request may go to
+						// any member with room, as in any group
 						spills := spill
 						if isGroup && !spills {
 							_, spills = restedUntil(&c)
-							spills = spills || signedOutNow(&c)
+							spills = spills || signedOutNow(&c) || s.windowShut(&c) != nil
 						}
 						m, rel, next := s.waitMate(cands, i, spills, gaveWay, all, asker)
 						if m == nil {
@@ -7042,13 +7074,19 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				continue
 			}
 			var inMinute time.Duration
-			if err == nil && c.p.RPMLimit() > 0 {
-				// with a MaxRPM, it then waits for room in the minute, and
-				// goes counted in it; the requests it makes on the way
-				// count too (rpm.go)
-				if inMinute, err = s.rpms.wait(ctx, c.who(), c.p.RPMLimit(), rpmWait(c.p)); err != nil {
+			if lim := limitsOf(&c.p); err == nil && lim.any() {
+				// with a MaxRPM or a window of requests, it then waits for
+				// room in them, and goes counted; the requests it makes on
+				// the way count too (rpm.go)
+				if inMinute, err = s.rpms.wait(ctx, c.who(), lim, rpmWait(c.p)); err != nil {
 					release()
 				} else {
+					if s.windowShut(&c) != nil {
+						// it took the window's last request: one queued for
+						// a slot here goes to another with room now, not
+						// once this reply is over
+						s.lanes.signal()
+					}
 					ctx = s.paidFor(ctx, c.p, c.who())
 				}
 			}
@@ -7127,22 +7165,39 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				tt := &t.Tries[len(t.Tries)-1]
 				tt.Done, tt.Status, tt.Error, tt.Queued, tt.Millis = true, call.Status, call.Error, queued, time.Since(began).Milliseconds()
 			})
-			if !last {
+			window := ofWindow(laneErr)
+			if window != nil {
+				// filled by the requests before this one while it waited
+				usedUp = soonerWindow(usedUp, &c, window)
+				s.trace.update(tr, func(t *Route) { t.Order = saidWindowFull(t.Order, &c) })
+			} else if !last {
 				// a reserve of its provider is not asked in its place: a
 				// full lane fails nobody, and the reserve is held back for
 				// the provider not to be used from one account more at
-				// once (keepAtOnce)
+				// once (keepAtOnce). One whose window is used up isn't
+				// used for hours: the reserve has its seat
 				cands = dropReserves(cands, i, c.p.ID)
 			}
 			if i < len(cands)-1 {
 				skipped = append(skipped, c.label()+": "+call.Error)
 				continue
 			}
-			if !kept.sent {
-				after := "1"
-				if e := (*errRPM)(nil); errors.As(laneErr, &e) {
-					after = e.retryAfter() // when the minute has room
+			after := "1"
+			if e := (*errRPM)(nil); errors.As(laneErr, &e) {
+				after = e.retryAfter() // when the minute has room
+			}
+			if window != nil {
+				// when the first of those passed over has room, by its
+				// name. One asked before that failed is back sooner than
+				// a window: the agent is told that failure
+				call.Error, after = usedUp.said()
+				if other != nil {
+					call.Status, call.Error, call.Usage.ErrType = other.Status, other.Error, other.errType
+					s.trace.update(tr, func(t *Route) { t.Fail = toldFail(other) })
+					after = ""
 				}
+			}
+			if !kept.sent && after != "" {
 				w.Header().Set("Retry-After", after)
 			}
 			failTo(w, kept, from, call.Status, call.Error)
@@ -16812,6 +16867,11 @@ func writeForwardError(w http.ResponseWriter, proto provider.Protocol, p provide
 		return writeError(w, proto, http.StatusServiceUnavailable, msg), msg
 	}
 	msg := err.Error()
+	if e := ofWindow(err); e != nil {
+		// magpie's own limit (request_window.go), not the vendor's failure
+		w.Header().Set("Retry-After", e.retryAfter())
+		return writeError(w, proto, http.StatusTooManyRequests, nameOnce(p, msg)), msg
+	}
 	return writeError(w, proto, http.StatusBadGateway, nameOnce(p, msg)), msg
 }
 

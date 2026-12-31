@@ -143,7 +143,7 @@ func PlanGroup(g provider.Group) GroupPlan {
 func shareOut(g provider.Group, rows []PlanRow) {
 	seen, total := map[string]bool{}, 0.0
 	for _, r := range rows {
-		if r.Rest == nil && !r.SignedOut && !seen[r.Member] {
+		if r.fresh() && !r.SignedOut && !seen[r.Member] {
 			seen[r.Member] = true
 			total += g.MemberWeight(r.Member)
 		}

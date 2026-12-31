@@ -278,10 +278,12 @@ magpie opencode openrouter/anthropic/claude-opus-5.5</pre></div>
       <li><b>花费上限。</b><code>spend-cap</code> 给某个 Key 设一个每天、每月或总计的美元上限，按用量页的计价算；到了上限，路由就转去其他 Key 和备用模型。</li>
       <li><b>备用模型。</b><code>fallback</code> 指定 OpenRouter 额度用完或挂掉时请求去哪：另一个供应商的模型，或一个路由组。</li>
       <li><b>免费模型。</b>OpenRouter 的免费模型每分钟只接受 20 个请求。<code>rpm</code> 给每个 Key 限速：超出的请求排队等空位，最多等 2 分钟，再等不到就返回带 <code>Retry-After</code> 的 429。</li>
+      <li><b>发满次数就换下一个 Key。</b><code>window</code> 给每个 Key 设定一段时间内最多发多少个请求，这段时间可以是 30 分钟、5 小时或 2 天，最长 7 天。发满后马上换下一个 Key；没有 Key 可换时返回 429，并写明什么时候可以再试。</li>
       <li><b>免费模型的 429。</b>如果免费模型是被背后供应商的共享池拒绝的，magpie 只让这一个模型暂停，其他免费模型照常使用。免费模型的其他 429 是 OpenRouter 整个账号的免费额度到了，这时 Key 会暂停。</li>
       <li><b>免费模型池。</b>路由组可以用 <code>openrouter/*:free</code> 这个模式包含 OpenRouter 列出的所有免费模型，现在的和以后新上的都算。</li>
     </ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ex-keys">复制</button><pre id="ex-keys">magpie provider rpm openrouter 20
+magpie provider window openrouter 100 5h
 magpie provider spend-cap openrouter &lt;key&gt; 20 month
 magpie provider fallback openrouter deepseek/deepseek-v4-pro
 magpie group add my-free-pool models='openrouter/*:free' routing=order

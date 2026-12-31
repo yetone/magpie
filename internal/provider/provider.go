@@ -334,6 +334,15 @@ type Provider struct {
 	// can't keep to); one more waits for room (see RPMLimit). 0 is no
 	// limit.
 	MaxRPM int `json:"maxRPM,omitempty"`
+	// WindowRequests is how many requests each of its keys or accounts
+	// sends the vendor in any WindowMinutes minutes (CryptoSarom on X: a
+	// number of requests an account may take in minutes or hours, the
+	// next account serving after it). One that has sent them is passed
+	// over at once for the next key, account or group member until its
+	// oldest is that old (see WindowLimit). Both 0 is no limit; one alone
+	// is none.
+	WindowRequests int `json:"windowRequests,omitempty"`
+	WindowMinutes  int `json:"windowMinutes,omitempty"`
 	// MaxSessions is how many conversations each of its keys or accounts
 	// serves at once (gakiclin1 on X): one active there (a request in the
 	// last 30 minutes) goes on, and a new one past it goes to another of
@@ -1741,6 +1750,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.AccountConcurrency, a.QueueLimit, a.QueueWait, a.NoQueue = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait, pk.NoQueue
 	a.AccountWeights, a.AccountWeightTenths = pk.AccountWeights, pk.AccountWeightTenths
 	a.MaxRPM = pk.MaxRPM
+	a.WindowRequests, a.WindowMinutes = pk.WindowRequests, pk.WindowMinutes
 	a.MaxSessions = pk.MaxSessions
 	a.MaxImages = pk.MaxImages
 	a.ImageSide = pk.ImageSide
@@ -3043,6 +3053,7 @@ func normalize(p Provider) Provider {
 	p.AccountWeights, p.AccountWeightTenths = normalAccountWeights(p.AccountWeights, p.AccountWeightTenths)
 	p.QueueLimit, p.QueueWait = min(max(p.QueueLimit, 0), MaxQueueLimit), min(max(p.QueueWait, 0), MaxQueueWait)
 	p.MaxRPM = min(max(p.MaxRPM, 0), MaxRPMLimit)
+	p.WindowRequests, p.WindowMinutes = normalWindow(p.WindowRequests, p.WindowMinutes)
 	p.MaxSessions = min(max(p.MaxSessions, 0), MaxSessionsLimit)
 	p.MaxImages = normalMaxImages(p.MaxImages)
 	p.ImageSide = NormalImageSide(p.ImageSide)

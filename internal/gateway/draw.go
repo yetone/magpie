@@ -1085,6 +1085,7 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 		code, err = agentLeft(r, code, err)
 		heard.into(w.Header())
 		p = drew
+		code, err = windowTold(w.Header(), p, code, err)
 		call.Fallback = strings.Join(skipped, "; ")
 		call.Millis = time.Since(start).Milliseconds()
 		call.Status, call.Usage.Input, call.Usage.Output = code, out.Input, out.Output
@@ -1606,6 +1607,14 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		if someOf(queued, func(q *candidate) bool { return sameQueue(q, &c) }) {
 			continue // its queue is the one the drawing was just told of
 		}
+		if e := s.windowShut(&c); e != nil {
+			// its provider's window of requests is used up: the next
+			// draws, with nothing held against it (request_window.go)
+			if err == nil {
+				p, code, err = c.p, http.StatusBadGateway, e
+			}
+			continue
+		}
 		if asker.take(&c) != nil && i+1 < len(cs) {
 			// another request is asking whether it is back (back_ask.go)
 			continue
@@ -1619,9 +1628,10 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 			servedSideKey(&c)
 			servedMedia(&c)
 			asker.answered()
-		} else if ctx.Err() == nil && !mediaRefused(code, err) {
+		} else if ctx.Err() == nil && !mediaRefused(code, err) && ofWindow(err) == nil {
 			// a moderation refusal is the content's, not the account's:
-			// nothing rests for it, whatever its words read as
+			// nothing rests for it, whatever its words read as, nor for
+			// the user's own limit
 			restDrawer(&c, code, err.Error())
 			s.restSuspendedSide(&c, code, err.Error())
 			if wbQueuedDraw(c.p, code, err) {
