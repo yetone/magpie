@@ -3123,6 +3123,10 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 	id := unprefixed(r.PathValue("id"))
+	if err := nameFits(id); err != nil {
+		writeError(w, provider.Chat, 400, err.Error())
+		return
+	}
 	// the catalog the agent asking is listed from (/v1/models): Codex's
 	// own ChatGPT models a group listing alone keeps out of Catalog are
 	// still in Codex's, and found here too
@@ -15381,13 +15385,25 @@ func decodeRequest(body []byte, dst any) error {
 	return nil
 }
 
+// nameFits is why a model's name can't be one: it is longer than any
+// vendor's (budget.NameMost). It is asked before a route looks the name up,
+// as looking one up, and saying the names near it, costs its length times
+// the catalog's. A JSON body's model is asked of it where every body is
+// read (readRequestBody); a form's, a URL's and a tool's where that is.
+func nameFits(model string) error {
+	if n := len(strings.TrimSpace(model)); n > budget.NameMost {
+		return fmt.Errorf("invalid request: a model's name has at most %d bytes, this one %d", budget.NameMost, n)
+	}
+	return nil
+}
+
 func validateModel(model string) (string, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return "", errors.New("invalid request: model must be a nonempty string")
 	}
-	if len(model) > budget.NameMost {
-		return "", fmt.Errorf("invalid request: a model's name has at most %d bytes, this one %d", budget.NameMost, len(model))
+	if err := nameFits(model); err != nil {
+		return "", err
 	}
 	if p, m, ok := strings.Cut(model, "/"); ok && (p == "" || m == "") {
 		return "", errors.New("invalid request: expected provider/model with both parts nonempty")

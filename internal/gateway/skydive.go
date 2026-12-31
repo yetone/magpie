@@ -91,6 +91,10 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		turnAway(http.StatusBadRequest, `name the model in the offer's session.model: "sd-fast" or "sd-ultrafast" for ChatGPT's own, or the id of any other model magpie serves that sees images`)
 		return
 	}
+	if err := nameFits(named); err != nil { // the session's, which isn't the body's model
+		turnAway(http.StatusBadRequest, err.Error())
+		return
+	}
 	if !provider.SkydiveModel(named) {
 		s.skydiveByModel(w, r, &call, named, body, turnAway)
 		return

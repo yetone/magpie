@@ -135,7 +135,13 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 	holdBody(r.Context(), body)
 	// one model, and one of every other field, whoever reads it
 	// (body_names.go)
-	if once := onceNamed(body); !sameSlice(once, body) {
+	once, named := onceNamedModel(body)
+	if err := jsonNameFits(named); err != nil {
+		endHold(body)
+		writeError(w, from, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	if !sameSlice(once, body) {
 		endHold(body)
 		holdBody(r.Context(), once)
 		return once, true

@@ -1272,6 +1272,9 @@ func readDrawing(r *http.Request) (drawing, error) {
 			return ""
 		}
 		d.Model, d.Prompt, d.Size, d.Quality, d.Background, d.Format, d.Want = get("model"), get("prompt"), get("size"), get("quality"), get("background"), get("output_format"), get("response_format")
+		if err := nameFits(d.Model); err != nil {
+			return drawing{}, err
+		}
 		d.N, _ = strconv.Atoi(get("n"))
 		d.Complexity = get("complexity")
 		d.Form = true

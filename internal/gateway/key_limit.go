@@ -87,6 +87,11 @@ func keyLimited(next http.Handler) http.Handler {
 		if m, ok := geminiPathModel(r.URL.Path); ok && model == "" {
 			model = m
 		}
+		// before it is looked up for its price, and that kept by its name
+		if err := nameFits(model); err != nil {
+			writeError(w, protoOfPath(r.URL.Path), http.StatusBadRequest, err.Error())
+			return
+		}
 		now := limitClock()
 		if scoped {
 			// before the request's own reservation, which would count it

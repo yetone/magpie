@@ -89,6 +89,10 @@ func (s *Server) ollamaShow(w http.ResponseWriter, r *http.Request) {
 		ollamaError(w, http.StatusBadRequest, "model is required")
 		return
 	}
+	if err := nameFits(id); err != nil { // name's, which isn't the body's model
+		ollamaError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	id = ollamaName(r, id)
 	e, ok := ollamaEntry(r, id)
 	if !ok {

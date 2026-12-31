@@ -14,9 +14,16 @@ import "bytes"
 // A body with no name twice (every client's), and one that isn't a JSON
 // object, is returned as it is, nothing copied.
 func onceNamed(body []byte) []byte {
+	once, _ := onceNamedModel(body)
+	return once
+}
+
+// onceNamedModel is onceNamed, and the JSON value of the body's model, nil
+// when it names none.
+func onceNamedModel(body []byte) (once, named []byte) {
 	raw, members, ok := topMembers(body)
 	if !ok {
-		return body
+		return body, nil
 	}
 	model, drop := -1, map[int]bool(nil)
 	cut := func(i int) {
@@ -53,10 +60,13 @@ func onceNamed(body []byte) []byte {
 			last[string(name)] = i
 		}
 	}
+	if model >= 0 {
+		named = raw[members[model].v0:members[model].v1]
+	}
 	const own = `"model"`
 	renamed := model >= 0 && string(raw[members[model].k0:members[model].k1]) != own
 	if drop == nil && !renamed {
-		return body
+		return body, named
 	}
 	kept := make([]bodyMember, 0, len(members))
 	for i, m := range members {
@@ -69,7 +79,17 @@ func onceNamed(body []byte) []byte {
 		}
 		kept = append(kept, bodyMember{key, raw[m.v0:m.v1:m.v1]})
 	}
-	return objectOf(kept)
+	return objectOf(kept), named
+}
+
+// jsonNameFits is nameFits of a model as a JSON body says it; one that
+// isn't a string is the route's to refuse.
+func jsonNameFits(named []byte) error {
+	name, ok := stringBytes(named)
+	if !ok {
+		return nil
+	}
+	return nameFits(string(name))
 }
 
 // topMembers is body, a JSON object, without the spaces around it, and

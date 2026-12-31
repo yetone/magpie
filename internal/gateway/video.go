@@ -509,6 +509,9 @@ func readFilming(r *http.Request) (filming, error) {
 			return ""
 		}
 		f.Model, f.Prompt, f.Seconds, f.Size, f.Form = get("model"), get("prompt"), get("seconds"), get("size"), true
+		if err := nameFits(f.Model); err != nil {
+			return filming{}, err
+		}
 		for k := range m.Value {
 			if !slices.Contains(filmingRead, k) {
 				if f.Extra == nil {

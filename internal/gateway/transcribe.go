@@ -132,6 +132,9 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 			switch p.FormName() {
 			case "model":
 				a.model = strings.TrimSpace(string(v))
+				if err := nameFits(a.model); err != nil {
+					return nil, err
+				}
 			case "prompt":
 				prompts = append(prompts, string(v))
 			case "language":

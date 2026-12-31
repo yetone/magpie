@@ -52,9 +52,17 @@ func squashed(s string) string { return strings.Join(nameWords(s), "") }
 // model's name or id shares a word with it.
 func Closest(asked string, n int) []string { return ClosestIn(Catalog(), asked, n) }
 
+// closestMost is the longest name, in bytes, one near it is looked for: each
+// of its words is held against every model's. No model's name is near it
+// (budget.NameMost, what a request may name).
+const closestMost = 1024
+
 // ClosestIn is Closest among es alone: what a caller may be told of, as a
 // gateway key held to some models is told only those (aiandcloud on X).
 func ClosestIn(es []Entry, asked string, n int) []string {
+	if len(asked) > closestMost {
+		return nil
+	}
 	words := nameWords(asked)
 	if len(words) == 0 || n <= 0 {
 		return nil

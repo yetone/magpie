@@ -246,6 +246,9 @@ func pickMediaModel(tool, asked string, video bool, all, shown []string, def str
 // mediaModelFor is the model r's call of tool asked for (pickMediaModel),
 // among those r's key may use.
 func mediaModelFor(r *http.Request, tool, asked string) (string, error) {
+	if err := nameFits(asked); err != nil {
+		return "", err
+	}
 	video := tool == GenerateVideoTool
 	all, shown, def := mediaModelsFor(r, video)
 	return pickMediaModel(tool, asked, video, all, shown, def)

@@ -180,6 +180,10 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		turnAway(http.StatusForbidden, "magpie opens a realtime session only for a client that isn't a web page, or a page at magpie's own address")
 		return
 	}
+	if err := nameFits(asked); err != nil {
+		turnAway(http.StatusBadRequest, err.Error())
+		return
+	}
 	if s.realtimes.ending() {
 		turnAway(http.StatusServiceUnavailable, "magpie is restarting")
 		return
