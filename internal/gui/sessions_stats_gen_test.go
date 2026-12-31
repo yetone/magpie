@@ -11,6 +11,18 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 )
 
+func TestSandboxHomeHasItsOwnSessionStats(t *testing.T) {
+	for _, id := range []string{"first", "second"} {
+		home := sandboxHome(t)
+		sessions.Reset()
+		t.Cleanup(sessions.Reset)
+		claudeSession(t, id, home, time.Now(), 10)
+		if keys := statsFor(0).Keys; len(keys) != 1 || keys[0] != "claude:"+id {
+			t.Fatalf("session stats in %s home: got %v, want [claude:%s]", id, keys, id)
+		}
+	}
+}
+
 // A stats read again behind that finds the same stats keeps their gen, so
 // the page's next ask with its tag is answered the same without the stats
 // encoded again; stats that changed are sent whole, whatever tag was kept

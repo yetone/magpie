@@ -47,6 +47,9 @@ func sandboxHome(t *testing.T) string {
 	// API left it one (api.go), and with no agent in this HOME gateway mode
 	// then read no session at all (sessions.OwnOff)
 	webPage.Store(false)
+	// The GUI keeps stats by day range across sessions.Reset (#11527).
+	forgetStats()
+	t.Cleanup(forgetStats)
 	return h
 }
 
