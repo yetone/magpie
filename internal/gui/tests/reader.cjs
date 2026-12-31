@@ -218,7 +218,13 @@ async function watchSettingsReads(page, also = []) {
 
 // load.done is set in the same run of load() that then asks for the
 // settings, with no wait between, so once it is set the read is counted.
-const settingsDrawn = (page) => page.waitForFunction(() => load.done && __settingsReads.asked === __settingsReads.drawn);
+// Until the rows' own modules are in, the open page keeps its place unseen
+// (.set-wait): a row read then is there but not visible. The tabs out of
+// sight are drawn a moment after the one shown (setDue, which older assets
+// haven't).
+const settingsDrawn = (page) => page.waitForFunction(() => load.done && __settingsReads.asked === __settingsReads.drawn
+  && !(view === "settings" && document.querySelector("#view-settings.set-wait"))
+  && (typeof setDue === "undefined" || !setDue.length));
 
 // openPart opens a part of Settings (a tab, or its entry in the sidebar's
 // strip) the way the keyboard does. A click waits for the tab to hold still

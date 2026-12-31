@@ -89,7 +89,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await go("settings") > 1, "the rows are there at the click");
       let_go();
       await page.waitForLoadState("networkidle");
-      assert.ok((await held()).all > before.all + 300, "Settings is drawn whole");
+      // the tabs out of sight come right after the one opened
+      await page.waitForFunction((n) => document.querySelectorAll("#view-settings *").length > n, before.all + 300).catch(() => assert.fail("Settings isn't drawn whole"));
       assert.deepEqual(errors, []);
     });
 

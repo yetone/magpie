@@ -95,6 +95,8 @@ for (const [name, engine] of [["webkit", webkit], ["chromium", chromium]]) {
         await page.goto("http://magpie.test/");
         await page.locator("#prefs").click();
         await page.locator("#langPick span").first().waitFor();
+        // on Settings' Usage tab, which is drawn a moment after the one shown
+        await page.waitForFunction(() => !document.querySelector("#unitsRow").hidden, null, { timeout: 3000 }).catch(() => {});
         const fit = await page.evaluate(() => {
           const b = document.querySelector("#langPick"), row = b.closest(".row").getBoundingClientRect(), box = b.getBoundingClientRect();
           return {

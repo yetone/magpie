@@ -1,5 +1,85 @@
-// Settings › Menu bar windows, Menu bar Claude logo, and Windows' Tray icon number. app.js imports this only when the menu bar
-// shows a card (renderTrayUsage), so it weighs nothing on the core.
+// Settings' rows of the menu bar: what shows beside magpie's icon, how often
+// it is read, its windows, logos and cost, and Windows' Tray icon number.
+// app.js imports this when Settings draws its usage prefs in the app
+// (renderTrayUsage), so it weighs nothing on the core.
+
+const TRAY_EVERY = [1, 3, 5, 10, 30];
+// the totals the menu bar can show beside the allowances (gui.trayTotal)
+const TRAY_TOTALS = [["usage:today", "Tokens and cost today"], ["usage:7d", "Tokens and cost, last 7 days"]];
+
+// the menu bar's menu waiting on the allowances: the pill drawn last opens
+// it, with what that drawing keeps. Opened at the pill a redraw took away
+// (another setting saved meanwhile), it came up in the window's corner and
+// saved the other setting back as it was.
+let trayUsageLoading = null;
+window.drawTrayUsage = function drawTrayUsage(s, keep) {
+  const mac = document.body.classList.contains("mac");
+  $("#trayUsageSub").textContent = mac ? t("Show your subscriptions' allowances, or the tokens and cost of today or the last 7 days, beside magpie's icon in the menu bar, side by side, refreshed every few minutes")
+    : t("Show your subscriptions' allowances, or the tokens and cost of today or the last 7 days, when pointing at magpie's tray icon, refreshed every few minutes");
+  let ids = s.trayUsages || (s.trayUsage ? [s.trayUsage] : []);
+  // its menu open on the pill drawn before: that pill stays, told what is
+  // saved now, so the ticks go on in the same menu
+  const held = protoMenu?.anchor.parentNode === $("#trayUsagePick") ? protoMenu.anchor : null;
+  held?.trayAgain(ids, keep);
+  const pill = held || el("button", "proto pick");
+  pill.type = "button";
+  const paint = () => {
+    pill.classList.toggle("set", !!ids.length);
+    const card = (quotas || []).find((q) => trayCardID(q) === ids[0] || q.provider + IN_USE === ids[0]);
+    const total = TRAY_TOTALS.find(([v]) => v === ids[0]);
+    pill.replaceChildren(el("span", "", !ids.length ? t("Off")
+      : ids.length > 1 ? ids.some((id) => /^(usage|spend):/.test(id)) ? t("{n} shown", { n: ids.length }) : t("{n} subscriptions", { n: ids.length })
+      : total ? t(total[1]) : card ? card.name : window.spendCaps?.find((c) => c.id === ids[0])?.name || ids[0].replace("spend:", "").split("|")[0]), svg(CHEV, 11, 1.6));
+  };
+  paint();
+  if (ids.length === 1 && !quotas) loadQuotas().then(paint);
+  const open = () => {
+    pill.classList.remove("busy");
+    paint();
+    if (!pill.isConnected) return;
+    // its rows: the subscriptions, the spend caps and budgets, and magpie's
+    // own totals
+    trayUsageOpts(ids).then((opts) => pill.isConnected && !pill.classList.contains("open") && openProtoMenu(pill, opts, ids, (trayUsages) => {
+      savePrefs({ ...keep, trayUsages });
+      drawTrayUsage({ ...s, trayUsages }, keep);
+    }, "Shown beside the icon", "", "left", true), statusErr);
+  };
+  if (!held) pill.trayAgain = (now, k) => { ids = now; keep = k; paint(); };
+  if (!held) pill.onclick = async (e) => {
+    e.stopPropagation();
+    if (pill.classList.contains("open")) return closeProtoMenu();
+    if (quotas) return open();
+    const loading = trayUsageLoading = { open };
+    pill.classList.add("busy");
+    await loadQuotas();
+    if (trayUsageLoading !== loading) return;
+    trayUsageLoading = null;
+    loading.open();
+  };
+  if (trayUsageLoading) { trayUsageLoading.open = open; pill.classList.add("busy"); }
+  if (!held) $("#trayUsagePick").replaceChildren(pill);
+  // how often it is asked for again, and whether it reads as used or left —
+  // the Usage page's choice too (#122); none when allowances are read only
+  // when asked and no total is shown: the cards then keep the last reading
+  $("#trayEveryRow").hidden = !ids.length || s.quotaReads === "asked" && !ids.some((id) => /^(usage|spend):/.test(id));
+  $("#trayEverySegs").replaceChildren(segs(TRAY_EVERY.map((m) => [m, t("{n} min", { n: m })]), s.trayUsageEvery || 3,
+    (trayUsageEvery) => savePrefs({ ...keep, trayUsageEvery })));
+  // only the Mac's menu bar draws the cards, with their logos or without
+  $("#trayLogosRow").hidden = !ids.length || !mac;
+  $("#trayLogosSegs").replaceChildren(segsOO(!s.trayNoLogos, (on) => savePrefs({ ...keep, trayNoLogos: !on })));
+  // and beside magpie's icon or alone
+  $("#trayBirdRow").hidden = !ids.length || !mac;
+  $("#trayBirdSegs").replaceChildren(segsOO(!s.trayNoBird, (on) => savePrefs({ ...keep, trayNoBird: !on })));
+  // and each window's Pace number beside its figure (fflake33), off unless
+  // asked for, as it widens every card; not where the tray shows no text
+  $("#trayPaceRow").hidden = !ids.length || document.documentElement.classList.contains("win");
+  $("#trayPaceSegs").replaceChildren(segsOO(s.trayPace, (on) => savePrefs({ ...keep, trayPace: on })));
+  // a card's windows, Windows' figure and Claude's logo, each gone with no card
+  trayWindowsRow(s, keep, ids, mac);
+  // and the cost beside magpie's own totals, in their cards and the
+  // tooltip, which every OS shows with or without cards (BussanQ)
+  $("#trayCostSegs").replaceChildren(segsOO(!s.trayNoCost, (on) => savePrefs({ ...keep, trayNoCost: !on })));
+};
 
 // which of a subscription's windows its menu bar card shows, by kind
 // (settings.TrayWindows, StrikingRaw on X): a pill each for those ticked

@@ -44,11 +44,12 @@
   window.renderPasskeys = function renderPasskeys(asked) {
     const head = $("#passkeyHead"), box = $("#passkeyList");
     if (!box) return;
-    if (!asked) api("passkeys").then((r) => { state = r; renderPasskeys(true); }, () => { state = null; renderPasskeys(true); });
+    const read = asked ? null : api("passkeys").then((r) => { state = r; renderPasskeys(true); }, () => { state = null; renderPasskeys(true); });
     // a redraw from elsewhere (another setting saved) never takes the
     // name field from under whoever types in it
-    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return read;
     draw();
+    return read;
   };
   function draw() {
     const head = $("#passkeyHead"), box = $("#passkeyList");

@@ -980,6 +980,9 @@ function joinLink(s, box, url) {
 // browser without it gets nothing. The app's windows alone draw it; a
 // browser on the page can't turn it off under itself.
 let webPageState = null, webPagePort = null;
+// Network and sharing opened first shows with the rows its reads bring in
+// (setHold in app.js): Browser access or the passkeys, and Another magpie
+const netHold = (p) => setTab === "network" ? setHold(p) : p;
 // Each draw asks again, as a port another program held can come free; the
 // answer draws without asking.
 function renderWebPage(asked) {
@@ -988,10 +991,10 @@ function renderWebPage(asked) {
   head.hidden = box.hidden = web;
   // in a browser on the page, its passkeys stand in its place (passkeys.js)
   if (web) {
-    if (!asked) window.renderPasskeys ? renderPasskeys() : import(new URL("passkeys.js", document.baseURI).href).then(() => renderPasskeys(), () => {});
+    if (!asked) netHold(window.renderPasskeys ? renderPasskeys() : import(new URL("passkeys.js", document.baseURI).href).then(() => renderPasskeys(), () => {}));
     return;
   }
-  if (!asked) api("web-page").then((r) => { webPageState = r; renderWebPage(true); }).catch(() => {});
+  if (!asked) netHold(api("web-page").then((r) => { webPageState = r; renderWebPage(true); }).catch(() => {}));
   const s = webPageState;
   if (!s) return;
   const set = (body) => writingPrefs(api("web-page", body))
@@ -1076,7 +1079,7 @@ function renderRemote(asked) {
   if (!box) return;
   head.hidden = box.hidden = web;
   if (web) return;
-  if (!asked) api("remote").then((r) => { remoteState = r; renderRemote(true); }).catch(() => {});
+  if (!asked) netHold(api("remote").then((r) => { remoteState = r; renderRemote(true); }).catch(() => {}));
   const s = remoteState;
   if (!s) return;
   const row = (name, ...tools) => {

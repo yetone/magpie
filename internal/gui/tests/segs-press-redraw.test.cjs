@@ -265,7 +265,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.evaluate(() => { optClicks.length = 0; });
             await page.mouse.down();
             const swapped = await box.evaluate((x) => { renderSettings(); return !x.isConnected; });
-            if (!swapped) { await page.mouse.up(); missed.push(place); continue; }
+            // HTTPS's rows stay while nothing of them changed (renderHTTPS):
+            // the press is the same button's, and is checked as any other
+            if (!swapped && place !== "off|on@httpsList:0") { await page.mouse.up(); missed.push(place); continue; }
             await page.mouse.up();
             await settle(page);
             assert.deepEqual(await page.evaluate(() => optClicks), [{ place, i, live: true }], `${tab}: ${place} option ${i}`);
@@ -326,7 +328,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
     // the platform's own, so this tested what it is for
     assert(seen.includes(platform === "Win32" ? "trayNumberSegs" : "trayClaudeSegs"), `not drawn: ${seen.join(", ")}`);
-    assert.deepEqual(left, [], "controls the redraw left in place");
+    // but HTTPS's, whose rows stay while nothing of them changed (renderHTTPS)
+    assert.deepEqual(left.filter((x) => x !== "httpsList"), [], "controls the redraw left in place");
     assert.deepEqual(errors, []);
   });
 

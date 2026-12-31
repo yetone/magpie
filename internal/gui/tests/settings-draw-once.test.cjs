@@ -30,6 +30,8 @@ function server(lang, web, seen) {
     visionModels: [], imageGenModels: [], workbuddyCheckins: [],
     lan: false, lanURLs: [], allowIPs: [],
     fx: { rate: 7.2, at: new Date().toISOString(), stale: false },
+    // an allowance in the menu bar: the rows that are there only with one
+    trayUsages: ["claude|me"], trayUsage: "claude|me", trayUsageEvery: 3,
   };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -45,7 +47,7 @@ function server(lang, web, seen) {
     if (url.pathname === "/api/settings/https") return json({ on: false });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/usage/quotas") return json([]);
+    if (url.pathname === "/api/usage/quotas") return json([{ provider: "claude", name: "Claude Code", icon: "claude-color", user: "me", plan: "Max", windows: [{ name: "5-hour", used: 42 }] }]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/window/fit") return route.fulfill({ status: 204 });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -143,5 +145,53 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
       }
     }
+
+    // Eight parts out of sight were drawn before the one opened could show:
+    // it showed in half the time once they came after it
+    await t.test("the parts out of sight are drawn after the shown one, or at once for who looks", async () => {
+      const open = async (then) => {
+        const page = await (await browser.newContext({ viewport: { width: 980, height: 760 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(10000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        recordNavigationErrors(page, engine, errors);
+        await page.route("**/*", server("en", false, { mods: {} }));
+        await page.addInitScript((then) => {
+          // the controls of each part, as General first shows
+          window.__drawn = () => Object.fromEntries([...document.querySelectorAll(".set-page")].map((p) => [p.id.slice(8), p.querySelectorAll("button, input, textarea").length]));
+          // and as they stay: Sync's come with an answer of its own
+          window.__settled = async () => {
+            for (let was = "", same = 0; same < 6; ) {
+              await new Promise((r) => setTimeout(r, 100));
+              const now = JSON.stringify(__drawn());
+              same = now === was && !setDue.length ? same + 1 : 0; was = now;
+            }
+            return __drawn();
+          };
+          const tick = () => {
+            const v = document.getElementById("view-settings");
+            if (!v || v.hidden || v.classList.contains("set-wait") || typeof prefs === "undefined" || !prefs) return requestAnimationFrame(tick);
+            window.__first = __drawn();
+            if (then) (0, eval)(then), window.__then = __drawn();
+          };
+          requestAnimationFrame(tick);
+        }, then);
+        await page.goto("http://magpie.test/?view=settings&tab=general");
+        await page.waitForFunction(() => window.__first);
+        const at = await page.evaluate(() => [window.__first, window.__then]);
+        const end = await page.evaluate(() => __settled());
+        assert.deepEqual(await page.evaluate(() => { renderSettings(); return __settled(); }), end, "nothing is left out");
+        assert.deepEqual(errors, []);
+        await page.context().close();
+        return [...at, end];
+      };
+      const [first, , end] = await open("");
+      assert.equal(first.general, end.general, "General shows whole");
+      for (const part of ["network", "models", "privacy", "otel", "about"]) assert(first[part] < end[part], `${part} is drawn after: ${first[part]} of ${end[part]} as General shows`);
+      const [, clicked, all] = await open('document.querySelector("#setTab-otel").click()');
+      assert.equal(clicked.otel, all.otel, "a tab clicked shows whole");
+      const [, borrowed] = await open("rowsStale()");
+      assert(borrowed.otel === all.otel && borrowed.privacy > first.privacy, "and a sheet that borrows rows finds them drawn");
+    });
   });
 }

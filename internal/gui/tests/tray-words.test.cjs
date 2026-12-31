@@ -104,7 +104,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           else assert.deepEqual(said, [], "no row says the menu bar on " + platform);
 
           // Menu bar allowance reads: shown while allowances are read by themselves
-          assert.equal(await page.locator("#trayEveryRow").isVisible(), true, "refresh shown, reads automatic");
+          // the page is held till its tab is whole, 1.5 s at most (setShow)
+          await page.locator("#trayEveryRow").waitFor();
           await page.locator("#quotaReadsSegs button").nth(1).click();
           await page.waitForFunction(() => document.querySelector("#trayEveryRow").hidden);
           // a language switch or a redraw keeps the OS's word
