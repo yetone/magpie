@@ -26,6 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/tidwall/gjson"
 
@@ -2004,6 +2005,39 @@ var remoteRefreshes = struct {
 
 const remoteRefreshGap = 30 * time.Second
 
+// remoteRefreshesMost is how many cards are remembered as read again at
+// once. The names are the caller's, a card there is or not, so without a
+// most anyone with a gateway key has them kept without end.
+const remoteRefreshesMost = 1024
+
+// remoteRefreshDue notes that the card id, of user, is read again now, and
+// is whether it is to be: not when it was within remoteRefreshGap, nor when
+// remoteRefreshesMost others were. What is older than the gap says nothing
+// any more and is let go. An account answers to its name in any letter case
+// (strings.EqualFold), so every spelling of it is one account here too.
+func remoteRefreshDue(id, user string, now time.Time) bool {
+	key := id + "|" + strings.Map(leastFold, user)
+	remoteRefreshes.Lock()
+	defer remoteRefreshes.Unlock()
+	maps.DeleteFunc(remoteRefreshes.at, func(_ string, at time.Time) bool { return now.Sub(at) >= remoteRefreshGap })
+	if _, asked := remoteRefreshes.at[key]; asked || len(remoteRefreshes.at) >= remoteRefreshesMost {
+		return false
+	}
+	remoteRefreshes.at[key] = now
+	return true
+}
+
+// leastFold is the one rune every letter case of r has in common, by the
+// rule strings.EqualFold compares with: ToLower alone keeps "ſ" apart from
+// "s".
+func leastFold(r rune) rune {
+	least := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		least = min(least, f)
+	}
+	return least
+}
+
 // quotaCardsRefresh is a card's refresh pressed on another magpie: the
 // card (?provider=, &user=) is read again here, or every card when none
 // is named, then the cards are answered as quotaCards answers them.
@@ -2017,6 +2051,12 @@ func (s *Server) quotaCardsRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, user := r.URL.Query().Get("provider"), r.URL.Query().Get("user")
+	// both are remembered for a while (remoteRefreshes), and no card's are
+	// near this long
+	if len(id) > budget.NameMost || len(user) > budget.NameMost {
+		writeError(w, provider.Chat, http.StatusBadRequest, fmt.Sprintf("a card's provider and account have at most %d bytes each", budget.NameMost))
+		return
+	}
 	// a card this magpie has from a Remote magpie of its own, which it
 	// passes on (provider.CachedCards), is read again there; the card
 	// standing for that remote itself, and any other id with a "/", is
@@ -2032,14 +2072,7 @@ func (s *Server) quotaCardsRefresh(w http.ResponseWriter, r *http.Request) {
 		refuseHeld(w, r, heldRefused)
 		return
 	}
-	key := id + "|" + strings.ToLower(user)
-	remoteRefreshes.Lock()
-	due := time.Since(remoteRefreshes.at[key]) >= remoteRefreshGap
-	if due {
-		remoteRefreshes.at[key] = time.Now()
-	}
-	remoteRefreshes.Unlock()
-	if due {
+	if remoteRefreshDue(id, user, time.Now()) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		switch {
 		case id != "":
