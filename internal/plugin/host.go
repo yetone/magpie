@@ -3143,6 +3143,13 @@ func hostEnv(env []string) []string {
 			// an empty one is Settings' (hostAddr)
 		case "MAGPIE_EXE", "MAGPIE_HELPER_EXE", "MAGPIE_LOCAL_KEY":
 			// this magpie's own, below
+		case "MAGPIE_WEB_KEY", "MAGPIE_UPDATE_HOOK", "MAGPIE_UPDATE_HOOK_TOKEN":
+			// opens the whole page of a `magpie web`, from another computer
+			// too, or updates its container: no plugin has a use for them,
+			// and what one prints or sends of its environment (or an agent it
+			// runs) is kept elsewhere. The rest is the user's own: plugins
+			// read their keys there, and the agents they run push over
+			// SSH_AUTH_SOCK (#12020).
 		default:
 			out = append(out, e)
 		}

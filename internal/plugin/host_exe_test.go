@@ -44,3 +44,24 @@ func TestHostToldHelperExe(t *testing.T) {
 		}
 	}
 }
+
+// What opens magpie's own page, or updates its container, is no plugin's:
+// the rest of the environment is, keys of its own and the ssh agent the
+// agents it runs push over among them (#12020).
+func TestHostNotToldMagpiesOwnKeys(t *testing.T) {
+	kept := []string{"PATH=/usr/bin", "SEARCH1API_API_KEY=a", "SSH_AUTH_SOCK=/tmp/agent", "MAGPIE_KEY=mine"}
+	env := hostEnv(append([]string{
+		"MAGPIE_WEB_KEY=0123456789abcdef", "magpie_web_key=0123456789abcdef",
+		"MAGPIE_UPDATE_HOOK=http://tower:8080/v1/update", "MAGPIE_UPDATE_HOOK_TOKEN=t0ken",
+	}, kept...))
+	for _, e := range env {
+		if k, _, _ := strings.Cut(strings.ToUpper(e), "="); k == "MAGPIE_WEB_KEY" || strings.HasPrefix(k, "MAGPIE_UPDATE_HOOK") {
+			t.Errorf("a plugin is told %s", k)
+		}
+	}
+	for _, e := range kept {
+		if !slices.Contains(env, e) {
+			t.Errorf("no %s in %q", e, env)
+		}
+	}
+}
