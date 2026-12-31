@@ -243,13 +243,13 @@ window.drawCatalog = function (tiles, query, at = sheetAt) {
     any = true;
     const grid = section("Partners", "magpie's sponsors");
     const k = grid.previousElementSibling;
-    // the heading's row ends in the way to join them, the address
-    // usemagpie.ai's own "Become a sponsor" writes to
+    // the heading's row ends in the way to join them, usemagpie.ai's own
+    // "Become a sponsor"
     const head = el("div", "kind-row");
     const join = el("button", "sponsor-me");
     join.type = "button";
     join.append(svg(HEART, 12, 1.4), el("span", "", t("Become a sponsor")));
-    join.onclick = () => (web ? (location.href = SPONSOR_MAIL) : api("open", { url: SPONSOR_MAIL }));
+    join.onclick = askSponsor;
     k.replaceWith(head);
     head.append(k, join);
     shinePartners(k, grid, at);

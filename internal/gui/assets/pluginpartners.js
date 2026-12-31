@@ -26,7 +26,7 @@ window.pmPartners = function ({ f, all, kindPick, srcPick, onlyNew, entryOf, kin
   const join = el("button", "sponsor-me");
   join.type = "button";
   join.append(svg(HEART, 12, 1.4), el("span", "", t("Become a sponsor")));
-  join.onclick = () => (web ? (location.href = SPONSOR_MAIL) : api("open", { url: SPONSOR_MAIL }));
+  join.onclick = askSponsor;
   h.append(el("h3", "", t("Partners")), el("span", "", t("magpie's sponsors")), el("span", "grow"), join);
   const box = el("div", "pm-plist");
   for (const pa of list) box.append(row(pa, card(pa)));

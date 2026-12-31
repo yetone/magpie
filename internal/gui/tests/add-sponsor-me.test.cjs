@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The Add sheet's Partners heading ends in "Become a sponsor" (yetone: 在右边
 // 加上一个优雅精致的我要赞助的按钮): on the heading's own line, at the sheet's
-// right, clear of the heading's light, and a click asks magpie to open the
-// mail usemagpie.ai's "Become a sponsor" writes, that one link.
+// right, clear of the heading's light, and a click asks magpie to open
+// usemagpie.ai's own, which shows the address: a mailto: did nothing with no
+// mail app set up (yetone, 12-31).
 // English, Chinese, Japanese and German, at 900px and 440px; no backend.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -12,7 +13,7 @@ const { chromium, webkit } = require("playwright");
 const { openAdd } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
-const MAIL = "mailto:yetoneful@gmail.com?subject=Sponsoring%20magpie";
+const SITE = "https://usemagpie.ai/#become-a-sponsor";
 const partners = [
   { id: "acme", name: "Acme AI", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.acme.example.com/v1" },
   { id: "beta", name: "Beta Relay", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.beta.example.com/v1" },
@@ -85,7 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const asked = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/open");
         await page.locator("#addSheet .sponsor-me").click();
         await asked;
-        assert.deepEqual(opened, [MAIL]);
+        assert.deepEqual(opened, [SITE]);
         // the sheet stays open
         assert(await page.locator("#addSheet").isVisible());
         assert.deepEqual(errors, []);
