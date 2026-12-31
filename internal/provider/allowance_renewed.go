@@ -10,6 +10,7 @@ package provider
 // plugin's (as "plugin:<id>") alike.
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,7 +48,19 @@ func (a Allowance) renewedFrom(was Allowance, wasAt time.Time, share float64, no
 		return true
 	}
 	for _, w := range was {
-		if k := keyOf(w); !whole(w) && sooner(func(l Limit) bool { return whole(l) || keyOf(l) == k }) {
+		if whole(w) {
+			continue
+		}
+		// the windows of all but the same models (a plugin's, its free
+		// ones left out) hold one another as the whole account's do. By
+		// their names, as which models are free may have changed since
+		pool := map[key]bool{keyOf(w): true}
+		for _, l := range was {
+			if w.notModels != nil && slices.Equal(l.notModels, w.notModels) {
+				pool[keyOf(l)] = true
+			}
+		}
+		if sooner(func(l Limit) bool { return whole(l) || pool[keyOf(l)] }) {
 			return true
 		}
 	}

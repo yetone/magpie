@@ -2760,7 +2760,8 @@ result for every request: who went first, and why.
 
 1. **Who can answer.** The account the agent is signed in to, unless it
    is paused, and the other accounts that are ticked. An account set not
-   to serve the model, or held at its usage cap, is never tried. An account whose plan doesn't list the model (a Free one behind a
+   to serve the model, or held at its usage cap, is never tried (a model
+   the plan serves free is not held by the cap). An account whose plan doesn't list the model (a Free one behind a
    Plus) is tried only when no other lists it. A Claude account that has to
    be signed in again stays in the list, but is passed over when its turn
    comes, without resting.

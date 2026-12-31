@@ -274,6 +274,13 @@ func TestRenewedFrom(t *testing.T) {
 	}
 	credits := func(used float64) QuotaWindow { return QuotaWindow{Name: "Credits", Used: used} }
 	of := func(ws ...QuotaWindow) Allowance { return allowanceOf(ws, now) }
+	// a plugin's windows, which its free models draw nothing from
+	but := func(free string, ws ...QuotaWindow) Allowance {
+		for i := range ws {
+			ws[i].matches, ws[i].models, ws[i].notModels = windowMatches(nil, []string{free})
+		}
+		return of(ws...)
+	}
 	for _, c := range []struct {
 		what     string
 		was, now Allowance
@@ -287,6 +294,10 @@ func TestRenewedFrom(t *testing.T) {
 		{"full till later", of(week(100, h(20))), of(week(100, h(50))), false},
 		{"its Opus week started again", of(week(40, h(50)), opus(100, h(50))), of(week(41, h(50)), opus(0, h(218))), true},
 		{"its Opus week started again in a week used up", of(week(100, h(50)), opus(100, h(50))), of(week(100, h(50)), opus(0, h(218))), false},
+		{"all but the free models': its five hours started again", but("free", five(100, h(1)), week(40, h(50))), but("free", five(3, h(6)), week(41, h(50))), true},
+		{"all but the free models': its five hours started again in a week used up", but("free", five(100, h(1)), week(100, h(50))), but("free", five(0, h(6)), week(100, h(50))), false},
+		{"the same, another model free since", but("free", five(100, h(1)), week(100, h(50))), but("free2", five(0, h(6)), week(100, h(50))), false},
+		{"all but the free models': its week started again", but("free", five(0, h(6)), week(100, h(50))), but("free", five(0, h(6)), week(2, h(218))), true},
 		{"two of one name, one full, read alike", of(credits(100), credits(10)), of(credits(100), credits(10)), false},
 		{"full, its reset not known, then not", of(credits(100)), of(credits(5)), true},
 		{"its full window not read this time", of(five(100, h(1)), week(40, h(50))), of(week(41, h(50))), false},

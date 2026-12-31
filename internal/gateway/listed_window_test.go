@@ -105,6 +105,15 @@ func TestListedWindowRoutingAndCaps(t *testing.T) {
 		if w := weighed(paid, p, wg, false, provider.Chat); w.Known {
 			t.Errorf("excluded %s traced as known=%v used=%v, want known=false", model, w.Known, w.Used)
 		}
+		// nor does the account's usage cap hold it (ApocalypseYun on X)
+		capped := p
+		capped.AccountCaps = map[string]int{"paid": 80}
+		if h := capHeld(&capped, &paid.p, model, now); h != nil {
+			t.Errorf("the cap holds excluded %s: %+v", model, h)
+		}
+		if h := capHeld(&capped, &paid.p, "claude-opus-5.5", now); h == nil {
+			t.Error("the cap no longer holds a paid model")
+		}
 	}
 	// a paid model covered by the same notModels window stays Known with its used share
 	paidOther := cand("paid", "claude-opus-5.5")

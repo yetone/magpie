@@ -191,10 +191,14 @@ func TestPluginUsage(t *testing.T) {
 	if used, _ := full.For("fake-claude", time.Now()); used != 100 {
 		t.Fatalf("fake-claude on full@fake: used %v, want 100", used)
 	}
-	if used, _ := full.For("fake-1", time.Now()); used != 10 {
-		t.Fatalf("fake-1 on full@fake: used %v, want 10 (the five hours don't count it)", used)
+	if used, _ := full.For("fake-paid", time.Now()); used != 10 {
+		t.Fatalf("fake-paid on full@fake: used %v, want 10 (the five hours don't count it)", used)
 	}
-	if full.Full("fake-claude", 100, time.Now()).IsZero() || !full.Full("fake-1", 100, time.Now()).IsZero() {
+	// marked free: the week, which says no models, doesn't count it either
+	if used, _ := full.For("fake-1", time.Now()); used != 0 {
+		t.Fatalf("fake-1 on full@fake: used %v, want 0, as it is free", used)
+	}
+	if full.Full("fake-claude", 100, time.Now()).IsZero() || !full.Full("fake-paid", 100, time.Now()).IsZero() || !full.Full("fake-1", 100, time.Now()).IsZero() {
 		t.Fatal("full@fake is used up for fake-claude alone")
 	}
 }

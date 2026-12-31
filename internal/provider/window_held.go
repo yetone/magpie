@@ -1,6 +1,9 @@
 package provider
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // WithHeldWindows is qs with HeldBy set on each window whose remainder an
 // account can't spend: another of its windows that stops it for every
@@ -42,7 +45,8 @@ func WithHeldWindows(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota 
 		for j, w := range q.Windows {
 			if !w.Unlimited && !w.Text && w.Balance == nil {
 				for _, s := range stops {
-					if s != j && (q.Windows[s].Pool == "" || q.Windows[s].Pool == w.Pool) && outlasts(q.Windows[s], w, now) {
+					if s != j && (q.Windows[s].Pool == "" || q.Windows[s].Pool == w.Pool) &&
+						(q.Windows[s].notModels == nil || slices.Equal(q.Windows[s].notModels, w.notModels)) && outlasts(q.Windows[s], w, now) {
 						w.HeldBy = q.Windows[s].Name
 						break
 					}
@@ -56,9 +60,11 @@ func WithHeldWindows(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota 
 }
 
 // stopsAll says whether w, one of q's windows, is used up at now and stops
-// the account for every model while it is.
+// the account while it is, for every model or for all but the ones it
+// leaves out (a plan's free models, spareFreeModels): that one holds the
+// windows that leave out the same.
 func stopsAll(q SubscriptionQuota, w QuotaWindow, now time.Time) bool {
-	if w.Aside || w.Text || w.Unlimited || w.Model != "" || w.matches != nil || w.Used < 100 || resetPassed(w, now) {
+	if w.Aside || w.Text || w.Unlimited || w.Model != "" || w.matches != nil && w.notModels == nil || w.Used < 100 || resetPassed(w, now) {
 		return false
 	}
 	return !GoesOnCredits(q, w) // else the vendor spends the credits instead

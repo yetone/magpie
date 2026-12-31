@@ -34,6 +34,7 @@ func TestPluginCarefulPool(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_BUN", bun)
 	t.Setenv("FAKE_ID", "factory")
+	t.Setenv("FAKE_NO_FREE", "1") // a free model isn't held by a used-up window
 	windows := filepath.Join(t.TempDir(), "windows.json")
 	t.Setenv("FAKE_WINDOWS", windows)
 	t.Cleanup(plugin.Settle)

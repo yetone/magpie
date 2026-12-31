@@ -296,7 +296,7 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	}
 	// a wallet's spend counted, for a cap to hold it (#5770)
 	q = namedModelWindows(quotaOfPlugin(q, u), pp.Models)
-	q = scopePluginWindows(pp.ID, q)
+	q = spareFreeModels(scopePluginWindows(pp.ID, q), pp.Models)
 	return withWalletSpend(q, l.User, time.Now())
 }
 
@@ -314,6 +314,33 @@ func scopePluginWindows(providerID string, q SubscriptionQuota) SubscriptionQuot
 	for i, w := range q.Windows {
 		if w.Model == "" && w.Family == "" && w.Pool == "" && w.matches == nil && !w.Text && !w.Aside {
 			q.Windows[i].Model = clinePassPrefix
+		}
+	}
+	return q
+}
+
+// spareFreeModels has each window that says no models leave out the ones
+// the plugin marks free, which cost the plan's allowance nothing
+// (plugin.Model.Free). WorkBuddy's, Qoder's and Devin's plugins say so
+// themselves (notModels); Command Code's and CatPaw's mark the models
+// alone, so a window at the account's usage cap, or used up, held the free
+// ones with the rest (ApocalypseYun on X). A window still counts model "",
+// the account. notModels and not a matches func alone, as keepLast writes
+// the list down. Where every model is free the window can only be about
+// those, and holds them as before.
+func spareFreeModels(q SubscriptionQuota, models []plugin.Model) SubscriptionQuota {
+	var free []string
+	for _, m := range models {
+		if m.Free {
+			free = append(free, m.ID)
+		}
+	}
+	if len(free) == 0 || len(free) == len(models) {
+		return q
+	}
+	for i, w := range q.Windows {
+		if w.Model == "" && w.Family == "" && w.Pool == "" && w.matches == nil && !w.Text && !w.Aside {
+			q.Windows[i].matches, q.Windows[i].models, q.Windows[i].notModels = windowMatches(nil, free)
 		}
 	}
 	return q

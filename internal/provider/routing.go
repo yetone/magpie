@@ -543,8 +543,9 @@ type Limit struct {
 	Amount, Of float64
 	Unit       string
 	matches    func(string) bool
-	partial    bool   // of a reading that may leave windows out (QuotaWindow.partial)
-	Name       string // QuotaWindow.Name: which window it is, one reading to the next (WindowCapID)
+	notModels  []string // QuotaWindow.notModels, when matches is all models but these
+	partial    bool     // of a reading that may leave windows out (QuotaWindow.partial)
+	Name       string   // QuotaWindow.Name: which window it is, one reading to the next (WindowCapID)
 	// pool is the windows of the pool a model's own window draws on
 	// (Antigravity's "Gemini · 7 days"), which hold the account at its
 	// caps only (capLimits): routing goes on by the model's own window
@@ -2106,7 +2107,7 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 		if w.Aside || w.Text {
 			continue
 		}
-		l := Limit{Used: w.Used, Span: w.Span, Model: w.Model, Amount: w.Amount, Of: w.Limit, Unit: w.Unit, matches: w.matches, partial: w.partial, Name: w.Name, Credits: w.Credits, Resets: resets(w), whole: w.Holds, part: w.part}
+		l := Limit{Used: w.Used, Span: w.Span, Model: w.Model, Amount: w.Amount, Of: w.Limit, Unit: w.Unit, matches: w.matches, notModels: w.notModels, partial: w.partial, Name: w.Name, Credits: w.Credits, Resets: resets(w), whole: w.Holds, part: w.part}
 		if ids := families[w.Model]; ids != nil && w.Family != "" && w.matches == nil {
 			l.Model = ""
 			l.matches = func(model string) bool { return ids[model] }
