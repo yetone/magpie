@@ -47,13 +47,23 @@ func (r *RE) Always() (undo func()) {
 	return func() { r.gated = was }
 }
 
+// WordAt is where in s the first of r's words stands, and -1 when none
+// does and s so can't match: a quick look before several patterns are
+// tried on s. It is 0 for a pattern that needs no word.
+func (r *RE) WordAt(s string) int {
+	if g := r.made().gate; g != nil {
+		return g.at(s)
+	}
+	return 0
+}
+
 // may is whether s can match: false only when none of r's words is in it.
 func (r *RE) may(s string) bool {
 	if !r.gated {
 		return true
 	}
 	g := r.made().gate
-	return g == nil || g.in(s)
+	return g == nil || g.at(s) >= 0
 }
 
 // gate finds whether a text holds one of a few words, ASCII letters in
@@ -64,7 +74,19 @@ type gate struct {
 	// it, counted from 1; 0 is none
 	first [256]uint8
 	by    [][]string // each word without its first byte
+	// three is, when there are many words, which three bytes one starts
+	// with: with a word for nearly every first letter, that letter tells
+	// little of a text
+	three *[1 << 15 / 64]uint64
 }
+
+// manyWords is how many words a gate has before it looks at three bytes.
+// The table for them takes 4 KB, which few patterns are worth.
+const manyWords = 24
+
+// threeOf adds c to the last bytes of a text. Five bits of each are kept,
+// which are the same for a letter in either case.
+func threeOf(h uint32, c byte) uint32 { return (h<<5 | uint32(c&31)) & (1<<15 - 1) }
 
 func newGate(words []string) *gate {
 	if len(words) == 0 {
@@ -82,17 +104,52 @@ func newGate(words []string) *gate {
 		}
 		g.by[g.first[c]-1] = append(g.by[g.first[c]-1], w[1:])
 	}
+	if len(words) >= manyWords && !slices.ContainsFunc(words, func(w string) bool { return len(w) < 2 }) {
+		g.three = new([1 << 15 / 64]uint64)
+		for _, w := range words {
+			h := threeOf(threeOf(0, w[0]), w[1])
+			for c := range 32 { // what comes after a word of two
+				if len(w) == 2 || w[2]&31 == byte(c) {
+					t := threeOf(h, byte(c))
+					g.three[t>>6] |= 1 << (t & 63)
+				}
+			}
+		}
+	}
 	return g
 }
 
-func (g *gate) in(s string) bool {
-	for i := 0; i < len(s); i++ {
+// at is where the first word in s is, or -1.
+func (g *gate) at(s string) int {
+	from := 0
+	if g.three != nil && len(s) > 2 {
+		h := threeOf(threeOf(0, s[0]), s[1])
+		for i := 2; i < len(s); i++ {
+			if h = threeOf(h, s[i]); g.three[h>>6]&(1<<(h&63)) != 0 && g.starts(s[i-2:]) {
+				return i - 2
+			}
+		}
+		from = len(s) - 2 // a word of two may end s
+	}
+	for i := from; i < len(s); i++ {
 		k := g.first[s[i]]
 		if k == 0 {
 			continue
 		}
 		for _, w := range g.by[k-1] {
 			if startsFold(s[i+1:], w) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// starts is whether s starts with one of the words.
+func (g *gate) starts(s string) bool {
+	if k := g.first[s[0]]; k != 0 {
+		for _, w := range g.by[k-1] {
+			if startsFold(s[1:], w) {
 				return true
 			}
 		}

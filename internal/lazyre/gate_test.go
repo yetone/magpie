@@ -96,3 +96,70 @@ func TestGatedFindsTheSame(t *testing.T) {
 		}
 	}
 }
+
+// manyWordsSrc needs enough words for the look at three bytes at once: some
+// of two bytes, one that holds a long s, one of characters that aren't ASCII
+const manyWordsSrc = `(?i)crontab|launchctl|systemctl|schtasks|autostart|\.zshrc|\.bashrc|xmrig|registry|uv|-k\b|user|ignore|forget|bypass|refuse|reject|without|owner|操作|关注|/etc/|index-url|--yolo|t-rex|\$profile|q7|settings`
+
+// a pattern with many words finds what the plain one does, wherever its
+// word stands
+func TestManyWordsFindTheSame(t *testing.T) {
+	plain, gated := New(manyWordsSrc), Gated(manyWordsSrc)
+	if g := gated.made().gate; len(g.words) < manyWords || g.three == nil {
+		t.Fatalf("%d words, not enough for what this tests", len(g.words))
+	}
+	rnd := rand.New(rand.NewPCG(7, 8))
+	some := []string{"", " ", "a", "cr", "reg", "u", "-", "关", "\xe5", "\xff", "\u017f", "\u212a", "K", "etc", "Q", "\n"}
+	matched, not := 0, 0
+	for range 40000 {
+		s := lazyretest.Match(manyWordsSrc, rnd)
+		if n := len(s); rnd.IntN(2) == 0 {
+			i := rnd.IntN(n)
+			s = s[:i] + s[i+1:] // broken UTF-8 too
+		}
+		for range rnd.IntN(4) {
+			s = some[rnd.IntN(len(some))] + s
+		}
+		for range rnd.IntN(3) {
+			s += some[rnd.IntN(len(some))]
+		}
+		want := plain.FindStringIndex(s)
+		if got := gated.FindStringIndex(s); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q: %v, plain %v", s, got, want)
+		}
+		// and WordAt is the first of them, found the slow way
+		first := -1
+		for _, w := range gated.Words() {
+			for i := range len(s) {
+				if startsFold(s[i:], w) && (first < 0 || i < first) {
+					first = i
+				}
+			}
+		}
+		if at := gated.WordAt(s); at != first {
+			t.Fatalf("WordAt(%q) = %d, want %d", s, at, first)
+		}
+		if want == nil {
+			not++
+		} else {
+			matched++
+		}
+	}
+	if matched < 5000 || not < 5000 {
+		t.Errorf("%d texts matched and %d did not: too few of one", matched, not)
+	}
+}
+
+// WordAt says where the first word stands, and nothing of a pattern
+// without words
+func TestWordAt(t *testing.T) {
+	r := Gated(`(?i)\b(?:curl|wget)\b.*\|\s*sh`)
+	for s, want := range map[string]int{"": -1, "ls -l": -1, "a WGET b": 2, "curl": 0, "xx curl, wget": 3} {
+		if got := r.WordAt(s); got != want {
+			t.Errorf("WordAt(%q) = %d, want %d", s, got, want)
+		}
+	}
+	if got := Gated(`\w+`).WordAt("?"); got != 0 {
+		t.Errorf("a pattern that needs no word: %d, want 0", got)
+	}
+}
