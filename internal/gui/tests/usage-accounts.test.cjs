@@ -80,7 +80,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = lang === "zh"
         ? { head: "账号", none: "未记录账号", all: "全部账号" }
         : { head: "Accounts", none: "account not recorded", all: "All accounts" };
+      let asked = 0;
+      page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/usage") asked++; });
       await page.goto("http://magpie.test/?view=usage");
+      // its first state asks for the usage once more, the accounts hidden
+      // meanwhile: look once they are back
+      for (let i = 0; i < 250 && asked < 2; i++) await page.waitForTimeout(20);
+      await page.locator("#usageAccountsHead").waitFor();
 
       // Overview: one row per provider and account, the unrecorded one named so
       await page.locator("#usageAccounts .row").first().waitFor();
