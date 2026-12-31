@@ -1011,6 +1011,17 @@ too.**
   published. magpie-releases c856019a gives the step 45 minutes.
 - Seen 1× (2026-11-11).
 
+**A test's isolation cuts the read the build makes, not a command an
+older build ran.**
+- #2562's patch (ggbdpq, 10-16) put a stand-in scutil in testenv. Since
+  sysproxy_darwin.go, a macOS build with cgo (every test run on a Mac)
+  reads the proxy through SystemConfiguration, so no scutil ran and the
+  computer's proxy still reached five tests until f42ae8f8d2 (12-31)
+  cut it at readSystem, the one place every route reads it.
+- Check that the isolation holds by injecting the value at the read
+  itself, then watch the guarded test go red without the cut.
+- Seen 1× (2026-12-31).
+
 **Reproduce on CI's Go version.**
 - #1184 couldn't be reproduced on go1.27.1 locally. CI ran 1.26.x, and the
   cause was a Go 1.26.8 segfault. Docker `golang:1.26.8` with
