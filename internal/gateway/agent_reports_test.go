@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -150,7 +151,7 @@ func TestAgentReportGuards(t *testing.T) {
 		if strings.Contains(string(raw), secretA) {
 			t.Error("the computer's secret was kept as it came")
 		}
-		if fi, err := os.Stat(reportsPath()); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		if fi, err := os.Stat(reportsPath()); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s is %v", reportsPath(), fi.Mode().Perm())
 		}
 	})

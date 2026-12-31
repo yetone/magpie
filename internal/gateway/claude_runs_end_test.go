@@ -220,6 +220,9 @@ func TestWhatARunStartsEndsWithItsTest(t *testing.T) {
 			}
 		}
 	})
+	if h == nil {
+		t.Skip("the harness's Claude Code is a shell script")
+	}
 	if going := bridgesGoing(); len(going) > 0 {
 		t.Fatalf("still going after the test that asked:\n\n%s", strings.Join(going, "\n\n"))
 	}
