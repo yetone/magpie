@@ -8875,7 +8875,8 @@ function modalBackground(inert) {
   }
 }
 $("#modal").addEventListener("keydown", (e) => {
-  if (e.key !== "Tab" && e.code !== "Tab") return; // WebKitGTK names Shift+Tab's key "Unidentified"
+  // WebKitGTK names Shift+Tab's key "Unidentified"
+  if (e.key !== "Tab" && e.code !== "Tab") return;
   const modal = e.currentTarget;
   const controls = [...modal.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')]
     .filter((element) => !element.disabled && element.getClientRects().length && !element.closest("[inert]"));
