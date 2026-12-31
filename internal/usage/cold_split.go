@@ -496,6 +496,8 @@ var giantRows = 1 << 14
 var giants struct {
 	sync.Mutex
 	b *rowBuffer
+	// kept says that b is one of keptRows', which goes back there.
+	kept bool
 	// holds are the passes that open them again and again: the buffer is
 	// kept until none is left.
 	holds int
@@ -509,10 +511,30 @@ func holdGiants() (let func()) {
 	return func() {
 		giants.Lock()
 		if giants.holds--; giants.holds == 0 {
-			giants.b = nil
+			dropGiantBuffer()
 		}
 		giants.Unlock()
 	}
+}
+
+// giantBufferFor is a buffer for a giant of n rows: a kept one with the room
+// where a pass before left one, as a new one beside it would hold both.
+func giantBufferFor(n int) (b *rowBuffer, kept bool) {
+	for i := range keptRows {
+		if b := keptRows[i].Load(); b != nil && cap(b.rows) >= n && keptRows[i].CompareAndSwap(b, nil) {
+			return b, true
+		}
+	}
+	return new(rowBuffer), false
+}
+
+// dropGiantBuffer lets go of the giants' buffer, a kept one back to where it
+// was. giants is locked.
+func dropGiantBuffer() {
+	if giants.b != nil && giants.kept {
+		keepRows(giants.b)
+	}
+	giants.b, giants.kept = nil, false
 }
 
 // openedIn has fn read c, opened: in rows' buffer, or a giant in the one
@@ -525,16 +547,16 @@ func openedIn(rows *chunkRows, c *rowChunk, fn func(open *rowChunk)) {
 	}
 	giants.Lock()
 	defer giants.Unlock()
-	b := giants.b
-	if b == nil {
-		b = new(rowBuffer)
+	if giants.b == nil {
+		giants.b, giants.kept = giantBufferFor(c.Count)
 	}
+	b := giants.b
 	giant := chunkRows{lent: true, b: b}
 	fn(giant.of(c))
 	b.open = rowChunk{}
 	clear(b.strs[:cap(b.strs)])
-	if giants.holds > 0 {
-		giants.b = b
+	if giants.holds == 0 {
+		dropGiantBuffer()
 	}
 }
 

@@ -113,7 +113,8 @@ func pageSplit(p Period, f Filter, now time.Time, take int, pass *cellPass, gate
 	}
 	next := *old
 	next.parts = map[uint64]*chunkPart{}
-	ps = pairRowsIn(cut, until, recent[0], recent[1], recent[2], identities)
+	near := nearRows(cut, recent)
+	ps = pairRowsIn(cut, until, near[0], near[1], near[2], identities)
 	counted := ps.partsOf(pass, &partCache{old: old.parts, next: next.parts}, identities)
 	newest = counted
 	n := 0
@@ -198,6 +199,7 @@ func pageRowsBack(since, cut, until time.Time, take int, f Filter, sets [3][]*ro
 		if pageReaching != nil {
 			pageReaching(chunksIn(recent))
 		}
+		recent = nearRows(from, recent)
 		ps := pairRowsIn(from, until, recent[0], recent[1], recent[2], identities)
 		parts, n := ps.keptParts(f)
 		if n >= take {

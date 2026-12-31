@@ -550,6 +550,7 @@ func queryPageOf(p Period, f Filter, offset, limit int, readSource func(sessions
 		}
 	}()
 	ownStrings(reflect.ValueOf(&page).Elem())
+	letGiantRows()
 	b.priced.release()
 	shared.Lock()
 	defer shared.Unlock()

@@ -110,6 +110,7 @@ func dropChunkParts() int {
 	n += len(heatBefores.by)
 	heatBefores.by = nil
 	heatBefores.Unlock()
+	n += dropNears()
 	n += dropEffortPeriods()
 	n += dropDigestTurns()
 	return n
