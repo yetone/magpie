@@ -139,7 +139,12 @@ listed as not run, never left out.
    run: the whole Go suite". Its reader started a goroutine that
    recovers no panic, and TestGoroutinesAreContained, a guard in the
    same package, was red on main for 27 minutes, until 1f811e0ab3, under
-   v0.1.8159, v0.1.8160 and v0.1.8161. Saying what wasn't run is not a
+   v0.1.8159, v0.1.8160 and v0.1.8161. It also cut two lines of the
+   Routing page with `overflow: hidden`, and TestLabelsClipAtTheirSidesOnly
+   in internal/gui, another package it touched, was red for 80 minutes,
+   until 9f2777f6f9, under nine tags (v0.1.8159 to v0.1.8167). Three
+   whole runs of internal/gui for other changes met that red before it
+   was fixed, and none of them filed it. Saying what wasn't run is not a
    reason to skip it: a change runs each package it touches whole, and
    a reviewer who reads "Not run" runs those packages before passing it.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
