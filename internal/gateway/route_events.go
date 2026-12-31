@@ -324,19 +324,18 @@ func (s *Server) routeEvents(w http.ResponseWriter, r *http.Request) {
 // usage stream) may still be told it: the key it came with still on by the
 // same secret (one rotated ends what its old secret opened), a key held to
 // nothing then not held to a budget, models or accounts since, and a
-// reader from elsewhere still answered (keyedFrom: sharing, or the
-// tunnel on this computer it came through). It is read again
-// at most once routeEventsRecheck, as it reads the key store and settings
-// from disk under the lock every request's key check takes.
+// reader from elsewhere still answered there (stillTaken: sharing, or the
+// tunnel on this computer it came through, the allow list and mTLS). It is
+// read again at most once routeEventsRecheck, as it reads the key store and
+// settings from disk under the lock every request's key check takes.
 type streamCheck struct {
 	r       *http.Request
 	who     access.Identity
-	remote  bool
 	checked time.Time
 }
 
 func newStreamCheck(r *http.Request) *streamCheck {
-	return &streamCheck{r: r, who: access.Caller(r.Context()), remote: !local(r)}
+	return &streamCheck{r: r, who: access.Caller(r.Context())}
 }
 
 func (c *streamCheck) ok() bool {
@@ -350,7 +349,7 @@ func (c *streamCheck) ok() bool {
 			return false
 		}
 	}
-	return !c.remote || keyedFrom(c.r)
+	return stillTaken(c.r)
 }
 
 // now reads it again, however lately it was read: an idle stream's

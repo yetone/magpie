@@ -117,10 +117,13 @@ func hubWatchLoop() {
 
 // hubEvents holds the hub's event stream open: a list_changed whenever
 // the hub's Version changes, a comment every hubBeat. It ends when the
-// client goes or the gateway stops serving (streamsEnding).
+// client goes, may no longer have it (mcpStreamHeld) or the gateway stops
+// serving (streamsEnding).
 func (s *Server) hubEvents(w http.ResponseWriter, r *http.Request) {
 	changes, stop := hubWatch()
 	defer stop()
+	r, let := mcpStreamHeld(r, hubServerName, nil)
+	defer let()
 	rc := http.NewResponseController(w)
 	defer rc.SetWriteDeadline(time.Time{})
 	h := w.Header()

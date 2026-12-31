@@ -193,6 +193,20 @@ func remoteKeyed() bool { return settings.Ref().LAN || OnNetwork() }
 // is answered at all asks this, so none can drift from another.
 func keyedFrom(r *http.Request) bool { return remoteKeyed() || tunnelKeyed(r) }
 
+// stillTaken: the connection r opened would still be taken from where it
+// came. lanGuard judged that as it opened, so one that goes on past its
+// request (an event stream, a WebSocket) asks this as it does: another
+// machine's is let go once magpie is shared with it no more (keyedFrom),
+// the allow list leaves its address out (allowed), or mTLS is on and its
+// certificate isn't one magpie admits (mtlsRefuses).
+func stillTaken(r *http.Request) bool {
+	if local(r) {
+		return true
+	}
+	_, _, ok := allowed(r)
+	return ok && keyedFrom(r) && mtlsRefuses(r) == ""
+}
+
 // tunnelKeyed: r reached the gateway's own port on loopback through a
 // proxy or tunnel on this computer (proxied: cloudflared, Tailscale
 // Funnel, ngrok), and settings take tunnels in (settings.Tunnels; ZhenZhi

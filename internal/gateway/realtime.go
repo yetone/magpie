@@ -356,8 +356,9 @@ func (s *Server) relayRealtime(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 	defer s.realtimes.remove(client)
 
-	// a session opened with a gateway key ends once the key isn't on, or
-	// its limit is spent (keyLimited let it in while it had some left)
+	// a session opened with a gateway key ends once the key isn't on, its
+	// machine is one magpie no longer answers, or the key's limit is spent
+	// (keyLimited let it in while it had some left)
 	if keyWho := access.Caller(r.Context()); keyWho.KeyID != "" {
 		go func() {
 			defer func() {
@@ -375,6 +376,11 @@ func (s *Server) relayRealtime(ctx context.Context, w http.ResponseWriter, r *ht
 					if !access.Current(keyWho) {
 						log.Printf("realtime: the gateway key %s is no longer on, so its session to %s is closed", keyWho.KeyName, sess.to)
 						sess.stop(client, up, "the gateway key this session was opened with is no longer on")
+						return
+					}
+					if !stillTaken(r) {
+						log.Printf("realtime: magpie no longer answers %s, so its session to %s is closed", PeerText(r), sess.to)
+						sess.stop(client, up, "magpie no longer answers the machine this session was opened from")
 						return
 					}
 					if keyWho.Limited() {
