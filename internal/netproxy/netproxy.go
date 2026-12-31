@@ -765,7 +765,7 @@ var (
 	systemKeep = 15 * time.Second
 	noneKeep   = 2 * time.Second
 	readWait   = 2 * time.Second
-	readSystem = system
+	readSystem = machineSystem
 )
 
 // System reads the system proxy, at most every 15 seconds while one is
