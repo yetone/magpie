@@ -243,6 +243,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
+  // #2800: WKWebView's page zoom misses a frame in a hidden tab, which is
+  // then drawn at the old size until it is loaded again. Only a Mac's, and
+  // only when the size changed meanwhile: a panel goes on as it was otherwise.
+  test(`${engine}: a panel hidden while the text size changed is loaded again on a Mac`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const mac of [true, false]) {
+      const page = await (await browser.newContext({ viewport: { width: 980, height: 700 } })).newPage();
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server("en", { reads: [], options: [] }, { panels: allPanels, pages: [] }));
+      await page.goto("http://magpie.test/?view=settings");
+      await page.evaluate((mac) => document.body.classList.toggle("mac", mac), mac);
+      const sel = "#setPage-plugins .plugin-panel iframe";
+      await page.locator(sel).first().waitFor({ state: "attached" });
+      assert.equal(await page.evaluate((sel) => document.querySelector(sel).hasAttribute("src"), sel), false, "nothing is loaded before the tab is opened");
+      // to a tab, and the frame has seen it go or come
+      const to = (tab) => page.evaluate(async (tab) => { setSetTab(tab, false); for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); }, tab);
+      const kept = async () => (await panelIn(page, sel, () => document.readyState === "complete" && window.magpie)).evaluate(() => window.keptDraft);
+      await to("plugins");
+      await (await panelIn(page, sel, () => document.readyState === "complete" && window.magpie)).evaluate(() => { window.keptDraft = "unfinished"; });
+      await to("general");
+      await to("plugins");
+      assert.equal(await kept(), "unfinished", `mac ${mac}: the same size, the same panel`);
+      // changed while it is looked at: the zoom reaches it
+      await page.evaluate(() => { textSize = 110; });
+      await to("general");
+      await to("plugins");
+      assert.equal(await kept(), "unfinished", `mac ${mac}: a size changed on the tab reloads nothing`);
+      await to("general");
+      await page.evaluate(() => { textSize = 125; });
+      await to("plugins");
+      if (mac) await panelIn(page, sel, () => document.readyState === "complete" && window.magpie && !window.keptDraft);
+      else assert.equal(await kept(), "unfinished", "elsewhere the panel goes on as it was");
+      assert.equal(await page.locator("#setPage-plugins .plugin-panel-broke").count(), 0, `mac ${mac}`);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    }
+  });
+
   test(`${engine}: with no plugin's settings, Settings has no Plugins tab`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());

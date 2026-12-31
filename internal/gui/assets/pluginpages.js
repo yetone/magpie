@@ -23,6 +23,17 @@
   const IDLE_MS = 10 * 60e3;
   const pages = new Map(); // key → { entry, frame, hello, timer, shown, idle, busy }
   const panels = new Map(); // frame → { entry, frame, context, hello, timer, body }
+  // A hidden page keeps its frame laid out on a Mac, for the window's zoom
+  // to reach it (app.css). It keeps the size it was last seen at too: a
+  // taller one would move a page that was being read at its foot.
+  const sizes = new ResizeObserver((all) => {
+    for (const { target: main } of all) {
+      if (main.hidden) continue;
+      const r = main.getBoundingClientRect();
+      main.style.setProperty("--plugin-page-width", r.width + "px");
+      main.style.setProperty("--plugin-page-height", r.height + "px");
+    }
+  });
   let panelList = []; // /api/plugin-panels: every panel of a plugin on
   let ctx = null;
   // a built-in page → the plugin's page in its place (magpie.page.replaces)
@@ -105,8 +116,9 @@
     const p = pages.get(key);
     if (!p) return undefined;
     clearTimeout(p.idle);
-    if (p.frame?.isConnected) { seen(p, true); return p.ready; }
     const main = $("#view-" + key);
+    sizes.observe(main);
+    if (p.frame?.isConnected) { seen(p, true); return p.ready; }
     const f = document.createElement("iframe");
     f.className = "plugin-frame";
     // scripts, and nothing else: no same origin (no cookie, no storage of
@@ -441,7 +453,9 @@
   // than the frame's own height, was told every character was a line and
   // stayed that tall (Gray's panel, a card over the whole tab). Loaded at
   // its real width it is as tall as what it draws. The frame is there at
-  // once, at its size, so nothing around it moves while it waits.
+  // once, at its size, so nothing around it moves while it waits. One that
+  // was in a hidden slot while the text size changed is loaded again when
+  // it shows: WKWebView would draw it at the old size (#2800).
   function panelFrame(e, context, body) {
     const f = document.createElement("iframe");
     f.className = "plugin-frame plugin-panel-frame";
@@ -451,13 +465,17 @@
     f.title = titled(e);
     const p = { entry: e, frame: f, context, body, hello: false, broken: false };
     panels.set(f, p);
-    const wait = new ResizeObserver(([r]) => {
-      if (!r.contentRect.width) return;
-      wait.disconnect();
+    let away = true, size;
+    new ResizeObserver(([r]) => {
+      const back = away, old = size;
+      away = !r.contentRect.width;
+      size = textSize;
+      if (away || !back || (f.src && (old === size || !document.body.classList.contains("mac")))) return;
+      clearTimeout(p.timer);
+      p.hello = false;
       f.src = framed(e.url);
       p.timer = setTimeout(() => { if (!p.hello) panelBroke(p, t("{name}'s page didn't answer", { name: titled(e) })); }, HELLO_MS);
-    });
-    wait.observe(f);
+    }).observe(f);
     body.replaceChildren(f);
   }
 

@@ -5810,6 +5810,16 @@ body.panel #find { display: none; }
 .slot-error .sub { margin-top: 2px; color: var(--fg-2); overflow-wrap: anywhere; }
 /* a community plugin's page (pluginpages.js): its frame fills the page */
 .view.plugin-page { padding: 0; }
+/* WKWebView misses a display:none frame when the text size changes. On
+   return it paints at the old scale, leaving white along two edges (#2800).
+   Hidden plugin pages stay laid out, out of the flow and out of reach, so
+   the window's zoom reaches them and what they hold is kept. They stay
+   where the page is: a frame moved off the window has its timers slowed. */
+body.mac .view.plugin-page[hidden] {
+  display: flex !important; position: fixed; top: 0; left: 0;
+  width: var(--plugin-page-width, 100%); height: var(--plugin-page-height, 100%);
+  visibility: hidden; pointer-events: none;
+}
 .plugin-frame { flex: 1; display: block; width: 100%; min-height: 240px; border: 0; background: transparent; }
 .view.plugin-page > .slot-error { margin: 0 12px; }
 /* a plugin's panels in magpie's own pages (P5): each a card, as tall as

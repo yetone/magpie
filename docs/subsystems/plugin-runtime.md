@@ -405,6 +405,20 @@ starts a Bun host.
   an XHR or a worker's request is refused.
   `TestAppAddressAnswersItsOwnPageOnly`,
   `TestAPageFromElsewhereCannotWriteToTheApp` (a real WKWebView).
+- **Text size while away.** WKWebView's `pageZoom` misses a frame that is
+  `display: none`: back on screen it is drawn at the old size, white along
+  its right and bottom edges, until it is loaded again (#2800). So on macOS
+  a hidden plugin page keeps its frame laid out (`app.css`,
+  `.view.plugin-page[hidden]`), out of the flow, invisible and unable to
+  take focus or clicks, at the size it was last seen at (`sizes` in
+  `pluginpages.js`), so a page read at its foot isn't scrolled up. It stays
+  where the page is and not beside the window: WebKit slows the timers of a
+  frame off screen. A page's lifetime is as before (`leave` lets an idle
+  frame go after ten minutes unless it has `keepAlive`). A panel in a hidden
+  slot is loaded again when it shows after the text size changed.
+  `plugin-page-zoom.swift` checks the pixels the native zoom paints;
+  `plugin-page.test.cjs`, `plugin-page-idle.test.cjs` and
+  `plugin-panels.test.cjs` the rest.
 - **The policy's scheme.** The desktop window serves on `wails://localhost`
   (macOS, Linux), and a sandboxed frame has an opaque origin, so a CSP
   source without a scheme matches only http(s) there. `ownWindow` puts the
