@@ -203,6 +203,22 @@ content before you rest an account.**
   first. 0b38eb21c ran `-run` gateway tests only, not the full suite.
 - Seen 2× (2026-10-05, 2026-11-13).
 
+**A bound measures the value the route goes on to use, not a cleaned
+copy of it.**
+- f476877781 (12-31, v0.1.8112, Urgent) held a model's name to 512 bytes
+  on every route, but measured it trimmed. Most routes look up and say
+  back the name as sent, so 60 KB of spaces before "zz" passed. Eight
+  routes (embeddings, rerank, speech, decisions, Skydive, Codex's search,
+  a model's own page) said the whole 61 KB back, and a limited key kept
+  515 bytes of it in a usage row (#12043, fixed in 6d955e1adb an hour
+  later). Its tests sent one long name, of letters, so trimming changed
+  nothing for them.
+- Test a bound with the input padded by what the check strips: spaces,
+  case, a Unicode spelling the lookup folds. b57e24aed8 (the same day)
+  did that for the quota refresh, where "ſ" for "s" had dodged a
+  ToLower key that EqualFold treats as the same account.
+- Seen 1× (2026-12-31).
+
 **What a key is let do runs as nobody, not with the user's own sign-ins.**
 - 95308eb6b1 (12-13) let a gateway key install Library skills through
   the management API. The install ran as the user's own does: the
