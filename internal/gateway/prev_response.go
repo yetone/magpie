@@ -67,7 +67,10 @@ type prevTurn struct {
 	// bytes.
 	chunks []*prevChunk
 	ends   []int
-	at     time.Time
+	// the conversation up to its input's end, which a later turn that sends
+	// it all again finds it by, and up to its own (nextMark)
+	asked, mark uint64
+	at          time.Time
 	// the provider that keeps it too, if one does: the id it gave it
 	// and which provider and key (prevRoute)
 	upstreamID, route string
@@ -79,7 +82,7 @@ type prevTurn struct {
 }
 
 // prevTurnCost is about what a kept turn takes beside its items: itself,
-// its place in the map and the list.
+// its places in the maps and the list.
 const prevTurnCost = 512
 
 // head is what t takes beside its items' bytes. Each turn has a list of its
@@ -97,18 +100,20 @@ type prevChunk struct{ size, refs int }
 type prevStore struct {
 	mu    sync.Mutex
 	m     map[prevKey]*list.Element
-	order list.List // front the newest
-	size  int       // the items' bytes
-	heads int       // what the turns take beside them (head)
+	marks map[uint64]*prevTurn // by asked, the newest
+	order list.List            // front the newest
+	size  int                  // the items' bytes
+	heads int                  // what the turns take beside them (head)
 	cap   int
 	ttl   time.Duration
 	now   func() time.Time
+	due   *time.Timer // the next sweep, nil with nothing kept
 }
 
 var prevResponses = newPrevStore(prevCapForLimit(debug.SetMemoryLimit(-1)), prevTTL)
 
 func newPrevStore(cap int, ttl time.Duration) *prevStore {
-	return &prevStore{m: map[prevKey]*list.Element{}, cap: cap, ttl: ttl, now: time.Now}
+	return &prevStore{m: map[prevKey]*list.Element{}, marks: map[uint64]*prevTurn{}, cap: cap, ttl: ttl, now: time.Now}
 }
 
 // prevCapForLimit bounds prevResponses to at most a quarter of the effective
@@ -217,6 +222,8 @@ func (s *prevStore) put(t *prevTurn) {
 		}
 	}
 	s.heads += t.head()
+	s.index(t)
+	s.sweepLater(s.ttl + s.ttl/24)
 	for s.over() {
 		s.drop(s.order.Back())
 	}
@@ -230,6 +237,7 @@ func (s *prevStore) drop(e *list.Element) {
 	t := e.Value.(*prevTurn)
 	s.order.Remove(e)
 	delete(s.m, t.key)
+	s.unindex(t)
 	s.heads -= t.head()
 	for _, c := range t.chunks {
 		if c.refs--; c.refs == 0 {
@@ -238,67 +246,13 @@ func (s *prevStore) drop(e *list.Element) {
 	}
 }
 
-// prevShareLook is how many of the newest kept turns of a scope a turn's
-// input is held against for bytes to share.
-const prevShareLook = 4
-
-// kept is the turn fresh is kept as, after prior's items when the
-// request named that earlier turn. Otherwise the leading items one of the
-// newest kept turns of scope holds the same bytes of share that turn's,
-// and the rest are copied out of the body into one new chunk. A client that sends
-// its whole conversation each turn and names no earlier response (one
-// not saying store false, as AI SDK clients) had each turn kept as a
-// whole copy: a 2 MB conversation filled the 256 MB cap in ~128 turns and
-// held it for prevTTL, and copied 2 MB a request to do it.
-func (s *prevStore) kept(scope string, prior *prevTurn, fresh []json.RawMessage) *prevTurn {
-	t := &prevTurn{}
-	var share *prevTurn
-	n := 0
-	if prior != nil {
-		share, n = prior, len(prior.items)
-	} else if len(fresh) > 0 {
-		var near []*prevTurn
-		s.mu.Lock()
-		for e, seen := s.order.Front(), 0; e != nil && len(near) < prevShareLook && seen < 64; e, seen = e.Next(), seen+1 {
-			if k := e.Value.(*prevTurn); k.key.scope == scope && len(k.items) > 0 {
-				near = append(near, k)
-			}
-		}
-		s.mu.Unlock()
-		// what a kept turn holds is never written, so it is read
-		// unlocked; one dropped meanwhile is counted again by put
-		for _, k := range near {
-			m := 0
-			for m < len(k.items) && m < len(fresh) && bytes.Equal(k.items[m], fresh[m]) {
-				m++
-			}
-			if m > n {
-				share, n = k, m
-			}
-		}
-	}
-	if share != nil {
-		t.items = share.items[:n:n]
-		for j, c := range share.chunks {
-			if j > 0 && share.ends[j-1] >= n {
-				break
-			}
-			t.chunks, t.ends = append(t.chunks, c), append(t.ends, min(share.ends[j], n))
-		}
-		if prior == nil {
-			fresh = fresh[n:]
-		}
-	}
-	t.add(ownItems(fresh))
-	return t
-}
-
 // add puts items, held by none yet, after t's own as one new chunk.
 func (t *prevTurn) add(items []json.RawMessage) {
 	size := 0
 	for _, it := range items {
 		size += len(it)
 	}
+	t.mark = nextMark(t.mark, items)
 	t.items = append(t.items[:len(t.items):len(t.items)], items...)
 	t.own += size
 	if size > 0 {
@@ -659,7 +613,7 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 		if !ok {
 			return
 		}
-		t := &prevTurn{key: prevKey{scope, id}, items: kept.items, own: kept.own, chunks: kept.chunks, ends: kept.ends}
+		t := &prevTurn{key: prevKey{scope, id}, items: kept.items, own: kept.own, chunks: kept.chunks, ends: kept.ends, asked: kept.mark, mark: kept.mark}
 		t.add(output)
 		ask.mu.Lock()
 		if ask.answered != "" {

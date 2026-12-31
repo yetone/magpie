@@ -7738,6 +7738,23 @@ included). `previousResponse` in
   toward that too (`prevTurn.head`): each has a list of its own of the whole
   conversation's items, and twelve turns of ~1 MB of tiny items held 1.1 GB
   while 5 MB were counted (`TestPrevStoreCountsItsLists`).
+- A client that sends its whole conversation each turn and names no
+  earlier response (no `store: false` either, as AI SDK clients) has only
+  what the turn added copied: the leading items a kept turn of the same key
+  holds byte for byte are that turn's
+  ([`prev_share.go`](../../internal/gateway/prev_share.go), `kept`). The
+  turn is found by its mark, a hash of the conversation in order up to where
+  its input ends: many clients send the reply back in their own words, and
+  one sent back as it was is shared too. So every one of the conversations a
+  key has going finds its own last turn; the newest four turns
+  (`prevShareLook`) are looked at too, for a last message written again and
+  for a new conversation with the same instructions. Held against those four
+  only, twelve conversations taking turns were each copied whole at every
+  turn (`TestConversationsTakingTurnsShareKeptBytes`). A mark only finds:
+  the bytes are compared before any are shared.
+- A kept turn past its 6 hours goes at the next one kept, and by a timer
+  (`sweepLater`) when none comes: the last of a day's work was held until
+  the next request, however long that took.
   When translating Chat to Responses, the bare placeholder `chatcmpl`
   gets a fresh id per turn, in JSON and from the first stream event,
   so one conversation cannot replace another under `resp_chatcmpl`
