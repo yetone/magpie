@@ -249,6 +249,54 @@ func TestDroppedModelsAreRecorded(t *testing.T) {
 	}
 }
 
+// A catalog that is gone or damaged when the next one comes was sold as its
+// copy says, on the day of the copy. The same catalog again is not read for
+// what it sold.
+func TestDroppedModelsFoundInTheCopy(t *testing.T) {
+	for name, harm := range map[string]func() error{
+		"gone":    func() error { return os.Remove(CachePath()) },
+		"damaged": func() error { return os.WriteFile(CachePath(), []byte(soldBefore[:40]), 0o644) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			freshCache(t)
+			serve := modelsDev(t)
+			serve(soldBefore)
+			day := time.Date(2026, 12, 13, 21, 0, 0, 0, time.UTC)
+			if err := os.Chtimes(lastgood.Bak(CachePath()), day, day); err != nil {
+				t.Fatal(err)
+			}
+			if err := harm(); err != nil {
+				t.Fatal(err)
+			}
+			serve(soldAfter)
+			b, err := os.ReadFile(KeptPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var f keptFile
+			if err := json.Unmarshal(b, &f); err != nil {
+				t.Fatalf("%v: %s", err, b)
+			}
+			if k := f.Models["gpt-5"]["openai"]; len(f.Models) != 6 || k.Seen != "2026-12-13" || k.Cost == nil {
+				t.Errorf("recorded %s", b)
+			}
+		})
+	}
+	freshCache(t)
+	serve := modelsDev(t)
+	reads := func(body string) int64 {
+		was := piecesRead.Load() + wholeRead.Load()
+		serve(body)
+		return piecesRead.Load() + wholeRead.Load() - was
+	}
+	serve(soldBefore)
+	serve(soldAfter)
+	same := reads(soldAfter)
+	if changed := reads(soldBefore); changed != same+1 {
+		t.Errorf("the same catalog again was read %d times, a changed one %d", same, changed)
+	}
+}
+
 // A record that can't be read answers from its copy, and one gone with its
 // copy is begun again, so what waits for it (Unread) ends. A folder it
 // can't be written in keeps no catalog from being fetched.

@@ -7,9 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -910,6 +907,25 @@ func SyncIfMissing(ctx context.Context) error {
 	return syncLock(ctx, true)
 }
 
+// syncProviders fetches the provider catalog into CachePath, recording what
+// makers dropped in it before the catalog that has them is gone.
+func syncProviders(ctx context.Context) (changed bool, err error) {
+	d := newCatalogReader(newShared())
+	var now map[string]mdProvider
+	return servedFile{
+		name: "models.dev", url: modelsDevURL, path: CachePath(),
+		holds: func(p string) bool {
+			now = providersAt(d, p)
+			return len(now) > 0
+		},
+		settled: func() bool {
+			_, ok := readKept()
+			return ok
+		},
+		before: func(sum string) { keepDropped(d, now, sum) },
+	}.fetch(ctx)
+}
+
 func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	select {
 	case <-ctx.Done():
@@ -920,34 +936,7 @@ func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	if onlyIfMissing && Source() != "" {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsDevURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "magpie")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("models.dev: %s", resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return err
-	}
-	var probe map[string]mdProvider
-	if err := json.Unmarshal(b, &probe); err != nil || len(probe) == 0 {
-		return fmt.Errorf("models.dev: unexpected payload")
-	}
-	// written whole through a rename: a reader never sees it half
-	// written, and a failed write keeps the last good copy. The same
-	// bytes again are only dated now: a Claude account's list asks for a
-	// fetch every 45 minutes (Asked), and each one forgot the parsed
-	// catalog and rewrote every agent's list for nothing changed.
-	keepDropped(probe, b) // before the catalog that has them is gone
-	changed, err := keepFetched(CachePath(), b)
+	changed, err := syncProviders(ctx)
 	if err != nil {
 		return err
 	}

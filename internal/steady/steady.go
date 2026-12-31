@@ -10,6 +10,7 @@
 package steady
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"io/fs"
@@ -241,11 +242,17 @@ func TempsBy(f func(path, pattern string, mine bool) (*os.File, error)) { create
 // A write that is served takes the stale temps earlier writes left beside
 // p when they died (RemoveStaleTemps) along with it.
 func WriteFile(p string, b []byte, perm fs.FileMode) error {
+	return WriteFrom(p, bytes.NewReader(b), perm)
+}
+
+// WriteFrom is WriteFile for what r reads, which needn't be held whole. A
+// read that fails leaves p as it was.
+func WriteFrom(p string, r io.Reader, perm fs.FileMode) error {
 	tmp, err := createBeside(p, "."+filepath.Base(p)+".*", perm&0o077 == 0)
 	if err != nil {
 		return err
 	}
-	_, err = tmp.Write(b)
+	_, err = io.Copy(tmp, r)
 	if err == nil {
 		err = tmp.Chmod(perm)
 	}

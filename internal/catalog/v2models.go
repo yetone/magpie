@@ -18,10 +18,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"math"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -367,28 +364,13 @@ func syncV2(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	v2Tried.Store(true)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("User-Agent", "magpie")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("models.dev v2: %s", resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return false, err
-	}
-	var probe map[string]v2Provider
-	if err := json.Unmarshal(b, &probe); err != nil || len(probe) == 0 {
-		return false, fmt.Errorf("models.dev v2: unexpected payload")
-	}
-	changed, err := keepFetched(V2Path(), b)
+	changed, err := servedFile{
+		name: "models.dev v2", url: u, path: V2Path(),
+		holds: func(p string) bool {
+			return len(readPieces(p, newCatalogReader(newShared()).v2, nil)) > 0
+		},
+		settled: func() bool { return !there(embeddingsPath()) },
+	}.fetch(ctx)
 	if err != nil {
 		return false, err
 	}

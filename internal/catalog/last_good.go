@@ -41,8 +41,8 @@ func keepCopies() {
 		if _, err := os.Stat(lastgood.Bak(p)); err == nil {
 			continue
 		}
-		if b, err := os.ReadFile(p); err == nil && parses(b) {
-			keepCopy(p, b)
+		if parsesAt(p) {
+			keepCopyOf(p)
 		}
 	}
 }

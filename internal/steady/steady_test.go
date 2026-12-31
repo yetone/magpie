@@ -2,10 +2,14 @@ package steady
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // as Windows has it: a file being renamed over is, for a moment, not there
@@ -64,5 +68,29 @@ func TestStatOfAFileWithNoFolderWaitsNothing(t *testing.T) {
 	}
 	if _, err := Stat("settings.json"); !errors.Is(err, fs.ErrNotExist) || looks < 2 {
 		t.Fatalf("looked %d times: %v", looks, err)
+	}
+}
+
+// What is written from a reader is all of it or nothing.
+func TestWriteFrom(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.json")
+	if err := WriteFrom(p, strings.NewReader("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cut := errors.New("cut")
+	if err := WriteFrom(p, io.MultiReader(strings.NewReader("tw"), iotest.ErrReader(cut)), 0o644); !errors.Is(err, cut) {
+		t.Errorf("a read that fails: %v", err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != "one" {
+		t.Errorf("after it: %q, %v", b, err)
+	}
+	if err := WriteFrom(p, strings.NewReader("three"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != "three" {
+		t.Errorf("written: %q, %v", b, err)
+	}
+	if l, _ := os.ReadDir(filepath.Dir(p)); len(l) != 1 {
+		t.Errorf("%d files beside each other, want the one", len(l))
 	}
 }

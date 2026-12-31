@@ -320,20 +320,20 @@ func onlyOwn(pid string, p mdProvider) bool {
 }
 
 // keepDropped records at KeptPath the models a provider sold as its own in
-// the catalog fetched before and doesn't in now, whose bytes are b, before b
-// takes its place. syncCh is held. The record is there after it, with
-// nothing in it at first, and written anew when neither it nor its copy
-// reads: Unread would be true for good otherwise.
+// the catalog fetched before and doesn't in now, whose bytes sum to sum,
+// before it takes the other's place. syncCh is held. The record is there
+// after it, with nothing in it at first, and written anew when neither it nor
+// its copy reads: Unread would be true for good otherwise.
 //
 // Seed, which replaces a catalog older than the shipped one, needs none of
 // this: the shipped table has what was dropped before it.
-func keepDropped(now map[string]mdProvider, b []byte) {
+func keepDropped(d *catalogReader, now map[string]mdProvider, sum string) {
 	rec, ok := readKept()
 	changed := !ok
 	if rec == nil {
 		rec = keptModels{}
 	}
-	if was, day := fetchedBefore(b); was != nil {
+	if was, day := fetchedBefore(d, sum); was != nil {
 		known := keptAll(rec)
 		sold := ownPrices(now, known)
 		for id, by := range ownPrices(was, known) {
@@ -355,24 +355,22 @@ func keepDropped(now map[string]mdProvider, b []byte) {
 }
 
 // fetchedBefore is the catalog at CachePath, or its copy when that doesn't
-// read, and the day (UTC) models.dev last gave it; nil when it is b.
-func fetchedBefore(b []byte) (map[string]mdProvider, string) {
-	d := newCatalogReader(newShared())
-	if st, err := os.Stat(CachePath()); err == nil {
-		if old, err := os.ReadFile(CachePath()); err == nil {
-			if bytes.Equal(old, b) {
-				return nil, ""
-			}
-			if m := providersIn(d, old); len(m) > 0 {
-				return m, st.ModTime().UTC().Format(time.DateOnly)
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+// read, and the day (UTC) models.dev last gave it; nil when its bytes
+// sum to sum.
+func fetchedBefore(d *catalogReader, sum string) (map[string]mdProvider, string) {
+	if _, err := os.Stat(CachePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, ""
 	}
-	if old, at := copyOf(CachePath()); old != nil && !bytes.Equal(old, b) {
-		if m := providersIn(d, old); len(m) > 0 {
-			return m, at.UTC().Format(time.DateOnly)
+	for _, p := range []string{CachePath(), lastgood.Bak(CachePath())} {
+		st, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if fileKey(p) == sum {
+			return nil, ""
+		}
+		if m := providersAt(d, p); len(m) > 0 {
+			return m, st.ModTime().UTC().Format(time.DateOnly)
 		}
 	}
 	return nil, ""

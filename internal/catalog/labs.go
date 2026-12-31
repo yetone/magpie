@@ -12,10 +12,6 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,28 +57,12 @@ func syncLabs(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	labsTried.Store(true)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("User-Agent", "magpie")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("models.dev labs: %s", resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return false, err
-	}
-	var probe map[string]mdModel
-	if err := json.Unmarshal(b, &probe); err != nil || len(probe) == 0 {
-		return false, fmt.Errorf("models.dev labs: unexpected payload")
-	}
-	return keepFetched(LabsPath(), b)
+	return servedFile{
+		name: "models.dev labs", url: u, path: LabsPath(),
+		holds: func(p string) bool {
+			return len(readPieces(p, newCatalogReader(newShared()).labs, nil)) > 0
+		},
+	}.fetch(ctx)
 }
 
 // labsMissing says the provider catalog is magpie's own but no lab catalog
