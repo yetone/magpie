@@ -38,6 +38,8 @@ type pageOld struct {
 	key        string
 	cells      *chunkPart
 	parts      map[uint64]*chunkPart
+	// back is the rows before cut the page showed, when it had some
+	back *pageBack
 }
 
 // pageSplitting, in tests, is told how many chunks a split page pairs.
@@ -124,13 +126,24 @@ func pageSplit(p Period, f Filter, now time.Time, take int, pass *cellPass, gate
 		// read from a pairing that reaches back as far as they are, which
 		// the cells' days say: as many as there are when fewer than take
 		need := min(take, n+old.cells.kept)
-		back, backParts, found := pageRowsBack(since, cut, until, need, f, sets, identities, pageKeptFrom(old.cells, pass, n, need))
-		if !found {
-			// older than every reach: every chunk is paired for it
-			cache.pageOldNext = old
-			return nil, nil, nil, false
+		if old.back.has(need-n, identities) {
+			ps, newest = old.back.with(ps, counted)
+		} else {
+			back, backParts, found := pageRowsBack(since, cut, until, need, f, sets, identities, pageKeptFrom(old.cells, pass, n, need))
+			if !found {
+				// older than every reach: every chunk is paired for it
+				if pageReaching != nil {
+					pageReaching(len(chunks))
+				}
+				back, cache.pairsNext = pairRowsMemo(p, now, gateways, chunks, others, identities, cache.pairs)
+				parts := back.partsOf(pass, cache, identities)
+				next.back = keepBack(f, cut, take, back, parts, ps, counted)
+				cache.pageOldNext = &next
+				return parts, back, parts, true
+			}
+			next.back = keepBack(f, cut, take, back, backParts, ps, counted)
+			ps, newest = back, backParts
 		}
-		ps, newest = back, backParts
 	}
 	cache.pageOldNext = &next
 	// the pairing of every chunk is not this page's, and stays the next's
