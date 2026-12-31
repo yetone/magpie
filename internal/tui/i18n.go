@@ -62,6 +62,13 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"of note":                 "值得留意",
 		"and %d more":             "另有 %d 条",
 		"filter what it found":    "筛选检查结果",
+
+		"runs again on its own":                  "以后会自动运行",
+		"drops rules or hides things":            "让 Agent 不守规则或瞒着你",
+		"skips approval or edits agent settings": "关掉确认或改动 Agent 设置",
+		"mines cryptocurrency":                   "挖矿",
+		"packages from another source":           "从非官方源装包",
+
 		"the check found nothing here. It goes by local rules, which can miss things":      "没有发现问题。检查只用本机规则，可能有遗漏",
 		"the check is off, so nothing was read. Settings › Privacy in the app turns it on": "安全检查已关闭，没有读取任何内容。可在应用的「设置 › 隐私」里打开",
 

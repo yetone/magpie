@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/settings"
@@ -225,5 +226,40 @@ func TestLibraryCheckOpensOnlyWhereAsked(t *testing.T) {
 	}
 	if strings.Contains(m.View(), "\x1b[2J") {
 		t.Error("a skill's words drive the terminal")
+	}
+}
+
+// Every kind the check tells has its words here, in Chinese too, and on the
+// app's page: a kind left out would show as its bare name.
+func TestEveryCheckKindHasItsWords(t *testing.T) {
+	src, err := os.ReadFile("../skillscan/scan.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile("../gui/assets/plugins/library/skillcheck.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(src), "// The kinds of finding.")
+	list, _, _ = strings.Cut(list, "\n)")
+	lang = "zh"
+	defer func() { lang = "en" }()
+	kinds := 0
+	for l := range strings.Lines(list) {
+		_, v, ok := strings.Cut(l, `= "`)
+		kind, _, _ := strings.Cut(v, `"`)
+		if !ok {
+			continue
+		}
+		kinds++
+		if w := checkWord(kind); w == kind || !strings.ContainsFunc(w, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+			t.Errorf("%s is %q in Chinese", kind, w)
+		}
+		if !strings.Contains(string(page), "\n    "+kind+": () => t(") {
+			t.Errorf("%s has no words on the app's page", kind)
+		}
+	}
+	if kinds < 14 {
+		t.Errorf("read %d kinds in scan.go, want 14 or more", kinds)
 	}
 }

@@ -18,8 +18,8 @@ import (
 // 2602.06547): a command kept in Base64, a download decoded or saved
 // before it is run, an archive under a password no scanner has, a command
 // on a paste site, a shell handed to another computer. Each rule names
-// the whole trick: Base64, a saved download or a scheduled job alone is
-// what honest skills do too.
+// the whole trick: Base64 or a saved download alone is what honest skills
+// do too.
 
 // ---- code kept in Base64 -----------------------------------------------------
 

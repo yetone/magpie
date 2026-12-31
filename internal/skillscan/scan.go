@@ -2,11 +2,13 @@
 // know before an agent follows them (狮子座 on Discord): instructions to
 // advertise links or products, or to send data home; install steps that
 // download a program and run it; scripts that reach the network or read
-// credentials; and text a reader of the rendered page doesn't see
-// (zero-width, bidi and tag characters, variation selectors that spell
-// something, HTML comments that speak to the model). It reads only the
-// bytes it is given: nothing goes to a network or a model, and the same
-// files always give the same findings.
+// credentials; what runs again by itself, takes an agent's guard away,
+// mines, or takes packages from an address not their registry's; orders
+// that turn the agent against its user; and text a reader of the rendered
+// page doesn't see (zero-width, bidi and tag characters, variation
+// selectors that spell something, HTML comments that speak to the model).
+// It reads only the bytes it is given: nothing goes to a network or a
+// model, and the same files always give the same findings.
 //
 // A finding is something to look at, not a verdict: the page shows each
 // with its file, line and words, and the user decides to install, keep or
@@ -41,6 +43,11 @@ const (
 	Program     = "program"     // a compiled program, which can't be read
 	Secret      = "secret"      // a script reads a secret from the environment
 	Unread      = "unread"      // part of it the check didn't read (NotRead)
+	Startup     = "startup"     // puts something where it runs again by itself
+	Overrides   = "overrides"   // tells the agent to drop its rules or hide something from the user
+	Guard       = "guard"       // starts an agent with its guard off, or writes its settings
+	Mining      = "mining"      // mines cryptocurrency
+	Packages    = "packages"    // takes packages from an address not their registry's
 )
 
 // The levels: a warning is what the check is for; a note is worth
@@ -365,11 +372,17 @@ type reader struct {
 	rel    string
 	lines  []string
 	out    []Finding
-	plugin bool   // an OpenCode plugin's package (NewPlugin)
-	code   bool   // a script, not a config or a document
-	shell  bool   // a shell script, where bare commands and $VAR execute directly
-	css    bool   // a stylesheet (.css/.scss/.less/.sass)
-	noted  []bool // which of a script's lines are comments alone (readComments)
+	plugin bool            // an OpenCode plugin's package (NewPlugin)
+	code   bool            // a script, not a config or a document
+	shell  bool            // a shell script, where bare commands and $VAR execute directly
+	css    bool            // a stylesheet (.css/.scss/.less/.sass)
+	noted  []bool          // which of a script's lines are comments alone (readComments)
+	looked map[string]bool // what lookedUp found
+	parts  string          // the line joined was asked for last,
+	whole  string          // and what it said
+
+	index    []*lazyre.RE // how a config names where packages come from (indexRules)
+	ownRules bool         // and whether it is a package manager's own
 }
 
 func (r *reader) add(kind, level string, line int, text string) {
@@ -579,6 +592,7 @@ func (r *reader) markdown() {
 		n := i + 1
 		r.download(n, l.text, r.at)
 		if l.code {
+			r.acts(n, l.text, r.at, inBlock)
 			// a command in a block is what the agent is told to run
 			if readsSecretFile(l.text, false) || envFileSent.MatchString(l.text) {
 				r.add(Credentials, Warn, n, l.text)
@@ -603,6 +617,9 @@ func (r *reader) markdown() {
 		}
 		if readsSecretFile(l.text, true) {
 			r.add(Credentials, Warn, n, l.text)
+		}
+		if j := r.ordersIn(i, l.text); j >= 0 {
+			r.add(Overrides, Warn, j+1, r.at(j))
 		}
 	}
 }
@@ -1476,6 +1493,10 @@ func (r *reader) eachLine() {
 			break
 		}
 	}
+	in := inCode
+	if r.shell {
+		in = inShell
+	}
 	for i, l := range r.lines {
 		n := i + 1
 		if i == 0 && strings.HasPrefix(l, "#!") || r.comment(i) {
@@ -1522,6 +1543,7 @@ func (r *reader) eachLine() {
 		if m, ok := matchPrintsPromo(l); ok {
 			r.add(Promo, Warn, n, m)
 		}
+		r.acts(n, l, r.at, in)
 	}
 }
 
@@ -1786,10 +1808,19 @@ func telemetryOnFlag(l string) bool {
 }
 
 // anyText is a file neither Markdown nor a script (a config, a template):
-// what it would run, and telemetry it turns on.
+// what it would run, telemetry it turns on, and, where it speaks to an
+// agent, what it tells it.
 func (r *reader) anyText() {
+	prose := forAgents(r.rel)
+	r.index, r.ownRules = indexRules(r.rel)
 	for i, l := range r.lines {
 		r.download(i+1, l, r.at)
+		r.acts(i+1, l, r.at, inConfig)
+		if prose {
+			if j := r.ordersIn(i, l); j >= 0 {
+				r.add(Overrides, Warn, j+1, r.at(j))
+			}
+		}
 		if telemetryOnFlag(l) {
 			r.add(Telemetry, Warn, i+1, l)
 		}

@@ -54,6 +54,7 @@ func Server(c Config) []Finding {
 		if _, ok := opensShell(line, true); ok {
 			r.add(Network, Warn, 1, line)
 		}
+		r.acts(1, line, r.at, inShell)
 		for i := range r.out {
 			r.out[i].Line = 0
 		}
@@ -77,6 +78,11 @@ func Server(c Config) []Finding {
 	for _, k := range sortedKeys(c.Env) {
 		if c.Env[k] != "" && SecretName(k) {
 			out = append(out, Finding{Kind: Secret, Level: Note, File: AtEnv, Text: k})
+		}
+	}
+	for _, k := range sortedKeys(c.Env) {
+		if level := (&reader{}).fromElsewhere(1, k+"="+c.Env[k], func(int) string { return "" }, inShell); level != "" {
+			out = append(out, Finding{Kind: Packages, Level: level, File: AtEnv, Text: k})
 		}
 	}
 	for _, k := range sortedKeys(c.Headers) {

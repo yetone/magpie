@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -135,4 +137,59 @@ func TestWordsLetEveryMatchThrough(t *testing.T) {
 		}
 	}
 	t.Logf("%d patterns run on every text", none)
+}
+
+// the quick looks at a line, written by hand, let through every text one of
+// the rules behind them matches: also with a path's parts or a command's
+// words as strings of their own, as a program has them
+func TestQuickLooksLetEveryRuleThrough(t *testing.T) {
+	words := regexp.MustCompile(`/|\s+`)
+	login := regexp.MustCompile(`(?i)login", "item`)
+	apart := func(s string) string {
+		s = words.ReplaceAllString(s, `", "`)
+		return login.ReplaceAllString(s, "login item") // in an AppleScript, one string
+	}
+	parts := func(s string) string { return strings.ReplaceAll(s, "/", `", "`) }
+	start := append([]*lazyre.RE{schedules, hooksDir, asksNothing, runsMiner, getsMiner}, append(takesFrom[:len(takesFrom)-1:len(takesFrom)-1], takesFromNow[:4]...)...)
+	paths := []*lazyre.RE{runsFrom, shellStart, gitHook, agentFile, skillsDir}
+	whole := append([]*lazyre.RE{asksNothingArg, asksNothingVal, asksNothingOpt, guardSet, poolURL, webMiner}, append(takesFromNow[4:], takesFrom...)...)
+	orders := []*lazyre.RE{dropsRules, refusesNone, tellsNone, keepsFrom, untold, unasked, zhDrops, zhNone, zhHides}
+	rnd := rand.New(rand.NewPCG(5, 6))
+	for _, c := range []struct {
+		name  string
+		look  *lazyre.RE
+		rules []*lazyre.RE
+		as    func(string) string
+	}{
+		{"actWord", actWord, append(append(slices.Clone(start), paths...), whole...), nil},
+		{"actWord, words apart", actWord, start, apart},
+		{"actWord, parts apart", actWord, paths, parts},
+		{"configWord", configWord, []*lazyre.RE{guardSet, poolURL, takesFrom[len(takesFrom)-1]}, nil},
+		{"orderWord", orderWord, orders, nil},
+		{"turnWord", turnWord, orders, plain},
+	} {
+		if len(c.look.Words()) == 0 {
+			t.Fatalf("%s has no words to look for", c.name)
+		}
+		for _, r := range c.rules {
+			matched := 0
+			for range 2000 {
+				s := lazyretest.Match(r.String(), rnd)
+				if !r.MatchString(s) {
+					continue // a \b it isn't at
+				}
+				matched++
+				if c.as != nil {
+					s = c.as(s)
+				}
+				if c.look.WordAt(s) < 0 {
+					t.Errorf("%s has no word of %q, which %s matches", c.name, s, r)
+					break
+				}
+			}
+			if matched == 0 {
+				t.Errorf("no text was made that matches %s", r)
+			}
+		}
+	}
 }

@@ -106,6 +106,16 @@ func checkWord(kind string) string {
 		return tr("downloads and runs code")
 	case skillscan.Credentials:
 		return tr("reads credentials")
+	case skillscan.Startup:
+		return tr("runs again on its own")
+	case skillscan.Overrides:
+		return tr("drops rules or hides things")
+	case skillscan.Guard:
+		return tr("skips approval or edits agent settings")
+	case skillscan.Mining:
+		return tr("mines cryptocurrency")
+	case skillscan.Packages:
+		return tr("packages from another source")
 	case skillscan.Hidden:
 		return tr("hidden text")
 	case skillscan.Network:
