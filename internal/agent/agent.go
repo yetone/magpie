@@ -172,7 +172,8 @@ type Field struct {
 	CLI bool
 	// Wire fields only put magpie in the agent's list or take it out, and
 	// the agent starts a new session on a model of its own choosing (Pi
-	// Roam): its opened row doesn't show one under New sessions.
+	// Roam): its opened row doesn't show one under New sessions. An agent
+	// with one is connected when it says so, and only then (Wired).
 	Wire bool
 	// Own fields are the user's own settings of the agent's, never
 	// magpie's wiring (Claude Code's permission mode): magpie writes one

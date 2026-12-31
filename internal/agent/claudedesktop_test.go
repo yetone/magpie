@@ -547,6 +547,67 @@ func TestClaudeDesktopTiers(t *testing.T) {
 	}
 }
 
+// The tiers picked for Claude Desktop are magpie's own record, which stays
+// when Desktop goes back to its Anthropic sign-in with `magpie
+// claude-desktop provider default`, or by the provider row the page had
+// until #11659. Its switch said on there, and off and on again set the
+// tiers and never the gateway, so nothing on the page led back to magpie.
+func TestClaudeDesktopTiersAloneAreNotOnMagpie(t *testing.T) {
+	home, p := desktopSandbox(t)
+	if err := provider.Save(provider.Provider{ID: "v", Name: "V", Chat: "http://127.0.0.1:1/v1", Key: "k", Models: []string{"a", "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := claudeDesktop(home)
+	// is checks the switch against what Desktop reads as it starts, and the
+	// tiers picked
+	is := func(when string, on bool, opus, haiku string) {
+		t.Helper()
+		mode, _ := edit.GetJSON(p.config3p, "deploymentMode")
+		if a.Wired() != on || desktopWired(p) != on || (mode == "3p") != on {
+			t.Fatalf("%s: switch on %v, profile applied %v, deploymentMode %q; want on %v", when, a.Wired(), desktopWired(p), mode, on)
+		}
+		if o, h := a.Field("opus").Get(), a.Field("haiku").Get(); o != opus || h != haiku {
+			t.Fatalf("%s: opus %q, haiku %q; want %q, %q", when, o, h, opus, haiku)
+		}
+	}
+	connect := func() {
+		t.Helper()
+		if _, err := a.ConnectHow(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect()
+	for tier, m := range map[string]string{"opus": "v/a", "haiku": "v/b"} {
+		if err := a.Apply(tier, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("connected", true, "v/a", "v/b")
+
+	if err := a.Apply("provider", ""); err != nil {
+		t.Fatal(err)
+	}
+	is("provider put back to default", false, "v/a", "v/b")
+	connect()
+	is("switched on from there", true, "v/a", "v/b")
+
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	is("switched off", false, "", "")
+	connect()
+	is("switched on again", true, "v/a", "v/b")
+
+	// a switch turned off on 0.1.8107 with the tiers alone picked left only
+	// them to put back: its stash, as it wrote it
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	stash(map[string]string{"claude-desktop.reconnect": `{"magpie":{"haiku":"v/b","opus":"v/a"},"routed":["opus","haiku"],"left":{"display_name":"","fable":"","gateway":"","haiku":"","opus":"","provider":"","sonnet":"","subagent_effort":"","subagent_model":""}}`})
+	connect()
+	is("switched on after 0.1.8107 switched it off", true, "v/a", "v/b")
+}
+
 // Kilig on Discord: Claude Desktop from its setup.exe on Windows 10 LTSC
 // runs as an MSIX package, its data in
 // %LOCALAPPDATA%\Packages\Claude_<publisher>\LocalCache\Roaming\Claude and

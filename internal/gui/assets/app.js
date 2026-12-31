@@ -6039,14 +6039,16 @@ function asideAccount(a, f) {
 // magpie: its Default in the field it is connected through (Set("") takes
 // out what magpie wired in), or a model of its own it asks its vendor for
 // directly (Claude Code's own, which unroutes it). From one of its own
-// models already, the pick doesn't move it off magpie.
+// models already, the pick doesn't move it off magpie. A wire field is the
+// connection itself, which no pick beside it takes away: Claude Desktop's
+// opus tier put back to Not set asked to take Desktop off magpie.
 function leavesMagpie(a, field, value, opt) {
   if (a?.native || !a?.wired || !connectable(a)) return false;
   // Reasonix restores each role separately; either role can keep its provider.
   if (kindOf(a) === "reasonix" && value === "") {
     return !!optionFor(field, field.value)?.ref && !a.fields.some((f) => f !== field && optionFor(f, f.value)?.ref);
   }
-  if (field !== (startField(a) || connectField(a))) return false;
+  if (field !== (a.fields.find((f) => f.wire) || startField(a) || connectField(a))) return false;
   if (optionFor(field, field.value)?.direct) return false;
   // joined (Kimi Code): a model of its own moves the lead alone, and
   // magpie's models stay in its list, connected

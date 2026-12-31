@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 const zcodeOv = "builtInModelSelectionOverrides."
@@ -74,6 +75,40 @@ func TestZCodeSubagentModel(t *testing.T) {
 	}
 	if _, ok := edit.GetJSON(path, zcodeOv+"Explore"); ok {
 		t.Error("disconnect left magpie's Explore override")
+	}
+}
+
+// magpie's provider removed in ZCode itself leaves its subagents on the
+// model picked for them. That model isn't a connection: the switch says
+// off, and turning it on gives ZCode magpie's provider again.
+func TestZCodeSubagentAloneIsNotOnMagpie(t *testing.T) {
+	stashHome(t)
+	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "http://127.0.0.1:1/v1", Key: "k", Models: []string{"pro"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := zcode(os.Getenv("HOME"))
+	for _, set := range [][2]string{{"provider", "magpie"}, {"subagent", "deepseek/pro"}} {
+		if err := a.Apply(set[0], set[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !a.Wired() {
+		t.Fatal("not on magpie once connected")
+	}
+	if err := edit.DelJSON(a.Path, "provider."+magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if err := zcodeRules(filepath.Join(filepath.Dir(a.Path), "provider_config.json"), false, false); err != nil {
+		t.Fatal(err)
+	}
+	if v := a.Values(); a.Wired() || v["provider"] != "" || v["subagent"] != "deepseek/pro" {
+		t.Fatalf("magpie removed in ZCode: switch on %v, fields %v", a.Wired(), v)
+	}
+	if _, err := a.ConnectHow(); err != nil {
+		t.Fatal(err)
+	}
+	if v := a.Values(); !a.Wired() || v["provider"] != magpieID || v["subagent"] != "deepseek/pro" {
+		t.Fatalf("switched on again: switch on %v, fields %v", a.Wired(), v)
 	}
 }
 

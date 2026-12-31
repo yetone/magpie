@@ -6,8 +6,9 @@
 // "Same as model". Connected to magpie, the square is in the row opened from
 // its link. Desktop reads the tiers (and magpie's list of its models, a
 // pick's behavesAs with it, moer2831) only as it starts, so the tiers' menu
-// ends with one line saying so. In English and Chinese. No backend: the
-// API is faked here.
+// ends with one line saying so. Desktop is connected through its provider,
+// so a tier put back to Not set never asks to take it off magpie. In English
+// and Chinese. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -21,7 +22,7 @@ const fresh = () => ({
   agents: [{
     id: "claude-desktop", name: "Claude Desktop", path: "/test/claude_desktop_config.json", icon: "claude-color", wired: true,
     fields: [
-      { key: "provider", label: "provider", value: "magpie", options: [{ value: "magpie", label: "magpie" }] },
+      { key: "provider", label: "provider", wire: true, value: "magpie", options: [{ value: "magpie", label: "magpie" }] },
       ...tiers.map((tier) => ({ key: tier, label: tier, value: tier === "haiku" ? "magpie/v/flash" : "", options: models })),
     ],
   }],
@@ -102,6 +103,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector("#status")?.textContent);
       assert.deepEqual(sets, [{ agent: "claude-desktop", field: "sonnet", value: "magpie/v/glm" }]);
       assert.equal(await page.evaluate(() => scrollY), y, "a click scrolled the page");
+
+      // opus on GLM, then back to Not set: the first field with magpie's
+      // models, it was taken for what connects Desktop, and Not set was
+      // marked off magpie and asked to take Desktop off it
+      const opus = async (pick) => {
+        await square.click();
+        await page.locator("#pop:not([hidden]) #list li", { hasText: "sonnet" }).first().waitFor();
+        await page.locator("#list li").first().click();
+        await page.locator("#pop:not([hidden]) #list li", { hasText: "GLM" }).first().waitFor();
+        const reset = page.locator("#list li").first();
+        assert.equal(await reset.locator(".badge.path").count(), 0, await reset.textContent());
+        const set = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/set");
+        await (pick ? page.locator("#list li", { hasText: pick }).first() : reset).click();
+        await set;
+      };
+      await opus("GLM");
+      await opus("");
+      assert.equal(await page.locator(".leave-ask").count(), 0, "asked to take Desktop off magpie");
+      assert.deepEqual(sets.slice(1), [{ agent: "claude-desktop", field: "opus", value: "magpie/v/glm" }, { agent: "claude-desktop", field: "opus", value: "" }]);
       assert.deepEqual(errors, []);
     });
   }

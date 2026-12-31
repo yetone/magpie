@@ -82,6 +82,36 @@ func TestAgentWireFields(t *testing.T) {
 	}
 }
 
+// A Wire field is the connection, so it alone says the agent is on magpie:
+// a model of magpie's in a field beside it (Claude Desktop's tiers, ZCode's
+// subagent) doesn't.
+func TestWireFieldAloneSaysOnMagpie(t *testing.T) {
+	home, cfg := listsSandbox(t)
+	seen := 0
+	for _, a := range builtins(home, cfg) {
+		i := slices.IndexFunc(a.Fields, func(f Field) bool { return f.Wire })
+		if i < 0 {
+			continue
+		}
+		seen++
+		provider := ""
+		for j := range a.Fields {
+			a.Fields[j].Get = func() string { return "deepseek/pro" }
+		}
+		a.Fields[i].Get = func() string { return provider }
+		if a.Wired() {
+			t.Errorf("%s: a model beside its provider field says it is on magpie", a.ID)
+		}
+		provider = magpieID
+		if !a.Wired() {
+			t.Errorf("%s: its provider field on magpie doesn't say it is", a.ID)
+		}
+	}
+	if seen < 20 {
+		t.Fatalf("%d agents with a Wire field", seen)
+	}
+}
+
 // The models taken out of ZCode's list on the Agents page are out of both
 // files it reads, config.json and provider_config.json, and come back when
 // they are put back; what the user set by hand stays: their own providers,
