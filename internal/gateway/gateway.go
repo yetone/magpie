@@ -12457,8 +12457,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	if sse {
 		sniff.drain()
-		if sniff.failedEvent {
-			noteRemoteStreamError(client, p, res.Header)
+		if sniff.failedEvent != "" {
+			noteRemoteStreamError(client, p, res.Header, sniff.failedEvent)
 		}
 	} else {
 		sniff.settleWhole()

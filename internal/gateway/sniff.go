@@ -46,7 +46,7 @@ type usageSniffer struct {
 	// failed: what an explicit error event said; a terminal event can end
 	// the stream successfully or with a failure despite its HTTP 200.
 	failed      string
-	failedEvent bool // decoded error data, not just an SSE event name
+	failedEvent string // the error event's data as it was decoded, not just an SSE event name
 	// failedNamed: the status the error frame named for itself (#4855),
 	// else the one its code and words stand for (eventStatus, #9464)
 	// when that is a 429 or a 5xx; 0 for neither
@@ -325,7 +325,7 @@ func (s *usageSniffer) parse(b []byte) {
 					body, _ = json.Marshal(map[string]any{"error": withErrorType(e, b)})
 				}
 			}
-			s.failedEvent = true
+			s.failedEvent = string(b)
 			s.failed = provider.APIError(body, "upstream stream failed")
 			s.u.ErrType = provider.ErrorType(body)
 			if body != nil {

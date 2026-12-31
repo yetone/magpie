@@ -111,7 +111,7 @@ func TestRemoteMagpieStreamFallback(t *testing.T) {
 func TestRemoteMagpieStreamEnd(t *testing.T) {
 	for _, api := range []string{"chat", "messages"} {
 		for _, header := range []string{providerHeader, "X-Should-Retry"} {
-			for _, end := range []string{"cut", "empty", "error"} {
+			for _, end := range []string{"cut", "empty", "error", "held"} {
 				t.Run(api+"/"+header+"/"+end, func(t *testing.T) {
 					fresh(t)
 					var calls atomic.Int32
@@ -139,6 +139,10 @@ func TestRemoteMagpieStreamEnd(t *testing.T) {
 							conn.Close()
 						case "error":
 							io.WriteString(w, "\ndata: {\"error\":{\"message\":\"temporary overload\",\"type\":\"api_error\"}}\n\n")
+						case "held":
+							// xAI's bare refusal: the remote holds the
+							// conversation and says why when asked again
+							io.WriteString(w, "\ndata: {\"error\":{\"code\":\"permission-denied\",\"message\":\"This request is not permitted.\",\"type\":\"api_error\"}}\n\n")
 						}
 					}))
 					defer remote.Close()

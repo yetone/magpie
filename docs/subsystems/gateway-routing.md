@@ -8107,8 +8107,12 @@ text already masked.
   A later round may pick a different member, so this header does not
   name the previous provider or model. Only an error decoded from the
   remote stream stops this gateway asking that remote again. Other
-  members remain eligible. A local error reporting an empty or broken
-  stream still follows the usual recovery rules
+  members remain eligible. xAI's bare `permission-denied` is the one such
+  error asked again: the remote holds the conversation from then on, so it
+  answers the second ask itself, with the line that says why, and sends
+  xAI nothing (`remoteTellsNext`, `TestGrokRefusedThroughARemoteMagpie`).
+  A local error reporting an empty or broken stream still follows the
+  usual recovery rules
   (`TestRemoteMagpieStreamAfterPause`, `TestRemoteMagpieStreamBeforeRouting`,
   `TestRemoteMagpieStreamFallback`, `TestRemoteMagpieStreamEnd` and
   `TestRemoteMagpieStreamRouteDuringPause` in
