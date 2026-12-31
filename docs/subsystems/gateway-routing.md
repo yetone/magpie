@@ -8100,6 +8100,17 @@ text already masked.
   A remote key at its session cap (#10166) refuses a new conversation this
   way. The client gets its 429 and retry hint even for a streaming request,
   and the key stays available for active conversations.
+- A Remote magpie can start a stream with a keepalive before it has
+  an answer (#12065). During a try it names the provider. Between tries,
+  when a routed failure leads to a patience pause, it sends another
+  magpie `X-Should-Retry: false` on the keepalive instead of guessing
+  which member will answer. The caller remembers either signal for
+  this try only. If the held stream reports an explicit error, it can
+  try another member but does not repeat the remote's retries. A
+  keepalive alone does not turn an interrupted stream into a refusal
+  (`TestRemoteMagpieStreamAfterPause`, `TestRemoteMagpieStreamBeforeRouting`,
+  `TestRemoteMagpieStreamFallback` in
+  [remote_stream_retry_test.go](../../internal/gateway/remote_stream_retry_test.go)).
 - Both gateways still record the call in their own ledgers (each computer's
   Usage), and the remote's Routing page shows its own trace.
 - `TestRemoteMagpieMasksOnce`, `TestRemoteMagpieMasksWhatItIsNotToldWasMasked`

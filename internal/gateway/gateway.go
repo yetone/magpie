@@ -8672,6 +8672,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 				skipped = append(skipped, c.label()+": "+call.Error)
 				rounds, busyNow = rounds+1, carriedOver(busyNow, next)
+				// A keepalive in the pause has no final member to name. Tell
+				// another magpie this request is already being retried here.
+				kept.retryingThere = magpieAsks(r) && hw.header.Get(providerHeader) != ""
 				if pauseAlive(r.Context(), w, kept, streams, start, wait, readdressedOf(next)) {
 					cands = append(cands[:i+1:i+1], next...)
 					continue

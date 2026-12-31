@@ -4213,7 +4213,8 @@ type holdWriter struct {
 	upstreamKeys []string
 	// there: what a Remote magpie's reply said of its own routing
 	// (setThere), for the try's Try.Remote; under mu
-	there RemoteRoute
+	there         RemoteRoute
+	streamNoRetry bool // only on an explicit error in a remote stream
 	// tierStamp, on a try for another magpie, says on the reply's header
 	// the tier the request went out at (stampTier), once it has a status
 	tierStamp func(http.Header)
@@ -4841,6 +4842,11 @@ func (h *holdWriter) scan() {
 			h.thinking = true
 			continue
 		case eventError, eventRefusalError:
+			// A cut stream or a keepalive alone says nothing about whether
+			// the remote finished routing. Wait for its actual error.
+			if h.streamNoRetry {
+				h.noRetry = true
+			}
 			h.failure, h.failMsg = status, msg
 			h.refused = kind == eventRefusalError
 			if h.stop != nil {
@@ -4980,7 +4986,8 @@ var keepHeldEvery = 5 * time.Second
 // keptAlive is what a request's held streams have sent its agent ahead of
 // a reply: the stream's headers and SSE comments, nothing of the reply.
 type keptAlive struct {
-	proto provider.Protocol
+	retryingThere bool // in a patience pause for another magpie (#12065)
+	proto         provider.Protocol
 	// model is the one the agent asked for, which an error sent in the
 	// stream names (streamError, #3728)
 	model string

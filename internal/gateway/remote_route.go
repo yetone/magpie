@@ -52,12 +52,12 @@ type thereSinkKey struct{}
 // routing: the provider the try is of, and what takes it.
 type thereSink struct {
 	id  string
-	put func(RemoteRoute)
+	put func(RemoteRoute, bool)
 }
 
 // withThereSink is ctx whose requests to the Remote magpie id say what
 // its replies name of its routing to put (heardThere).
-func withThereSink(ctx context.Context, id string, put func(RemoteRoute)) context.Context {
+func withThereSink(ctx context.Context, id string, put func(RemoteRoute, bool)) context.Context {
 	return context.WithValue(ctx, thereSinkKey{}, thereSink{id: id, put: put})
 }
 
@@ -78,21 +78,24 @@ func heardThere(ctx context.Context, p provider.Provider, h http.Header) {
 	if id, err := strconv.ParseInt(strings.TrimSpace(h.Get(routeHeader)), 10, 64); err == nil && id > 0 {
 		got.Route = id
 	}
-	if got.Model != "" || got.Route != 0 {
-		s.put(got)
-	}
+	// The remote may start a stream during a try (it names a provider)
+	// or between tries (it can only decline another ask, #12065).
+	s.put(got, h.Get(providerHeader) != "" || strings.EqualFold(strings.TrimSpace(h.Get("X-Should-Retry")), "false"))
 }
 
 // setThere keeps what a Remote magpie's reply said of its routing, in
 // place of an earlier reply of the same try's; once the try has its
 // status it is what it is, as heardUpstream keeps the headers.
-func (h *holdWriter) setThere(r RemoteRoute) {
+func (h *holdWriter) setThere(r RemoteRoute, noRetry bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.status != 0 {
 		return
 	}
-	h.there = r
+	h.streamNoRetry = noRetry
+	if r.Model != "" || r.Route != 0 {
+		h.there = r
+	}
 }
 
 // remoteOf is the try's Try.Remote: what p's reply said of its routing,
