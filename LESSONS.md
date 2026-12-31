@@ -1041,20 +1041,28 @@ older build ran.**
 - Seen 1× (2026-10-08).
 
 **A test that skips is not a test that passed: a package run on a host
-under the project's toolchain minimum says what it skipped.**
+whose tools on PATH are under the project's minimum says what it
+skipped.**
 - e6c3a625ea (12-23) raised testenv.MinBun to 1.5.0, and testenv.Bun
-  skips a test on an older bun. mote and mica still have Bun 1.4.2 and
-  HQ 1.4.5, so since then every package run on them has skipped the 164
-  places a test runs plugins (60 in gateway, 65 in provider, 14 in gui,
-  13 in plugin, 11 in cli) and printed `ok`. Only CI, with setup-bun
-  1.5.0, ran them. 6eb338646c's "mote, whole packages … gateway green"
-  ran none of them, its TestAgyTUIWindowCapHoldsItsPool red (#12113)
-  can't be tried on any of the three, and this review's own 2120s mica
-  gateway run for 0258995370 skipped them too.
+  skips a test when the first bun on PATH is older. On mote and mica
+  that bun is 1.4.2 (~/.bun/bin) and on HQ 1.4.5, while 1.5.0 has sat in
+  ~/sdk/bun-1.5.0 on mote and mica since 12-22. A run that doesn't put
+  it first skips the 164 places a test runs plugins (60 in gateway, 65
+  in provider, 14 in gui, 13 in plugin, 11 in cli) and prints `ok`.
+  6eb338646c's "mote, whole packages … gateway green" ran none of them,
+  and this review's own 2120s mica gateway run for 0258995370 skipped
+  them too. With 1.5.0 first on PATH, #12113's red is there on mote at
+  once.
+- This review's first version of this lesson said mote and mica had no
+  Bun 1.5.0, from `bun --version` alone, and asked the owner to download
+  it. Look for what a host has before saying it lacks it.
+- Done right: 98648377f4 (01-01) ran internal/provider whole on mote
+  with Bun 1.5.0, 3,698 passed and 9 skipped, and said why each of the
+  9 skipped.
 - Run with `-v` (or `-json`) and count `--- SKIP` among the tests the
   change reaches: a skip of one is a test not run, and said as one.
-  Before a host's run is evidence, check its toolchain against the
-  project's minimums (testenv.MinBun, go.mod's go line).
+  Before a host's run is evidence, check the tools it resolves against
+  the project's minimums (testenv.MinBun, go.mod's go line).
 - Seen 1× (2027-01-01).
 
 ## Concurrency and tests
