@@ -83,9 +83,15 @@ type rTool struct {
 	Description string          `json:"description,omitempty"`
 	Parameters  json.RawMessage `json:"parameters,omitempty"`
 	Strict      *bool           `json:"strict,omitempty"`
-	Tools       []rTool         `json:"tools,omitempty"` // a namespace's
-	Execution   string          `json:"execution,omitempty"`
-	Format      *rFormat        `json:"format,omitempty"` // a custom tool's
+	Function    *struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		Parameters  json.RawMessage `json:"parameters"`
+		Strict      *bool           `json:"strict"`
+	} `json:"function,omitempty"`
+	Tools     []rTool  `json:"tools,omitempty"` // a namespace's
+	Execution string   `json:"execution,omitempty"`
+	Format    *rFormat `json:"format,omitempty"` // a custom tool's
 	// ExternalWebAccess is a web_search tool's mode: false is Codex's
 	// "cached", true its "live"
 	ExternalWebAccess json.RawMessage `json:"external_web_access,omitempty"`
@@ -629,6 +635,11 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 		searched := i >= sent
 		switch t.Type {
 		case "function":
+			// Some Responses clients reuse Chat's nested declaration (#12015).
+			// A named Responses declaration still wins when both are present.
+			if f := t.Function; !searched && t.Name == "" && f != nil && f.Name != "" {
+				t.Name, t.Description, t.Parameters, t.Strict = f.Name, f.Description, f.Parameters, f.Strict
+			}
 			offer(i, Tool{Name: t.Name, Description: t.Description, Schema: unsealed(t.Parameters), Strict: t.Strict != nil && *t.Strict, Deferred: searched}, nsTool{})
 		case "custom":
 			offer(i, Tool{Name: t.Name, Description: customDescription(t), Schema: customSchema, Deferred: searched}, nsTool{Name: t.Name, Custom: true})
