@@ -308,6 +308,9 @@ func pauseAlive(ctx context.Context, w http.ResponseWriter, kept *keptAlive, str
 		hw.alive, hw.streams = kept, true
 		if kept.retryingThere {
 			hw.note("X-Should-Retry", "false")
+			if kept.pauseRoute != "" {
+				hw.note(routeHeader, kept.pauseRoute)
+			}
 		}
 	}
 	tick := time.NewTicker(min(watchEvery, max(d, time.Millisecond)))

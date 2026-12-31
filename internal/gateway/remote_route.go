@@ -46,18 +46,33 @@ type RemoteRoute struct {
 	Key string `json:"key,omitempty"`
 }
 
+// noteRemoteStreamError runs only for a failure read from the remote
+// stream. A locally generated error for an empty or broken stream looks
+// the same to holdWriter.scan, but the remote never gave its verdict.
+func noteRemoteStreamError(w http.ResponseWriter, p provider.Provider, header http.Header) {
+	if !p.IsRemoteMagpie() {
+		return
+	}
+	if header.Get(providerHeader) == "" && !strings.EqualFold(strings.TrimSpace(header.Get("X-Should-Retry")), "false") {
+		return
+	}
+	if h := holdOf(w); h != nil {
+		h.noRetry = true
+	}
+}
+
 type thereSinkKey struct{}
 
 // thereSink takes what the replies of a try's Remote magpie say of its
 // routing: the provider the try is of, and what takes it.
 type thereSink struct {
 	id  string
-	put func(RemoteRoute, bool)
+	put func(RemoteRoute)
 }
 
 // withThereSink is ctx whose requests to the Remote magpie id say what
 // its replies name of its routing to put (heardThere).
-func withThereSink(ctx context.Context, id string, put func(RemoteRoute, bool)) context.Context {
+func withThereSink(ctx context.Context, id string, put func(RemoteRoute)) context.Context {
 	return context.WithValue(ctx, thereSinkKey{}, thereSink{id: id, put: put})
 }
 
@@ -78,24 +93,21 @@ func heardThere(ctx context.Context, p provider.Provider, h http.Header) {
 	if id, err := strconv.ParseInt(strings.TrimSpace(h.Get(routeHeader)), 10, 64); err == nil && id > 0 {
 		got.Route = id
 	}
-	// The remote may start a stream during a try (it names a provider)
-	// or between tries (it can only decline another ask, #12065).
-	s.put(got, h.Get(providerHeader) != "" || strings.EqualFold(strings.TrimSpace(h.Get("X-Should-Retry")), "false"))
+	if got.Model != "" || got.Route != 0 {
+		s.put(got)
+	}
 }
 
 // setThere keeps what a Remote magpie's reply said of its routing, in
 // place of an earlier reply of the same try's; once the try has its
 // status it is what it is, as heardUpstream keeps the headers.
-func (h *holdWriter) setThere(r RemoteRoute, noRetry bool) {
+func (h *holdWriter) setThere(r RemoteRoute) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.status != 0 {
 		return
 	}
-	h.streamNoRetry = noRetry
-	if r.Model != "" || r.Route != 0 {
-		h.there = r
-	}
+	h.there = r
 }
 
 // remoteOf is the try's Try.Remote: what p's reply said of its routing,

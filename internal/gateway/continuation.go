@@ -985,6 +985,9 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		// goes on after it (a group member's mid-reply error fails the
 		// try at once, for the group's next member, #733)
 		if errSent || p.PassesErrors() || pastHolding(serr) || !cont.again(failedStatus, failedCode, again, r.Context()) {
+			if errSent || cut {
+				noteRemoteStreamError(w, p, res.Header)
+			}
 			if held != nil {
 				// what was held goes as the text it is, as it used to;
 				// a reply that goes on reads it again instead

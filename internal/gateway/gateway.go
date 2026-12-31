@@ -8675,6 +8675,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// A keepalive in the pause has no final member to name. Tell
 				// another magpie this request is already being retried here.
 				kept.retryingThere = magpieAsks(r) && hw.header.Get(providerHeader) != ""
+				kept.pauseRoute = hw.header.Get(routeHeader)
 				if pauseAlive(r.Context(), w, kept, streams, start, wait, readdressedOf(next)) {
 					cands = append(cands[:i+1:i+1], next...)
 					continue
@@ -12456,6 +12457,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	if sse {
 		sniff.drain()
+		if sniff.failedEvent {
+			noteRemoteStreamError(client, p, res.Header)
+		}
 	} else {
 		sniff.settleWhole()
 	}

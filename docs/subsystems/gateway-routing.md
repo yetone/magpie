@@ -8103,13 +8103,15 @@ text already masked.
 - A Remote magpie can start a stream with a keepalive before it has
   an answer (#12065). During a try it names the provider. Between tries,
   when a routed failure leads to a patience pause, it sends another
-  magpie `X-Should-Retry: false` on the keepalive instead of guessing
-  which member will answer. The caller remembers either signal for
-  this try only. If the held stream reports an explicit error, it can
-  try another member but does not repeat the remote's retries. A
-  keepalive alone does not turn an interrupted stream into a refusal
+  magpie `X-Should-Retry: false` and the route ID on the keepalive.
+  A later round may pick a different member, so this header does not
+  name the previous provider or model. Only an error decoded from the
+  remote stream stops this gateway asking that remote again. Other
+  members remain eligible. A local error reporting an empty or broken
+  stream still follows the usual recovery rules
   (`TestRemoteMagpieStreamAfterPause`, `TestRemoteMagpieStreamBeforeRouting`,
-  `TestRemoteMagpieStreamFallback` in
+  `TestRemoteMagpieStreamFallback`, `TestRemoteMagpieStreamEnd` and
+  `TestRemoteMagpieStreamRouteDuringPause` in
   [remote_stream_retry_test.go](../../internal/gateway/remote_stream_retry_test.go)).
 - Both gateways still record the call in their own ledgers (each computer's
   Usage), and the remote's Routing page shows its own trace.
