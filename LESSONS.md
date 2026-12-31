@@ -1156,8 +1156,10 @@ race step's 8 minutes, before it lands.**
   `-test.timeout=8m`, and the test had run 7m44s when its chunk timed
   out (run 52946968037, #12055). On mica under -race, a quarter of the
   depth still took 720 s for it and TestDeepRequestBody together.
-- Size such a test to what proves the limit: here the stack it leaves
-  shrinks with the text, so a red still ends the binary. Time it with
+- 9ba8a53f91 skipped both under -race: 262,144 levels with an 8 MB
+  stack still timed out on a busy Ubuntu machine, and a stack that runs
+  out isn't a race. Size such a test to what proves the limit, or skip
+  it under -race when its guarantee isn't about races, and time it with
   `go test -race -run` before pushing.
 - Seen 1× (2026-12-31).
 
