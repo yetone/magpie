@@ -908,6 +908,18 @@ it.
 in the code standards since 11-16. See
 [Moved to the code standards](#moved-to-the-code-standards).
 
+**A test writes only under a folder of its own, and a fallback to the
+working directory counts as writing into the checkout.**
+- cf93be448d (12-30, #11907) added TestGenerateImageSendsTheVendorsOwnFields
+  without the initialize its server needs for a root, so the server saved
+  into the working directory, internal/imagemcp itself: three PNGs left
+  untracked in the repo on every run (#12070, lyh0825). CI checks out
+  afresh for each job, so nothing there showed it. af7a52206c gives the
+  helpers' servers a folder of the test's own and fails a test that
+  leaves a file in the package's folder.
+- Run `git status --short` before and after a new test that saves a file.
+- Seen 1× (2026-12-31).
+
 **A script Settings loads runs in every mode the GUI has: the window,
 the panel and gateway mode.**
 - 22f2759d7 (11-11) added navpages.js, which read `$("#nav")` before
