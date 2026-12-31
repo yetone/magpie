@@ -38,8 +38,16 @@ func TestDaemonCmd(t *testing.T) {
 	if _, err := runOut(t, "daemon", "bogus"); err == nil || !strings.Contains(err.Error(), "usage: magpie daemon") {
 		t.Errorf("bogus: %v", err)
 	}
-	if _, err := runOut(t, "daemon", "install"); err == nil || !strings.Contains(err.Error(), "go run") {
-		t.Errorf("install from a test build: %v", err)
+	// The refusal is for a build Go deletes, told by the go-build folder
+	// in its path (internal/daemon's pick test holds that). A test binary
+	// built beforehand (go test -c) has a path of its own and would be
+	// installed, so only a go test build asks (#12107).
+	if exe, _ := os.Executable(); strings.Contains(exe, string(filepath.Separator)+"go-build") {
+		if _, err := runOut(t, "daemon", "install"); err == nil || !strings.Contains(err.Error(), "go run") {
+			t.Errorf("install from a test build: %v", err)
+		}
+	} else {
+		t.Logf("install not asked: %s isn't a build Go deletes", exe)
 	}
 	if b, _ := os.ReadFile(calls); len(b) > 0 {
 		t.Errorf("ran %s", b)
