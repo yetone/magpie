@@ -179,3 +179,32 @@ func TestMCPStreamsGoOnWhileLetIn(t *testing.T) {
 		})
 	}
 }
+
+// The look at a stream's caller ends with its request: stopped in the
+// middle of one, it is over before the request is, and reads nothing after.
+func TestMCPStreamLookEndsWithItsRequest(t *testing.T) {
+	fresh(t)
+	onlyShared(t)
+	newCaller(t) // shared, or the machine is refused before lent is asked
+	every := mcpStreamCheck
+	mcpStreamCheck = time.Millisecond
+	r := httptest.NewRequest(http.MethodGet, "http://172.20.0.1:3425/mcp/neon", nil)
+	r.RemoteAddr = "172.20.0.5:40000"
+	looking, over := make(chan struct{}), new(atomic.Bool)
+	_, stop := mcpStreamHeld(r, "neon", func(*http.Request) bool {
+		close(looking) // once: false ends the look
+		time.Sleep(100 * time.Millisecond)
+		over.Store(true)
+		return false
+	})
+	t.Cleanup(func() { stop(); mcpStreamCheck = every })
+	select {
+	case <-looking:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream's caller was never looked at")
+	}
+	stop()
+	if !over.Load() {
+		t.Fatal("the request ended with the look at its caller still under way")
+	}
+}

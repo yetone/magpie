@@ -14,7 +14,8 @@ import (
 var mcpStreamCheck = 5 * time.Second
 
 // mcpStreamHeld is r with a context that ends once r's caller may no
-// longer have server's event stream, and what stops the look at it. A
+// longer have server's event stream, and what stops the look at it, which
+// is over once that returns, so nothing of r is read after its request. A
 // GET's stream (streamable HTTP) goes on for as long as both sides like,
 // and what lets it in was asked only as it opened: a gateway key turned
 // off, removed, expired or given a new secret, one since held to other MCP
@@ -46,7 +47,9 @@ func mcpStreamHeld(r *http.Request, server string, lent func(*http.Request) bool
 		return stillTaken(r) && (lent == nil || lent(r))
 	}
 	ctx, end := context.WithCancel(r.Context())
+	over := make(chan struct{})
 	go func() {
+		defer close(over)
 		defer end() // nothing looks from here
 		defer func() { panicked("the look at an MCP stream's key", recover()) }()
 		t := time.NewTicker(mcpStreamCheck)
@@ -63,5 +66,8 @@ func mcpStreamHeld(r *http.Request, server string, lent func(*http.Request) bool
 			}
 		}
 	}()
-	return r.WithContext(ctx), end
+	return r.WithContext(ctx), func() {
+		end()
+		<-over
+	}
 }
