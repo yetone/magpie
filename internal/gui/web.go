@@ -316,6 +316,7 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 			next.ServeHTTP(rw, r)
 			return
 		}
+		notFramed(rw.Header())
 		if q := r.URL.Query(); q.Has("k") {
 			q.Del("k")
 			u := *r.URL
@@ -424,6 +425,17 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 		log.Printf("magpie web: turned away %s from %s: %s", r.URL.Path, gateway.PeerText(r), short)
 		webTurnedAwayAt(rw, r, r.URL.RequestURI(), why, where, pk)
 	})
+}
+
+// notFramed has a browser show the page in no other origin's frame. The
+// cookie comes with a frame on the same site (another port of this
+// address, a sibling name behind the same reverse proxy), so a page there
+// could hold magpie's under its own and lead the user's clicks to its
+// buttons, which webOwnPage takes as the page's own. A handler that sets a
+// policy of its own keeps X-Frame-Options.
+func notFramed(h http.Header) {
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 }
 
 // webAppFiles are the files webGuard serves without the key: the web app

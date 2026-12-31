@@ -46,6 +46,42 @@ func TestWebGuard(t *testing.T) {
 	}
 }
 
+// The cookie is sent with a frame on the same site, another port of the
+// address say, so a page there could hold magpie's under its own and lead
+// clicks to it: every page the guard answers says no other origin may.
+func TestWebPageInNobodysFrame(t *testing.T) {
+	h := webGuard("c", "key", "", nil, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/own" {
+			rw.Header().Set("Content-Security-Policy", "default-src 'none'")
+		}
+		rw.WriteHeader(http.StatusTeapot)
+	}))
+	for _, c := range []struct {
+		name, path, cookie string
+		code               int
+		csp, xfo           string
+	}{
+		{"the page", "/", "key", http.StatusTeapot, "frame-ancestors 'self'", "SAMEORIGIN"},
+		{"its API", "/api/state", "key", http.StatusTeapot, "frame-ancestors 'self'", "SAMEORIGIN"},
+		{"the sign-in form", "/", "", http.StatusUnauthorized, "frame-ancestors 'self'", "SAMEORIGIN"},
+		{"a wrong link", "/?k=nope", "", http.StatusUnauthorized, "frame-ancestors 'self'", "SAMEORIGIN"},
+		{"one with a policy of its own", "/own", "key", http.StatusTeapot, "default-src 'none'", "SAMEORIGIN"},
+		// framed by magpie's page, under the policy servePluginPage gives it
+		{"a plugin's page", pluginPagePrefix + "x/", "", http.StatusTeapot, "", ""},
+	} {
+		r := httptest.NewRequest("GET", c.path, nil)
+		r.Header.Set("Accept", "text/html")
+		if c.cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "c", Value: c.cookie})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code != c.code || rec.Header().Get("Content-Security-Policy") != c.csp || rec.Header().Get("X-Frame-Options") != c.xfo {
+			t.Errorf("%s: %d, CSP %q, X-Frame-Options %q", c.name, rec.Code, rec.Header().Get("Content-Security-Policy"), rec.Header().Get("X-Frame-Options"))
+		}
+	}
+}
+
 // Over TLS the sign-in cookie is Secure: cookies aren't kept per port, so
 // a browser would send the key in the clear to any plain-HTTP port of the
 // host, where whoever sits on the network reads it. A cookie set before
