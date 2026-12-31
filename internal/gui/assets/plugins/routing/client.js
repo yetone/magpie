@@ -3765,15 +3765,20 @@ function routingPage(part) {
       chev.append(svg(CHEV, 12, 1.7));
       cutTip(st);
       cutTip(pk);
+      const flow = el("button", "rt-flow-b");
+      flow.type = "button";
+      flow.append(svg(FLOW, 14, 1.5));
+      flow.onclick = () => openGroupFlow(s.gid);
       // a route's heading has its provider's logo, a group's the fan
-      li.append(info.route && info.icon ? icon(info.icon) : svg(FAN, 14, 1.5), name, id, n, mode, chev, st, tg, pk);
+      li.append(info.route && info.icon ? icon(info.icon) : svg(FAN, 14, 1.5), name, id, n, mode, flow, chev, st, tg, pk);
       li.classList.toggle("rt-route", !!info.route);
       li.tabIndex = 0;
       li.setAttribute("role", "button");
-      s = { li, name, id, mode, n, st, tg, pick: pk, wire: path(), key, sub: true };
-      // its name opens the group's editor instead, or its provider's (leads)
-      li.onclick = (e) => { if (!e.target.closest?.(".rt-open")) toggleSub(s); };
-      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open")) { e.preventDefault(); toggleSub(s); } };
+      s = { li, name, id, mode, n, st, tg, flow, pick: pk, wire: path(), key, sub: true };
+      // its name opens the group's editor instead, or its provider's
+      // (leads), and the button by a dynamic group's its Model flow
+      li.onclick = (e) => { if (!e.target.closest?.(".rt-open, .rt-flow-b")) toggleSub(s); };
+      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open, .rt-flow-b")) { e.preventDefault(); toggleSub(s); } };
       subs.set(key, s);
     }
     s.up = d ? key.slice(0, key.lastIndexOf(">")) : null;
@@ -3792,6 +3797,11 @@ function routingPage(part) {
     else leads(s.name, "provider", pid, pid ? t("Open {name} in Providers", { name: nm }) : "");
     // a provider with one key on routes nothing: no way to name
     setText(s.mode, info.lone ? "" : t(modeOf(info.routing || "")[0]));
+    // a group that picks a model each turn shows how its picks went
+    s.gid = gid || info.id;
+    s.flow.hidden = info.routing !== "dynamic";
+    setAttr(s.flow, "title", t("Model flow"));
+    setAttr(s.flow, "aria-label", t("Model flow of {name}", { name: nm }));
     s.rules = info.route ? t("Sent by {agents}", { agents: info.agents.join(", ") })
       : info.rules ? t(info.rules === 1 ? "1 rule" : "{n} rules", { n: info.rules }) : "";
     return s;
@@ -5530,6 +5540,12 @@ function routingPage(part) {
       // what masking kept from the vendor, its record a click away
       if ((r.masked?.n || r.masked?.warned || r.masked?.unread) && !rp) logHead.append(maskedBadge(r.masked));
       logHead.append(el("span", "grow"));
+      // the session it is of, as a trace of the models it went between
+      if (!rp && r.group && (groupSession(r) || r.conv)) {
+        const flow = el("button", "text rt-flow-open", t("Model flow"));
+        flow.onclick = () => openFlow(logR);
+        logHead.append(flow);
+      }
       if (!rp && r.done) {
         const usage = el("button", "text", t("View usage"));
         usage.dataset.feature = "usage"; // it opens on the Usage page
@@ -6163,6 +6179,62 @@ function routingPage(part) {
     cur = r;
     sync(true); renderAll();
     say(toldOf(r, leadWhy(r)));
+  }
+
+  // ---------- Model flow: a session as a trace of its models ----------
+
+  // flow.js draws it, read as the first one is opened; what it tells of a
+  // request it tells in this page's words, from flowBox
+  const FLOW = "M2 4.25h6M5.5 8h6M10 11.75h4";
+  const TASKS = { qa: "question", simple_edit: "small edit", coding: "coding", debug: "debugging", architecture: "architecture", refactor: "refactoring", general: "general" };
+  // flowAsk names what to draw: the session of r, or the conversation of a
+  // request whose agent names no session, and which group's it was opened
+  // from; r itself is what is picked in it
+  const flowAsk = (r, gid = r.group?.id || "") => {
+    return { agent: r.agent || "", session: groupSession(r), conv: r.conv || "", only: r.id, gid, pick: r.id, seed: [r], name: sessionName(r) || `${agentName(r.agent)} · ${clock(r.time)}` };
+  };
+  const flowKey = (a) => JSON.stringify([a.agent, a.session, a.session ? "" : a.conv, a.session || a.conv ? 0 : a.only]);
+  const inGroup = (r, gid) => r.group?.id === gid || !!r.group?.subs?.some((g) => g.id === gid);
+  // the sessions that went through the group lately, the one open first
+  // when the page has let go of it
+  function flowSessions(ask) {
+    const out = new Map(), now = flowKey(ask);
+    for (const r of [...routes.values()].sort((a, b) => b.id - a.id)) {
+      if (!inGroup(r, ask.gid)) continue;
+      const a = flowAsk(r, ask.gid), k = flowKey(a);
+      if (!out.has(k)) out.set(k, a);
+    }
+    if (!out.has(now)) return [{ ...ask, on: true }, ...out.values()].slice(0, 12);
+    return [...out].slice(0, 12).map(([k, a]) => k === now ? { ...ask, on: true } : a);
+  }
+  const flowBox = {
+    now, clock, took, dur, who, tried, whole, logoOf, outcome, failWord,
+    routes: () => routes.values(),
+    sessions: flowSessions,
+    tierWord: dynTierWord,
+    taskWord: (k) => t(TASKS[k] || k),
+    kindOf: (r) => tagKind(r) ? kindName(tagKind(r)) : "",
+    why: leadWhy,
+    count: (n) => n === 1 ? t("1 request") : t("{n} requests", { n }),
+    metrics: (r, how) => requestMetrics(r, how).filter((m) => ["duration", "tokens", "cache-hit", "cost"].includes(m[0])).map((m) => metricElement(m)),
+    cost: (rs) => {
+      const p = rs.filter((r) => r.priced);
+      return p.length ? fmtCost({ cost: p.reduce((n, r) => n + (r.cost || 0), 0), unpriced: 0 }, "") + (rs.some((r) => r.unpriced) ? "+" : "") : "";
+    },
+    goTo: (r) => window.openRoute(r.id, r.time),
+  };
+  let flowRead = null;
+  function openFlow(r, gid) {
+    const ask = flowAsk(r, gid);
+    if (window.routeFlow) return window.routeFlow.open(flowBox, ask);
+    flowRead ||= import(new URL("plugins/routing/flow.js", document.baseURI).href).catch((e) => { flowRead = null; throw e; });
+    flowRead.then(() => window.routeFlow.open(flowBox, ask), statusErr);
+  }
+  // a group's own: its newest request's, the one on the stage first
+  function openGroupFlow(gid) {
+    const of = (rs) => rs.filter((r) => inGroup(r, gid)).sort((a, b) => b.id - a.id)[0];
+    const r = of(staged()) || of([...routes.values()]);
+    if (r) openFlow(r, gid);
   }
 
   // names.js's routeOf looks among this window's routes first
@@ -9057,6 +9129,7 @@ function routingPage(part) {
         // with more than 60 under way, the oldest are sent again each time
         // and let go of again here at once: neither new nor moved
         fresh = fresh.filter((id) => routes.has(id));
+        window.routeFlow?.merge(d.routes);
         if (moved.some((id) => routes.has(id))) numbers = false;
         if (routes.size !== had) numbers = false; // one gone: the list is another
         // one opened from another page before this trace was read stands

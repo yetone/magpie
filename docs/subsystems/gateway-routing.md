@@ -8230,6 +8230,39 @@ The runtime engine lives in `internal/gateway`:
   scored as single logical units preserving their internal failover order.
   Every decision is attached as `Route.Dynamic` / `SessionRoute.Dynamic`
   (`*DynamicDecision`) with top candidate score breakdowns.
+- **Model flow, a session's trace** ([`flow.js`](../../internal/gui/assets/plugins/routing/flow.js)):
+  see below.
+
+### Model flow
+
+The button at a Dynamic group's name on the Routing page, and "Model flow"
+in the details of a request such a group routed, open one session as a
+performance trace: a lane for each model that served it, frontier first
+and fast last; a bar for each request, told apart as waiting for the
+first token, thinking and output; a line from each bar to the next, which
+crosses lanes where the model changed, with why (`escalateWhy`, the
+classifier's task and difficulty, a failed try). A helper's request, a
+title or a compaction runs thinner beside them. One turn (Task) or all of
+them (Session) are shown; waits between turns are folded, their true
+length written on the fold.
+
+`GET /api/gateway/session-trace?agent=&session=&conv=` gives it the
+requests: `gateway.SessionRoutes`
+([`history.go`](../../internal/gateway/history.go)) reads every day of the
+history kept, and the trace for those not written yet, oldest first. It
+takes no lock of the history's, reads four days at a time, and parses only
+lines that hold the id. `sessionRoute` leaves out what the drawing doesn't
+use: a group's members, the candidates' scores, the accounts not tried.
+`cut` says some are missing: over `SessionMax` (4000, the latest kept), or
+in a day that couldn't be read whole. A request belongs to a session by
+its id or its parent's; for dsh and Dim, which send none (`convAgents`),
+by the conversations their session files list (`sessionConvs`), a fork's
+left out by its reply's id. Neither a session nor a conversation named is
+400. The page's own live requests are merged in as they come
+(`routeFlow.merge`), without asking again.
+
+Verified by `TestSessionRoutes*` and `TestSessionRouteLeavesThePoolOut`
+(gateway), `TestSessionTrace*` (gui) and `routing-flow.test.cjs`.
 
 ### Configuration examples
 

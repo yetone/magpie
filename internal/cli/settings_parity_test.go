@@ -723,6 +723,7 @@ var notYet = map[string]string{
 	"GET /api/gateway/remote-plan":               U,  // trace.go: a Remote magpie's routing group, hung under its leaf on Routing's stage
 	"GET /api/gateway/remote-route":              U,  // trace.go: a Remote magpie's routing behind one step, read when Routing's fold opens
 	"GET /api/gateway/route":                     U,  // trace.go
+	"GET /api/gateway/session-trace":             U,  // trace.go: one session's requests, drawn as Routing's model trace
 	"GET /api/gateway/trace":                     U,  // trace.go
 	"POST /api/gateway/session-titles":           U,  // trace.go
 	"POST /api/gateway/unrest":                   U,  // trace.go

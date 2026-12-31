@@ -214,6 +214,33 @@ func looseRoute(r gateway.Route) bool {
 	return r.Session == "" && r.ParentSession == "" && convAgents[r.Agent] && (r.ResponseID != "" || r.Conv != "")
 }
 
+// sessionConvs are the conversations a session's requests are found by in
+// the history: conv, that of the request the page asked from, and, for an
+// agent whose requests name no session (convAgents), every one its session
+// files list as this session's. A session of any other agent is found by
+// its id alone: the same words opening another are no part of it.
+func sessionConvs(ask gateway.SessionAsk, conv string) []string {
+	var out []string
+	if ask.Session == "" {
+		return []string{conv}
+	}
+	for agent := range convAgents {
+		if ask.Agent != nil && !ask.Agent(agent) {
+			continue
+		}
+		if conv != "" && !slices.Contains(out, conv) {
+			out = append(out, conv)
+		}
+		opened := ownerKey(agent, ownerConv, "")
+		for k, id := range routeSessions(true, nil) {
+			if c, ok := strings.CutPrefix(k, opened); ok && id == ask.Session && !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
 // routeConvs is routeOwners of the sessions listed, for every trace the
 // Routing page polls: listing the sessions reads every agent's folder, so
 // it is made again only when it is convsKept old, or convsFresh old and a
@@ -672,6 +699,41 @@ func traceRoutes(mux *http.ServeMux) {
 			return
 		}
 		http.Error(rw, "route history is no longer available", http.StatusNotFound)
+	})
+	// every request of one session, from the days kept and the trace, for
+	// the Routing page's model trace: which model had it when, and why it
+	// moved. Each comes without its group's hundreds of members
+	// (gateway.SessionRoutes); GET /api/gateway/route has one of them whole
+	mux.HandleFunc("GET /api/gateway/session-trace", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		ask, conv := gateway.SessionAsk{Session: q.Get("session")}, q.Get("conv")
+		if ask.Session == "" && conv == "" {
+			http.Error(rw, "no session named", http.StatusBadRequest)
+			return
+		}
+		if want := q.Get("agent"); want != "" {
+			// the page has an agent by the name it is counted under
+			// (pricedRoutes), the history by the client's own
+			as := usage.ReportingAs()
+			ask.Agent = func(name string) bool { return name == want || as(name) == want }
+		}
+		ask.Convs = sessionConvs(ask, conv)
+		var live []gateway.Route
+		if gw := served.Load(); gw != nil {
+			live = gw.Trace(r.Context(), 0, 0).Routes
+		} else if st, ok := gateway.OwnerTrace(r.Context(), 0, 0); ok {
+			live = st.Routes
+		}
+		found, cut := gateway.SessionRoutes(ask, live, gateway.SessionMax)
+		routes := pricedRoutes(found)
+		if ask.Session != "" && len(ask.Convs) > 0 {
+			// a fork's requests open as its source's do: what is named
+			// another session's by its reply is that one's
+			routes = slices.DeleteFunc(routes, func(r routeJSON) bool {
+				return r.Session != "" && r.Session != ask.Session && r.ParentSession != ask.Session
+			})
+		}
+		writeJSON(rw, map[string]any{"routes": routes, "cut": cut})
 	})
 	// the routing behind a try a Remote magpie answered, asked of that
 	// magpie by the route id its reply named, with the key the try went

@@ -3046,7 +3046,9 @@ each of these groups ordered by the share used.
   `routing=dynamic` defaults to `*` (every chat model), and
   `magpie group template dynamic` creates a ready-made pool. The Routing page
   says how the classifier rated the turn and which tier it went to, and lists
-  the top candidates.
+  the top candidates. The button at the group's name there opens **Model
+  flow**: a task or a whole session as a timeline, a lane for each model,
+  with where it changed and why.
 
   **Dynamic routing configuration examples:**
 

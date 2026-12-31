@@ -10,6 +10,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"hash/maphash"
@@ -17,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -934,3 +936,172 @@ func historyRouteIn(id int64, days []string) (Route, bool) {
 	}
 	return Route{}, false
 }
+
+// SessionMax is the most of a session's requests SessionRoutes gives, the
+// latest: a month's session has had fifteen thousand, more than a page can
+// draw or a reader follow.
+const SessionMax = 4000
+
+// SessionAsk is the session SessionRoutes looks for: by its id, a helper's
+// request naming it as its parent's too, and, for an agent that sends no
+// session id, by the conversations its requests carry (Route.Conv).
+type SessionAsk struct {
+	Session string
+	Convs   []string
+	// Agent says whether a client's name is the agent asked for: two
+	// agents may give their sessions the same id. nil takes any.
+	Agent func(string) bool
+}
+
+func (q SessionAsk) has(r *Route) bool {
+	if q.Agent != nil && !q.Agent(r.Agent) {
+		return false
+	}
+	if q.Session != "" && (r.Session == q.Session || r.ParentSession == q.Session) {
+		return true
+	}
+	return r.Conv != "" && r.Session == "" && slices.Contains(q.Convs, r.Conv)
+}
+
+// SessionRoutes is one session's requests from all the days kept, and those
+// of live that aren't written yet, oldest first: what the Routing page
+// draws its model trace of. Each is told by sessionRoute, without what only
+// one request's own page needs. cut says some are missing: more than most,
+// or in a day that couldn't be read whole. Like HistoryRoute it leaves the
+// history's lock alone.
+func SessionRoutes(q SessionAsk, live []Route, most int) (routes []Route, cut bool) {
+	if q.Session == "" && len(q.Convs) == 0 {
+		return []Route{}, false
+	}
+	return sessionRoutesIn(historyFiles(HistoryDir()), q, live, most)
+}
+
+func sessionRoutesIn(files []dayFile, q SessionAsk, live []Route, most int) (routes []Route, cut bool) {
+	var needles [][]byte
+	for _, id := range append([]string{q.Session}, q.Convs...) {
+		if id == "" {
+			continue
+		}
+		// as the line has it: an id is written escaped, and is a whole string
+		if b, err := json.Marshal(id); err == nil {
+			needles = append(needles, b)
+		}
+	}
+	// the days are apart in their files, and most of the time goes to
+	// unzipping them: a few at once, each into its own list
+	found, broken := make([][]Route, len(files)), make([]bool, len(files))
+	var wg sync.WaitGroup
+	room := make(chan struct{}, min(4, max(1, runtime.GOMAXPROCS(0)/2)))
+	for i, f := range files {
+		wg.Add(1)
+		room <- struct{}{}
+		go func() {
+			defer func() { <-room; wg.Done() }()
+			err := readDay(f.path, func(line []byte) bool {
+				if !slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(line, n) }) {
+					return true
+				}
+				var r Route
+				if json.Unmarshal(line, &r) != nil || !q.has(&r) {
+					return true
+				}
+				r.routedAgain()
+				r.Canceled = usage.CanceledBy(r.Status, r.Error)
+				found[i] = append(found[i], sessionRoute(r))
+				return true
+			})
+			broken[i] = err != nil
+		}()
+	}
+	wg.Wait()
+	routes = []Route{}
+	at := map[int64]int{}
+	add := func(r Route) {
+		if j, ok := at[r.ID]; ok {
+			routes[j] = r
+			return
+		}
+		at[r.ID] = len(routes)
+		routes = append(routes, r)
+	}
+	for i := range found {
+		cut = cut || broken[i]
+		for _, r := range found[i] {
+			add(r)
+		}
+	}
+	for i := range live {
+		if q.has(&live[i]) {
+			add(sessionRoute(live[i]))
+		}
+	}
+	slices.SortStableFunc(routes, func(a, b Route) int {
+		return cmp.Or(a.Time.Compare(b.Time), cmp.Compare(a.ID, b.ID))
+	})
+	if most > 0 && len(routes) > most {
+		routes, cut = slices.Clone(routes[len(routes)-most:]), true
+	}
+	return routes, cut
+}
+
+// sessionRoute is a route as a session's trace tells it: when it ran, what
+// answered it, each try with its times, and why it went there in a word.
+// A group of hundreds of models lists every one of them in each route's
+// order; of those only the ones tried are kept, and nothing of the prompt
+// but its size.
+func sessionRoute(r Route) Route {
+	out := Route{
+		Seq: r.Seq, ID: r.ID, Time: r.Time, Agent: r.Agent, AgentHost: r.AgentHost,
+		Session: r.Session, ParentSession: r.ParentSession, ParentMatched: r.ParentMatched, Conv: r.Conv,
+		ResponseID: r.ResponseID, LastConvs: r.LastConvs,
+		Usage: r.Usage, Kind: r.Kind, Model: r.Model, Effort: r.Effort, Provider: r.Provider,
+		Rule: r.Rule, Affinity: r.Affinity, Compaction: r.Compaction, Sub: r.Sub, SubagentID: r.SubagentID,
+		Order: []Weighed{}, Tries: make([]Try, 0, len(r.Tries)),
+		Done: r.Done, Status: r.Status, Error: cutText(r.Error, sessionErrMax), Fail: r.Fail, Canceled: r.Canceled,
+		Millis: r.Millis, Tokens: r.Tokens, Output: r.Output, Reasoning: r.Reasoning,
+		TTFT: r.TTFT, FirstText: r.FirstText, FirstReasoning: r.FirstReasoning, ReasoningHidden: r.ReasoningHidden,
+		Flow: r.Flow, Phase: r.Phase, Served: r.Served, Swapped: r.Swapped, Routed: r.Routed, Folder: r.Folder,
+	}
+	if g := r.Group; g != nil {
+		out.Group = &GroupRef{ID: g.ID, Ref: g.Ref, Name: g.Name, Routing: g.Routing, Members: []string{}}
+	}
+	if d := r.Dynamic; d != nil {
+		short := *d
+		short.Top = nil
+		out.Dynamic = &short
+	}
+	if p := r.Prompt; p != nil {
+		out.Prompt = &Prompt{Window: p.Window, Tokens: p.Tokens, Counted: p.Counted, Turns: p.Turns, Parts: []PromptPart{}}
+	}
+	for _, tr := range r.Tries {
+		tr.Error = cutText(tr.Error, sessionErrMax)
+		tr.Net, tr.Auto, tr.Remote = nil, nil, nil
+		out.Tries = append(out.Tries, tr)
+	}
+	for i, w := range r.Order {
+		// an account is in the order once for each of its models
+		if i > 0 && !slices.ContainsFunc(r.Tries, func(tr Try) bool { return tr.ID == w.ID && (tr.Model == "" || tr.Model == w.Model) }) {
+			continue
+		}
+		out.Order = append(out.Order, Weighed{
+			ID: w.ID, Provider: w.Provider, Name: w.Name, Icon: w.Icon, Preset: w.Preset, Who: w.Who, User: w.User,
+			Kind: w.Kind, Agent: w.Agent, Plan: w.Plan, Model: w.Model,
+		})
+	}
+	return out
+}
+
+// cutText is s, at most n characters of it.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// sessionErrMax is how much of a try's error a session's trace keeps: its
+// tip shows a line of it, and the request's own detail reads it whole.
+const sessionErrMax = 240

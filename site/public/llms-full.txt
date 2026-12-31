@@ -9259,6 +9259,8 @@ The same group in `~/.config/magpie/providers.json` (under `"groups"`):
 
 `"exclude"` accepts exact `provider/model` IDs as well as glob (`ollama/*`, `*:free`), `re:` or `free:` patterns. For a curated pool, list models or nested groups in `"members"` instead of or alongside `"match"`. Inside `"dynamic"`, omitted fields use their defaults (`balanced`, auto floor, `"noEscalate": false`, `"noOffload": false`); add `"noEscalate": true` or `"noOffload": true` to turn auto-escalation or side-call offload off.
 
+To see how the models took turns, open Model flow with the button at the group's name on the Routing page: one task or a whole session as a timeline, a lane for each model, with how long each request waited, thought and wrote, and where the model changed and why.
+
 ## Ready-made groups
 
 `magpie group template` makes a group for a common need from your own models in one go:

@@ -243,6 +243,7 @@ magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+
   }
 }</pre></div>
     <p><code>"exclude"</code> には個別の <code>provider/model</code> ID に加えて、ワイルドカード（<code>ollama/*</code>、<code>*:free</code>）、<code>re:</code>、<code>free:</code> パターンを指定できます。明示的なプールにする場合は <code>"match"</code> の代わり（または併用）で <code>"members"</code> にモデルやネストしたグループを並べます。<code>"dynamic"</code> 内で省いた項目は既定値（<code>balanced</code>、最低ティア自動、<code>"noEscalate": false</code>、<code>"noOffload": false</code>）になり、自動エスカレーションや補助呼び出しのオフロードを止めるときは <code>"noEscalate": true</code> や <code>"noOffload": true</code> を指定します。</p>
+    <p>モデルがどう入れ替わったかは、ルーティングページでグループ名の横のボタンから<span class="ui">モデルの流れ</span>を開くと見られます。一つのタスク、またはセッション全体が時間軸に並び、モデルごとに一行で、各リクエストの待ち時間・思考・出力の長さと、どこでなぜモデルが変わったかがわかります。</p>
     <h2 id="templates"><a class="anchor" href="#templates">既成のグループ</a></h2>
     <p><code>magpie group template</code> は、よくある用途のグループを自分のモデルで一度に作ります。</p>
     <ul><li><b>smart</b>：難しいターンは最も強いモデル、簡単なものは安いモデルへ。分類モデルが見分けます。</li><li><b>thrifty</b>：まず安いモデル、高い推論や安いものが失敗したときに最も強いモデル。</li><li><b>steady</b>：最大三つのプロバイダーそれぞれの最も強いモデルを、順に後ろで控えさせます。</li><li><b>dynamic</b>：手持ちのチャットモデルすべてを一つのプールにまとめ、動的ルーティングで送ります。</li></ul>

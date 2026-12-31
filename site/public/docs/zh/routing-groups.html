@@ -243,6 +243,7 @@ magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+
   }
 }</pre></div>
     <p><code>"exclude"</code> 支持精确的 <code>provider/model</code> ID，也支持通配符（<code>ollama/*</code>、<code>*:free</code>）、<code>re:</code> 和 <code>free:</code> 模式。如果要指定精选池，把模型或嵌套组写进 <code>"members"</code>（可替代或配合 <code>"match"</code> 使用）。<code>"dynamic"</code> 中省略的字段取默认值（<code>balanced</code>、自动最低档、<code>"noEscalate": false</code>、<code>"noOffload": false</code>）；设 <code>"noEscalate": true</code> 或 <code>"noOffload": true</code> 可分别关闭自动升级或辅助调用分流。</p>
+    <p>想看模型是怎么换的，在「路由」页点组名旁的按钮打开<span class="ui">模型流转</span>：一轮任务或整个会话画成一条时间线，每个模型一行，能看到每个请求等了多久、想了多久、写了多久，以及在哪里换了模型、为什么换。</p>
     <h2 id="templates"><a class="anchor" href="#templates">现成的组</a></h2>
     <p><code>magpie group template</code> 用你自己的模型一次建好常用的组：</p>
     <ul><li><b>smart</b>：难的一轮给最强的模型，简单的给便宜的，由分类模型区分。</li><li><b>thrifty</b>：先用便宜模型，要高推理或便宜的都失败时才用最强的。</li><li><b>steady</b>：最多三个供应商各自最强的模型，一个接一个兜底。</li><li><b>dynamic</b>：你所有的聊天模型放进一个池，用动态路由。</li></ul>

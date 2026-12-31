@@ -743,6 +743,18 @@ kept account says its day's twelve over the kept ten, and the note says
 the counts are today's. Chromium and WebKit, in English, Chinese,
 Traditional Chinese, Japanese and German.
 
+`routing-flow.test.cjs` checks Model flow, a session drawn as a timeline of
+the models a Dynamic group gave it to (`flow.js`; the session is
+`flow-session.cjs`'s, invented). Its model first, without a browser: which
+lane, turn and part each request has, the waits folded and back again,
+4000 requests laid out in time. Then the sheet: a task and the session,
+the tooltip and the details, zoom, drag and the overview, a request under
+way growing and the next joining it, another session, one that can't be
+read and one nothing is kept of, the page left as it was, and nothing cut
+off or left in English at 1280 and 380px. Chromium and WebKit, in English,
+Chinese, Traditional Chinese, Japanese, German and Korean; `BROWSER` and
+`LANGS` (`en,zh`) take some of them, `ASSET_DIR` points it at other assets.
+
 `routing-dots-on-wires.test.cjs` checks that every request's dot stays on a
 wire as the Routing stage moves (@shittosurunano on X): a request turned
 away 429 waits at magpie to be tried again, another is held at the key, a
