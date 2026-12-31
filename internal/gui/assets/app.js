@@ -12541,7 +12541,8 @@ const SUBS = [
   { agent: "mimo-app", name: "Xiaomi MiMo", icon: "mimocode", plans: "Free · Starter · Plus · Pro · Ultra", own: true, risk: true },
   { agent: "kiro", name: "Kiro", icon: "kiro-color", plans: "Free · Pro · Pro+ · Power", own: true },
   // Google's sign-ins; Gemini CLI's own account is read too
-  { agent: "gemini", name: "Gemini CLI", icon: "geminicli-color", plans: "Code Assist Standard · Enterprise", own: true },
+  { agent: "gemini", name: "Gemini CLI", icon: "geminicli-color", plans: "Code Assist Standard · Enterprise", own: true, tell: true,
+    hint: "Google answers only Code Assist Standard and Enterprise accounts here, no longer personal ones. For a personal account, use the Antigravity (agy TUI) plugin." },
   // accounts can also come from another tool's export (Antigravity Cockpit, Antigravity Manager, CLIProxyAPI)
   { agent: "antigravity", name: "Antigravity", icon: "antigravity-color", plans: "Google AI Pro · Ultra · free", own: true, risk: true, importable: true },
 ];
@@ -12650,8 +12651,11 @@ async function startSignIn(agent, risky, site, o = {}) {
   const ask = (state) => signAsk({ agent, state, forUser: o.user, picked: o.proxy });
   if (signingOpen()) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
   if (signing?.behind) api("signin/" + signing.behind + "/cancel", {}).catch(() => {});
-  if (subOf(agent)?.risk && !risky && !o.user && !hasLogins(agent)) {
-    return ask("risk");
+  // tell: whom it takes is said first (River_WLan on X: Gemini CLI's failed
+  // only once Google had signed them in)
+  const { risk, tell } = subOf(agent) || {};
+  if ((risk || tell) && !risky && !o.user && !hasLogins(agent)) {
+    return ask(risk ? "risk" : "where");
   }
   // the Add sheet's Claude and ChatGPT, and their Add another, ask where
   // first, as nothing has opened yet (0xYaCo on X), with the proxy to go

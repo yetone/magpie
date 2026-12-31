@@ -123,7 +123,10 @@ window.chooseSheet = function (sub) {
     tt.append(el("span", "n", t("{name} accounts can be suspended", { name: sub.name })));
     if (sub.hint) tt.append(el("span", "s", t(sub.hint)));
     tt.append(el("span", "s", riskNoteOf(sub.agent)));
-  } else tt.append(el("span", "n", t("Sign in to {name}", { name: sub.name })));
+  } else {
+    tt.append(el("span", "n", t("Sign in to {name}", { name: sub.name })));
+    if (sub.tell) tt.append(el("span", "s", t(sub.hint)));
+  }
   window.signProxyRow(sub, tt);
   // Download Claude Code automatically (claudeapart.js), loaded for Claude's
   // sign-in only, so no other sheet waits on it
@@ -133,7 +136,7 @@ window.chooseSheet = function (sub) {
     import("./claudeapart.js").then(() => at.isConnected && at.replaceWith(window.claudeDlRow()), () => {});
   }
   box.append(tt);
-  const go = el("button", "text primary", t(risk ? "Sign in anyway" : "Sign in on this computer"));
+  const go = el("button", "text primary", t(risk ? "Sign in anyway" : sub.tell ? "Sign in" : "Sign in on this computer"));
   const o = { user: signing.forUser, proxy: signing.picked };
   go.onclick = () => startSignIn(sub.agent, true, undefined, o);
   const close = el("button", "text", t("Cancel"));
