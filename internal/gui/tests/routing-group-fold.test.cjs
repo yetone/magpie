@@ -38,8 +38,11 @@ const order = (resting = ["p2@x.test"]) => [
   ...big.map((u) => acct("big", "Big", u)),
   { id: "solo#s1", provider: "solo", name: "Solo", who: "solo-1", kind: "key", model: M },
 ];
-const group = { id: "main", name: "Main", routing: "", members: ["chatgpt/" + M, "team/" + M, "big/" + M, "solo/" + M],
-  subs: [{ id: "pool", name: "Pool", routing: "order", in: "main" }], via: ["pool", "", "", ""] };
+// the pool's eight are picked one by one, each a member of its own: its
+// heading counts members, and one of the model with every account is one
+// (246720a186)
+const group = { id: "main", name: "Main", routing: "", members: [...pool.map((u) => `chatgpt/${M}#chatgpt@${u}`), "team/" + M, "big/" + M, "solo/" + M],
+  subs: [{ id: "pool", name: "Pool", routing: "order", in: "main" }], via: [...pool.map(() => "pool"), "", "", ""] };
 const route = (id, tries, extra = {}) => ({ id, seq: id, time: ago(60 - id), agent: "codex", model: "main", provider: "chatgpt", done: tries.every((x) => x.done),
   status: 200, ms: 900, tokens: 1200, group, order: order(), tries, ...extra });
 const first = route(1, [{ id: "chatgpt@p1@x.test", model: M, start: ago(59), done: true, status: 200, ms: 900 }]);
