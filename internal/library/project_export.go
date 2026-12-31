@@ -164,11 +164,67 @@ type ProjectApplied struct {
 	Res     []*Result
 }
 
+// ExportBrings is what an export would put in a folder that isn't this
+// computer's already: what its agents would run, and the text they would
+// follow. Everything else in an export only names a thing of the library's.
+type ExportBrings struct {
+	// Hooks and Subagents are those this library lacks, saved there first
+	Hooks     []ExportHook
+	Subagents []ExportSubagent
+	// Pi's packages, which it installs when it next starts there, and
+	// Claude Code's plugins, that the folder isn't given yet
+	Pi            []string
+	ClaudePlugins []string
+	Instr         string
+}
+
+// None is whether there is nothing of the kind.
+func (b *ExportBrings) None() bool {
+	return len(b.Hooks)+len(b.Subagents)+len(b.Pi)+len(b.ClaudePlugins) == 0 && b.Instr == ""
+}
+
+// brings is what e would bring to p, nil for a folder that isn't a project.
+func (l *Library) brings(p *Project, e *ProjectExport) *ExportBrings {
+	if p == nil {
+		p = &Project{}
+	}
+	b := &ExportBrings{}
+	for _, h := range e.Need.Hooks {
+		if l.hook(h.Name) == nil && h.Bundle == "" && h.Command != "" {
+			b.Hooks = append(b.Hooks, h)
+		}
+	}
+	for _, s := range e.Need.Subagents {
+		if l.subagent(s.Name) == nil && s.Bundle == "" && s.Prompt != "" {
+			b.Subagents = append(b.Subagents, s)
+		}
+	}
+	for _, src := range slices.Sorted(maps.Keys(e.Pi)) {
+		if _, ok := p.Pi[src]; !ok && e.Pi[src] != "removed" { // the folder's own say stays
+			b.Pi = append(b.Pi, src)
+		}
+	}
+	for _, id := range e.ClaudePlugins {
+		if !slices.Contains(p.ClaudePlugins, id) {
+			b.ClaudePlugins = append(b.ClaudePlugins, id)
+		}
+	}
+	if p.Instr == "" {
+		b.Instr = e.Instr
+	}
+	return b
+}
+
 // ApplyProject gives a folder the choices of an export, adding it as a
 // project first when it isn't one. A choice the folder has already keeps
 // its agents and gains the export's; nothing it has is taken away, so
 // applying again changes nothing.
-func ApplyProject(dir string, e *ProjectExport) (*ProjectApplied, error) {
+//
+// An export is a file, often someone else's, and agents run a hook's
+// command with no question of their own. So agreed is shown what the export
+// brings of its own before anything is changed, and an error from it leaves
+// everything as it is. It isn't asked about an export that brings nothing.
+func ApplyProject(dir string, e *ProjectExport, agreed func(*ExportBrings) error) (*ProjectApplied, error) {
 	if e == nil || e.Kind != ProjectExportKind {
 		return nil, errors.New("not a project export (magpie library project export writes one)")
 	}
@@ -184,34 +240,39 @@ func ApplyProject(dir string, e *ProjectExport) (*ProjectApplied, error) {
 			out.Missing = append(out.Missing, what+": "+err.Error())
 		}
 	}
-	if at, err := ProjectAt(dir); err != nil {
+	at, err := ProjectAt(dir)
+	if err != nil {
 		return nil, err
-	} else if at == "" {
+	}
+	if at != "" {
+		dir = at // as the library knows it, by whatever name it was given
+	}
+	l, err := loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	brings := l.brings(l.project(dir), e)
+	if !brings.None() {
+		if err := agreed(brings); err != nil {
+			return nil, err
+		}
+	}
+	if at == "" {
 		res, err := AddProject(dir)
 		if err != nil {
 			return nil, err
 		}
 		out.Res = append(out.Res, res)
 	}
-	l, err := loadLocked()
-	if err != nil {
-		return nil, err
-	}
 	// the hooks and subagents the export defines and this library lacks
-	for _, h := range e.Need.Hooks {
-		if l.hook(h.Name) != nil || h.Bundle != "" || h.Command == "" {
-			continue
-		}
+	for _, h := range brings.Hooks {
 		res, err := SaveHook("", Hook{Name: h.Name, Description: h.Description, Event: h.Event, Matcher: h.Matcher, Command: h.Command, Timeout: h.Timeout})
 		add(res, err, "hook "+h.Name)
 		if err == nil {
 			out.Saved = append(out.Saved, "hook "+h.Name)
 		}
 	}
-	for _, s := range e.Need.Subagents {
-		if l.subagent(s.Name) != nil || s.Bundle != "" || s.Prompt == "" {
-			continue
-		}
+	for _, s := range brings.Subagents {
 		res, err := SaveSubagent("", Subagent{Name: s.Name, Description: s.Description, Prompt: s.Prompt, Model: s.Model, Effort: s.Effort, Skills: s.Skills, MCP: s.MCP, Agents: []string{}})
 		add(res, err, "subagent "+s.Name)
 		if err == nil {
@@ -297,16 +358,13 @@ func ApplyProject(dir string, e *ProjectExport) (*ProjectApplied, error) {
 		res, err := ProjectHooks(dir, []string{n}, both(p.Hooks, n, e.Hooks[n]))
 		add(res, err, "hook "+n)
 	}
-	for _, id := range e.ClaudePlugins {
-		if slices.Contains(p.ClaudePlugins, id) {
-			continue
-		}
+	for _, id := range brings.ClaudePlugins {
 		res, err := ProjectClaudePlugin(dir, id, true)
 		add(res, err, "Claude Code plugin "+id)
 	}
-	for _, src := range slices.Sorted(maps.Keys(e.Pi)) {
+	for _, src := range brings.Pi {
 		if _, ok := p.Pi[src]; ok {
-			continue // the folder's own say stays
+			continue // said while the question was open
 		}
 		res, err := ProjectPi(dir, src, e.Pi[src])
 		add(res, err, "Pi package "+src)
@@ -325,8 +383,8 @@ func ApplyProject(dir string, e *ProjectExport) (*ProjectApplied, error) {
 		res, err := ProjectSkillsOff(dir, []string{n}, both(p.SkillsOff, n, e.SkillsOff[n]))
 		add(res, err, "skill "+n+" off")
 	}
-	if e.Instr != "" && p.Instr == "" {
-		text, agents := e.Instr, slices.Clone(e.InstrAgents)
+	if brings.Instr != "" && p.Instr == "" {
+		text, agents := brings.Instr, slices.Clone(e.InstrAgents)
 		res, err := ProjectInstructions(dir, ProjectInstr{Text: &text, Agents: &agents})
 		add(res, err, "instructions")
 	}

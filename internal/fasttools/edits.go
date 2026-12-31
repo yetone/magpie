@@ -75,7 +75,7 @@ func applyEdits(raw json.RawMessage) (string, error) {
 				if fi.IsDir() {
 					return "", fmt.Errorf("%s is a folder", fe.name)
 				}
-				b, err := os.ReadFile(p)
+				b, err := readFile(p)
 				if err != nil {
 					return "", fmt.Errorf("%s: %w", fe.name, err)
 				}

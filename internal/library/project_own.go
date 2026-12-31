@@ -105,7 +105,8 @@ func (p *Project) ownSkillsWith(guard *folderGuard, rel string) []OwnResource {
 	for _, e := range entries {
 		path := rel + "/" + e.Name()
 		abs := filepath.Join(dir, e.Name())
-		if slices.Contains(p.Placed, path) || ours(abs, e.Name()) || guard.insideUncached(abs) != nil {
+		if slices.Contains(p.Placed, path) || ours(abs, e.Name()) || guard.insideUncached(abs) != nil ||
+			guard.insideUncached(filepath.Join(abs, "SKILL.md")) != nil {
 			continue
 		}
 		if m, ok := readMeta(abs); ok {
@@ -262,6 +263,9 @@ func (p *Project) ownSubagents(guard *folderGuard, id string) []OwnResource {
 			continue
 		}
 		abs := filepath.Join(sp.dir, e.Name())
+		if guard.insideUncached(abs) != nil {
+			continue
+		}
 		rel := p.rel(abs)
 		body, err := os.ReadFile(abs)
 		if err != nil || slices.ContainsFunc(p.AgentFiles, func(f SubagentFile) bool {

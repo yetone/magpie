@@ -136,7 +136,7 @@ func GitAt(path string) (git, common string, err error) {
 	if !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
 		return "no", "", nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := GitFile(path)
 	if err != nil {
 		return "", "", err
 	}
@@ -159,6 +159,25 @@ func GitAt(path string) (git, common string, err error) {
 	return "yes", common, nil
 }
 
+// gitFileMost is the longest file of git's own that GitFile reads: the ones
+// magpie looks in are a line or a few KB.
+const gitFileMost = 4 << 20
+
+// GitFile reads one of git's small files in a folder somebody else may have
+// made, and nothing that isn't a file: opening a pipe, which an archive can
+// carry, waits for ever for somebody to write in it, and a link to a device
+// has no end.
+func GitFile(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > gitFileMost {
+		return nil, fmt.Errorf("%s isn't one of git's files", path)
+	}
+	return os.ReadFile(path)
+}
+
 // gitDir is the folder that holds the repository dir is the git directory
 // of, as git takes one (is_git_directory): a HEAD git takes (gitHead), and
 // objects and refs folders in the folder its commondir names when it has
@@ -169,7 +188,7 @@ func gitDir(dir string) (string, error) {
 		return "", err
 	}
 	common := dir
-	switch b, err := os.ReadFile(filepath.Join(dir, "commondir")); {
+	switch b, err := GitFile(filepath.Join(dir, "commondir")); {
 	case err == nil:
 		common = strings.TrimRight(string(b), "\r\n")
 		if why := uncpath.LedAway(common, dir); why != "" {

@@ -123,6 +123,9 @@ the mark is above 0 and plugin.json is there.
   query (`strangersIn`). Git isn't started where the folder's `.git` file or
   commondir leads to one (`uncpath.GitLedAway`,
   `TestGitIsNotLedToAStrangersComputer`).
+- Only an ordinary file is opened (`readFile`, and `projectLine`'s own
+  look): the open of a named pipe among a project's files never returns
+  (`TestSessionOpensNoPipe`, `TestToolsOpenNoPipe`).
 - Package-level regexps are `lazyre`, because this package's init runs on
   every magpie launch.
 - When `rules` or what `Write` writes changes, raise `rulesVersion` so `Keep`

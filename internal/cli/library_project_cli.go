@@ -68,7 +68,9 @@ const libraryProjectUsage = `magpie library project [--json]      the projects (
   magpie library project export <dir> [file]   what the project has, and the hooks, subagents and sources that
                                      takes, as JSON (to the file, or printed): no key, sign-in or other project
   magpie library project apply <file|-> <dir>   give a folder (made a project) what an export has: added to what
-                                     it has already, so again changes nothing; what this library lacks is named
+                                     it has already, so again changes nothing; what this library lacks is named.
+                                     The hooks, subagents, instructions, Pi packages and Claude Code plugins it
+                                     brings are listed first, and applied once you say yes (--yes says it for you)
                                      <dir> may be relative, or "." for the folder you're in. A skill that couldn't be
                                      placed (a folder there that isn't magpie's is left as it is) is named, and the
                                      command exits with status 1.

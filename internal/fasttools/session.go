@@ -163,8 +163,13 @@ func gitLine(dir string) string {
 func projectLine(dir string) string {
 	var kinds []string
 	read := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil || len(b) > 1<<20 {
+		// a pipe in an unpacked archive never answers, a device never ends
+		f := filepath.Join(dir, name)
+		if fi, err := os.Stat(f); err != nil || !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
+			return ""
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
 			return ""
 		}
 		return string(b)

@@ -86,7 +86,7 @@ func claudeGitRoot(dir string) string {
 // for a bare repository. Anything else, a repository's own root and a
 // submodule's included, is root.
 func claudeMainCheckout(root string) string {
-	b, err := os.ReadFile(filepath.Join(root, ".git"))
+	b, err := provider.GitFile(filepath.Join(root, ".git"))
 	if err != nil {
 		return root // a folder, or unreadable
 	}
@@ -101,7 +101,7 @@ func claudeMainCheckout(root string) string {
 		return root
 	}
 	gitDir := resolveFrom(root, named)
-	common, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+	common, err := provider.GitFile(filepath.Join(gitDir, "commondir"))
 	if err != nil {
 		return root
 	}
@@ -112,7 +112,7 @@ func claudeMainCheckout(root string) string {
 	if filepath.Dir(gitDir) != filepath.Join(commonDir, "worktrees") {
 		return root
 	}
-	back, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
+	back, err := provider.GitFile(filepath.Join(gitDir, "gitdir"))
 	if err != nil {
 		return root
 	}

@@ -803,6 +803,10 @@ func reference(project, ref string) (string, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(project, path)
 	}
+	// a pipe or a device may wait for ever, or never end
+	if fi, err := os.Stat(path); err == nil && !fi.IsDir() && !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("reference image: %s isn't a regular file", path)
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("reference image: %w", err)

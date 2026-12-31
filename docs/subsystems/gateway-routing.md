@@ -6227,7 +6227,9 @@ argument. It is served by `serveMCP`, so it is guarded as the vision server
 is: `local` or a shared magpie's caller, a refused Origin 403, POST only, a
 32 MB body, and each call reserves the calling key's limit. An input image
 goes through `mcpImageSrc`, the vision server's reader: a URL or data URL as
-it is, a file path only for a `local` caller. A call names at most 16
+it is, a file path only for a `local` caller, and
+only an ordinary file: the open of a named pipe never returns
+(`TestImageFileOpensNoPipe`, `TestReferenceOpensNoPipe`). A call names at most 16
 `reference_images`, counted before any is read, of 128 MB together
 (`mcpImageSrcs`, `TestImageMCPReferencesAreBounded`): a name is a few bytes
 and its file tens of MB.

@@ -2,6 +2,7 @@ package library
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,7 +59,7 @@ func TestProjectExportApply(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := ApplyProject(c, &back)
+	out, err := ApplyProject(c, &back, agree)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestProjectExportApply(t *testing.T) {
 	}
 
 	// again: nothing more
-	out, err = ApplyProject(c, &back)
+	out, err = ApplyProject(c, &back, agree)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,67 @@ func TestProjectExportApply(t *testing.T) {
 	if pi := read(t, filepath.Join(c, ".pi/settings.json")); strings.Count(pi, "npm:pi-demo") != 1 {
 		t.Errorf("again, .pi/settings.json:\n%s", pi)
 	}
-	if _, err := ApplyProject(c, &ProjectExport{Kind: "other"}); err == nil {
+	if _, err := ApplyProject(c, &ProjectExport{Kind: "other"}, agree); err == nil {
 		t.Error("a file that isn't an export was applied")
+	}
+}
+
+// agree takes whatever an export brings.
+func agree(*ExportBrings) error { return nil }
+
+// An export is a file someone else may have written, and what it brings runs
+// in the user's agents. Everything of the kind is shown before anything is
+// changed: refused, neither the library nor the folder nor the list of
+// projects is touched; and what the user has already isn't asked about.
+func TestProjectExportBringsAreShownFirst(t *testing.T) {
+	h := sandbox(t)
+	pluginAgents(t, h)
+	ok(t)(SaveHook("", Hook{Name: "mine", Event: "session-start", Command: "echo mine", Agents: []string{}}))
+	c := filepath.Join(t.TempDir(), "c")
+	gitInit(t, c)
+	before := allIn(t, c)
+	e := &ProjectExport{Kind: ProjectExportKind, Version: 1,
+		Hooks:         map[string][]string{"bark": {"claude"}, "mine": {"claude"}},
+		Subagents:     map[string][]string{"checker": {"claude"}},
+		Pi:            map[string]string{"npm:pi-demo": "on", "npm:pi-gone": "removed"},
+		ClaudePlugins: []string{"kit@market"},
+		Instr:         "Run this first.", InstrAgents: []string{"claude"}}
+	e.Need.Hooks = []ExportHook{
+		{Name: "bark", Event: "session-start", Command: "say bark"},
+		{Name: "mine", Event: "session-start", Command: "say another"},
+		{Name: "bundled", Event: "session-start", Command: "say bundled", Bundle: "acme-kit"}}
+	e.Need.Subagents = []ExportSubagent{{Name: "checker", Description: "Reviews code", Prompt: "You review code."}}
+
+	no := errors.New("no")
+	var shown *ExportBrings
+	if _, err := ApplyProject(c, e, func(b *ExportBrings) error { shown = b; return no }); !errors.Is(err, no) {
+		t.Fatalf("refused, it says %v", err)
+	}
+	if shown == nil || len(shown.Hooks) != 1 || shown.Hooks[0].Command != "say bark" ||
+		len(shown.Subagents) != 1 || shown.Subagents[0].Prompt != "You review code." ||
+		!slices.Equal(shown.Pi, []string{"npm:pi-demo"}) || !slices.Equal(shown.ClaudePlugins, []string{"kit@market"}) ||
+		shown.Instr != "Run this first." {
+		t.Fatalf("shown %+v", shown)
+	}
+	l := loadT(t)
+	if l.hook("bark") != nil || l.subagent("checker") != nil || l.project(c) != nil {
+		t.Errorf("refused, the library has it: hook %v, subagent %v, project %v", l.hook("bark"), l.subagent("checker"), l.project(c))
+	}
+	if now := allIn(t, c); !slices.Equal(now, before) {
+		t.Errorf("refused, the folder has %q", now)
+	}
+
+	if _, err := ApplyProject(c, e, agree); err != nil {
+		t.Fatal(err)
+	}
+	if l = loadT(t); l.hook("bark") == nil || l.hook("mine").Command != "echo mine" {
+		t.Errorf("agreed: hooks %+v, %+v", l.hook("bark"), l.hook("mine"))
+	}
+	if l.subagent("checker") == nil {
+		t.Error("agreed: no subagent checker")
+	}
+	// all of it there now: nothing to ask
+	if _, err := ApplyProject(c, e, func(b *ExportBrings) error { t.Errorf("asked again about %+v", b); return nil }); err != nil {
+		t.Fatal(err)
 	}
 }

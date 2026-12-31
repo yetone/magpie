@@ -2,6 +2,7 @@ package library
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,7 +61,12 @@ func claudeEnabledIn(file string) map[string]bool {
 func claudeLoads(dir string) map[string]bool {
 	files := []string{claudeSettings()}
 	if dir != "" {
-		files = append(files, filepath.Join(dir, ".claude", "settings.json"), filepath.Join(dir, ".claude", "settings.local.json"))
+		for _, name := range []string{"settings.json", "settings.local.json"} {
+			f := filepath.Join(dir, ".claude", name)
+			if fi, err := os.Stat(f); err == nil && notOpened(fi) == "" {
+				files = append(files, f)
+			}
+		}
 	}
 	on := map[string]bool{}
 	for _, f := range files {

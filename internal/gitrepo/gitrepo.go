@@ -6,6 +6,7 @@ package gitrepo
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,13 +44,12 @@ func Root(dir string) (root, common string, err error) {
 // Origin is the url of [remote "origin"] in a git config file, else of the
 // first remote it has; "" with none.
 func Origin(config string) (string, error) {
-	f, err := os.Open(config)
+	b, err := provider.GitFile(config)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
 	section, first, origin := "", "", ""
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if strings.HasPrefix(line, "[") {

@@ -599,9 +599,12 @@ func (l *Library) treesChanged() bool {
 		// into the new info/exclude
 		if len(p.ignored()) > 0 {
 			if g, ok := gitOf(p.Dir); ok {
-				b, _ := os.ReadFile(filepath.Join(g.Common, "info", "exclude"))
-				if !strings.Contains(string(b), excludeBegin(p.Dir)) {
-					return true
+				// one magpie doesn't write in stays without them
+				if f, err := p.excludeFile(g); err == nil {
+					b, _ := os.ReadFile(f)
+					if !strings.Contains(string(b), excludeBegin(p.Dir)) {
+						return true
+					}
 				}
 			}
 		}

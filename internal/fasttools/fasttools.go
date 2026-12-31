@@ -215,6 +215,15 @@ func at(dir, p string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(p)), nil
 }
 
+// readFile is os.ReadFile for a file: a pipe or a device, which may wait
+// for ever or never end, is an error.
+func readFile(p string) ([]byte, error) {
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() && !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	return os.ReadFile(p)
+}
+
 // shown is p as a result names it: relative to dir when inside it.
 func shown(dir, p string) string {
 	if r, err := filepath.Rel(dir, p); err == nil && !strings.HasPrefix(r, "..") {

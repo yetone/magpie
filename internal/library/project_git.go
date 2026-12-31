@@ -3,6 +3,7 @@ package library
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/uncpath"
 )
 
@@ -24,9 +26,19 @@ import (
 
 // gitWhere is where the project's repository is: Top, the worktree's top
 // folder the project is in; Common, the repository's .git folder that
-// every worktree shares (info/exclude, worktrees/).
+// every worktree shares (info/exclude, worktrees/). Alone is a project
+// whose .git names a repository that doesn't name the project back: which
+// folders are the repository's isn't said for it.
+//
+// A project is often a folder someone else made. A clone carries no .git, but
+// an unpacked archive does, and an agent working in the folder can write it.
+// What it says of folders outside the project is believed only where those
+// folders say the same: magpie puts the project's skills, servers, hooks and
+// instructions in each of its worktrees, and must not put them in the user's
+// home because a .git says it is one.
 type gitWhere struct {
 	Top, Common string
+	Alone       bool
 }
 
 // gitOf is the repository dir is in, by the nearest .git above it: a
@@ -39,14 +51,19 @@ func gitOf(dir string) (gitWhere, bool) {
 		g := filepath.Join(d, ".git")
 		if fi, err := os.Stat(g); err == nil {
 			if fi.IsDir() {
-				return gitWhere{Top: d, Common: g}, true
+				// a link to another repository's .git, whose worktrees
+				// aren't this folder's
+				l, err := os.Lstat(g)
+				alone := err != nil || !l.IsDir() && !leadsInside(g, d)
+				return gitWhere{Top: d, Common: g, Alone: alone}, true
 			}
 			if own, ok := gitdirOf(g); ok {
 				if uncpath.LedAway(own, d) != "" {
 					return gitWhere{}, false
 				}
 				common := filepath.Clean(own)
-				if b, err := os.ReadFile(filepath.Join(own, "commondir")); err == nil {
+				b, err := provider.GitFile(filepath.Join(own, "commondir"))
+				if err == nil {
 					c := strings.TrimSpace(string(b))
 					if uncpath.LedAway(c, own) != "" {
 						return gitWhere{}, false
@@ -55,8 +72,14 @@ func gitOf(dir string) (gitWhere, bool) {
 						c = filepath.Join(own, c)
 					}
 					common = filepath.Clean(c)
+					named := sameDir(filepath.Dir(filepath.Clean(own)), filepath.Join(common, "worktrees")) && sameDir(worktreeOf(own), d)
+					return gitWhere{Top: d, Common: common, Alone: !named}, true
 				}
-				return gitWhere{Top: d, Common: common}, true
+				// the whole repository, kept elsewhere: inside the folder
+				// it is the project's as a .git folder is, and a
+				// submodule's names its checkout
+				named := leadsInside(own, d) || sameDir(coreWorktree(own), d)
+				return gitWhere{Top: d, Common: common, Alone: !named}, true
 			}
 		}
 		up := filepath.Dir(d)
@@ -70,7 +93,7 @@ func gitOf(dir string) (gitWhere, bool) {
 // gitdirOf is the folder a .git file names ("gitdir: <path>"), as it is
 // written when it is a whole path: the caller asks before opening it.
 func gitdirOf(file string) (string, bool) {
-	b, err := os.ReadFile(file)
+	b, err := provider.GitFile(file)
 	if err != nil {
 		return "", false
 	}
@@ -86,38 +109,115 @@ func gitdirOf(file string) (string, bool) {
 	return g, true
 }
 
+// worktreeOf is the top folder of the worktree that own, its folder under
+// <common>/worktrees, is for: the one its gitdir names, when the .git there
+// names own back. "" for any other, one gone from disk included.
+func worktreeOf(own string) string {
+	b, err := provider.GitFile(filepath.Join(own, "gitdir"))
+	if err != nil {
+		return ""
+	}
+	p := strings.TrimSpace(string(b))
+	if p == "" || uncpath.LedAway(p, own) != "" {
+		return ""
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(own, p)
+	}
+	p = filepath.Clean(p)
+	top := filepath.Dir(p)
+	if back, ok := gitdirOf(p); !ok || uncpath.LedAway(back, top) != "" || !sameDir(back, own) {
+		return ""
+	}
+	return top
+}
+
+// coreWorktree is the folder own, a repository kept outside its checkout,
+// says it is the repository of: core.worktree in its config, as git writes
+// it for a submodule. "" when it says none.
+func coreWorktree(own string) string {
+	b, err := provider.GitFile(filepath.Join(own, "config"))
+	if err != nil {
+		return ""
+	}
+	core, at := false, ""
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			core = strings.EqualFold(line, "[core]")
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && core && strings.EqualFold(strings.TrimSpace(k), "worktree") {
+			at = strings.Trim(strings.TrimSpace(v), `"`)
+		}
+	}
+	if at == "" || uncpath.LedAway(at, own) != "" {
+		return ""
+	}
+	if !filepath.IsAbs(at) {
+		at = filepath.Join(own, at)
+	}
+	return at
+}
+
+// sameDir is whether a and b are one folder on disk, whatever each is
+// called.
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && x.IsDir() && os.SameFile(x, y)
+}
+
+// leadsInside is whether p, links followed, is in dir.
+func leadsInside(p, dir string) bool {
+	real, err := evalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	root, err := evalSymlinks(dir)
+	return err == nil && within(real, root)
+}
+
 // mainTop is the main worktree's top folder: the folder the shared .git is
-// in. "" for a bare repository's worktrees, which have no main one.
+// in. "" for a bare repository's worktrees, which have no main one, and for
+// a project the repository doesn't name.
 func (g gitWhere) mainTop() string {
-	if filepath.Base(g.Common) != ".git" {
+	if g.Alone || filepath.Base(g.Common) != ".git" {
 		return ""
 	}
 	return filepath.Dir(g.Common)
 }
 
 // tops are the top folders of every worktree of the repository that is on
-// disk, the main one first, as git lists them in <common>/worktrees/*/gitdir.
+// disk, the main one first, as git lists them in <common>/worktrees/*/gitdir,
+// each named back by its own .git (worktreeOf). None for a project the
+// repository doesn't name.
 func (g gitWhere) tops() []string {
+	if g.Alone {
+		return nil
+	}
 	var out []string
 	if m := g.mainTop(); m != "" {
 		out = append(out, m)
 	}
-	es, _ := os.ReadDir(filepath.Join(g.Common, "worktrees"))
+	at := filepath.Join(g.Common, "worktrees")
+	if fi, err := os.Lstat(at); err != nil || !fi.IsDir() {
+		return out // none, or a link to another repository's
+	}
+	es, _ := os.ReadDir(at)
 	var more []string
 	for _, e := range es {
-		b, err := os.ReadFile(filepath.Join(g.Common, "worktrees", e.Name(), "gitdir"))
-		if err != nil {
+		if !e.IsDir() {
 			continue
 		}
-		p := strings.TrimSpace(string(b))
-		if p == "" || uncpath.LedAway(p, g.Common) != "" {
-			continue
-		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(g.Common, "worktrees", e.Name(), p)
-		}
-		top := filepath.Dir(filepath.Clean(p))
-		if fi, err := os.Stat(top); err == nil && fi.IsDir() && !slices.Contains(out, top) && !slices.Contains(more, top) {
+		top := worktreeOf(filepath.Join(at, e.Name()))
+		if top != "" && !slices.Contains(out, top) && !slices.Contains(more, top) {
 			more = append(more, top)
 		}
 	}
@@ -126,7 +226,8 @@ func (g gitWhere) tops() []string {
 }
 
 // treeDirs are the project's folder in each other worktree of its
-// repository that has it: the same folder under each worktree's top.
+// repository that has it: the same folder under each worktree's top, and
+// not one that a link there leads out of it.
 func (p *Project) treeDirs() []string {
 	g, ok := gitOf(p.Dir)
 	if !ok {
@@ -142,7 +243,7 @@ func (p *Project) treeDirs() []string {
 			continue
 		}
 		d := filepath.Join(top, rel)
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() && leadsInside(d, top) {
 			out = append(out, d)
 		}
 	}
@@ -163,11 +264,40 @@ func excludeBegin(dir string) string {
 	return "# >>> magpie: library items placed in " + filepath.ToSlash(dir) + " (magpie adds and removes these lines) >>>"
 }
 
+// excludeFile is the repository's info/exclude, for p's lines. A link there
+// that leads out of the repository's folder is refused, as one in the
+// project is (inside): whoever made the .git would choose which of the
+// user's files the lines go into. One that has p's lines already, from
+// before this was asked, is the user's own arrangement and stays in use.
+func (p *Project) excludeFile(g gitWhere) (string, error) {
+	f := filepath.Join(g.Common, "info", "exclude")
+	root, err := evalSymlinks(g.Common)
+	if err != nil {
+		return "", err
+	}
+	fi, serr := os.Stat(f)
+	if serr == nil && !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s isn't a file: magpie leaves it as it is", f)
+	}
+	if err := (&Project{Dir: g.Common}).insideRoot(root, f); err != nil {
+		if b, rerr := provider.GitFile(f); rerr != nil || !strings.Contains(string(b), excludeBegin(p.Dir)) {
+			return "", err
+		}
+	}
+	return f, nil
+}
+
 // writeExclude keeps the repository's info/exclude listing the entries
 // magpie placed in the project, relative to its worktree's top, between
 // the project's two lines; every other line is git's or the user's.
 func (p *Project) writeExclude(g gitWhere, entries []string) error {
-	f := filepath.Join(g.Common, "info", "exclude")
+	f, err := p.excludeFile(g)
+	if os.IsNotExist(err) || err != nil && len(entries) == 0 {
+		return nil // no repository there for git to read, or nothing to say in it
+	}
+	if err != nil {
+		return err
+	}
 	// every project and worktree of a repository shares the file, and
 	// projects are synced side by side (project_parallel.go): its read
 	// and write are one step, whichever projects call it at once

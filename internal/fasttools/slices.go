@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -63,7 +62,7 @@ func slice(dir string, f sliceReq) string {
 		return "## " + f.Path + "\nerror: " + err.Error()
 	}
 	name := shown(dir, p)
-	b, err := os.ReadFile(p)
+	b, err := readFile(p)
 	if err != nil {
 		return "## " + name + "\nerror: " + err.Error()
 	}

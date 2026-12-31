@@ -228,6 +228,10 @@ func mcpImageSrc(r *http.Request, image, tool string) (string, error) {
 	if why := uncpath.Refusal(path); why != "" {
 		return "", searchMCPError(tool + " " + why)
 	}
+	// a pipe or a device: opening one may wait for ever
+	if st, err := os.Stat(path); err == nil && !st.IsDir() && !st.Mode().IsRegular() {
+		return "", searchMCPError(path + " isn't a regular file")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", searchMCPError(tool + " couldn't read " + path + ": " + err.Error())
