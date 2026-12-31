@@ -145,6 +145,7 @@ import "C"
 import (
 	"errors"
 	"sync"
+	"syscall"
 	"unsafe"
 )
 
@@ -212,8 +213,15 @@ func shares(cost [3]C.double, ops [3]C.long) [3]float64 {
 	return out
 }
 
-// Open opens the compiled program at path.
-func Open(path string) (*Model, error) {
+// System is the build of macOS, which CoreML keeps what it compiled for.
+func System() string {
+	s, _ := syscall.Sysctl("kern.osversion")
+	return s
+}
+
+// Open opens the compiled program at path. device is what its plan was
+// found to name before, "" to ask the plan.
+func Open(path, device string) (*Model, error) {
 	cp := C.CString(path)
 	defer C.free(unsafe.Pointer(cp))
 	var ce *C.char
@@ -222,7 +230,10 @@ func Open(path string) (*Model, error) {
 		defer C.free(unsafe.Pointer(ce))
 		return nil, errors.New(C.GoString(ce))
 	}
-	m := &Model{m: p}
+	m := &Model{m: p, Device: device}
+	if device != "" {
+		return m, nil
+	}
 	if sh, err := Plan(path); err != nil {
 		m.DeviceErr = err
 	} else if m.Device = Most(sh); m.Device == "" {

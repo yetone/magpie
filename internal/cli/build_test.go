@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"errors"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/ownenv"
+	"github.com/yetone/magpie/internal/pii/guard"
 )
 
 // Main names the build for the catalog: usage asks what its saved sums
@@ -88,5 +91,35 @@ func TestMainScrubsWhatItLogs(t *testing.T) {
 	}
 	if got := string(b); !strings.Contains(got, "relay: ]52;c;cm0= key sk-ant-…") {
 		t.Errorf("stderr got %q", got)
+	}
+}
+
+// A build of magpie opens the masking model's CoreML program in a process
+// of its own the first time: Main says which executable that is, and plays
+// it when asked.
+func TestMainOpensTheMaskingModelApart(t *testing.T) {
+	if os.Getenv("MAGPIE_TEST_OPEN_APART") != "" {
+		os.Args = []string{"magpie", guard.OpenCommand}
+		Main("dev")
+		t.Fatal("the command came back")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMainOpensTheMaskingModelApart$")
+	cmd.Env = append(os.Environ(), "MAGPIE_TEST_OPEN_APART=1")
+	out, err := cmd.CombinedOutput()
+	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 2 ||
+		!strings.Contains(string(out), "usage: "+guard.OpenCommand) {
+		t.Errorf("%v, said %.300q", err, out)
+	}
+
+	v, build, args, with := version, catalog.Build, os.Args, guard.OpenWith
+	t.Cleanup(func() { version, catalog.Build, os.Args, guard.OpenWith = v, build, args, with })
+	for _, home := range []string{"HOME", "USERPROFILE", "home"} {
+		t.Setenv(home, "")
+	}
+	guard.OpenWith = ""
+	os.Args = []string{"magpie", "version"}
+	printed(t, func() error { Main("v0.1.4242"); return nil })
+	if own, err := os.Executable(); err != nil || guard.OpenWith != own {
+		t.Errorf("opened with %q, want %q (%v)", guard.OpenWith, own, err)
 	}
 }

@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/notices"
+	"github.com/yetone/magpie/internal/pii/guard"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/proc"
@@ -308,6 +309,13 @@ func Main(v string) {
 		// (skydive.Client). It needs none of magpie's files or settings
 		os.Exit(skydive.Main())
 	}
+	if len(os.Args) > 1 && os.Args[1] == guard.OpenCommand {
+		// internal: opens the masking model's CoreML program for the first
+		// time and ends, so what CoreML keeps of compiling it isn't kept by
+		// the magpie that started it. It reads the program alone
+		os.Exit(guard.OpenMain(os.Args[2:]))
+	}
+	guard.OpenWith, _ = os.Executable()
 	if len(os.Args) > 1 && os.Args[1] == tuihelper.Command {
 		// internal: a plugin's terminal for an agent's interactive mode. It
 		// runs before magpie reads its environment: the plugin starts it

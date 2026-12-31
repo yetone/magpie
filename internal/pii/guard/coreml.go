@@ -22,7 +22,8 @@ import (
 // coreml_gen.py) is the same network from the same int8 weights,
 // dequantized to float16 and written here from the model downloaded, so
 // nothing else is fetched; it is compiled once (about 5 s) and kept
-// beside the model. Held to the publisher's float32 model, its
+// beside the model, and a new build of magpie has it opened by another
+// process first (coreml_first.go). Held to the publisher's float32 model, its
 // probabilities are within .07 where bert.go's are within .13, with the
 // same labels. When it can't be made or fails, bert.go reads; a weight
 // that isn't the one the program was made from (another revision) is
@@ -53,7 +54,7 @@ func openCoreML(dir string, nt *net) (*coreml.Model, error) {
 			return nil, err
 		}
 	}
-	return coreml.Open(path)
+	return coreml.Open(path, openedBefore(path))
 }
 
 // compileCoreML writes the package, its weights from nt, and compiles it

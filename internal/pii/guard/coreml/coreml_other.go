@@ -20,7 +20,9 @@ type Model struct {
 
 func Plan(path string) ([3]float64, error) { return [3]float64{}, errNone }
 
-func Open(path string) (*Model, error) { return nil, errNone }
+func System() string { return "" }
+
+func Open(path, device string) (*Model, error) { return nil, errNone }
 
 // ErrClosed is Run's error on a Model that was closed.
 var ErrClosed = errors.New("the CoreML model was closed")
