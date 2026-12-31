@@ -98,6 +98,7 @@ func Start(version, how string) (string, error) {
 // tests, whose home is removed after them (Windows removes no folder with
 // a file open in it).
 func Stop() {
+	saying.Wait()
 	Ended("stopped")
 	log.SetOutput(Stderr())
 	crashTo(nil)

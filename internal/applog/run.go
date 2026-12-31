@@ -3,8 +3,10 @@ package applog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -121,14 +123,26 @@ func Ended(why string) {
 	_ = os.Remove(markPath(c.dir, c.PID))
 }
 
+// saying is the lines unendedRuns has yet to write.
+var saying sync.WaitGroup
+
 // unendedRuns logs each run whose marker is in dir but whose process is
 // gone, and removes its marker. The log at logPath is read for what the
-// runtime wrote of its crash.
+// runtime wrote of its crash, before it returns (CrashedIn). The lines
+// come later: Windows is asked what it recorded by a child process, 0.1 s
+// and up to 5 for each, and the app's window waited for it. A marker goes
+// with its line, so a run that ends before the answer leaves it to the
+// next start.
 func unendedRuns(dir, logPath string, self int) {
 	names, err := filepath.Glob(filepath.Join(dir, markPrefix+"*"+markSuffix))
 	if err != nil {
 		return
 	}
+	type goneRun struct {
+		runMark
+		marker, crash string
+	}
+	var gone []goneRun
 	var tail []byte
 	for _, name := range names {
 		pid, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), markPrefix), markSuffix))
@@ -155,9 +169,20 @@ func unendedRuns(dir, logPath string, self int) {
 			crashed = append(crashed, crashTrace(tail, pid))
 			crashedMu.Unlock()
 		}
-		log.Print(unendedLine(m, crash, systemRecord(m)))
-		_ = os.Remove(name)
+		gone = append(gone, goneRun{m, name, crash})
 	}
+	if len(gone) == 0 {
+		return
+	}
+	saying.Go(func() {
+		for _, r := range gone {
+			system := endRecord(r.runMark)
+			if err := os.Remove(r.marker); errors.Is(err, fs.ErrNotExist) {
+				continue // said by another magpie, started beside this one
+			}
+			log.Print(unendedLine(r.runMark, r.crash, system))
+		}
+	})
 }
 
 // running says the run m is still going: its pid is a process that
@@ -186,11 +211,12 @@ const (
 	procUnknown
 )
 
-// procState and procStarted are pidState and proc.Started; vars for the
-// tests.
+// procState, procStarted and endRecord are pidState, proc.Started and
+// systemRecord; vars for the tests.
 var (
 	procState   = pidState
 	procStarted = proc.Started
+	endRecord   = systemRecord
 )
 
 // tailRead is how much of the log's end is read for a crash.
