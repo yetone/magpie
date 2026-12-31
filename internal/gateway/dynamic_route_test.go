@@ -26,12 +26,16 @@ func resetDynamicTestState(t *testing.T) {
 	forgetDynamicSessions()
 	forgetDynamicClassified()
 	forgetSpeeds()
+	learned.forget()
+	noRests() // a model one test has answer 500 isn't resting in the next
 	t.Cleanup(func() {
 		dynamicClock = time.Now
 		forgetDynamicTelemetry()
 		forgetDynamicSessions()
 		forgetDynamicClassified()
 		forgetSpeeds()
+		learned.forget()
+		noRests()
 	})
 }
 

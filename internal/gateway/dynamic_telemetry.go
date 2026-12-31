@@ -201,9 +201,16 @@ func recordDynamicTries(tries []Try, order, left []Weighed, fallbackProvider, se
 			continue
 		}
 		noteDynamicOutcome(&candidate{p: provider.Provider{ID: pid}, model: t.Model}, t.Status, t.Fail, t.Millis, now)
+		if t.Fail == failLoop && sessionKey != "" {
+			// The model's own doing whatever the user says next, and another
+			// may have answered in its place.
+			if s, ok := dynamicSessionOf(sessionKey); ok {
+				judgeTurn(pid, t.Model, s.task, s.difficulty, 1, true, now)
+			}
+		}
 	}
 	if sessionKey != "" {
 		last := tries[len(tries)-1]
-		noteDynamicSessionOutcome(sessionKey, pickedUnit, last.Fail, last.Status, last.Millis)
+		noteDynamicSessionOutcome(sessionKey, pickedUnit, providerOf(last.ID), last.Model, last.Fail, last.Status, last.Millis)
 	}
 }

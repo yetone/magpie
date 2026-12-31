@@ -55,6 +55,7 @@ var uncontained = map[string]struct {
 	"search_api.go askSearchAPIsTogether":         {1, "gives up on the other search APIs"},
 	"serving.go holdServing":                      {1, "takes a lock on a file"},
 	"skydive_open.go answer":                      {1, "counts a session that never came"},
+	"state_file.go edit":                          {1, "writes magpie's own file"},
 	"tls.go newTLSListener":                       {1, "accepts connections; sniff reads them"},
 	"unrouted.go watchUnrouted":                   {1, "via holds each"},
 	"wsl.go serveWSL":                             {1, "net/http's own server"},

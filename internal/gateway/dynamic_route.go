@@ -57,6 +57,9 @@ type DynamicCandidate struct {
 	Cost    float64 `json:"cost"`
 	Health  float64 `json:"health"`
 	Cache   float64 `json:"cache,omitempty"`
+	// Learned is the part of Quality the user's own turns added or took off
+	// (learnedFit).
+	Learned float64 `json:"learned,omitempty"`
 }
 
 type dynamicSession struct {
@@ -69,6 +72,8 @@ type dynamicSession struct {
 	task        string
 	difficulty  float64
 	lastOutcome string // "", "ok", "loop", "aborted", "error"
+	byProvider  string // who answered last, after any failover
+	byModel     string
 	loopedUnit  string // unit that hit failLoop on previous turn
 	at          time.Time
 }
@@ -325,7 +330,8 @@ func costScore(u dynamicUnit) float64 {
 
 func scoreDynamicUnit(u dynamicUnit, targetTier, floor, goal, task string, difficulty float64, warmKey string, warmTokens int, allowCache bool, loopedPenalty bool, now time.Time) DynamicCandidate {
 	w := weightsForGoal(goal)
-	sQ := fitScore(u.profile, task, targetTier, goal, difficulty)
+	fit := learnedFit(u.head.p.ID, u.head.model, task, now)
+	sQ := clamp01(fitScore(u.profile, task, targetTier, goal, difficulty) + fit)
 	sS := speedScore(&u.head, now)
 	sC := costScore(u)
 	sH, _, _, _, _ := dynamicHealth(u.head.p.ID, u.head.model, now)
@@ -357,6 +363,7 @@ func scoreDynamicUnit(u dynamicUnit, targetTier, floor, goal, task string, diffi
 		Cost:    sC,
 		Health:  sH,
 		Cache:   bCache,
+		Learned: fit,
 	}
 }
 
@@ -552,6 +559,7 @@ func (s *Server) planDynamic(
 		return res
 	}
 	now := dynamicClock()
+	learned.look()
 	goal := g.Dynamic.EffectiveGoal()
 	floor := g.Dynamic.EffectiveFloor()
 	set := settings.Ref()
@@ -584,11 +592,8 @@ func (s *Server) planDynamic(
 	} else {
 		sKey = provider.GroupPrefix + g.ID + "|" + conversationID(in, nil)
 	}
-	res.sessionKey = sKey
 
-	dynSessions.Lock()
-	prev, hadPrev := dynSessions.m[sKey]
-	dynSessions.Unlock()
+	prev, hadPrev := dynamicSessionOf(sKey)
 	if hadPrev && now.Sub(prev.at) > stickKeep {
 		hadPrev = false
 		prev = dynamicSession{}
@@ -628,6 +633,10 @@ func (s *Server) planDynamic(
 		}
 		return res
 	}
+
+	// How a side call goes says nothing of the turn it came between: a
+	// compaction that went well would hide that the turn before it looped.
+	res.sessionKey = sKey
 
 	// 2. Within-turn lock: keep the model & effort chosen at turn start unless
 	//    it was removed by roomy (outgrown context) or unavailable.
@@ -712,6 +721,9 @@ func (s *Server) planDynamic(
 		Before:      bPrev,
 	}
 	verdict := s.classifyDynamic(ctx, g, ms, req, pCtx, text, noAsk)
+	if hadPrev {
+		judgeLast(prev, turn, verdict, now)
+	}
 
 	targetTier, targetEffort := mapDifficultyToTierAndEffort(verdict.Difficulty, verdict.Task, goal)
 
@@ -872,6 +884,7 @@ func roundCandidate(c DynamicCandidate) DynamicCandidate {
 	c.Cost = round3(c.Cost)
 	c.Health = round3(c.Health)
 	c.Cache = round3(c.Cache)
+	c.Learned = round3(c.Learned)
 	return c
 }
 
@@ -895,6 +908,13 @@ func moveToFront(order []int, want int) []int {
 	out = append(out, order[:i]...)
 	out = append(out, order[i+1:]...)
 	return out
+}
+
+func dynamicSessionOf(key string) (dynamicSession, bool) {
+	dynSessions.Lock()
+	defer dynSessions.Unlock()
+	s, ok := dynSessions.m[key]
+	return s, ok
 }
 
 func saveDynamicSession(key string, s dynamicSession) {
@@ -925,8 +945,9 @@ func saveDynamicSession(key string, s dynamicSession) {
 }
 
 // noteDynamicSessionOutcome records whether a Dynamic turn completed cleanly,
-// looped, was aborted, or errored so the next turn can auto-escalate.
-func noteDynamicSessionOutcome(key, unitKey, fail string, status int, millis int64) {
+// looped, was aborted, or errored so the next turn can auto-escalate, and
+// which model it was that did.
+func noteDynamicSessionOutcome(key, unitKey, providerID, model, fail string, status int, millis int64) {
 	if key == "" {
 		return
 	}
@@ -936,6 +957,7 @@ func noteDynamicSessionOutcome(key, unitKey, fail string, status int, millis int
 	if !ok {
 		return
 	}
+	s.byProvider, s.byModel = providerID, model
 	switch {
 	case fail == failLoop:
 		s.lastOutcome = "loop"

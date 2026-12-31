@@ -299,6 +299,7 @@ func DynamicLanesOf(g provider.Group) *DynamicLanesSnapshot {
 	if len(cs) == 0 {
 		return snap
 	}
+	learned.look()
 	set := settings.Ref()
 	idx := entryIndex()
 	units := groupDynamicUnits(gLive, cs, pl.order, idx, set, now)

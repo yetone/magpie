@@ -8220,6 +8220,27 @@ The runtime engine lives in `internal/gateway`:
   compiles a TTL-cached dry-run snapshot of live tier leaders for `/api/groups`
   and `magpie group <id>`, invalidated lazily by `dynamicVersion` (no
   background goroutines).
+- **What the user's own turns say** ([`dynamic_learned.go`](../../internal/gateway/dynamic_learned.go)):
+  each new main turn judges the one before it (`judgeLast`), by the
+  classifier's `escalate`: `0.70` and over is a complaint, under `0.30` the
+  user went on, in between says nothing. A verdict from the heuristics counts
+  half, a turn broken off counts against the model, a provider's error says
+  nothing. A loop is counted as it happens, once, for the model that looped
+  (`recordDynamicTries`). It is counted for the model that answered, after any
+  failover, by kind of task, against how often turns so hard go wrong for this
+  user (`usualKey`): the better models get the harder work, and counted plainly
+  would come out the worst (`TestDynamicLearningIsFairToHardWork`).
+  `learnedFit` moves the member's quality score by at most `learnedDown` and
+  `learnedUp`, halves every `learnedHalfLife` (14 days), and is shown as
+  `learned` beside the candidate's other scores. Auto-escalate off doesn't
+  turn it off. A side call's outcome isn't the turn's: it used to overwrite
+  that the turn before had looped (`TestDynamicLoopIsCountedOnce`).
+  Kept in `dynamic-learned.json` through `stateFile`
+  ([`state_file.go`](../../internal/gateway/state_file.go)): written behind the
+  requests as `affinity.json` is, a newer record in the file (another magpie's,
+  at a handover) taken, a file that can't be read never written over, a removed
+  one starting over. It holds numbers and model names only and isn't in what
+  magpie reports.
 - **Reliability telemetry** ([`dynamic_telemetry.go`](../../internal/gateway/dynamic_telemetry.go)):
   Per `(provider, model)` EWMA reliability (success, 429 pressure, reasoning
   loops, >3s cancellations) with 30m idle half-life decay, Bayesian cold-start

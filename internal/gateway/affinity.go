@@ -375,10 +375,12 @@ func noteSticks() {
 
 // flushSticks writes what noteSticks has waiting: the gateway calls it as
 // it ends, so the magpie it hands over to, or the next start, reads it.
-// What a group's rules kept of each conversation goes with it.
+// What a group's rules kept of each conversation, and what the user's turns
+// said of each model, go with it.
 func flushSticks() {
 	flushSticksAt(sticksPath())
 	flushRulesAt(rulesPath())
+	learned.flush()
 }
 
 // FlushSticks is flushSticks, for magpie ending on a signal before the
