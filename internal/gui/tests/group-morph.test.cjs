@@ -189,4 +189,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(after.overflow, "", "inline overflow cleared");
     assert.ok(Math.abs(after.h - rowH) < 1.5, `row immediately back to ${rowH}px, got ${after.h}px`);
   });
+
+  test(`${engine}: groups drawn while another page is shown aren't measured`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    await page.addInitScript(() => {
+      const was = Element.prototype.getBoundingClientRect;
+      window.measured = 0;
+      Element.prototype.getBoundingClientRect = function () {
+        if (this.dataset?.gslot !== undefined) window.measured++;
+        return was.call(this);
+      };
+    });
+    await page.route("**/*", serve("en", Promise.resolve()));
+    await page.goto("http://magpie.test/?view=routing");
+    const row = page.locator(".rt-group[data-id=b]");
+    await row.waitFor({ state: "attached" });
+    // the start draws them again as each read lands
+    await page.waitForTimeout(1000);
+    assert.equal(await page.evaluate(() => window.measured), 0, "a row out of sight was measured");
+    // shown, a group still grows out of its row
+    await page.evaluate(() => window.show("groups"));
+    await reach(page, row);
+    const m = await slotMotion(page);
+    assert.ok(m.editor && m.running, "a group opened after that doesn't morph: " + JSON.stringify(m));
+  });
 }

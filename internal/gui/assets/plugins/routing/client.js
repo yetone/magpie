@@ -11223,7 +11223,8 @@ function routingPage(part) {
     const plans = gHead.querySelector(".rt-gplans");
     if (plans) plans.hidden = !rows.some((r) => r.querySelector?.(".rt-gquota"));
     gList.classList.toggle("rt-noplans", gPlansHid);
-    const was = filterOnly ? null : slotsOf();
+    // out of sight nothing morphs (morphSlots), so nothing is measured for it
+    const was = filterOnly || !gShown() ? null : slotsOf();
     replaceKeeping(gList, rows);
     logoCell(all);
     gStuck();
