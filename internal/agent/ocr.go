@@ -122,7 +122,9 @@ func ocrIn(at place) *Agent {
 	}
 	return atomic(&Agent{
 		ID: ocrID, Name: "Open Code Review", Icon: ocrID, Spelled: prefixed, NoNames: true,
-		UA: []string{ocrID},
+		// "opencodereview" as its own folder spells it: a key naming it so
+		// (magpie-opencodereview) is still Open Code Review's
+		UA: []string{ocrID, "opencodereview"},
 		// `ocr` is other programs' name too: only one under a folder
 		// named for it (npm's) is taken for it; one the install script put
 		// in /usr/local/bin is known by its folder

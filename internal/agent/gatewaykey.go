@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // keyAt is the key an agent that reaches the gateway at gw sends it. On
@@ -319,4 +320,53 @@ func gatewayKey(want string) bool {
 // with a key of his own was said not to go through magpie).
 func keyHolds(v, want string) bool {
 	return v == want || v != "" && gatewayKey(want) && gatewayTakes(v)
+}
+
+// keyLetIn says the value v of an agent's key field, where magpie wrote
+// want, still gets its requests into the gateway as that agent's though it
+// isn't magpie's own (keyHolds): the gateway asks this computer's callers for
+// no key (gateway.KeyHere), and v is a keyless token as want is
+// (gateway.TokenFor) that the gateway reads as the same agent (usage.AgentOf).
+// Hexguu on X: Open Code Review's api_key read "magpie-opencodereview", which
+// works, and magpie said its gateway wouldn't take it. Any other value is
+// still told of: the plain token names no agent, and a real key may be one
+// the gateway doesn't take. Only for what Check says (wiringOff): a
+// sync still writes magpie's.
+func keyLetIn(v, want string) bool {
+	if w, ok := strings.CutPrefix(want, "Bearer "); ok {
+		if v, ok = strings.CutPrefix(v, "Bearer "); !ok {
+			return false
+		}
+		want = w
+	}
+	was, ok := keyless(want)
+	is, same := keyless(v)
+	if !ok || !same || gateway.KeyHere() {
+		return false
+	}
+	return usage.AgentOf(is) == usage.AgentOf(was)
+}
+
+// keyless is the agent a keyless token names (gateway.TokenFor). One of
+// several of an agent (codex#work, codex@wsl:Ubuntu) is told apart by the
+// whole of it, so it is none here.
+func keyless(token string) (string, bool) {
+	name, ok := strings.CutPrefix(token, gateway.Token+"-")
+	return name, ok && name != "" && !strings.ContainsAny(name, "/:# ")
+}
+
+// keyField says the setting k holds a key, not a name or an address: a
+// provider's name is "magpie" too, gateway.Token's own word.
+func keyField(k string) bool {
+	k = strings.ToLower(k)
+	if strings.HasPrefix(k, "key.") { // a list of keys (AstrBot)
+		return true
+	}
+	k = k[strings.LastIndexByte(k, '.')+1:]
+	for _, w := range []string{"key", "token", "authorization"} {
+		if strings.HasSuffix(k, w) || strings.HasSuffix(k, w+"s") {
+			return true
+		}
+	}
+	return false
 }

@@ -30,6 +30,26 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
+// longerUAFirst is known with each agent whose User-Agent goes on from
+// another's put before that one. usage takes the first agent whose UA a
+// product's name begins with, and "opencodereview" is Open Code Review's,
+// though OpenCode's ("opencode") begins it too.
+func longerUAFirst(known []usage.Known) []usage.Known {
+	var out []usage.Known
+	for _, k := range known {
+		at := slices.IndexFunc(out, func(o usage.Known) bool {
+			return slices.ContainsFunc(k.UA, func(long string) bool {
+				return slices.ContainsFunc(o.UA, func(ua string) bool { return len(long) > len(ua) && strings.HasPrefix(long, ua) })
+			})
+		})
+		if at < 0 {
+			at = len(out)
+		}
+		out = slices.Insert(out, at, k)
+	}
+	return out
+}
+
 // The gateway knows each agent's requests by what this package says of it.
 func init() {
 	usage.Agents = func() []usage.Known {
@@ -37,7 +57,7 @@ func init() {
 		for _, a := range Clients() {
 			out = append(out, usage.Known{ID: a.ID, Name: a.Name, Names: append([]string{a.ID}, a.Aliases...), UA: a.UA})
 		}
-		return out
+		return longerUAFirst(out)
 	}
 	// the model that checks a Claude Code's actions in Manual mode
 	gateway.ClaudeCheckFor = claudeCheckFor

@@ -1392,12 +1392,13 @@ func sameHost(a, b string) bool { return hostOf(a) == hostOf(b) }
 // holds, "" when all do. A URL is quoted; a key's value never is. A URL
 // that reaches magpie another way (reachesMagpie: a reverse proxy, #1985)
 // holds. So does a key of the gateway's own the user put in place of
-// magpie's (keyHolds).
+// magpie's (keyHolds), and another spelling of the agent's own name in the
+// keyless token (keyLetIn).
 func wiringOff(name, file string, get func(string) (string, bool), kvs ...string) string {
 	for i := 0; i+1 < len(kvs); i += 2 {
 		k, want := kvs[i], kvs[i+1]
 		v, _ := get(k)
-		if keyHolds(v, want) || v != "" && reachesMagpie(v, want) {
+		if keyHolds(v, want) || keyField(k) && keyLetIn(v, want) || v != "" && reachesMagpie(v, want) {
 			continue
 		}
 		return whatsOff(name, file, k, v, want)
