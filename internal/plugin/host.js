@@ -5583,6 +5583,11 @@ rl.on("line", (line) => {
     rpcInflight.get(id)?.abort()
     return
   }
+  // magpie asks whether this thread is free (stuck.go): that it is read says so
+  if (msg.method === "ping") {
+    send({ event: "pong" })
+    return
+  }
   if (msg.method === "born") {
     bornAsks.get(msg.params?.n)?.(msg.params.born ?? "")
     return

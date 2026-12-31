@@ -47,6 +47,21 @@ export const StuckPlugin = async () => {
       methods: [{ type: "api", label: "API key" }],
       loader: async () => ({ baseURL: "https://stuck.invalid/v1" }),
       usage: async (_getAuth, _provider, options) => {
+        // with $STUCK_SPIN set, it takes that file away and never gives the
+        // host's one thread back, once; with $STUCK_ASLEEP it holds the
+        // thread that many ms doing nothing, and with $STUCK_BUSY it works
+        // that long but gives the thread back every so often
+        if (process.env.STUCK_SPIN && fs.existsSync(process.env.STUCK_SPIN)) {
+          fs.rmSync(process.env.STUCK_SPIN)
+          for (let n = 1; n > 0; ) n = (n % 1000003) + 1
+        }
+        if (process.env.STUCK_ASLEEP) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.STUCK_ASLEEP))
+        if (process.env.STUCK_BUSY) {
+          for (const end = performance.now() + Number(process.env.STUCK_BUSY); performance.now() < end; ) {
+            for (const turn = performance.now() + 20; performance.now() < turn; );
+            await new Promise((ok) => setTimeout(ok, 0))
+          }
+        }
         if (process.env.STUCK_USAGE) {
           traceUsage(options)
           // with $STUCK_USAGE_LINGER set, an abort ends the hook that many

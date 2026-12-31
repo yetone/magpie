@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A plugin's provider asked while its plugin isn't loaded (it failed as it
-// loaded, #11746): the Routing page's story says so, that magpie didn't send
-// the request and that the provider doesn't rest, in the page's language,
-// with somebody left to ask and with nobody.
+// loaded, #11746), and one asked while a plugin held the host they all run
+// in: the Routing page's story says so and that the provider doesn't rest,
+// in the page's language, with somebody left to ask and with nobody.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -17,16 +17,17 @@ const vendor = "opencode-antigravity-auth isn't loaded, so magpie sends its requ
 const plug = { id: "antigravity", provider: "antigravity", name: "Antigravity", kind: "provider", model: "gemini-3.5-pro" };
 const relay = { id: "zhipu", provider: "zhipu", name: "Zhipu", kind: "provider", model: "glm-5.2" };
 const held = { id: plug.id, model: plug.model, start: at(0), done: true, status: 503, ms: 3, fail: "plugin_not_loaded", error: vendor };
-const routes = [{
+const stuck = { ...held, ms: 61000, fail: "plugin_stuck", error: "a plugin kept the plugin host busy without letting it answer, so magpie started it again" };
+const routesOf = (held) => [{
   id: 100, seq: 100, time: at(0), agent: "codex", model: "group/glm", provider: "zhipu", order: [plug, relay],
   tries: [held, { id: relay.id, model: relay.model, start: at(0), done: true, status: 200, ms: 800 }],
-  done: true, status: 200, ms: 10900, fallback: vendor,
+  done: true, status: 200, ms: 10900, fallback: held.error,
 }, {
   id: 99, seq: 99, time: at(1), agent: "codex", model: "antigravity/gemini-3.5-pro", provider: "antigravity", order: [plug],
-  tries: [{ ...held, start: at(1) }], done: true, status: 503, ms: 10000, error: vendor,
+  tries: [{ ...held, start: at(1) }], done: true, status: 503, ms: 10000, error: held.error,
 }];
 
-function serve(lang) {
+function serve(lang, routes) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -61,9 +62,23 @@ const want = {
   ko: { story: "플러그인이 로드되지 않아 magpie가 요청을 보내지 않았고", rest: "쉬지 않습니다", next: "다음 후보로 넘어갑니다", end: "Codex에 오류가 전달됩니다", tag: "503 · 플러그인 로드 안 됨" },
 };
 
+// what the story says of a plugin that held the host
+const wantStuck = {
+  en: { story: "a plugin kept magpie's plugin host busy", rest: "doesn't rest for it", next: "moves to a non-plugin candidate", end: "Codex gets the error", tag: "503 · plugin host restarted" },
+  zh: { story: "有插件一直占着 magpie 的插件宿主", rest: "不会因此休息", next: "转给", end: "Codex 收到了这个错误", tag: "503 · 插件宿主已重启" },
+  "zh-TW": { story: "magpie 的外掛宿主", rest: "不會因此休息", next: "轉給", end: "Codex 收到了這個錯誤", tag: "503 · 外掛宿主已重啟" },
+  ja: { story: "magpie のプラグインホストを", rest: "休止しません", next: "候補", end: "Codex に", tag: "503 · プラグインホストを再起動" },
+  de: { story: "den Plugin-Host von magpie blockiert", rest: "pausiert", next: "Kandidaten", end: "Codex bekommt den Fehler", tag: "503 · Plugin-Host neu gestartet" },
+  ko: { story: "magpie의 플러그인 호스트를 계속 붙잡아", rest: "쉬지 않습니다", next: "후보", end: "Codex에", tag: "503 · 플러그인 호스트 재시작됨" },
+};
+const cases = [
+  { name: "a plugin that is not loaded", file: "plugin-not-loaded", routes: routesOf(held), want },
+  { name: "a plugin that held the host", file: "plugin-stuck", routes: routesOf(stuck), want: wantStuck },
+];
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of Object.keys(want)) {
-    test(`${engine} ${lang}: a plugin that is not loaded says so and does not rest`, async (t) => {
+  for (const { name, file, routes, want } of cases) for (const lang of Object.keys(want)) {
+    test(`${engine} ${lang}: ${name} says so and does not rest`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
@@ -71,11 +86,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", serve(lang));
+      await page.route("**/*", serve(lang, routes));
       t.after(async () => {
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
-          await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-plugin-not-loaded.png`), fullPage: true });
+          await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${file}.png`), fullPage: true });
         }
         await browser.close();
       });

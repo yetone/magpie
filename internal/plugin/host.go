@@ -71,7 +71,10 @@ type message struct {
 	raw []byte
 	// kept is the frame buffer raw is in, when chunkFrame took it from
 	// frameBufs: the body that reads raw gives it back. Never on the wire.
-	kept     *[]byte
+	kept *[]byte
+	// why is Error of a call the host never answered: the error that ended
+	// it, as itself (failed). Never on the wire.
+	why      error
 	Provider string `json:"provider"`
 	Account  string `json:"account"`
 	Said     string `json:"said"`
@@ -151,7 +154,8 @@ type call struct {
 	// the body's reader takes them: the host's reader queues them without
 	// ever waiting on one request's consumer (see push).
 	stream      bool
-	cancellable bool // asynchronous I/O of its own, without a stream slot: an aborted call is told to the host
+	cancellable bool   // asynchronous I/O of its own, without a stream slot: an aborted call is told to the host
+	what        string // what it is for, under the host's mu (waitingOn)
 	mu          sync.Mutex
 	queue       []message     // from qhead on: what is queued
 	qhead       int           // the next one pop takes; the slots before it are spent
@@ -431,7 +435,7 @@ func (c *call) transitionLocked(event callEvent, why error, answer *message) fun
 		if c.terminal == nil && why != nil {
 			m := message{Error: &struct {
 				Message string `json:"message"`
-			}{c.over.Error()}}
+			}{c.over.Error()}, why: c.over}
 			c.terminal = &m
 		}
 		if event == callCancelled && c.state == callActive && (c.stream || c.cancellable) {
@@ -485,6 +489,16 @@ func (c *call) transition(event callEvent, why error, answer *message) {
 func (c *call) settle(why error) { c.transition(callCancelled, why, nil) }
 func (c *call) release()         { c.transition(callConsumed, nil, nil) }
 
+// failed is m's Error. One that ended a call the host never answered is given
+// as itself, whichever of the call's channels its waiter woke by: a caller
+// asks for ErrHostStuck by errors.Is, not by its words.
+func (m *message) failed() error {
+	if m.why != nil {
+		return m.why
+	}
+	return errors.New(m.Error.Message)
+}
+
 func (c *call) result() *message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -525,6 +539,11 @@ type host struct {
 	// renewing is how many sign-ins the host is renewing: stop lets them
 	// end, their new tokens saved, before it kills the host
 	renewing atomic.Int32
+	// heard counts what the host has said. watched, under mu, says it has
+	// started, and watching that watchStuck is looking after it.
+	heard    atomic.Int64
+	watched  bool
+	watching bool
 	// slots bounds every live or retiring call together (see callLimit), so
 	// neither the calls nor the control backlog can grow without bound.
 	slots chan struct{}
@@ -1767,6 +1786,9 @@ func startWith(ctx context.Context, bun string, search *crashSearch) (*host, boo
 			log.Printf("plugin %s didn't load: %s", p.Spec, p.Error)
 		}
 	}
+	h.mu.Lock()
+	h.watched = true
+	h.mu.Unlock()
 	return h, false, nil
 }
 
@@ -1978,6 +2000,7 @@ func (h *host) read(out io.Reader) {
 	for {
 		line, err := readLine(r, h.lineLimit())
 		if len(line) > 0 {
+			h.heard.Add(1)
 			// a line that isn't a chunk frame is unmarshalled into a message
 			// of its own: one the frames share would be on the heap, made
 			// again for every frame
@@ -2514,6 +2537,7 @@ func (h *host) tookWrite() {
 // abort after the input was closed, and the host was taken for gone in the
 // middle of a renewal, with nobody left waiting for it.
 func (h *host) writerLoop() {
+	fed := &fedWriter{h: h}
 	for {
 		select {
 		case <-h.dead:
@@ -2526,7 +2550,8 @@ func (h *host) writerLoop() {
 				}
 				return
 			}
-			err := req.writeTo(h.in)
+			fed.n = 0
+			err := req.writeTo(fed)
 			if err != nil && h.isStopping() {
 				// stop closed its input: it isn't gone yet, it may be saving a
 				// sign-in, and its output says when it is
@@ -2779,6 +2804,7 @@ func (h *host) register(stream bool) (int64, *call, error) {
 	id := h.next
 	c.h, c.id = h, id
 	h.calls[id] = c
+	h.watchLocked()
 	return id, c, nil
 }
 
@@ -2812,6 +2838,7 @@ func (h *host) admit(stream bool) (int64, *call, error) {
 	id := h.next
 	c.h, c.id = h, id
 	h.calls[id] = c
+	h.watchLocked()
 	return id, c, nil
 }
 
@@ -2840,6 +2867,7 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 	// interrupt its own load.
 	c.cancellable = method != "init"
 	c.mu.Unlock()
+	h.called(c, method)
 	line, err := callLine(id, method, params)
 	if err == nil {
 		err = h.enqueueLine(ctx, line, c, callSending)
@@ -2852,7 +2880,7 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 	case m := <-c.done:
 		c.release()
 		if m.Error != nil {
-			return errors.New(m.Error.Message)
+			return m.failed()
 		}
 		if out != nil && len(m.Result) > 0 {
 			return json.Unmarshal(m.Result, out)
@@ -2868,7 +2896,7 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 		c.release()
 		if m != nil {
 			if m.Error != nil {
-				return errors.New(m.Error.Message)
+				return m.failed()
 			}
 			if out != nil && len(m.Result) > 0 {
 				return json.Unmarshal(m.Result, out)
@@ -3211,6 +3239,7 @@ func Fetch(ctx context.Context, r FetchRequest) (*http.Response, error) {
 		return nil, err
 	}
 	noteFetch()
+	h.called(c, "a request to "+r.Provider)
 	line, err := fetchLine(id, r)
 	if err != nil {
 		c.settle(err)
@@ -3299,7 +3328,7 @@ func (c *call) headRead(ctx context.Context) (head message, answer *message, err
 				return hm, m, nil
 			}
 			if m.Error != nil {
-				return message{}, m, errors.New(m.Error.Message)
+				return message{}, m, m.failed()
 			}
 			return message{}, m, errors.New("the plugin answered no response")
 		}
@@ -3311,7 +3340,7 @@ func (c *call) headRead(ctx context.Context) (head message, answer *message, err
 				return hm, &m, nil
 			}
 			if m.Error != nil {
-				return message{}, &m, errors.New(m.Error.Message)
+				return message{}, &m, m.failed()
 			}
 			return message{}, &m, errors.New("the plugin answered no response")
 		case <-ctx.Done():
@@ -3398,7 +3427,7 @@ func (b *body) Read(p []byte) (int, error) {
 			// the answer ends the reply: its error, or the end of it
 			b.c.release()
 			if b.answer.Error != nil {
-				return 0, errors.New(b.answer.Error.Message)
+				return 0, b.answer.failed()
 			}
 			return 0, io.EOF
 		}

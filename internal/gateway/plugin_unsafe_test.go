@@ -173,7 +173,7 @@ func TestPastHost(t *testing.T) {
 	direct := candidate{p: provider.Provider{ID: "direct", Name: "Direct", Responses: "https://direct.example/v1"}, model: "m1"}
 	c := of("plug-a")
 	left := []candidate{of("plug-a"), of("plug-b"), direct}
-	for why, want := range map[string]string{failUnsafe: "plug-b direct", failNotLoaded: "plug-b direct", failRuntime: "direct", failLocalCapacity: "direct", "": "direct"} {
+	for why, want := range map[string]string{failUnsafe: "plug-b direct", failNotLoaded: "plug-b direct", failRuntime: "direct", failStuck: "direct", failLocalCapacity: "direct", "": "direct"} {
 		var ids []string
 		for _, c := range pastHost(why, left, &c) {
 			ids = append(ids, c.p.ID)

@@ -27,13 +27,25 @@ const (
 // Resident is pid's resident memory in bytes, proc_pidinfo's
 // pti_resident_size: what `ps -o rss=` says, in KiB.
 func Resident(pid int) (int64, error) {
+	ti, err := info(pid)
+	return int64(ti.residentSize), err
+}
+
+// Ticks is the processor time pid has used, in the kernel's own ticks:
+// hw.tbfrequency of them a second.
+func Ticks(pid int) (uint64, error) {
+	ti, err := info(pid)
+	return ti.totalUser + ti.totalSystem, err
+}
+
+func info(pid int) (taskInfo, error) {
 	var ti taskInfo
 	n, _, errno := syscall.Syscall6(syscall.SYS_PROC_INFO, procInfoCallPidinfo, uintptr(pid), procPidTaskInfo, 0, uintptr(unsafe.Pointer(&ti)), unsafe.Sizeof(ti))
 	if errno != 0 {
-		return 0, errno
+		return taskInfo{}, errno
 	}
 	if n != unsafe.Sizeof(ti) {
-		return 0, errors.New("proc_pidinfo: a short task info")
+		return taskInfo{}, errors.New("proc_pidinfo: a short task info")
 	}
-	return int64(ti.residentSize), nil
+	return ti, nil
 }

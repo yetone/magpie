@@ -16783,8 +16783,9 @@ func toldFail(o *Try) string {
 // s.forward / s.forwardTranslated. A plugin host out of slots
 // (plugin.ErrTooManyCalls, #10946), without its Bun yet
 // (plugin.BunNotReadyError, #11615), holding back a plugin with a hole
-// (plugin.UnsafeError) or without the provider's plugin
-// (plugin.NotLoadedError, #11746) returns 503 Service Unavailable saying so
+// (plugin.UnsafeError), without the provider's plugin
+// (plugin.NotLoadedError, #11746) or ended because a plugin held it
+// (plugin.ErrHostStuck) returns 503 Service Unavailable saying so
 // instead of 502 Bad Gateway blaming the provider.
 func writeForwardError(w http.ResponseWriter, proto provider.Protocol, p provider.Provider, err error) (int, string) {
 	if pluginHostErr(err) {
