@@ -221,6 +221,9 @@ func TestAgySystemKeyringReadsTheUnifiedEntry(t *testing.T) {
 	if strings.Join(asked, ",") != "antigravity,antigravity-unified" {
 		t.Fatalf("entries asked for: %v", asked)
 	}
+	if _, both := kr.(agyDesktopSlots); both != (runtime.GOOS == "linux") {
+		t.Fatalf("agy's store on %s is a %T", runtime.GOOS, kr)
+	}
 	if got, err := kr.Read(); err != nil || got != uv {
 		t.Fatalf("Read = %q, %v", got, err)
 	}
@@ -234,6 +237,125 @@ func TestAgySystemKeyringReadsTheUnifiedEntry(t *testing.T) {
 		t.Fatalf("the flag in the user's home is still there: %v", err)
 	}
 }
+
+// agyDesktop is a Linux desktop's agy: a keyring on old, and the files agy
+// left when that keyring didn't answer, noted ago before now.
+func agyDesktop(t *testing.T, old, file string, ago time.Duration) (agyDesktopSlots, *agyFakeKeyring, *agyFakeKeyring) {
+	t.Helper()
+	home := t.TempDir()
+	legacy, unified := &agyFakeKeyring{value: old}, &agyFakeKeyring{}
+	if file != "" {
+		f := agyTokenFile(home)
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ago >= 0 {
+		note := agyKeyringGone(home)
+		agyMark(t, note)
+		at := time.Now().Add(-ago)
+		if err := os.Chtimes(note, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return agyDesktopSlots{agySlots: agySlots{legacy: legacy, unified: unified, flag: agyUnifiedFlag(home)}, home: home}, legacy, unified
+}
+
+// The reporter's desktop (#12039): the keyring timed out once, so agy reads
+// its file for an hour. A switch has to reach that file, or the next agy is
+// still on the account before.
+func TestAgySwitchReachesTheFileAgyFellBackTo(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	a, b := agyValue("a@x.com", "ra", "acc-a", at), agyValue("b@x.com", "rb", "acc-b", at)
+	s, legacy, unified := agyDesktop(t, a, a, 15*time.Minute)
+	if err := s.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.value != b {
+		t.Fatalf("the keyring holds %q", legacy.value)
+	}
+	if got, err := agyFileSlots(s.home).Read(); err != nil || got != b {
+		t.Fatalf("agy's file holds %q, %v: a new agy signs in as the account before", got, err)
+	}
+	if _, err := os.Stat(agyKeyringGone(s.home)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("agy still holds its keyring for gone: %v", err)
+	}
+	if got, err := s.Read(); err != nil || got != b {
+		t.Fatalf("read back %q, %v", got, err)
+	}
+
+	// a unified sign-in goes to the files' unified track as well
+	u := agyUnifiedValue("u@x.com", "ru", "acc-u", at)
+	if err := s.Write(u); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := agyFileSlots(s.home).Read(); err != nil || got != u || unified.value != u {
+		t.Fatalf("file %q (%v), keyring %q", got, err, unified.value)
+	}
+}
+
+// Which of the two agy reads: the file within the hour of its note, else
+// the keyring. A note with no file is no sign-in to read.
+func TestAgyDesktopReadsWhatAgyReads(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	k, f := agyValue("k@x.com", "rk", "acc-k", at), agyValue("f@x.com", "rf", "acc-f", at)
+	for _, c := range []struct {
+		name string
+		file string
+		ago  time.Duration
+		want string
+	}{
+		{"noted 10 minutes ago", f, 10 * time.Minute, f},
+		{"noted two hours ago", f, 2 * time.Hour, k},
+		{"no note", f, -1, k},
+		{"a note and no file", "", 10 * time.Minute, k},
+	} {
+		s, _, _ := agyDesktop(t, k, c.file, c.ago)
+		if got, err := s.Read(); err != nil || got != c.want {
+			t.Errorf("%s: read %q, %v", c.name, got, err)
+		}
+		if onFile := s.Where() == agyTokenFile(s.home); onFile != (c.want == f) {
+			t.Errorf("%s: a message would name %s", c.name, s.Where())
+		}
+	}
+}
+
+// A keyring that doesn't take the sign-in changes nothing, and a switch
+// makes no file where agy keeps none.
+func TestAgyDesktopWriteLeavesTheRest(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	a, b := agyValue("a@x.com", "ra", "acc-a", at), agyValue("b@x.com", "rb", "acc-b", at)
+	s, legacy, _ := agyDesktop(t, a, a, 15*time.Minute)
+	s.legacy = agyDeafKeyring{legacy}
+	if err := s.Write(b); err == nil {
+		t.Fatal("a keyring that didn't answer took a sign-in")
+	}
+	if got, err := agyFileSlots(s.home).Read(); err != nil || got != a {
+		t.Fatalf("agy's file holds %q, %v", got, err)
+	}
+	if _, err := os.Stat(agyKeyringGone(s.home)); err != nil {
+		t.Fatalf("agy's note is gone: %v", err)
+	}
+
+	s, _, _ = agyDesktop(t, a, "", 15*time.Minute)
+	if err := s.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if agySignedInAt(s.home) {
+		t.Fatal("a sign-in was put in a file agy didn't have")
+	}
+	if _, err := os.Stat(agyKeyringGone(s.home)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("agy still holds its keyring for gone: %v", err)
+	}
+}
+
+// agyDeafKeyring doesn't answer a write.
+type agyDeafKeyring struct{ *agyFakeKeyring }
+
+func (agyDeafKeyring) Write(string) error { return errors.New("the Secret Service didn't answer") }
 
 // Where agy keeps its sign-in in files (WSL, no D-Bus), the unified one
 // is <token file>-unified and its flag <token file>-unified-session.

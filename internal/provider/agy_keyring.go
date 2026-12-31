@@ -37,7 +37,9 @@ import (
 // Linux with no D-Bus session) it keeps the same JSON in a file instead,
 // .gemini/antigravity-cli/antigravity-oauth-token under its home, the
 // unified track's in that name + "-unified", its flag that name +
-// "-unified-session" (agyFileSlots).
+// "-unified-session" (agyFileSlots). A Linux desktop's agy reads those files
+// too for an hour after its keyring didn't answer in time, and over SSH
+// (agyDesktopSlots).
 //
 // magpie writes it only to switch agy to another of its accounts
 // (agy_switch.go, Provider.SwitchOnly), and only in place: macOS' item is
@@ -98,7 +100,11 @@ func agySystemKeyring() (agyKeyring, error) {
 	if err != nil {
 		return nil, err
 	}
-	return agySlots{legacy: legacy, unified: unified, flag: agyUnifiedFlag(home)}, nil
+	s := agySlots{legacy: legacy, unified: unified, flag: agyUnifiedFlag(home)}
+	if runtime.GOOS == "linux" {
+		return agyDesktopSlots{agySlots: s, home: home}, nil
+	}
+	return s, nil
 }
 
 // agyEntryHere is the system keyring's entry of service "gemini" and
@@ -227,6 +233,64 @@ func agyUnified(value string) bool {
 func agyFileSlots(home string) agySlots {
 	f := agyTokenFile(home)
 	return agySlots{legacy: agyFileStore{path: f}, unified: agyFileStore{path: f + "-unified"}, flag: f + "-unified-session"}
+}
+
+// agyKeyringGoneFor is how long agy keeps to its files after a keyring
+// that didn't answer in time ("a keyring timeout was recorded within the
+// last 1h0m0s", agy 1.6.4's composite_token_storage.go).
+const agyKeyringGoneFor = time.Hour
+
+// agyKeyringGone is the file agy whose home is home records that in.
+func agyKeyringGone(home string) string {
+	return filepath.Join(home, ".gemini", "antigravity-cli", "cache", "antigravity-keyring-unavailable")
+}
+
+// agyDesktopSlots is agy's sign-in on a Linux with a Secret Service: its
+// keyring's entries, and the files agy reads in their place while it holds
+// the keyring for gone (agyKeyringGone). A switch that wrote the keyring
+// alone left such an agy on the account before, for up to an hour (#12039).
+type agyDesktopSlots struct {
+	agySlots
+	home string
+}
+
+// onFiles is whether agy reads its files now.
+func (s agyDesktopSlots) onFiles() bool {
+	st, err := os.Stat(agyKeyringGone(s.home))
+	return err == nil && time.Since(st.ModTime()) < agyKeyringGoneFor && agySignedInAt(s.home)
+}
+
+func (s agyDesktopSlots) Where() string {
+	if s.onFiles() {
+		return agyFileSlots(s.home).Where()
+	}
+	return s.agySlots.Where()
+}
+
+func (s agyDesktopSlots) Read() (string, error) {
+	if s.onFiles() {
+		return agyFileSlots(s.home).Read()
+	}
+	return s.agySlots.Read()
+}
+
+// Write puts value in the keyring, and a keyring that doesn't take it is
+// that error with nothing else changed. One that does is back: files with
+// a sign-in get value too (an agy over SSH reads them whatever the keyring
+// does), none is made where there is none, and agy's note is taken away.
+func (s agyDesktopSlots) Write(value string) error {
+	if err := s.agySlots.Write(value); err != nil {
+		return err
+	}
+	if agySignedInAt(s.home) {
+		if err := agyFileSlots(s.home).Write(value); err != nil {
+			return fmt.Errorf("agy would still read the sign-in in its file: %w", err)
+		}
+	}
+	if err := os.Remove(agyKeyringGone(s.home)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("agy would still not read its keyring: %w", err)
+	}
+	return nil
 }
 
 // agySignedInAt says an agy whose home is home keeps a sign-in in a file,
