@@ -20,6 +20,20 @@ model, the gateway's or not.
     `branch` and `tag` always get `--list`, `reflog` always `show` (`listed`),
     and what shows a file runs no text conversion of the project's
     (`--no-textconv`).
+    Every git the tools and the hook start goes through
+    [`internal/gitrun`](../../internal/gitrun/gitrun.go), which has it run no
+    program that the project's own git config names: a folder unpacked from an
+    archive brings its `.git/config`, and an agent can write one. git's own
+    settings stand in for the file monitor, hooks (in the config too, git
+    2.54), filters, merge drivers and signature programs named there; the
+    user's own stay, and so do `git lfs` and git-crypt as they write
+    themselves. The answer says which were left out, since a filtered file
+    can then read as changed. Submodules aren't looked into, and the options
+    that would (`Inside`) are refused. A repository whose config leads to
+    another computer on Windows isn't opened
+    (`TestGitRunsNoProgramOfTheProjects`, `TestNothingOfTheFoldersIsRun`,
+    `TestTheUsersOwnIsRun`, `TestWithout`,
+    `TestConfigDoesNotLeadToAStrangersComputer`).
   - `read_slices`: up to 20 files' line ranges. A file over 250 lines comes
     as an outline first ([`slices.go`](../../internal/fasttools/slices.go),
     `outliners`: line patterns per extension, not a parse). An image

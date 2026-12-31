@@ -149,33 +149,47 @@ func GitLedAway(dir string) string {
 	if GOOS != "windows" {
 		return ""
 	}
+	_, _, why := GitFolders(dir)
+	return why
+}
+
+// GitFolders are the folder git, started in dir, keeps its repository in and
+// the one that shares with other worktrees (the same one, mostly), both ""
+// where there is none, or why one of them isn't opened.
+func GitFolders(dir string) (own, common, why string) {
 	for d := filepath.Clean(dir); ; {
 		own := filepath.Join(d, ".git")
 		fi, err := os.Stat(own)
 		if err == nil && !fi.IsDir() {
 			to, ok := strings.CutPrefix(line(own), "gitdir: ")
 			if !ok {
-				return ""
+				return "", "", ""
 			}
 			if why := LedAway(to, d); why != "" {
-				return why
+				return "", "", why
 			}
 			if own = to; !filepath.IsAbs(own) {
 				own = filepath.Join(d, own)
 			}
 		}
 		if err == nil {
-			if why := LedAway(line(filepath.Join(own, "commondir")), d); why != "" || !fi.IsDir() {
-				return why
+			common := line(filepath.Join(own, "commondir"))
+			if why := LedAway(common, d); why != "" {
+				return "", "", why
 			}
-			if _, err := os.Lstat(filepath.Join(own, "HEAD")); err == nil {
-				return ""
+			if common == "" {
+				common = own
+			} else if !filepath.IsAbs(common) {
+				common = filepath.Join(own, common)
+			}
+			if _, err := os.Lstat(filepath.Join(own, "HEAD")); err == nil || !fi.IsDir() {
+				return own, common, ""
 			}
 			// a .git folder that is no repository: git looks further up
 		}
 		up := filepath.Dir(d)
 		if up == d {
-			return ""
+			return "", "", ""
 		}
 		d = up
 	}

@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -19,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/gitrun"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/uncpath"
 )
@@ -480,7 +480,7 @@ var skipDirs = []string{".git", "node_modules", ".hg", ".svn", ".venv", "venv", 
 func listFiles(dir string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := gitOutput(ctx, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	out, err := gitrun.Output(ctx, "git", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err == nil {
 		var files []string
 		for _, f := range bytes.Split(out, []byte{0}) {
@@ -735,6 +735,9 @@ func gitQuery(dir, args string) (string, error) {
 		if neverIn(sub, w) != "" {
 			return "", fmt.Errorf("git %s %s: not in a read-only search", sub, w)
 		}
+		if gitrun.Inside(sub, w) {
+			return "", fmt.Errorf("git %s %s: not in a read-only search: with it git runs programs the project names", sub, w)
+		}
 		if why := strangersIn(w); why != "" {
 			if sub == "grep" { // it can't be told from a pattern ("// TODO")
 				why += ". To search for it as text, use a query of kind text or regex"
@@ -758,10 +761,11 @@ func gitQuery(dir, args string) (string, error) {
 	full = append(full, listed(sub, words[1:])...)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if why := uncpath.GitLedAway(dir); why != "" {
-		return "", fmt.Errorf("the folder's .git leads elsewhere: magpie %s", why)
+	cmd, off, err := gitrun.Command(ctx, "git", dir, full...)
+	if err != nil {
+		return "", err
 	}
-	out, err := proc.CombinedOutputOf(gitCommand(ctx, dir, full...))
+	out, err := proc.CombinedOutputOf(cmd)
 	s := strings.TrimRight(string(out), "\n")
 	if err != nil {
 		if s == "" {
@@ -773,41 +777,32 @@ func gitQuery(dir, args string) (string, error) {
 		return "", fmt.Errorf("%v: %s", err, s)
 	}
 	if s == "" {
-		return "(nothing)", nil
+		s = "(nothing)"
 	}
-	return s, nil
+	return s + without(sub, off), nil
 }
 
-// gitCommand is git with args in dir. A folder that is itself laid out as a
-// repository (HEAD, objects, refs) isn't taken for one: a project can hold
-// such a folder among its files, and its config names programs git runs.
-func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	cmd := proc.CommandContext(ctx, "git", append([]string{"--no-pager", "-c", "safe.bareRepository=explicit", "-C", dir}, args...)...)
-	cmd.Env = gitEnv()
-	return cmd
-}
-
-// gitOutput is what gitCommand prints. git isn't started where the folder's
-// .git leads to a stranger's computer (uncpath.GitLedAway).
-func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	if why := uncpath.GitLedAway(dir); why != "" {
-		return nil, fmt.Errorf("the folder's .git leads elsewhere: magpie %s", why)
-	}
-	return proc.OutputOf(gitCommand(ctx, dir, args...))
-}
-
-// gitEnv is git's environment with nothing that would run a program.
-func gitEnv() []string {
-	env := []string{"GIT_PAGER=cat", "PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"}
-	for _, e := range os.Environ() {
-		k, _, _ := strings.Cut(e, "=")
-		switch k {
-		case "GIT_PAGER", "PAGER", "GIT_EXTERNAL_DIFF", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_EDITOR", "GIT_SSH_COMMAND":
-			continue
+// without tells what git left out of sub's answer: the programs the
+// project's own config names (gitrun), when they'd have had a say in it.
+func without(sub string, off []string) string {
+	var said []string
+	for _, k := range off {
+		filter := strings.HasPrefix(k, "filter.")
+		switch sub {
+		case "status", "diff", "blame":
+			if filter {
+				said = append(said, k)
+			}
+		case "log", "show", "branch", "tag":
+			if !filter {
+				said = append(said, k)
+			}
 		}
-		env = append(env, e)
 	}
-	return env
+	if said == nil {
+		return ""
+	}
+	return "\n(magpie doesn't run the programs the project's own git config names, so git ran without " + strings.Join(said, ", ") + ". A file one of them filters can show as changed.)"
 }
 
 // splitWords reads s as a shell would its words: '…' and "…" quote, a
