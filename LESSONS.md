@@ -1040,6 +1040,23 @@ older build ran.**
   `GOTOOLCHAIN=local` matches CI.
 - Seen 1× (2026-10-08).
 
+**A test that skips is not a test that passed: a package run on a host
+under the project's toolchain minimum says what it skipped.**
+- e6c3a625ea (12-23) raised testenv.MinBun to 1.5.0, and testenv.Bun
+  skips a test on an older bun. mote and mica still have Bun 1.4.2 and
+  HQ 1.4.5, so since then every package run on them has skipped the 164
+  places a test runs plugins (60 in gateway, 65 in provider, 14 in gui,
+  13 in plugin, 11 in cli) and printed `ok`. Only CI, with setup-bun
+  1.5.0, ran them. 6eb338646c's "mote, whole packages … gateway green"
+  ran none of them, its TestAgyTUIWindowCapHoldsItsPool red (#12113)
+  can't be tried on any of the three, and this review's own 2120s mica
+  gateway run for 0258995370 skipped them too.
+- Run with `-v` (or `-json`) and count `--- SKIP` among the tests the
+  change reaches: a skip of one is a test not run, and said as one.
+  Before a host's run is evidence, check its toolchain against the
+  project's minimums (testenv.MinBun, go.mod's go line).
+- Seen 1× (2027-01-01).
+
 ## Concurrency and tests
 
 **A check that reads a value and then how much of the work that value
@@ -1962,6 +1979,21 @@ names every file and owns none.
 - Taking one file of a whole-suite issue: file it by name, fix it, and
   tick it off there.
 - Seen 1× (2026-12-01).
+
+**A red called "known" cites where it is known.**
+- 6eb338646c (01-01, v0.1.8172) left five reds under "Reds met and
+  left". Three had no issue: TestAgyTUIWindowCapHoldsItsPool, "main's
+  own, red only on a second run in one process (-count 2)", and
+  TestArtifactAgentAwayGetsNoPrivateFile and
+  TestArtifactsAnswerAnAgentAway, "known without cgo (the VM)". Nothing
+  on record knew them; the review filed #12112 and #12113. Without cgo
+  on a Mac both Artifact tests pass, and nothing in farPrivate reads
+  cgo, so "without cgo" was a guess. It still matters: the Docker image
+  and the CLI releases are built with cgo off, and CI never runs the
+  gateway's tests without it.
+- "Known" cites the issue that knows it. A red with no issue gets one,
+  with its output and the host's environment, in the same commit.
+- Seen 1× (2027-01-01).
 
 **An issue number or a URL a command prints is read back before
 anything cites it.**
