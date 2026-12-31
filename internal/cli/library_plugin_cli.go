@@ -281,12 +281,13 @@ func pluginSource(s string) string {
 
 // shownLibraryAgents is who the page's Install gives a plugin to unless
 // changed: every agent the Library shows (not gone, not unseen, not hidden,
-// with the agent it covers or every app it is here for, #10798).
+// with the agent it covers or every app it is here for, #10798), less those
+// only ever picked (an Orca bot, #11377).
 func shownLibraryAgents(v *library.View) []string {
 	hidden := settings.Load().AgentsHidden
 	out := []string{}
 	for _, a := range v.Agents {
-		if !a.Gone && !a.Unseen && !a.HiddenIn(hidden) {
+		if !a.Gone && !a.Unseen && !a.PickOnly && !a.HiddenIn(hidden) {
 			out = append(out, a.ID)
 		}
 	}

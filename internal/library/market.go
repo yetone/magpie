@@ -1661,11 +1661,12 @@ func InstallMarketSkillSeen(ctx context.Context, source, id, dir string, agents 
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
 	}
-	// none named: every agent that can have skills; into a project, the
-	// agents named there (intoProject)
+	// none named: every agent that can have skills, less those only ever
+	// picked (pickOnly); into a project, the agents named there
+	// (intoProject)
 	if agents == nil && dir == "" {
 		for _, t := range Targets() {
-			if t.Skills != "" {
+			if t.Skills != "" && !pickOnly(t.Agent.ID) {
 				agents = append(agents, t.Agent.ID)
 			}
 		}

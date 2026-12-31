@@ -12,6 +12,8 @@ import (
 
 	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/dirent"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -164,6 +166,54 @@ func OrcaClaudeConfigs(home string) []string {
 				break
 			}
 		}
+	}
+	return out
+}
+
+// orcaBotFolder is a bot's folder as Orca names it, [a-z0-9-] and its id
+// after it for one shared by another computer (src/shared/bots/folders/
+// bot-folder-name.ts, src/main/bots/core/bot-home-allocation.ts), and no
+// name that couldn't be the end of an agent's id.
+var orcaBotFolder = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// OrcaBots are the bots made in Orca, each an agent for the Library alone,
+// orca#<folder>, for the skills picked for that bot (#11377). A bot's home
+// is <home>/.orca/bots/<folder> on every system, as Orca builds it from
+// os.homedir() (src/main/bots/core/profile-state-root.ts, src/main/bots/
+// workspaces/bot-home.ts, stablyai/orca 8baae637). Orca writes its bot.json,
+// AGENTS.md and CLAUDE.md there, and magpie only ever reads the first, for
+// the bot's name. A folder without a bot.json that reads is no bot: a
+// group's home, or one Orca is only now writing, which the next look
+// finds. They are looked for each time, so a bot made or deleted in Orca
+// comes and goes by itself.
+func OrcaBots(home string) []*Agent {
+	root := filepath.Join(home, ".orca", "bots")
+	es, _ := os.ReadDir(root)
+	var out []*Agent
+	for _, e := range es {
+		if !orcaBotFolder.MatchString(e.Name()) || !dirent.IsFolder(root, e) {
+			continue
+		}
+		dir := filepath.Join(root, e.Name())
+		b, err := os.ReadFile(filepath.Join(dir, "bot.json"))
+		if err != nil {
+			continue
+		}
+		var bot struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(b, &bot) != nil {
+			continue
+		}
+		name := strings.TrimSpace(bot.Name)
+		if name == "" {
+			continue
+		}
+		out = append(out, &Agent{
+			ID: "orca#" + e.Name(), Name: "Orca · " + name, Icon: "orca",
+			Nested: true, Dir: dir,
+			detect: func() bool { return isDir(dir) },
+		})
 	}
 	return out
 }

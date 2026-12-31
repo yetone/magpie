@@ -228,6 +228,22 @@ func targetOf(a *agent.Agent) *Target {
 		t.MCP = &mcpFile{Path: mcp, Format: fmtClaude}
 		return t
 	}
+	if strings.HasPrefix(a.ID, "orca#") {
+		// a bot made in Orca (agent.OrcaBots): its own skills are the
+		// folders in skills in its home, which Orca links each agent it
+		// runs there to as a whole, and it prunes nothing in it
+		// (src/main/bots/skills/bot-own-skills.ts and
+		// bot-own-skills-dir-link.ts, stablyai/orca 8baae637). Only a real
+		// folder counts as one, never a link (ownSkillEntries there): a
+		// linked skill would be missing for a bot on Pi, in its chats
+		// without tools and in its settings, so it gets copies. Its
+		// AGENTS.md, CLAUDE.md and bot.json are Orca's, written over by
+		// it, and its tools are kept with their credentials apart: magpie
+		// gives it neither instructions nor MCP servers
+		t.Skills = filepath.Join(a.Dir, "skills")
+		t.Copy = true
+		return t
+	}
 	if n := a.SharedName(); n != a.Name {
 		// the files are another app's too (the Cursor editor's ~/.cursor):
 		// named for both, not for the CLI alone
@@ -1369,7 +1385,7 @@ func wslOwnFolder(a *agent.Agent) *Target {
 // apps are what the library can give MCP servers to that aren't agents
 // magpie sets up: known by the folder they keep their settings in
 // (Claude Desktop; on Windows by its program, agent.DesktopApp), or by
-// their program alone (Kiro CLI).
+// their program alone (Kiro CLI), or a bot made in one (Orca).
 func apps() []*agent.Agent {
 	// Desktop's own folder (%APPDATA%\Claude on Windows, the MSIX
 	// package's for a packaged Desktop, which doesn't see a file written
@@ -1415,8 +1431,17 @@ func apps() []*agent.Agent {
 		dir := filepath.Join(d, "Trae CN")
 		out = append(out, &agent.Agent{ID: "trae-cn", Name: "TRAE CN", Icon: "trae", Dir: dir, Path: filepath.Join(dir, "User", "mcp.json")})
 	}
-	return out
+	// the bots made in Orca, each with skills of its own (#11377)
+	return append(out, agent.OrcaBots(home)...)
 }
+
+// pickOnly is whether the agent is given only what the user picks it for:
+// a new skill or plugin, which starts on every agent here, leaves it out.
+// An Orca bot has a job of its own, and there may be a dozen, so none is
+// handed a skill it wasn't given by name (#11377). Its own skills are left
+// where they are: not listed to bring in, and one by the name of a skill
+// picked for it stays until the user settles it (syncSkills).
+func pickOnly(id string) bool { return strings.HasPrefix(id, "orca#") }
 
 // Targets are the agents on this machine that magpie can give any of the
 // three to, in the order the rest of magpie lists them.

@@ -567,9 +567,9 @@ func checkName(kind, name string) error {
 // An agent's id is a name, or one in a WSL distro's
 // (codex@wsl:Ubuntu-24.04): distroRe is the distro's name. Either can be
 // one of the agent's profiles, agent#profile (claude#magpie-desktop, a
-// Claude Code config folder; hermes#work, omp#work): the Library's pages
-// show those as agents of their own, so every route that takes an agent
-// takes them (@AXmake110 on X: a plugin couldn't be turned off for
+// Claude Code config folder; hermes#work, omp#work; orca#reviewer, a bot
+// of Orca's): the Library's pages show those as agents of their own, so
+// every route that takes an agent takes them (@AXmake110 on X: a plugin couldn't be turned off for
 // claude#magpie-desktop). distroRe is the profile's name too: a plain
 // file name, as the id names files of the agent's (fileName).
 var distroRe = capre.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`, 64)

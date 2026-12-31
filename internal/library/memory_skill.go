@@ -57,7 +57,7 @@ func MemorySkill(id string) (*Result, string, error) {
 func skillAgentsOf(l *Library) []string {
 	var ticked, all []string
 	for _, t := range Targets() {
-		if t.Skills == "" {
+		if t.Skills == "" || pickOnly(t.Agent.ID) {
 			continue
 		}
 		all = append(all, t.Agent.ID)

@@ -267,13 +267,13 @@ func noAgentsShown() bool {
 
 // givenHere are the agents here a new skill ("skills") or the shared
 // prompts ("instructions") go to, as the page ticks them for one: those
-// with a place for them, less those the Agents page hides (#71). A
-// test's own.
+// with a place for them, less those the Agents page hides (#71) and those
+// only ever picked (pickOnly). A test's own.
 var givenHere = func(kind string) []string {
 	hidden := settings.Shared().AgentsHidden
 	var out []string
 	for _, t := range Targets() {
-		if hiddenTarget(t, hidden) {
+		if hiddenTarget(t, hidden) || pickOnly(t.Agent.ID) {
 			continue
 		}
 		if kind == "skills" && t.Skills != "" || kind == "instructions" && t.Instructions != "" {

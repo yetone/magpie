@@ -38,14 +38,15 @@ type SameNameSkill struct {
 // sameNameSkills are the skills the agents have of their own by the
 // library's skills' names, one for each folder, with every agent that
 // has that very folder. Claude Desktop's are left out, as foundSkills
-// leaves them: they are settled from the Library's warning alone.
+// leaves them: they are settled from the Library's warning alone. So are
+// an Orca bot's (pickOnly), which aren't put aside unasked.
 func sameNameSkills(l *Library) []SameNameSkill {
 	if len(l.Skills) == 0 {
 		return nil
 	}
 	var out []*SameNameSkill
 	for _, t := range Targets() {
-		if t.Skills == "" || t.Desktop != nil || t.Gone {
+		if t.Skills == "" || t.Desktop != nil || t.Gone || pickOnly(t.Agent.ID) {
 			continue
 		}
 		for _, s := range l.Skills {

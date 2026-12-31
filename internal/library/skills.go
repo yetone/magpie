@@ -1173,14 +1173,24 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			// library's, kept aside; one that differs is the user's to
 			// settle (UseLibrarySkill, KeepAgentSkill), or settled already
 			// by the way the user chose (skill_ownway.go): kept unsaid, or
-			// set aside for the library's as a copy is
-			if !sameTree(p, skillDir(s.Name)) {
+			// set aside for the library's as a copy is. An Orca bot's own is
+			// never set aside unasked, a copy of it or not (pickOnly)
+			same, way := sameTree(p, skillDir(s.Name)), l.ownWay()
+			if pickOnly(id) {
+				if same {
+					continue
+				}
+				if way == OwnLibrary {
+					way = OwnAsk
+				}
+			}
+			if !same {
 				// not ticked for it, only had through ~/.agents/skills
 				// (alsoOwn): its own stays, unsaid
 				if !s.gives(id) {
 					continue
 				}
-				switch l.ownWay() {
+				switch way {
 				case OwnKeep:
 					continue
 				case OwnLibrary:
@@ -3355,8 +3365,9 @@ func foundSkills(l *Library) []FoundSkill {
 		// Claude Desktop's are its own, built in or made there, kept in its
 		// manifest: one brought in would leave it a link it can't read from
 		// and an agent the user left out is looked through for none
-		// (FoundSkip)
-		if t.Skills != "" && !t.indexed() && !slices.Contains(l.FoundSkip, t.Agent.ID) {
+		// (FoundSkip). An Orca bot's own are made in Orca, for that bot:
+		// none is brought in, which would move it, or deleted (pickOnly)
+		if t.Skills != "" && !t.indexed() && !pickOnly(t.Agent.ID) && !slices.Contains(l.FoundSkip, t.Agent.ID) {
 			places = append(places, place{dir: t.Skills, agent: t.Agent.ID, nests: nestsSkills(t)})
 		}
 	}

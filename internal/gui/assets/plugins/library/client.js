@@ -233,7 +233,10 @@ magpie.plugin("library", (ctx) => {
     return ids.some((id) => c.listed.has(id)) && !ids.some((id) => c.ids.has(id));
   }
   // what a new item starts with: the agents chosen, or all when none is
-  const chosenOf = (list) => { const l = list.filter((a) => !unchosen(a)); return l.length ? l : list; };
+  // (an Orca bot, pickOnly, starts with nothing, #11377)
+  const chosenOf = (list) => { const can = list.filter((a) => !a.pickOnly), l = can.filter((a) => !unchosen(a)); return l.length ? l : can; };
+  // the agents a menu lists: those in view, or all when none is
+  const inView = (list) => { const l = list.filter((a) => !unchosen(a)); return l.length ? l : list; };
   // a list of agents' rows: those chosen or on, and the rest, which go
   // behind one row (foldedRow, under the Agents page's Not set up) while
   // three or more do and one stays: two folded into one saved a row and
@@ -15282,7 +15285,7 @@ magpie.plugin("library", (ctx) => {
       if (items.every((it) => ids.some((id) => has(it).includes(id)))) opts.push({ v: "\x00", ticked: true, name, literalName: true, note: "" });
       else add.push({ a, o: no ? { v: "\x00", ticked: false, off: true, name, literalName: true, note: no } : { v: a.id, ids, name, literalName: true, note: "" } });
     }
-    const listed = chosenOf(add.map((x) => x.a));
+    const listed = inView(add.map((x) => x.a));
     opts.push(...add.filter((x) => listed.includes(x.a)).map((x) => x.o));
     opts.push({ v: "\x02", go: true, always: true, name: t("Bring in"), literalName: true, note: "" });
     openProtoMenu(b, opts, [], (ids) => bringIn(kind, items.map((x) => hooks ? x.hook.name : x.name), ids.flatMap((v) => opts.find((o) => o.v === v).ids), opts.filter((o) => o.ticked || ids.includes(o.v)).map((o) => o.name), b, hooks && items.map((f) => f.key)),

@@ -362,6 +362,7 @@ func TestShownLibraryAgentsHideAsThePage(t *testing.T) {
 		{ID: "copilot", SharedBy: []string{"vscode", "copilot-jetbrains"}},
 		{ID: "trae-cn", Covers: []string{"trae-local"}},
 		{ID: "old", Gone: true},
+		{ID: "orca#reviewer", PickOnly: true}, // a bot, only ever named (#11377)
 	}}
 	for _, c := range []struct {
 		hidden []string
