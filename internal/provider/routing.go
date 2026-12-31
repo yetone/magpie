@@ -469,6 +469,24 @@ var usedCache struct {
 	heard map[string]heardOnly
 }
 
+// ForgetAllowances makes the next ask for any account's allowance read it
+// afresh, for a caller whose accounts are others under the same names (a
+// test's home): kept, an account past its cap in one test is held in the
+// next (#12113). Call it with no reading out (ReadsOutEnded).
+func ForgetAllowances() {
+	c := &usedCache
+	c.Lock()
+	defer c.Unlock()
+	clear(c.m)
+	clear(c.at)
+	clear(c.stale)
+	clear(c.seen)
+	clear(c.renewed)
+	clear(c.named)
+	clear(c.read)
+	clear(c.heard)
+}
+
 // firstWait is how long a request waits for an agent's allowances the
 // first time they are asked for, so the first requests after magpie
 // starts are routed by them too; later ones never wait.

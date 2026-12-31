@@ -43,6 +43,18 @@ func agyPools(gemini, other string, geminiWeek, geminiFive float64, week, five t
 // Claude model still to A, and nothing reads agy-tui's usage but the
 // refresh.
 func TestAgyTUIWindowCapHoldsItsPool(t *testing.T) {
+	agyTUIWindowCapHoldsItsPool(t)
+}
+
+// Nothing one test's accounts said is known of the next one's in the same
+// process: A, past its cap at the end of the first, serves the first request
+// of the second (#12113).
+func TestFreshForgetsAllowances(t *testing.T) {
+	t.Run("first", agyTUIWindowCapHoldsItsPool)
+	t.Run("again", agyTUIWindowCapHoldsItsPool)
+}
+
+func agyTUIWindowCapHoldsItsPool(t *testing.T) {
 	bun := testenv.Bun(t)
 	fresh(t)
 	t.Setenv("MAGPIE_BUN", bun)

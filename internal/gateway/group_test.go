@@ -100,6 +100,10 @@ func fresh(t *testing.T) {
 	sticks.Unlock()
 	provider.ForgetReorders()
 	t.Cleanup(provider.ForgetReorders)
+	// an account's allowance read in an earlier test is not that of this
+	// test's account of the same name (#12113)
+	provider.ForgetAllowances()
+	t.Cleanup(provider.ForgetAllowances)
 	// Registered after TempDir, Setenv, and cache-reset cleanups so LIFO
 	// runs it after the test's own cleanups (fake vendors closed,
 	// plugin.Settle) and before caches are cleared and HOME/XDG_CONFIG_HOME
