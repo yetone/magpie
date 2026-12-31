@@ -473,13 +473,30 @@ func clinePassModel(model string) bool {
 	return m == "" || strings.HasPrefix(m, clinePassPrefix) || strings.Contains(m, "/"+clinePassPrefix)
 }
 
+// keyCardTags is the tags p's key's plan card may be kept under: a
+// Volcengine Agent Plan's card is kept by its API key (a team seat is
+// bound to one, and an individual plan is not known to be another key's),
+// never read back from another key's card.
+func keyCardTags(p Provider) []string {
+	if action, _, _, ok := volcPlanOf(&p); ok && action == "GetAFPUsage" {
+		return []string{keyTag("volc "+action+" key", p.Key)}
+	}
+	return []string{keyCardTag(p)}
+}
+
 // lastKeyAllowance is p's key's windows as its card last read them, kept
 // on disk (keepLast), each started again whose reset has passed.
 func lastKeyAllowance(p Provider) Allowance {
 	c := &lastQuotas
 	c.Lock()
 	c.load()
-	q, ok := c.reading(p.ID + "/" + strings.ToLower(keyCardTag(p)))
+	var q SubscriptionQuota
+	ok := false
+	for _, tag := range keyCardTags(p) {
+		if q, ok = c.reading(p.ID + "/" + strings.ToLower(tag)); ok {
+			break
+		}
+	}
 	c.Unlock()
 	if !ok || len(q.Windows) == 0 {
 		return nil

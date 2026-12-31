@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -104,6 +106,23 @@ func TestVolcReadAFP(t *testing.T) {
 	}
 }
 
+// GetAgentPlanSeatAFPUsage's reply: the seat's buckets and PlanType as
+// the tier; the daily bucket is left out like GetAFPUsage's.
+func TestVolcReadSeatAFP(t *testing.T) {
+	ws, tier := volcReadSeatAFP(json.RawMessage(`{"SeatAFPUsages":[{"SeatID":"seat-1","PlanType":"large",
+		"AFPFiveHour":{"Quota":50000,"Used":269.16,"ResetTime":1797838114000},
+		"AFPDaily":{"Quota":250000,"Used":0},
+		"AFPWeekly":{"Quota":175000,"Used":278.26,"ResetTime":1798387200000},
+		"AFPMonthly":{"Quota":500000,"Used":175841.59,"ResetTime":1799683199000}}]}`))
+	if tier != "large" || len(ws) != 3 || ws[0].Name != "5 hours" || ws[0].Amount != 269.16 || ws[0].Limit != 50000 ||
+		ws[0].ResetsAt == nil || ws[1].Name != "Weekly" || ws[2].Name != "Month" || ws[2].Used != 35.168318 {
+		t.Fatalf("seat form: %+v %q", ws, tier)
+	}
+	if ws, tier := volcReadSeatAFP(json.RawMessage(`{"SeatAFPUsages":[]}`)); len(ws) != 0 || tier != "" {
+		t.Fatalf("no seat: %+v %q", ws, tier)
+	}
+}
+
 // The Usage page shows a card for each access key and plan, asked of
 // open.volcengineapi.com only, signed with the access key and never with
 // the plan's key; pay-as-you-go, a provider with no Secret and one
@@ -119,12 +138,20 @@ func TestVolcPlanQuotas(t *testing.T) {
 	for _, v := range agentenv.Vars {
 		t.Setenv(v, "")
 	}
-	secrets := map[string]string{"AK1": "SK1", "AKbad": "SKwrong"}
+	secrets := map[string]string{"AK1": "SK1", "AKbad": "SKwrong", "AKteam": "SKteam"}
 	var mu sync.Mutex
 	asked := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if r.Header.Get("X-Host") != "open.volcengineapi.com" || r.Method != http.MethodPost || r.URL.Path != "/" || string(body) != "{}" {
+		action := r.URL.Query().Get("Action")
+		wantBody := "{}"
+		switch action {
+		case "GetSeatInfo":
+			wantBody = `{"ProjectName":"default","Scene":"agent_plan_enterprise"}`
+		case "GetAgentPlanSeatAFPUsage":
+			wantBody = `{"SeatIDs":["seat-1"]}`
+		}
+		if r.Header.Get("X-Host") != "open.volcengineapi.com" || r.Method != http.MethodPost || r.URL.Path != "/" || string(body) != wantBody {
 			t.Errorf("asked %s %s%s with %q", r.Method, r.Header.Get("X-Host"), r.URL, body)
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -140,7 +167,7 @@ func TestVolcPlanQuotas(t *testing.T) {
 			t.Errorf("Authorization %q", auth)
 			return
 		}
-		ak, region, action := parts[0], parts[2], r.URL.Query().Get("Action")
+		ak, region := parts[0], parts[2]
 		xDate, _ := time.Parse("20060102T150405Z", r.Header.Get("X-Date"))
 		want, _, _ := volcSign(ak, secrets[ak], region, r.URL.Query(), body, xDate)
 		if ak == "AKbad" || auth != want || r.Header.Get("Content-Type") != "application/json" {
@@ -154,6 +181,14 @@ func TestVolcPlanQuotas(t *testing.T) {
 		switch action {
 		case "GetCodingPlanUsage":
 			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r1"},"Result":{"Status":"ok","QuotaUsage":[{"Level":"session","Percent":10.5,"ResetTimestamp":1758100000},{"Level":"weekly","Percent":20.25,"ResetTimestamp":1758200000},{"Level":"monthly","Percent":30.75,"ResetTimestamp":1758300000}]}}`)
+		case "GetSeatInfo":
+			if ak == "AKteam" {
+				io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r3"},"Result":{"SeatID":"seat-1","BizInfo":"large","ApiKey":"ark-team","Scene":"agent_plan_enterprise"}}`)
+			} else {
+				io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r3"},"Result":{}}`)
+			}
+		case "GetAgentPlanSeatAFPUsage":
+			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r4"},"Result":{"SeatAFPUsages":[{"SeatID":"seat-1","PlanType":"large","AFPFiveHour":{"Quota":50000,"Used":269.1618,"ResetTime":1797838114000},"AFPDaily":{"Quota":250000,"Used":0},"AFPWeekly":{"Quota":175000,"Used":278.2643,"ResetTime":1798387200000},"AFPMonthly":{"Quota":500000,"Used":175841.5867,"ResetTime":1799683199000}}]}}`)
 		case "GetAFPUsage":
 			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r2"},"Result":{"Tier":"Lite","AFPFiveHour":{"Quota":100,"Used":42},"AFPWeekly":{"Quota":400,"Used":100},"AFPMonthly":{"Quota":0,"Used":0}}}`)
 		default:
@@ -176,6 +211,10 @@ func TestVolcPlanQuotas(t *testing.T) {
 		{ID: "volc-nosecret", Name: "Ark half", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3", Key: "ark-k", AccessKeyID: "AK2"},
 		{ID: "volc-off", Name: "Ark off", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3", Key: "ark-k", AccessKeyID: "AK3", SecretAccessKey: "SK3", Off: true},
 		{ID: "volc-bad", Name: "Ark bad", Chat: "https://ark.cn-beijing.volces.com/api/coding/v3", Key: "ark-k", AccessKeyID: "AKbad", SecretAccessKey: "SKwrong"},
+		{ID: "volc-team", Name: "Ark Team", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3", Key: "ark-team", AccessKeyID: "AKteam", SecretAccessKey: "SKteam"},
+		// the same access key as volc-team, another key of the account:
+		// not the seat's, so it reads the individual plan
+		{ID: "volc-mixed", Name: "Ark Mixed", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3", Key: "ark-personal", AccessKeyID: "AKteam", SecretAccessKey: "SKteam"},
 	} {
 		if err := Save(p); err != nil {
 			t.Fatal(err)
@@ -187,7 +226,7 @@ func TestVolcPlanQuotas(t *testing.T) {
 			got[q.Provider] = q
 		}
 	}
-	if len(got) != 3 {
+	if len(got) != 5 {
 		t.Fatalf("cards: %+v", got)
 	}
 	coding, ok := got["volcengine"]
@@ -204,7 +243,323 @@ func TestVolcPlanQuotas(t *testing.T) {
 	if q := got["volc-bad"]; len(q.Windows) != 0 || !strings.Contains(q.Error, "SignatureDoesNotMatch") || !strings.Contains(q.Error, "AccessKey ID and Secret") {
 		t.Errorf("refused: %+v", q)
 	}
-	if asked["AK1 cn-beijing GetCodingPlanUsage"] != 1 || asked["AK1 cn-shanghai GetAFPUsage"] != 1 || len(asked) != 2 {
+	if q := got["volc-team"]; q.Plan != "Agent Plan large" || q.Error != "" || len(q.Windows) != 3 ||
+		q.Windows[0].Name != "5 hours" || q.Windows[0].Limit != 50000 || q.Windows[0].ResetsAt == nil ||
+		q.Windows[2].Name != "Month" || q.Windows[2].Amount != 175841.5867 || q.Windows[2].Limit != 500000 {
+		t.Errorf("Team Agent Plan: %+v", q)
+	}
+	if q := got["volc-mixed"]; q.Plan != "Agent Plan Lite" || q.Error != "" || len(q.Windows) != 2 || q.Windows[0].Used != 42 {
+		t.Errorf("Mixed account, individual key: %+v", q)
+	}
+	if asked["AK1 cn-beijing GetCodingPlanUsage"] != 1 || asked["AK1 cn-shanghai GetAFPUsage"] != 1 ||
+		asked["AK1 cn-shanghai GetSeatInfo"] != 1 || asked["AKteam cn-beijing GetSeatInfo"] != 1 ||
+		asked["AKteam cn-beijing GetAgentPlanSeatAFPUsage"] != 1 || asked["AKteam cn-beijing GetAFPUsage"] != 1 ||
+		len(asked) != 6 {
 		t.Errorf("asked: %v", asked)
+	}
+}
+
+// One provider holding two keys of one account: the seat's key and
+// another key, both with the account's access key (KeyAccessKeys). The
+// seat's key reads the team seat, the other the individual plan: two
+// cards, not one account collapsed into one read. Each card's kept
+// reading is read back for its own key, and a failed seat read keeps the
+// seat's last reading rather than falling back to the individual plan.
+func TestVolcPlanQuotasSeatAndPersonalKeys(t *testing.T) {
+	isolate(t)
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("PATH", h)
+	for _, v := range agentenv.Vars {
+		t.Setenv(v, "")
+	}
+	var mu sync.Mutex
+	seatInfoFails, seatUsageFails, afpFails := false, false, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		action := r.URL.Query().Get("Action")
+		mu.Lock()
+		si, su, af := seatInfoFails, seatUsageFails, afpFails
+		mu.Unlock()
+		switch action {
+		case "GetSeatInfo":
+			if string(body) != `{"ProjectName":"default","Scene":"agent_plan_enterprise"}` {
+				t.Errorf("GetSeatInfo body %q", body)
+			}
+			if si {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"ResponseMetadata":{"Error":{"Code":"ServiceUnavailable","Message":"try later"}}}`)
+				return
+			}
+			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r1"},"Result":{"SeatID":"seat-1","BizInfo":"large","ApiKey":"ark-seat"}}`)
+		case "GetAgentPlanSeatAFPUsage":
+			if su {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"ResponseMetadata":{"Error":{"Code":"ServiceUnavailable","Message":"try later"}}}`)
+				return
+			}
+			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r2"},"Result":{"SeatAFPUsages":[{"SeatID":"seat-1","PlanType":"large","AFPFiveHour":{"Quota":50000,"Used":100},"AFPWeekly":{"Quota":175000,"Used":200},"AFPMonthly":{"Quota":500000,"Used":300}}]}}`)
+		case "GetAFPUsage":
+			if af {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				io.WriteString(w, `{"ResponseMetadata":{"Error":{"Code":"ServiceUnavailable","Message":"try later"}}}`)
+				return
+			}
+			io.WriteString(w, `{"ResponseMetadata":{"RequestId":"r3"},"Result":{"Tier":"Lite","AFPFiveHour":{"Quota":100,"Used":42},"AFPWeekly":{"Quota":400,"Used":100}}}`)
+		default:
+			t.Errorf("action %q", action)
+		}
+	}))
+	defer srv.Close()
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = rewrite{srv}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	forgetPlanQuotas()
+	t.Cleanup(forgetPlanQuotas)
+	ak := KeyAccessKey{ID: "AK1", Secret: "SK1"}
+	if err := Save(Provider{
+		ID: "volc-both", Name: "Ark Both", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3",
+		Key: "ark-seat", Keys: []KeyAccount{{Name: "Personal", Key: "ark-personal"}},
+		KeyAccessKeys: map[string]KeyAccessKey{KeyID("ark-seat"): ak, KeyID("ark-personal"): ak},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cards := func() map[string]SubscriptionQuota {
+		out := map[string]SubscriptionQuota{}
+		for _, q := range PlanQuotas(context.Background()) {
+			if q.Provider == "volc-both" {
+				out[q.Plan] = q
+			}
+		}
+		return out
+	}
+	reload := func() {
+		lastQuotas.Lock()
+		lastQuotas.m, lastQuotas.loaded = nil, false
+		lastQuotas.Unlock()
+	}
+	got := cards()
+	if len(got) != 2 {
+		t.Fatalf("cards: %+v", got)
+	}
+	if q, ok := got["Agent Plan large"]; !ok || len(q.Windows) != 3 || q.Windows[0].Used != 0.2 {
+		t.Errorf("seat card: %+v", q)
+	}
+	if q, ok := got["Agent Plan Lite"]; !ok || len(q.Windows) != 2 || q.Windows[0].Used != 42 {
+		t.Errorf("personal card: %+v", q)
+	}
+
+	// read back from disk: each key finds its own card's reading
+	lastQuotas.Lock()
+	lastQuotas.m, lastQuotas.loaded = nil, false
+	lastQuotas.Unlock()
+	p, _ := Find("volc-both")
+	seatKey, personalKey := *p, *p
+	seatKey.Key, personalKey.Key = "ark-seat", "ark-personal"
+	if a := lastKeyAllowance(seatKey); len(a) != 3 || a[0].Used != 0.2 {
+		t.Errorf("seat key's last allowance: %+v", a)
+	}
+	if a := lastKeyAllowance(personalKey); len(a) != 2 || a[0].Used != 42 {
+		t.Errorf("personal key's last allowance: %+v", a)
+	}
+
+	// the seat's usage unreadable: its card keeps the seat's last reading,
+	// not the individual plan's
+	mu.Lock()
+	seatUsageFails = true
+	mu.Unlock()
+	forgetPlanQuotas()
+	if q := cards()["Agent Plan large"]; len(q.Windows) != 3 || q.Windows[0].Used != 0.2 {
+		t.Errorf("seat card when its usage fails: %+v", q)
+	}
+
+	// first refresh, no reading kept yet: a read that cannot tell which
+	// plan a key is on leaves that key's windows unknown, never another's
+	clear := func() {
+		os.Remove(lastQuotasPath())
+		lastQuotas.Lock()
+		lastQuotas.m, lastQuotas.loaded = nil, false
+		lastQuotas.Unlock()
+		forgetPlanQuotas()
+	}
+	all := func() []SubscriptionQuota {
+		var out []SubscriptionQuota
+		for _, q := range PlanQuotas(context.Background()) {
+			if q.Provider == "volc-both" {
+				out = append(out, q)
+			}
+		}
+		return out
+	}
+
+	// the seat itself unreadable
+	mu.Lock()
+	seatInfoFails, seatUsageFails, afpFails = true, false, false
+	mu.Unlock()
+	clear()
+	if cs := all(); len(cs) != 2 || len(cs[0].Windows) != 0 || len(cs[1].Windows) != 0 || cs[0].Error == "" || cs[1].Error == "" {
+		t.Errorf("GetSeatInfo 503, no history: %+v", cs)
+	}
+	if a := lastKeyAllowance(seatKey); len(a) != 0 {
+		t.Errorf("seat key's last allowance when the seat is unknown: %+v", a)
+	}
+	if a := lastKeyAllowance(personalKey); len(a) != 0 {
+		t.Errorf("personal key's last allowance when the seat is unknown: %+v", a)
+	}
+	reload()
+	if a, b := lastKeyAllowance(seatKey), lastKeyAllowance(personalKey); len(a) != 0 || len(b) != 0 {
+		t.Errorf("reloaded from disk when the seat is unknown: %d %d", len(a), len(b))
+	}
+
+	// the seat's usage unreadable
+	mu.Lock()
+	seatInfoFails, seatUsageFails, afpFails = false, true, false
+	mu.Unlock()
+	clear()
+	cs := all()
+	if len(cs) != 2 {
+		t.Fatalf("GetAgentPlanSeatAFPUsage 503, no history: %+v", cs)
+	}
+	for _, q := range cs {
+		switch q.Plan {
+		case "Agent Plan":
+			if len(q.Windows) != 0 || q.Error == "" {
+				t.Errorf("seat key's card: %+v", q)
+			}
+		case "Agent Plan Lite":
+			if len(q.Windows) != 2 || q.Windows[0].Used != 42 {
+				t.Errorf("personal key's card: %+v", q)
+			}
+		default:
+			t.Errorf("unexpected card: %+v", q)
+		}
+	}
+	if a := lastKeyAllowance(seatKey); len(a) != 0 {
+		t.Errorf("seat key's last allowance when its usage is unreadable: %+v", a)
+	}
+	if a := lastKeyAllowance(personalKey); len(a) != 2 || a[0].Used != 42 {
+		t.Errorf("personal key's last allowance: %+v", a)
+	}
+	reload()
+	if a, b := lastKeyAllowance(seatKey), lastKeyAllowance(personalKey); len(a) != 0 || len(b) != 2 || b[0].Used != 42 {
+		t.Errorf("reloaded from disk when the seat's usage is unreadable: %d %+v", len(a), b)
+	}
+
+	// the individual plan unreadable
+	mu.Lock()
+	seatInfoFails, seatUsageFails, afpFails = false, false, true
+	mu.Unlock()
+	clear()
+	cs = all()
+	if len(cs) != 2 {
+		t.Fatalf("GetAFPUsage 503, no history: %+v", cs)
+	}
+	for _, q := range cs {
+		switch q.Plan {
+		case "Agent Plan large":
+			if len(q.Windows) != 3 || q.Windows[0].Used != 0.2 {
+				t.Errorf("seat key's card: %+v", q)
+			}
+		default:
+			if len(q.Windows) != 0 || q.Error == "" {
+				t.Errorf("personal key's card: %+v", q)
+			}
+		}
+	}
+	if a := lastKeyAllowance(seatKey); len(a) != 3 || a[0].Used != 0.2 {
+		t.Errorf("seat key's last allowance: %+v", a)
+	}
+	if a := lastKeyAllowance(personalKey); len(a) != 0 {
+		t.Errorf("personal key's last allowance when its plan is unreadable: %+v", a)
+	}
+	reload()
+	if a, b := lastKeyAllowance(seatKey), lastKeyAllowance(personalKey); len(a) != 3 || a[0].Used != 0.2 || len(b) != 0 {
+		t.Errorf("reloaded from disk when the individual plan is unreadable: %+v %d", a, len(b))
+	}
+}
+
+// GetSeatInfo refused is not GetSeatInfo failing: an access key that may
+// read its usage but not ask for a seat keeps the one card it had before
+// seats were read, while a failure that passes says nothing of the plan.
+func TestVolcSeatInfoRefused(t *testing.T) {
+	const key = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+	for _, c := range []struct {
+		name    string
+		status  int
+		body    string
+		refused bool
+	}{
+		{"access denied", 403, `{"ResponseMetadata":{"Error":{"Code":"AccessDenied","Message":"not authorized to perform ark:GetSeatInfo"}}}`, true},
+		{"no such seat", 404, `{"ResponseMetadata":{"Error":{"Code":"NotFound.Seat","Message":"no seat"}}}`, true},
+		{"refused in a 200", 200, `{"ResponseMetadata":{"Error":{"Code":"AccessDenied","Message":"no"}}}`, true},
+		{"refused without a word", 400, `{}`, true},
+		{"too many requests", 429, `{"ResponseMetadata":{"Error":{"Code":"AccountFlowLimitExceeded","Message":"slow down"}}}`, false},
+		{"unavailable", 503, `{"ResponseMetadata":{"Error":{"Code":"ServiceUnavailable","Message":"try later"}}}`, false},
+		{"unavailable in a 200", 200, `{"ResponseMetadata":{"Error":{"Code":"InternalError","Message":"try later"}}}`, false},
+		{"another form", 200, `{"ResponseMetadata":{},"Result":{"SeatID":7,"ApiKey":"` + key + `"}}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// its own, so that no case is shown what another one read
+			id := "volc-" + strings.ReplaceAll(c.name, " ", "-")
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", "")
+			var usage atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch action := r.URL.Query().Get("Action"); action {
+				case "GetSeatInfo":
+					w.WriteHeader(c.status)
+					io.WriteString(w, c.body)
+				case "GetAFPUsage":
+					usage.Add(1)
+					io.WriteString(w, `{"ResponseMetadata":{},"Result":{"Tier":"Lite","AFPFiveHour":{"Quota":100,"Used":42}}}`)
+				default:
+					t.Errorf("action %q", action)
+				}
+			}))
+			defer srv.Close()
+			old := http.DefaultClient.Transport
+			http.DefaultClient.Transport = rewrite{srv}
+			t.Cleanup(func() { http.DefaultClient.Transport = old })
+			forgetPlanQuotas()
+			t.Cleanup(forgetPlanQuotas)
+			// two keys of the one access key: one account, one plan
+			ak := KeyAccessKey{ID: "AK1", Secret: "SK1"}
+			if err := Save(Provider{
+				ID: id, Name: "Ark", Chat: "https://ark.cn-beijing.volces.com/api/plan/v3",
+				Key: "ark-one", Keys: []KeyAccount{{Name: "Two", Key: "ark-two"}},
+				KeyAccessKeys: map[string]KeyAccessKey{KeyID("ark-one"): ak, KeyID("ark-two"): ak},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var cs []SubscriptionQuota
+			for _, q := range PlanQuotas(context.Background()) {
+				if q.Provider == id {
+					cs = append(cs, q)
+				}
+			}
+			if len(cs) == 0 {
+				t.Fatal("no card")
+			}
+			if c.refused {
+				if len(cs) != 1 || usage.Load() != 1 {
+					t.Errorf("%d cards of one account, its usage read %d times", len(cs), usage.Load())
+				}
+				if q := cs[0]; q.Error != "" || q.Plan != "Agent Plan Lite" || len(q.Windows) != 1 || q.Windows[0].Used != 42 {
+					t.Errorf("card: %+v", q)
+				}
+				return
+			}
+			for _, q := range cs {
+				if q.Error == "" || len(q.Windows) != 0 || strings.Contains(q.Error, key) {
+					t.Errorf("card: %+v", q)
+				}
+			}
+			if usage.Load() != 0 {
+				t.Errorf("the account's own plan read %d times for a key of a plan not known", usage.Load())
+			}
+		})
 	}
 }
