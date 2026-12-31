@@ -26,11 +26,12 @@ var seed = maphash.MakeSeed()
 // again is match's answer for the text with this hash, asked once while it
 // is remembered.
 func (r *RE) again(hash uint64, match func() bool) bool {
-	kept := r.kept.Load()
+	c := r.made()
+	kept := c.kept.Load()
 	if kept == nil {
 		kept = new(answers)
-		if !r.kept.CompareAndSwap(nil, kept) {
-			kept = r.kept.Load()
+		if !c.kept.CompareAndSwap(nil, kept) {
+			kept = c.kept.Load()
 		}
 	}
 	// the lowest two bits say that there is an answer, and which

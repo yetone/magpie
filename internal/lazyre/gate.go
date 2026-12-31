@@ -30,11 +30,11 @@ func Gated(src string) *RE {
 // Words are the ones r looks for before it is run: text with none of them
 // can't match. nil is a pattern that always runs.
 func (r *RE) Words() []string {
-	r.Regexp()
-	if r.gate == nil {
+	g := r.made().gate
+	if g == nil {
 		return nil
 	}
-	return r.gate.words
+	return g.words
 }
 
 // Always makes r run on every text until undo is called, for a test that
@@ -52,8 +52,8 @@ func (r *RE) may(s string) bool {
 	if !r.gated {
 		return true
 	}
-	r.Regexp()
-	return r.gate == nil || r.gate.in(s)
+	g := r.made().gate
+	return g == nil || g.in(s)
 }
 
 // gate finds whether a text holds one of a few words, ASCII letters in
