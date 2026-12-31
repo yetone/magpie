@@ -1154,6 +1154,13 @@ computer leaves it folded and the focus on the head, a reload keeps it, a
 click opens it again. zh and en, both engines, 1180 and 390 wide; the
 chevron turns in under 200ms on the strong ease-out curve.
 
+`gateway-draw-once.test.cjs` opens the Gateway page with the settings and the
+models turned off for agents read late, and counts every row put on it: each
+model's once, with its switch as the late answer has it; a switch pressed
+draws itself alone; the page opened again draws no key and no model, and the
+keys only when one was used. Both engines; `MAGPIE_ASSETS` selects older
+assets to see it fail.
+
 `gateway-models-open-steady.test.cjs` opens the Gateway page's folded models,
 with the open list running past the window, in both engines, en and zh, the
 window and magpie web: Connect's head and the models' keep their place and

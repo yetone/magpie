@@ -89,6 +89,18 @@ function renderGatewayView() {
   page.classList.remove("loading");
   page.removeAttribute("aria-busy");
   renderGateway();
+  renderGatewayPrefs();
+  renderConnect();
+  renderGatewayModels();
+  readAgentsOff();
+  drawnFrom = providers && { list: providers, says: pageSays(), hid: !!prefs?.requestTextHidden };
+}
+
+// renderGatewayPrefs draws what on the page the settings change: all but
+// Connect and the models, which are most of it. The settings read after the
+// page was drawn drew all of it a second time.
+function renderGatewayPrefs() {
+  if (gatewayHeld(renderGatewayPrefs)) return;
   renderGatewayLan();
   renderGatewayOwn();
   const shown = gwKeysShown();
@@ -99,14 +111,11 @@ function renderGatewayView() {
   $("#gatewayKeysOff").hidden = shown;
   if (!shown) gatewayKeyDraft = null;
   if (gatewayKeyDraft === null && gatewayLimit === null && !$("#gatewayKeys .rename-in")) renderGatewayKeys();
-  renderConnect();
-  renderGatewayModels();
-  readAgentsOff();
   renderActivity();
   // a gateway that hides the Agents page (a container, --gateway, On)
   // lists other computers' agents here, under the keys they call with
   if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));
-  drawnFrom = providers && { list: providers, says: pageSays(), hid: !!prefs?.requestTextHidden };
+  if (drawnFrom) Object.assign(drawnFrom, { says: pageSays(), hid: !!prefs?.requestTextHidden });
 }
 
 // followGateway draws the page again when something on it changed since it
@@ -146,7 +155,7 @@ function renderGatewayOwn() {
   $("#gwOwnHead").hidden = !f;
   if (!f) {
     box.replaceChildren();
-    if (!prefs) loadPrefs().then(() => view === "gateway" && providers && box.isConnected && renderGatewayView(), () => {});
+    if (!prefs) loadPrefs().then(() => view === "gateway" && providers && box.isConnected && renderGatewayPrefs(), () => {});
     return;
   }
   const rows = f.schema ? magpie.ui.form(f.schema, f.config, async (change) => {
@@ -722,6 +731,7 @@ function highlight(code, lang) {
 function renderConnect() {
   const g = providers.gateway;
   const box = $("#connect");
+  if (!box) return; // the page couldn't be drawn, and says so
   box.replaceChildren();
   const f = FLAVORS[flavor] || FLAVORS.openai;
   // System One's snippets take a decision model, the others any other
@@ -877,13 +887,13 @@ function readAgentsOff() {
     // the same again: the list stays as it is drawn
     if (JSON.stringify(r) === JSON.stringify(agentsOff)) return;
     agentsOff = r;
-    if (view === "gateway" && drawnFrom) renderGatewayModels();
+    if (view === "gateway" && drawnFrom) renderAgentsOff();
   }).catch(() => {});
 }
 async function setAgentsOff(ids, off) {
   if (!ids.length) return;
   try { agentsOff = await api("agents-off", { ids, off }); } catch (e) { statusErr(e); }
-  renderGatewayModels();
+  renderAgentsOff();
 }
 // The model list can be folded away, so Recent calls sits under Connect;
 // the fold is remembered.
@@ -1022,52 +1032,26 @@ function renderGatewayModels() {
   const ids = [...new Set([...models, ...MEDIA_KINDS.flatMap(([k]) => mediaShown.filter((m) => m.kind === k))].map((m) => m.id))];
   $("#copyModels").hidden = !ids.length || foldedAll;
   $("#copyModels").onclick = () => copy(ids.join("\n"), t("Model ids"));
-  // a provider's models are turned off for agents, or on, several at once:
-  // those the list shows (narrowed by the search), or every model in a
-  // routing group, so agents see the group alone
-  const offs = new Set(agentsOff?.off || []);
-  const keeps = agentsOff?.keep || {};
-  const own = models.filter((m) => !m.group);
-  const canOff = (ms) => ms.filter((m) => !offs.has(m.id) && !keeps[m.id]).map((m) => m.id);
-  const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
-  const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
-  const fa = $("#agentsFor");
-  fa.hidden = !agentsOff || !own.length || foldedAll;
-  fa.onclick = () => openProtoMenu(fa, [
-    ...inGroups.length ? [{ v: "groups", name: t("Turn off the {n} in routing groups", { n: inGroups.length }), literalName: true }] : [],
-    { v: "off", name: t("Turn off the {n} shown", { n: shownOff.length }), literalName: true },
-    { v: "on", name: t("Turn on the {n} shown", { n: shownOn.length }), literalName: true },
-  ].filter((o) => o.v === "groups" || (o.v === "off" ? shownOff : shownOn).length), "", (v) => setAgentsOff(v === "groups" ? inGroups : v === "off" ? shownOff : shownOn, v !== "on"), "For agents", "", "right");
-  if (!shownOff.length && !shownOn.length && !inGroups.length) fa.hidden = true;
+  modelsDrawn = { all, own: foldedAll ? [] : models.filter((m) => !m.group), rows: new Map() };
   if (!all.length && !media.length) {
     const empty = el("div", "empty-state", "");
     empty.append(el("b", "", t("No models exposed yet")), t("Add a provider, or sign in to Codex or Copilot; their models show up here for every agent."));
     list.append(empty);
-    return;
+    return renderAgentsOff();
   }
   if (!models.length) {
     // the kinds below may have what was looked for
     if (!ids.length) list.append(el("div", "none", t("No models match “{q}”", { q: modelQuery.trim() })));
     else list.hidden = true;
-    return;
+    return renderAgentsOff();
   }
   for (const m of models) {
-    const off = !m.group && offs.has(m.id);
-    const row = el("div", "row model" + (m.id === (FLAVORS[flavor]?.decide ? decideModel : exampleModel) ? " selected" : "") + (off ? " agents-off" : ""));
+    const row = el("div", "row model" + (m.id === (FLAVORS[flavor]?.decide ? decideModel : exampleModel) ? " selected" : ""));
     const who = el("div", "who");
     const name = el("div", "name", m.id);
     if (namedFree(m.id, m.name)) name.append(freeBadge(false));
     who.append(name, el("div", "sub", m.name && m.name !== m.id.split("/")[1] ? `${m.name} · ${m.provider.name}` : m.provider.name));
     row.append(m.group ? stackIcon(m.icons) : icon(m.provider.icon || "generic"), who, modelInfo(m));
-    // listed for agents, or not: a group is what they keep seeing
-    if (!m.group && agentsOff) {
-      const keep = !off && keeps[m.id];
-      const sw = libSwitch("gw-agents", !off, t("Listed for agents"));
-      sw.title = keep ? t("{agent} is set to it, so it stays", { agent: keep }) : t(off ? "Off for agents · still served through routing groups and requests that name it" : "Listed for agents");
-      if (keep) sw.setAttribute("aria-disabled", "true");
-      sw.onclick = (e) => { e.stopPropagation(); if (!keep) setAgentsOff([m.id], !off); };
-      row.append(sw);
-    }
     row.append(copyBtn(m.id, t("Model id")));
     row.title = t("Use this model in the snippets");
     // a decision model is put in System One's snippets, any other in the
@@ -1079,7 +1063,47 @@ function renderGatewayModels() {
       if (so !== !!FLAVORS[flavor]?.decide) { flavor = so ? "systemone" : "openai"; localStorage.setItem("magpie.flavor", flavor); }
       useExampleModel(m.id, so);
     };
+    if (!m.group) modelsDrawn.rows.set(m, { row });
     list.append(row);
+  }
+  renderAgentsOff();
+}
+
+// renderAgentsOff draws what of the models' list the ones turned off for
+// agents change: a row's switch, only where it differs, and the menu in the
+// head. Read after the list is drawn, it drew every row a second time.
+let modelsDrawn = null; // as last listed: { all, own (the shown ones no group), rows: model → { row, sw, was } }
+function renderAgentsOff() {
+  if (!modelsDrawn) return;
+  const { all, own, rows } = modelsDrawn;
+  // a provider's models are turned off for agents, or on, several at once:
+  // those the list shows (narrowed by the search), or every model in a
+  // routing group, so agents see the group alone
+  const offs = new Set(agentsOff?.off || []);
+  const keeps = agentsOff?.keep || {};
+  const canOff = (ms) => ms.filter((m) => !offs.has(m.id) && !keeps[m.id]).map((m) => m.id);
+  const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
+  const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
+  const fa = $("#agentsFor");
+  fa.hidden = !agentsOff || !own.length || !shownOff.length && !shownOn.length && !inGroups.length;
+  fa.onclick = () => openProtoMenu(fa, [
+    ...inGroups.length ? [{ v: "groups", name: t("Turn off the {n} in routing groups", { n: inGroups.length }), literalName: true }] : [],
+    { v: "off", name: t("Turn off the {n} shown", { n: shownOff.length }), literalName: true },
+    { v: "on", name: t("Turn on the {n} shown", { n: shownOn.length }), literalName: true },
+  ].filter((o) => o.v === "groups" || (o.v === "off" ? shownOff : shownOn).length), "", (v) => setAgentsOff(v === "groups" ? inGroups : v === "off" ? shownOff : shownOn, v !== "on"), "For agents", "", "right");
+  if (!agentsOff) return;
+  // listed for agents, or not: a group is what they keep seeing
+  for (const [m, r] of rows) {
+    const off = offs.has(m.id), keep = !off && keeps[m.id] || "", now = off + keep;
+    if (r.was === now) continue;
+    r.was = now;
+    r.row.classList.toggle("agents-off", off);
+    const sw = libSwitch("gw-agents", !off, t("Listed for agents"));
+    sw.title = keep ? t("{agent} is set to it, so it stays", { agent: keep }) : t(off ? "Off for agents · still served through routing groups and requests that name it" : "Listed for agents");
+    if (keep) sw.setAttribute("aria-disabled", "true");
+    sw.onclick = (e) => { e.stopPropagation(); if (!keep) setAgentsOff([m.id], !off); };
+    if (r.sw) r.sw.replaceWith(sw); else r.row.lastChild.before(sw);
+    r.sw = sw;
   }
 }
 
@@ -1290,6 +1314,12 @@ magpie.plugin("gateway", (ctx) => {
       new MutationObserver(gatewayKeysTicks).observe($("#view-gateway"), { attributes: true, attributeFilter: ["hidden"] });
       document.addEventListener("visibilitychange", gatewayKeysTicks);
       gatewayKeysTicks();
+      // the way here pressed for the first time: the keys are asked for as
+      // the button goes down, so the page is drawn with them, not with an
+      // empty list till they are in
+      addEventListener("pointerdown", (e) => {
+        if (!e.button && gatewayKeys === null && !gatewayKeysLoading && e.target.closest?.('#nav [data-view="gateway"], #sideGw')) loadGatewayKeys();
+      }, true);
     },
     // nothing read yet: the page's skeleton (#123)
     loading: renderGatewayLoading,
@@ -1327,7 +1357,8 @@ magpie.plugin("gateway", (ctx) => {
     calls() {
       if (view === "gateway" && providers && !$("#view-gateway").classList.contains("loading")) renderActivity();
     },
-    open: loadGatewayKeys,
+    // a first read still on its way is the one asked for at the press
+    open() { if (gatewayKeys !== null || !gatewayKeysLoading) return loadGatewayKeys(); },
     // Get started's step 2 (gandli on X): show the gateway URL and local
     // key right beside the agent chips, and land on Gateway with Connect
     // open so a new user sees snippets and gateway keys at once.

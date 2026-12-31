@@ -90,20 +90,24 @@ for (const up of ["pointerup", "pointercancel"]) document.addEventListener(up, (
   }, e.pointerType === "mouse" ? 0 : 350);
 }, true);
 
-async function loadGatewayKeys() {
+async function loadGatewayKeys(moved) {
   const read = gatewayKeysLoading = ++gatewayKeysRead;
   try {
     const out = await api("caller-keys");
     if (read !== gatewayKeysRead) return;
     // A fresh list also refreshes a selected credential, which may have rotated.
     connectSecret = null;
+    // the same list as is drawn stays, unless its rows were moved by hand:
+    // the page opened again drew every key anew, which nothing had changed
+    const said = () => JSON.stringify([gatewayKeys, gatewayAccountNames, gatewayAccountGroups, gatewayUsageHidden, gatewaySkydiveOn, gatewayKeysErr]);
+    const was = said();
     gatewayKeys = out.keys || [];
     gatewayAccountNames = out.accountNames || gatewayAccountNames;
     gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
     gatewayUsageHidden = !!out.usageHidden;
     gatewaySkydiveOn = !!out.skydive;
     gatewayKeysErr = "";
-    renderGatewayKeys();
+    if (moved === true || said() !== was) renderGatewayKeys();
     if (view === "gateway" && providers) selectConnectKey(connectKeyID);
   } catch (e) {
     if (read !== gatewayKeysRead) return;
@@ -430,7 +434,7 @@ function gatewayKeysArrange(list, rows) {
     const refocus = () => { if (focus) $(`#gatewayKeys .acc[data-key="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); };
     refocus();
     if (await gatewayKeyAction("move-key", { key: id, index: to })) status(t("Gateway key order saved"), "ok");
-    else await loadGatewayKeys(); // not saved: the order as it is kept
+    else await loadGatewayKeys(true); // not saved: the order as it is kept
     refocus();
   };
   for (const row of rows) {
