@@ -20,7 +20,6 @@ package helperexe
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -49,12 +48,12 @@ func ready(tmp string, b []byte, s string) (string, error) {
 	if len(b) == 0 || len(s) < 16 {
 		return "", errors.New("no helper program in this build")
 	}
-	root := filepath.Join(tmp, "magpie-helper-"+strconv.Itoa(os.Getuid()))
+	root := join(tmp, "magpie-helper-"+strconv.Itoa(os.Getuid()))
 	if err := ownDir(root); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(root, s[:16])
-	path := filepath.Join(dir, "magpie")
+	dir := join(root, s[:16])
+	path := join(dir, "magpie")
 	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() == int64(len(b)) && ownedByMe(fi) {
 		return path, nil
 	}
@@ -81,6 +80,14 @@ func ready(tmp string, b []byte, s string) (string, error) {
 	}
 	dropStale(root, s[:16])
 	return path, nil
+}
+
+// join is filepath.Join of a folder and a name in it. path/filepath itself
+// is left out: Go would set up ninety more of magpie's packages
+// before this one, and internal/mcpearly waits for this one.
+func join(dir, name string) string {
+	const sep = string(os.PathSeparator)
+	return strings.TrimRight(dir, sep) + sep + name
 }
 
 // ownDir makes dir (0700) unless it is there, and checks it is a folder,
@@ -115,7 +122,7 @@ func dropStale(root, keep string) {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > staleAfter {
-			_ = os.RemoveAll(filepath.Join(root, e.Name()))
+			_ = os.RemoveAll(join(root, e.Name()))
 		}
 	}
 }

@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/gitdir"
 )
 
 // The kinds of memory. A kind decides how long a memory stays true and
@@ -152,11 +154,7 @@ func Driven(m *Memory) bool {
 
 // Project is a project memories are kept for: a git repository by its
 // remote, or a folder, with the folders it was seen in.
-type Project struct {
-	Key   string   `json:"key"`
-	Name  string   `json:"name"`
-	Roots []string `json:"roots,omitempty"`
-}
+type Project = gitdir.Project
 
 // file is all of memory as read from Dir (store.go).
 type file struct {

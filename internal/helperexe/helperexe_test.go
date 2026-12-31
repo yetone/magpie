@@ -150,13 +150,16 @@ func TestReadyDropsStaleBuilds(t *testing.T) {
 	}
 }
 
-// The small program is the two helpers alone: none of the app's
-// packages, whose inits each helper ran for nothing (2.2 MB of heap, 424
-// inits), are linked into it, nor proc, whose settings brought catalog,
-// redact and edit with them (1.5 MB of program, 21 inits): tuidrive runs
-// the agent and reads its memory through proc/bare. It links 9 of magpie's
-// packages, itself among them; netguard, which tuitools' callback asks in a
-// test (#11299), brings none and nothing the net package doesn't.
+// The small program is the two helpers and magpie's own MCP servers alone:
+// none of the app's packages, whose inits each helper ran for nothing (2.2
+// MB of heap, 424 inits), are linked into it, nor proc, whose settings
+// brought catalog, redact and edit with them (1.5 MB of program, 21
+// inits): tuidrive runs the agent and reads its memory through proc/bare.
+// It links 14 of magpie's packages, itself among them; netguard, which
+// tuitools' callback asks in a test (#11299), brings none and nothing the
+// net package doesn't. Five are the MCP servers' (ownmcp, mcprelay,
+// localkey, gitdir and uncpath): small ones that import none of magpie's
+// others, so a waiting mcp-helper holds what it held without them.
 func TestSmallProgramLinksNoApp(t *testing.T) {
 	if testing.Short() {
 		t.Skip("go list")
@@ -199,7 +202,7 @@ func TestSmallProgramLinksNoApp(t *testing.T) {
 			}
 		}
 	}
-	if ours > 9 {
+	if ours > 14 {
 		t.Errorf("the small program links %d of magpie's packages:\n%s", ours, out)
 	}
 }

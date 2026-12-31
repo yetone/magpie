@@ -4,16 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/localkey"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -39,14 +38,14 @@ import (
 // localKeyPrefix starts the local key: neither sk-magpie- (a named gateway
 // key's), magpie- (the token with an agent's id after it) nor wsl- (the
 // WSL key's).
-const localKeyPrefix = "local-"
+const localKeyPrefix = localkey.Prefix
 
 var localKey struct {
 	sync.Mutex
 	v, at string // the key, and the file it was read from
 }
 
-func localKeyPath() string { return filepath.Join(settings.Dir(), "local-key") }
+func localKeyPath() string { return localkey.File(settings.Dir()) }
 
 // LocalKey is the key this computer's callers send the gateway while
 // settings ask one of them (KeyHere): made once, kept in magpie's folder,
@@ -58,20 +57,19 @@ func LocalKey() string {
 	if localKey.v != "" && localKey.at == path {
 		return localKey.v
 	}
-	b, err := os.ReadFile(path)
-	if err == nil {
-		if k := strings.TrimSpace(string(b)); strings.HasPrefix(k, localKeyPrefix) && len(k) > len(localKeyPrefix)+16 {
-			localKey.v, localKey.at = k, path
-			return k
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	k, err := localkey.Read(path)
+	if err != nil {
 		return "" // unknown: never written over
+	}
+	if k != "" {
+		localKey.v, localKey.at = k, path
+		return k
 	}
 	buf := make([]byte, 24)
 	if _, err := rand.Read(buf); err != nil {
 		return ""
 	}
-	k := localKeyPrefix + hex.EncodeToString(buf)
+	k = localKeyPrefix + hex.EncodeToString(buf)
 	if writeKeyFile(path, k) != nil {
 		return ""
 	}

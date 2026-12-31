@@ -19,6 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/budget"
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/uncpath"
 )
@@ -54,7 +55,7 @@ import (
 // (local); a connection lives only while its key is on (watchKey).
 
 // BrowserMCPPath is where the browser MCP server is served.
-const BrowserMCPPath = "/mcp/magpie/browser"
+const BrowserMCPPath = mcprelay.BrowserPath
 
 // BrowserExtensionPath is where the extension connects.
 const BrowserExtensionPath = "/v1/magpie/browser/extension"
@@ -65,7 +66,7 @@ const BrowserStatusPath = "/v1/magpie/browser"
 // BrowserSessionHeader names the agent session a call is from, so each
 // one goes on in the tab it was working in; `magpie mcp browser` sends one
 // a process.
-const BrowserSessionHeader = "X-Magpie-Browser-Session"
+const BrowserSessionHeader = mcprelay.BrowserSessionHeader
 
 // browserCallWait is how long a call waits for the extension: a
 // browser_wait waits up to 60s, a load 30s, and each acts then waits for the

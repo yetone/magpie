@@ -32,6 +32,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/mcprelay"
 )
 
 // HubUsage is how `magpie mcp hub` is run.
@@ -71,12 +72,13 @@ func serveHub(in io.Reader, out io.Writer, base, id string) error {
 	// no timeout of the bridge's own: the router ends a call at its
 	// server's call timeout, and holds one while the user is asked
 	c := &http.Client{Transport: direct()}
-	b := &bridge{base: base, path: gateway.HubMCPPath + url.PathEscape(id), title: "magpie's MCP router", stream: true, client: c, out: out, most: 96 << 20, keepSession: true}
+	b := &mcprelay.Bridge{Base: base, Path: gateway.HubMCPPath + url.PathEscape(id), Title: "magpie's MCP router", Stream: true,
+		Key: agent.ClientKeyAt, Ask: askWith(c), Out: out, Most: 96 << 20, KeepSession: true}
 	var once sync.Once
-	b.initialized = func(sid string) {
-		once.Do(func() { events.Go(func() { hubEvents(ctx, b, sid) }) })
+	b.Initialized = func(sid string) {
+		once.Do(func() { events.Go(func() { hubEvents(ctx, b, c, sid) }) })
 	}
-	return relay(in, b)
+	return mcprelay.Relay(in, b)
 }
 
 // hubEvents holds the router's event stream open while ctx lasts, and
@@ -84,22 +86,22 @@ func serveHub(in io.Reader, out io.Writer, base, id string) error {
 // ends, after a wait that grows to hubRetry's most. A gateway that
 // answers the GET with anything but a stream (one before the stream was
 // served) isn't asked again.
-func hubEvents(ctx context.Context, b *bridge, sid string) {
+func hubEvents(ctx context.Context, b *mcprelay.Bridge, c *http.Client, sid string) {
 	wait := hubRetry[0]
 	for ctx.Err() == nil {
-		r, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base+b.path, nil)
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, b.Base+b.Path, nil)
 		if err != nil {
 			return
 		}
 		r.Header.Set("Accept", "text/event-stream")
-		r.Header.Set("Authorization", "Bearer "+agent.ClientKeyAt(b.base))
+		r.Header.Set("Authorization", "Bearer "+agent.ClientKeyAt(b.Base))
 		r.Header.Set("Mcp-Session-Id", sid)
-		resp, err := b.client.Do(r)
+		resp, err := c.Do(r)
 		if err == nil {
 			ok := resp.StatusCode == http.StatusOK && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
 			if ok {
 				wait = hubRetry[0]
-				b.readSSE(resp.Body)
+				b.ReadSSE(resp.Body)
 			}
 			resp.Body.Close()
 			if !ok && resp.StatusCode < 500 {

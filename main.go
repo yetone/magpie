@@ -9,6 +9,8 @@ import (
 	_ "github.com/yetone/magpie/internal/dllguard"
 	// the heap is sampled once in 1 MB from the first inits on
 	_ "github.com/yetone/magpie/internal/heaprate"
+	// magpie's own MCP servers become the small helper program at once
+	_ "github.com/yetone/magpie/internal/mcpearly"
 	// the helpers agents start go on one P before the other inits
 	_ "github.com/yetone/magpie/internal/onep"
 

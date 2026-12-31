@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -21,7 +22,7 @@ import (
 // Sessions lets magpie read (sessions.Reads), as the Sessions page does.
 
 // SessionsMCPPath is where the sessions MCP server is served.
-const SessionsMCPPath = "/mcp/magpie/sessions"
+const SessionsMCPPath = mcprelay.SessionsPath
 
 const (
 	sessionsServerName = "magpie-sessions"

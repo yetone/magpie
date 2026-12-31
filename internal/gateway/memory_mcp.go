@@ -15,6 +15,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	// search by meaning, when switched on (memory.Semantic)
+	"github.com/yetone/magpie/internal/mcprelay"
 	_ "github.com/yetone/magpie/internal/memembed"
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/uncpath"
@@ -37,19 +38,19 @@ import (
 // the agent's own and the project's.
 
 // MemoryMCPPath is where the memory MCP server is served.
-const MemoryMCPPath = "/mcp/magpie/memory"
+const MemoryMCPPath = mcprelay.MemoryPath
 
 // MemoryCwdHeader and MemoryClientHeader are the folder `magpie mcp
 // memory` was started in and the client name the agent gave at initialize.
 const (
-	MemoryCwdHeader    = "X-Magpie-Cwd"
-	MemoryClientHeader = "X-Magpie-Mcp-Client"
+	MemoryCwdHeader    = mcprelay.CwdHeader
+	MemoryClientHeader = mcprelay.ClientHeader
 	// MemoryProject*Header carry the project the memory stdio bridge found on
 	// the agent's computer. They are used only for a remote request that has
 	// already passed the Memory gateway-key permission check.
-	MemoryProjectKeyHeader  = "X-Magpie-Memory-Project-Key"
-	MemoryProjectNameHeader = "X-Magpie-Memory-Project-Name"
-	MemoryProjectRootHeader = "X-Magpie-Memory-Project-Root"
+	MemoryProjectKeyHeader  = mcprelay.ProjectKeyHeader
+	MemoryProjectNameHeader = mcprelay.ProjectNameHeader
+	MemoryProjectRootHeader = mcprelay.ProjectRootHeader
 )
 
 const (

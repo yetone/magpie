@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/uncpath"
@@ -47,7 +48,7 @@ import (
 
 const (
 	// ArtifactsMCPPath is where the artifacts' MCP server is served.
-	ArtifactsMCPPath = "/mcp/magpie/artifacts"
+	ArtifactsMCPPath = mcprelay.ArtifactsPath
 	// ArtifactPagePath is where an artifact's page is: <id>/, or
 	// <id>@<version>/ for one version, and its files beside it.
 	ArtifactPagePath = "/a/"

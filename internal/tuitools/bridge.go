@@ -67,7 +67,7 @@ func NewBridge(tools json.RawMessage, onCall func(Call), onDrop func(id string))
 		return nil, err
 	}
 	var tok [24]byte
-	if err := randomBytes(tok[:]); err != nil {
+	if err := Random(tok[:]); err != nil {
 		return nil, err
 	}
 	dir, err := mkdirTemp("tui-tools-")

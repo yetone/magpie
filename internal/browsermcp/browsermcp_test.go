@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/mcprelay"
 )
 
 // Each line goes to the gateway's browser server with this process's
@@ -101,8 +103,8 @@ func TestBridgeUsesLANKeyForNonLoopbackGateway(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(r)
 	})}
 	var out bytes.Buffer
-	b := &bridge{base: "http://192.0.2.1:3425", path: gateway.SearchMCPPath, title: "Magpie Web Search", client: client, out: &out}
-	if err := relay(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n"), b); err != nil {
+	b := &mcprelay.Bridge{Base: "http://192.0.2.1:3425", Path: gateway.SearchMCPPath, Title: "Magpie Web Search", Key: agent.ClientKeyAt, Ask: askWith(client), Out: &out}
+	if err := mcprelay.Relay(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n"), b); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), `"id":1`) || strings.Contains(out.String(), "401") {
@@ -322,7 +324,10 @@ func TestVisionBridgeReadsWSLPaths(t *testing.T) {
 func TestPathFromLeavesTheRest(t *testing.T) {
 	wd := t.TempDir()
 	imageFrom := func(b []byte, wd string, toLocal func(string) string) []byte {
-		return pathFrom(b, "analyze_image", "image", wd, toLocal)
+		if toLocal == nil {
+			return mcprelay.PathFrom(b, "analyze_image", "image", wd, nil)
+		}
+		return mcprelay.PathFrom(b, "analyze_image", "image", wd, func(p string) string { return wslFilePath(p, toLocal) })
 	}
 	call := func(name, image string) string {
 		return `{"jsonrpc":"2.0","id":"x-1","method":"tools/call","params":{"name":"` + name + `","arguments":{"image":"` + image + `"}}}`
@@ -450,7 +455,7 @@ func TestBridgeTakesTheRoutersCaller(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"magpie/session":"hub-claude-1"}}}`, own},
 		{`not json`, own},
 	} {
-		if got := callerSession([]byte(c.body), own); got != c.want {
+		if got := mcprelay.CallerSession([]byte(c.body), own); got != c.want {
 			t.Errorf("%s: %q, want %q", c.body, got, c.want)
 		}
 	}
@@ -507,7 +512,7 @@ func TestClientName(t *testing.T) {
 		`{"method":"initialize","params":{"clientInfo":{"name":"a\nb"}}}`:               "",
 		`not json`: "",
 	} {
-		if got := clientName([]byte(in)); got != want {
+		if got := mcprelay.ClientName([]byte(in)); got != want {
 			t.Errorf("clientName(%s) = %q, want %q", in, got, want)
 		}
 	}
@@ -647,8 +652,8 @@ func TestBridgeKeepsTheSharingKeyFromAnotherComputer(t *testing.T) {
 	for _, base := range []string{"http://198.51.100.7:3425", "http://friend.example:3425", "https://magpie.example.com"} {
 		got = ""
 		var out bytes.Buffer
-		b := &bridge{base: base, path: gateway.MemoryMCPPath, title: "Magpie Memory", client: client, out: &out}
-		if err := relay(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n"), b); err != nil {
+		b := &mcprelay.Bridge{Base: base, Path: gateway.MemoryMCPPath, Title: "Magpie Memory", Key: agent.ClientKeyAt, Ask: askWith(client), Out: &out}
+		if err := mcprelay.Relay(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n"), b); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(got, key) || got != "Bearer "+gateway.Token {

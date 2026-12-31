@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/uncpath"
 )
@@ -27,7 +28,7 @@ import (
 // model that sees, is beside it (read_video_mcp.go).
 
 // VisionMCPPath is where the image recognition MCP server is served.
-const VisionMCPPath = "/mcp/magpie/vision"
+const VisionMCPPath = mcprelay.VisionPath
 
 const visionMCPTool = "analyze_image"
 

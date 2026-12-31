@@ -68,8 +68,8 @@ assets-pack:
 	@go run ./build/chatpack internal/gateway/chatpage/chat-demo-v0.1.1.zip internal/gateway/chatpage/chat-demo.packed.zip
 
 # The small program a plugin starts tui-helper and mcp-helper as
-# (internal/helperexe, MAGPIE_HELPER_EXE): the two helpers alone, without
-# the app's inits. Built for the system the release is for, just before
+# (internal/helperexe, MAGPIE_HELPER_EXE), and `magpie mcp memory` and its
+# like turn into (internal/mcpearly): those alone, without the app's inits. Built for the system the release is for, just before
 # it, and embedded with -tags packedhelper beside its SHA-256.
 # -buildvcs=false: the same source at two commits is the same bytes, so
 # an update that didn't change the helpers reuses the copy written before.

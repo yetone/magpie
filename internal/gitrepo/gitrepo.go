@@ -6,123 +6,30 @@ package gitrepo
 
 import (
 	"bufio"
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 
-	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/gitdir"
 )
 
 // Root is the folder holding the .git git finds from dir, and the folder
-// that holds its repository's config (provider.GitAt: a linked worktree's
-// common one): "" when dir isn't in a repository. A .git git doesn't take,
-// an empty folder say, is passed over as git passes it over; a .git file
-// that names no repository ends the walk in none, as git stops there. A
-// .git that can't be read ends the walk at its folder, with the error: no
-// repository further up is guessed at.
-func Root(dir string) (root, common string, err error) {
-	for d := dir; ; {
-		p := filepath.Join(d, ".git")
-		switch git, common, err := provider.GitAt(p); {
-		case err != nil:
-			return d, p, err
-		case git == "no":
-			return "", "", nil
-		case git == "yes":
-			return d, common, nil
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return "", "", nil
-		}
-		d = up
-	}
-}
+// that holds its repository's config (gitdir.Root).
+func Root(dir string) (root, common string, err error) { return gitdir.Root(dir) }
 
 // Origin is the url of [remote "origin"] in a git config file, else of the
 // first remote it has; "" with none.
-func Origin(config string) (string, error) {
-	b, err := provider.GitFile(config)
-	if err != nil {
-		return "", err
-	}
-	section, first, origin := "", "", ""
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(line, "[") {
-			section = strings.ToLower(strings.Join(strings.Fields(strings.Trim(line, "[]")), " "))
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok || !strings.HasPrefix(section, "remote ") || strings.ToLower(strings.TrimSpace(k)) != "url" {
-			continue
-		}
-		v = strings.Trim(strings.TrimSpace(v), `"`)
-		if first == "" {
-			first = v
-		}
-		if section == `remote "origin"` && origin == "" {
-			origin = v
-		}
-	}
-	if origin != "" {
-		return origin, nil
-	}
-	if first == "" {
-		return "", sc.Err()
-	}
-	return first, nil
-}
+func Origin(config string) (string, error) { return gitdir.Origin(config) }
 
 // RemoteKey is a git remote's address as a project key, the same for each
-// way of writing it: https://github.com/a/b.git, git@github.com:a/b and
-// ssh://git@github.com/a/b all are github.com/a/b. "" for a local path.
-// Memories are kept under it, so what it answers for an address stays;
-// Key is the one for what leaves this computer.
-func RemoteKey(u string) string {
-	u = strings.TrimSpace(u)
-	if u == "" {
-		return ""
-	}
-	if i := strings.Index(u, "://"); i >= 0 {
-		scheme := strings.ToLower(u[:i])
-		if scheme == "file" {
-			return ""
-		}
-		u = u[i+3:]
-		if at := strings.LastIndex(strings.SplitN(u, "/", 2)[0], "@"); at >= 0 {
-			u = u[at+1:]
-		}
-		host, path, _ := strings.Cut(u, "/")
-		if h, _, ok := strings.Cut(host, ":"); ok {
-			host = h // a port
-		}
-		u = host + "/" + path
-	} else if host, path, ok := strings.Cut(u, ":"); ok && !strings.Contains(host, "/") && len(host) > 1 {
-		// scp-like: [user@]host:path (a one-letter host is a Windows drive)
-		if at := strings.LastIndex(host, "@"); at >= 0 {
-			host = host[at+1:]
-		}
-		u = host + "/" + strings.TrimPrefix(path, "/")
-	} else {
-		return ""
-	}
-	u = strings.TrimSuffix(strings.TrimRight(u, "/"), ".git")
-	host, path, _ := strings.Cut(u, "/")
-	if host == "" || path == "" {
-		return ""
-	}
-	return strings.ToLower(host) + "/" + path
-}
+// way of writing it (gitdir.RemoteKey). Memories are kept under it, so what
+// it answers for an address stays; Key is the one for what leaves this
+// computer.
+func RemoteKey(u string) string { return gitdir.RemoteKey(u) }
 
 // Name is a key's repository, without the host and owner.
-func Name(key string) string {
-	key = strings.TrimRight(key, "/")
-	return key[strings.LastIndex(key, "/")+1:]
-}
+func Name(key string) string { return gitdir.Name(key) }
 
 // sshPorts are the hosts' own second names, for SSH over the HTTPS port.
 var sshPorts = map[string]string{

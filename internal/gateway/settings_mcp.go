@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+
+	"github.com/yetone/magpie/internal/mcprelay"
 )
 
 // magpie's settings (gandli on X: so many settings that an AI could tune
@@ -18,7 +20,7 @@ import (
 // gateway doesn't know the agents.
 
 // SettingsMCPPath is where the settings MCP server is served.
-const SettingsMCPPath = "/mcp/magpie/settings"
+const SettingsMCPPath = mcprelay.SettingsPath
 
 const settingsServerName = "magpie-settings"
 

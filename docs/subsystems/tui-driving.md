@@ -123,7 +123,8 @@ is this package's `Term` for it: the plugin spawns the helper and speaks JSON
 lines with it. The host gives every plugin `MAGPIE_EXE`, this magpie's own
 path (`hostEnv` in [`host.go`](../../internal/plugin/host.go)), so a plugin
 starts the helper that came with the magpie it runs in. On macOS and Linux a
-release also carries the two helpers built alone as a small program
+release also carries the two helpers, and magpie's own MCP servers
+([library.md](library.md)), built alone as a small program
 ([`internal/helperexe`](../../internal/helperexe/helperexe.go), `-tags
 packedhelper`, built by the Makefile from `./internal/helperexe/cmd`). The
 host writes it once under the temporary folder, in a folder of the user's own
@@ -132,7 +133,7 @@ gives plugins its path as `MAGPIE_HELPER_EXE`. agy-tui starts `tui-helper` as
 that program while the file is there and as `MAGPIE_EXE` otherwise; the tool
 server the helper names is then the small program too (`os.Executable`). Each
 helper takes ~3 MB less footprint and less than half the instructions to start
-than the whole magpie, whose 400-odd inits it never used. It links 8 of
+than the whole magpie, whose 400-odd inits it never used. It links 14 of
 magpie's packages: tuidrive starts the agent and reads its memory through
 [`internal/proc/bare`](../../internal/proc/bare/ask.go), the part of proc that
 reads no settings (on Unix a command needs no window hidden, no batch wrapped

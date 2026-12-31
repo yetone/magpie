@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/netguard"
 )
 
@@ -55,34 +56,44 @@ func post(rawURL string, body []byte) (int, []byte, error) {
 		return 0, nil, err
 	}
 	r := bufio.NewReader(c)
+	status, h, err := readAnswer(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	b, err := readBody(r, h, true)
+	return status, b, err
+}
+
+// readAnswer reads an answer up to its body.
+func readAnswer(r *bufio.Reader) (int, header, error) {
 	for {
 		line, err := readLine(r)
 		if err != nil {
-			return 0, nil, err
+			return 0, header{}, err
 		}
 		proto, rest, _ := strings.Cut(line, " ")
 		code, _, _ := strings.Cut(rest, " ")
 		status, err := strconv.Atoi(code)
 		if !strings.HasPrefix(proto, "HTTP/1.") || err != nil || status < 100 || status > 999 {
-			return 0, nil, fmt.Errorf("malformed HTTP response %q", line)
+			return 0, header{}, fmt.Errorf("malformed HTTP response %q", line)
 		}
 		h, err := readHeader(r)
 		if err != nil {
-			return 0, nil, err
+			return 0, header{}, err
 		}
 		if status < 200 && status != 101 {
 			continue // 100 Continue and the like come before the answer
 		}
-		b, err := readBody(r, h, true)
-		return status, b, err
+		return status, h, nil
 	}
 }
 
 // header is a message's header as the two ends read it: the fields a
-// body's length rests on.
+// body's length rests on, and an answer's type and MCP session.
 type header struct {
-	length  int64 // -1: not given
-	chunked bool
+	length       int64 // -1: not given
+	chunked      bool
+	typ, session string
 }
 
 func readLine(r *bufio.Reader) (string, error) {
@@ -132,6 +143,10 @@ func readHeader(r *bufio.Reader) (header, error) {
 			h.length = l
 		case strings.EqualFold(k, "Transfer-Encoding"):
 			h.chunked = strings.EqualFold(v, "chunked")
+		case h.typ == "" && strings.EqualFold(k, "Content-Type"):
+			h.typ = v
+		case h.session == "" && strings.EqualFold(k, mcprelay.SessionHeader):
+			h.session = v
 		}
 	}
 }

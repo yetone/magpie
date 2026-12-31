@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -31,7 +32,7 @@ import (
 
 // SearchMCPPath is where the web search MCP server is served. It has two
 // segments under /mcp/, so it can't hide a signed-in server's /mcp/{name}.
-const SearchMCPPath = "/mcp/magpie/web-search"
+const SearchMCPPath = mcprelay.SearchPath
 
 // OwnMCPServers are the MCP servers the gateway serves itself, by the
 // names `magpie tools` lists their tools under, in the order a tool name

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/mailbox"
+	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -24,7 +25,7 @@ import (
 // time. The channels are kept by package mailbox.
 
 // MailboxMCPPath is where the mailbox MCP server is served.
-const MailboxMCPPath = "/mcp/magpie/mailbox"
+const MailboxMCPPath = mcprelay.MailboxPath
 
 const (
 	mailboxServerName = "magpie-mailbox"

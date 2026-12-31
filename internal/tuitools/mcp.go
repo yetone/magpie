@@ -224,7 +224,7 @@ func RunMCP(args []string) error {
 
 func newCallID() string {
 	var b [12]byte
-	if randomBytes(b[:]) != nil {
+	if Random(b[:]) != nil {
 		// an id only tells calls apart: a count does that too
 		return fmt.Sprintf("call_%x_%d", time.Now().UnixNano(), callCount.Add(1))
 	}
