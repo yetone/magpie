@@ -161,7 +161,8 @@ func sayText(s string, most int) {
 func plainly(s string) string {
 	var b strings.Builder
 	for _, r := range s {
-		if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029') {
+		if r != '\t' && (unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+			unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)) {
 			q := strconv.QuoteRuneToASCII(r)
 			b.WriteString(q[1 : len(q)-1])
 			continue

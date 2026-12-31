@@ -121,9 +121,14 @@ func Follows(rel string) bool {
 // same, and one stray byte in a comment, or a script saved in GBK, left
 // the whole of it unread. What is a script or a document by its name is
 // always read. One marked as UTF-16 is read both ways: PowerShell goes by
-// the mark, a shell passes over it to the lines after.
+// the mark, a shell passes over it to the lines after. (UTF-16 with a word
+// in it has a zero beside each letter. Plain text read so is nonsense, its
+// "l " a character that can't be seen, U+206C.)
 func textsOf(rel string, b []byte) []string {
 	if s, ok := utf16Text(b); ok {
+		if utf8.Valid(b[2:]) && bytes.IndexByte(b, 0) < 0 {
+			return []string{asText(b)}
+		}
 		return []string{s, asText(b)}
 	}
 	b = bytes.TrimPrefix(b, []byte("\ufeff"))

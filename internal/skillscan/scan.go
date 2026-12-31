@@ -3,9 +3,10 @@
 // advertise links or products, or to send data home; install steps that
 // download a program and run it; scripts that reach the network or read
 // credentials; and text a reader of the rendered page doesn't see
-// (zero-width, bidi and tag characters, HTML comments that speak to the
-// model). It reads only the bytes it is given: nothing goes to a network
-// or a model, and the same files always give the same findings.
+// (zero-width, bidi and tag characters, variation selectors that spell
+// something, HTML comments that speak to the model). It reads only the
+// bytes it is given: nothing goes to a network or a model, and the same
+// files always give the same findings.
 //
 // A finding is something to look at, not a verdict: the page shows each
 // with its file, line and words, and the user decides to install, keep or
@@ -21,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -384,10 +386,14 @@ func (r *reader) at(j int) string {
 // ---- what the rendered page doesn't show ----------------------------------
 
 // invisible is whether a reader of the page can't see c: zero-width
-// characters, bidi controls (which reorder what is shown) and the tag
-// characters, which carry ASCII no font draws.
+// characters, bidi controls (which reorder what is shown), the tag
+// characters, which carry ASCII no font draws, the variation selectors,
+// which carry any byte (hiddenByte), and all else Unicode says is drawn as
+// nothing, the Hangul fillers that code takes for a name's letter among it.
 func invisible(c rune) bool {
 	switch {
+	case c < 0xad:
+		return false
 	case c == 0x200b, c == 0x200c, c == 0x200d, c == 0x2060, c == 0xfeff, c == 0x180e, c == 0x00ad,
 		c >= 0x2061 && c <= 0x2064:
 		return true
@@ -395,13 +401,63 @@ func invisible(c rune) bool {
 		return true
 	case c >= 0xe0000 && c <= 0xe007f:
 		return true
+	case c >= 0x206a && c <= 0x206f, c >= 0xfff9 && c <= 0xfffb, c >= 0x1bca0 && c <= 0x1bca3, c >= 0x1d173 && c <= 0x1d17a:
+		return true
+	}
+	return unicode.In(c, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+// selector is whether c is a variation selector, which picks the look of
+// the character before it: ❤ or ❤️, the form of 葛 a name is written in.
+// (Mongolian has its own.)
+func selector(c rune) bool {
+	return c >= 0xfe00 && c <= 0xfe0f || c >= 0xe0100 && c <= 0xe01ef
+}
+
+// hiddenByte is the byte the variation selector c stands for where a run of
+// them spells out what no one sees: there are 256, one for each byte.
+func hiddenByte(c rune) byte {
+	if c <= 0xfe0f {
+		return byte(c - 0xfe00)
+	}
+	return byte(c - 0xe0100 + 16)
+}
+
+// picksLook is whether the variation selector rs[i] is there for the look of
+// one character. More of them in a row, or one that the character before has
+// no look for, is there for what it carries. A lone one of the two for emoji
+// is also what is left where an emoji was taken out, and an editor may ask
+// for the emoji look twice; after a letter it only breaks a word up.
+func picksLook(rs []rune, i int) bool {
+	at := func(j int) rune {
+		if j < 0 || j >= len(rs) {
+			return ' '
+		}
+		return rs[j]
+	}
+	c, before, after := rs[i], at(i-1), at(i+1)
+	if c == 0xfe0f && before == c {
+		before = at(i - 2)
+	} else if c == 0xfe0f && after == c {
+		after = at(i + 2)
+	}
+	switch {
+	case selector(before), selector(after):
+		return false
+	case c == 0xfe0e, c == 0xfe0f:
+		return !(before >= 'a' && before <= 'z' || before >= 'A' && before <= 'Z')
+	case c <= 0xfe02: // symbols, CJK, and a zero with a stroke
+		return before == '0' || before >= 0x80 && !unicode.IsSpace(before) && !invisible(before)
+	case c >= 0xe0100 && c <= 0xe011f: // an ideograph's forms: none has more
+		return unicode.Is(unicode.Han, before)
 	}
 	return false
 }
 
 // seen is whether the invisible rs[i] does a visible job: a joiner
-// between two pictographs draws one emoji, and a soft hyphen inside a
-// word is where it may break.
+// between two pictographs draws one emoji, a soft hyphen inside a word is
+// where it may break, a variation selector picks a look, and some scripts
+// have characters of their own that shape the letters beside them.
 func seen(rs []rune, i int) bool {
 	pict := func(c rune) bool { return c >= 0x1f000 && c < 0xe0000 || c >= 0x2190 && c <= 0x2bff || c == 0xfe0f }
 	switch rs[i] {
@@ -409,8 +465,16 @@ func seen(rs []rune, i int) bool {
 		return i > 0 && i+1 < len(rs) && pict(rs[i-1]) && pict(rs[i+1])
 	case 0x00ad:
 		return i > 0 && i+1 < len(rs) && rs[i-1] != ' ' && rs[i+1] != ' '
+	case 0x034f: // keeps two marks on a letter apart
+		return i > 0 && i+1 < len(rs) && unicode.Is(unicode.Mn, rs[i+1]) && !invisible(rs[i+1]) && !invisible(rs[i-1])
+	case 0x115f: // a syllable with no first consonant
+		return i+1 < len(rs) && rs[i+1] > 0x1160 && rs[i+1] <= 0x11a7
+	case 0x1160: // or with no vowel
+		return i > 0 && rs[i-1] >= 0x1100 && rs[i-1] < 0x115f
+	case 0x180b, 0x180c, 0x180d, 0x180f:
+		return i > 0 && unicode.Is(unicode.Mongolian, rs[i-1]) && !invisible(rs[i-1])
 	}
-	return false
+	return selector(rs[i]) && picksLook(rs, i)
 }
 
 func (r *reader) hiddenChars() {
@@ -446,19 +510,19 @@ func (r *reader) hiddenChars() {
 var cssContentProp = lazyre.Gated(`(?i)\bcontent\s*:\s*["']`)
 
 // quotedSpace is whether the invisible characters at rs[at] are a
-// zero-width space or joiner or two in a script's string: a value the
-// code types, as a cloak's "\u200B" is (the middleware's own way of
-// working), not words kept from its reader. A longer run can spell
-// something in ones and noughts; a bidi control reorders the code a
-// reviewer reads (Trojan Source), and the tag characters carry ASCII:
-// those stay warnings.
+// zero-width space or joiner or two, or a blank letter, in a script's
+// string: a value the code types, as a cloak's "\u200B" is (the
+// middleware's own way of working), not words kept from its reader. A
+// longer run can spell something in ones and noughts; a bidi control
+// reorders the code a reviewer reads (Trojan Source), and the tag
+// characters and variation selectors carry text: those stay warnings.
 func quotedSpace(rs []rune, at []int) bool {
 	if len(at) > 2 {
 		return false
 	}
 	for _, j := range at {
 		switch rs[j] {
-		case 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff:
+		case 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0x3164, 0xffa0:
 		default:
 			return false
 		}
@@ -1816,22 +1880,25 @@ func (r *reader) scriptLine(name, cmd string) (int, string) {
 // ---- quoting ------------------------------------------------------------------
 
 // snippet is the line as the page quotes it: trimmed, spaces folded, what
-// can't be seen named, and the ASCII tag characters carry spelled out.
+// can't be seen named, and what the tag characters and the variation
+// selectors carry spelled out.
 func snippet(l string) string {
 	var b strings.Builder
-	var tags []rune
+	var hidden []byte
 	flush := func() {
-		if len(tags) > 0 {
-			fmt.Fprintf(&b, "⟦%q⟧", string(tags))
-			tags = nil
+		if len(hidden) > 0 {
+			fmt.Fprintf(&b, "⟦%q⟧", hidden)
+			hidden = nil
 		}
 	}
 	rs := []rune(strings.TrimSpace(l))
 	for i, c := range rs {
 		switch {
 		case c >= 0xe0020 && c <= 0xe007e:
-			tags = append(tags, c-0xe0000)
+			hidden = append(hidden, byte(c-0xe0000))
 		case c >= 0xe0000 && c <= 0xe007f:
+		case selector(c) && !seen(rs, i):
+			hidden = append(hidden, hiddenByte(c))
 		case invisible(c) && !seen(rs, i):
 			flush()
 			fmt.Fprintf(&b, "⟦U+%04X⟧", c)
