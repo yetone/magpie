@@ -192,6 +192,14 @@ magpie.plugin("sessions", (ctx) => {
   // their own, not "No folder", keeps them apart from sessions whose agent
   // recorded no folder.
   const DRAFTS = "\x00drafts";
+  // WorkBuddy's own sidebar is one list of its conversations' titles, and
+  // it makes ~/WorkBuddy/YYYY-MM-DD-HH-MM-SS for each started without a
+  // project: they are one group, before the projects. The folder is told by
+  // its own two names, not by the home, so a WSL distro's are too, and a
+  // project's is never taken for one when the home isn't known.
+  const CHATS = "\x00chats";
+  const buddyChat = (s) => /^workbuddy(-ai)?$/.test(s.agent)
+    && /[\\/]WorkBuddy[\\/]\d{4}(-\d{2}){5}[\\/]?$/i.test(s.cwd || "");
   const zcodeDraft = (s) => {
     const home = (data?.home || "").replace(/\\/g, "/").replace(/\/+$/, "");
     if (!s.cwd) return false;
@@ -203,16 +211,16 @@ magpie.plugin("sessions", (ctx) => {
     if (!home || s.agent !== "zcode") return false;
     return c === home + "/.zcode/workspace" || c.startsWith(home + "/.zcode/workspace/");
   };
-  const groupOf = (s) => zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
+  const groupOf = (s) => buddyChat(s) ? CHATS : zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
   const groupName = (k) => k === GW ? t("Seen through the gateway")
-    : k === DRAFTS ? t("Draft sessions") : k ? baseName(k) : t("No folder");
+    : k === DRAFTS ? t("Draft sessions") : k === CHATS ? t("Sessions without a project") : k ? baseName(k) : t("No folder");
 
   // A folder an app or the system made, not a project of the reader's: the
   // disk's root, a temp folder, or one under a hidden folder of a home
   // (~/.some-agent/…). They go under a fold of their own after the
   // projects (yetone: "/", "T" and folders named by UUIDs led the list).
   const scratch = (k) => {
-    if (!k || k === GW || k === DRAFTS) return false;
+    if (!k || k === GW || k === DRAFTS || k === CHATS) return false;
     const p = k.replace(/\\/g, "/").replace(/\/+$/, "");
     return p === "" || /^[a-z]:$/i.test(p)
       || /^\/(private\/)?(tmp|var\/tmp|var\/folders)(\/|$)/.test(p)
@@ -1359,15 +1367,21 @@ magpie.plugin("sessions", (ctx) => {
     // folded under them, and the folders agents made one session each
     // (DRAFTS) after the projects: they are no projects, but the reader
     // looks for the sessions in them, so not folded away either
-    const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS);
+    const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS && k !== CHATS);
     const rest = [...groups].filter(([k]) => scratch(k));
     if (everyone()) return void tree.append(everyList(groups.get(ALL)), ...olderMore());
     const temp = groups.get(DRAFTS);
+    const chats = groups.get(CHATS);
     const rowsOf = flat ? folderFlat : folderTree;
     const tops = rowsOf(all), restTops = rowsOf(rest);
     if (flat) inSight.clear();
     else if (!q) [...tops, ...restTops].forEach(keepInSight);
     openTo.clear();
+    if (chats) {
+      const box = el("div", "list sm-folders");
+      box.append(folder(leafOf(CHATS, chats, 0), q));
+      tree.append(box);
+    }
     if (all.length || temp) {
       const box = el("div", "list sm-folders");
       if (all.length) folderList(box, tops, FOLDERS, q);
@@ -1667,7 +1681,7 @@ magpie.plugin("sessions", (ctx) => {
     const fold = el("button", "fold");
     fold.type = "button";
     fold.setAttribute("aria-expanded", String(open));
-    const path = cwd === GW || cwd === DRAFTS ? "" : f.path;
+    const path = cwd === GW || cwd === DRAFTS || cwd === CHATS ? "" : f.path;
     const line = el("span", "sm-fline");
     line.append(el("span", "name", name));
     // a subfolder is where its row is: under its folder
@@ -1822,7 +1836,7 @@ magpie.plugin("sessions", (ctx) => {
     who.append(sub);
     // a draft session's folder is a name its agent made: the row says
     // nothing of it otherwise (the group of them is one)
-    if (every || zcodeDraft(s)) r.title = s.cwd || "";
+    if (every || zcodeDraft(s) || buddyChat(s)) r.title = s.cwd || "";
     const hit = hitOf(s);
     if (hit) who.append(hitLine(hit, s.transcript ? s : null));
     // what it spent, as the Usage page's list shows it
@@ -2503,7 +2517,7 @@ magpie.plugin("sessions", (ctx) => {
       : folders ? t("Delete all {n} sessions in {k} folders?", { n, k: folders })
       : t("Delete {n} sessions?", { n })));
     ed.append(h);
-    if (folder && folder !== GW && folder !== DRAFTS) ed.append(el("p", "sub sm-ask-path", folder));
+    if (folder && folder !== GW && folder !== DRAFTS && folder !== CHATS) ed.append(el("p", "sub sm-ask-path", folder));
     // picked by size: the dialog says by which
     const under = smallUnder(ids);
     if (under) ed.append(el("p", "sm-ask-small", t("Each used fewer than {n} tokens", { n: small(under) })));

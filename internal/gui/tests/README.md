@@ -1582,6 +1582,11 @@ Chromium and WebKit, in all five languages, at 1100px and 420px.
 `MAGPIE_ASSETS` selects older assets to see it fail; `BROWSER`, `LANGS` and
 `WIDTHS` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each card.
 
+`sessions-workbuddy-chats.test.cjs` checks that WorkBuddy's chats without a
+project, each in a folder named for the second it began, stand in one group
+before the projects, told by the folder's path (a Windows and a WSL one
+too), and that no other agent's sessions join them.
+
 `sessions-context-line.test.cjs` opens a session's details on the Sessions
 page (liang_yongxiang on Discord): one the gateway sent calls of asks
 `/api/context/session` once, with its first and last, and draws a Context
