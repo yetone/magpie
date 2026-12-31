@@ -44,6 +44,7 @@ type convRefusals struct {
 type refusedBy struct {
 	provider, model string
 	anthropic       bool
+	google          bool // what Google refused is in the request (googleInputRefused)
 	fellBack        bool
 }
 
@@ -54,9 +55,10 @@ func refusedKeyOf(in http.Header, body []byte) string {
 	return stickKeyOf("refused", in, affinityID(in, body))
 }
 
-// noteConvRefused remembers that c refused the conversation key is.
-func noteConvRefused(key string, c *candidate, anthropic bool) {
-	keepRefusal(key, refusedBy{provider: c.p.ID, model: c.model, anthropic: anthropic})
+// noteConvRefused remembers that c refused the conversation key is, note
+// being the refusal's (policyRefusal).
+func noteConvRefused(key string, c *candidate, note string) {
+	keepRefusal(key, refusedBy{provider: c.p.ID, model: c.model, anthropic: safeguardsAUPRefusal(note), google: googleInputRefused(note)})
 }
 
 // noteConvFellBack remembers that Claude Code answered the conversation
@@ -113,7 +115,8 @@ func refusedIn(key string) []refusedBy {
 }
 
 // refusedOne reports whether c is one of those that refused, or, after
-// a safeguards refusal, an Anthropic candidate.
+// a safeguards refusal, an Anthropic candidate, or, after Google refused
+// what the conversation holds, one asking a Gemini model.
 func refusedOne(c *candidate, by []refusedBy, wires map[string]string) bool {
 	for _, b := range by {
 		if b.fellBack {
@@ -123,6 +126,9 @@ func refusedOne(c *candidate, by []refusedBy, wires map[string]string) bool {
 			return true
 		}
 		if b.anthropic && isAnthropicCandidate(c, &candidate{p: provider.Provider{ID: b.provider}, model: b.model}, wires) {
+			return true
+		}
+		if b.google && isGeminiCandidate(c, wires) {
 			return true
 		}
 	}

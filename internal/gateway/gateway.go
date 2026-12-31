@@ -7838,7 +7838,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		} else if hw.failed() && hw.refused {
 			refusals++
 			// the conversation's later requests go to others first
-			noteConvRefused(refusedKey(), &c, safeguardsAUPRefusal(hw.failMsg))
+			noteConvRefused(refusedKey(), &c, hw.failMsg)
 			// the member's filter refused beside its thinking: its
 			// reasoning is held again (holdsThinking, #4512)
 			s.thoughtRefused(&c)
@@ -7847,20 +7847,27 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// refusal be: nobody else is, and the agent has it now
 				cands = cands[:i+1]
 				last = true
-			} else if safeguardsAUPRefusal(hw.failMsg) {
+			} else if aup := safeguardsAUPRefusal(hw.failMsg); aup || googleInputRefused(hw.failMsg) {
 				// Anthropic's safeguards/AUP refusal is about the conversation's
 				// content: asking other Claude accounts or Claude channels
 				// (local subscription, remote magpie, Devin, Kiro, Anthropic API)
 				// spreads AUP flags across clean accounts (#10216, oranguice).
 				// Skip every remaining Anthropic/Claude candidate; non-Claude
 				// vendors in the group may still answer under RefusalRetries.
+				// Google refusing what the request holds is the same for its
+				// Gemini models: every one of them refuses it (#12080)
 				wires := wiresOf(r.Context())
+				others := func(left []candidate) []candidate {
+					if aup {
+						return otherThanAnthropic(left, &c, wires)
+					}
+					return otherThanGemini(left, wires)
+				}
 				if last && len(strictLeft) > 0 && hw.mayAskAgain() {
-					left := otherThanAnthropic(strictLeft, &c, wires)
-					cands, strictLeft = append(slices.Clip(cands), left...), nil
+					cands, strictLeft = append(slices.Clip(cands), others(strictLeft)...), nil
 				} else {
-					cands = append(cands[:i+1:i+1], otherThanAnthropic(cands[i+1:], &c, wires)...)
-					strictLeft = otherThanAnthropic(strictLeft, &c, wires)
+					cands = append(cands[:i+1:i+1], others(cands[i+1:])...)
+					strictLeft = others(strictLeft)
 				}
 				last = i == len(cands)-1
 			} else if last && len(strictLeft) > 0 && hw.mayAskAgain() {

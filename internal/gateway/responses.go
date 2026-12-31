@@ -2999,6 +2999,22 @@ func saidError(failed map[string]any, said json.RawMessage) {
 	}
 }
 
+// codexKnows puts a refusal of a safety filter under the code Codex ends a
+// turn on. Of a stream's response.failed it asks the whole turn again for
+// every code it doesn't know, content_filter among them, so a picture
+// Google had refused on every account was sent round again (#12080).
+// invalid_prompt is what a refusal told before the stream began says too
+// (responsesCodeFor), and Codex shows its message. The filter's own name
+// stays as the type, for the hold and for a magpie asking this one to read
+// the refusal in (policyRefusal). content_policy_violation Codex knows.
+func codexKnows(failed map[string]any) {
+	code, _ := failed["code"].(string)
+	if filterReasons[code] == "" || code == "content_policy_violation" {
+		return
+	}
+	failed["type"], failed["code"] = code, "invalid_prompt"
+}
+
 // resetsSaid puts on failed, an error event magpie writes, when the limit
 // that refused the request renews, as the upstream said it (Event.Resets,
 // in unix seconds, ChatGPT's resets_at): held before the reply began, the
@@ -3432,6 +3448,7 @@ func (e *responsesEncoder) event(ev Event) {
 		e.release("")
 		failed := map[string]any{"code": cmp.Or(ev.Code, ev.VendorCode, responsesCodeFor(ev.Status, ev.Text)), "message": ev.Text}
 		saidError(failed, ev.Said)
+		codexKnows(failed)
 		resetsSaid(failed, ev.Resets)
 		e.send("response.failed", map[string]any{"response": e.response("failed", map[string]any{"error": failed})})
 	}
