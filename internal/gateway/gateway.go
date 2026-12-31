@@ -15423,8 +15423,11 @@ func decodeRequest(body []byte, dst any) error {
 // as looking one up, and saying the names near it, costs its length times
 // the catalog's. A JSON body's model is asked of it where every body is
 // read (readRequestBody); a form's, a URL's and a tool's where that is.
+// The name is measured as it was sent, spaces and all: most routes look
+// that up and say it back, so a short name after 60 KB of spaces would
+// pass a trimmed measure and be said back whole (#12043).
 func nameFits(model string) error {
-	if n := len(strings.TrimSpace(model)); n > budget.NameMost {
+	if n := len(model); n > budget.NameMost {
 		return fmt.Errorf("invalid request: a model's name has at most %d bytes, this one %d", budget.NameMost, n)
 	}
 	return nil
