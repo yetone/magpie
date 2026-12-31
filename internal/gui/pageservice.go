@@ -139,7 +139,7 @@ func servePageService(rw http.ResponseWriter, r *http.Request, p *pluginPage, to
 	// the page itself: its plugin's host, which runs the service, is up
 	// first, as for the page's HTML (pageHost)
 	if raw == "" && p.hosted {
-		pageHost(r.Context())
+		pageHost(r.Context(), true)
 	}
 	// how deep the request is under the service's root, for a redirect
 	// the service sends to one of its own paths

@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -128,6 +129,7 @@ type pluginPanel struct {
 	dir       string
 	file      string
 	hosted    bool
+	service   *plugin.ServiceSpec // its plugin's page's
 }
 
 // pageKeyChars are what a window page's key can't have
@@ -214,6 +216,9 @@ func windowParts() (pages []pluginPage, panels []pluginPanel) {
 				token: tok, dir: spec.Dir, URL: pluginPagePrefix + tok + "/" + filepath.ToSlash(rel), file: filepath.ToSlash(rel), hosted: !only}
 			if p.Title == "" {
 				p.Title = cmp.Or(plugin.InstalledName(e.Spec), plugin.ShortName(name))
+			}
+			if w.Page != nil && !only {
+				p.service = w.Page.Service
 			}
 			if p.Slot == "provider" {
 				p.Providers = providersOf(e.Spec)
@@ -347,7 +352,9 @@ var warmHost = plugin.Warm
 // frame on the page's own "connecting…" for good. The host starts in the
 // background under its own two minutes, as every caller's does, so a
 // slow one isn't cut off when the page stops waiting.
-func pageHost(ctx context.Context) {
+//
+// Only a page that needs the part waits for it (wait, pageNeedsHost).
+func pageHost(ctx context.Context, wait bool) {
 	done := make(chan struct{})
 	warm := warmHost // read here: the start can outlive the page's wait
 	go func() {
@@ -358,6 +365,9 @@ func pageHost(ctx context.Context) {
 			log.Printf("plugin page: starting the plugin host: %v", err)
 		}
 	}()
+	if !wait {
+		return
+	}
 	t := time.NewTimer(pageHostWait)
 	defer t.Stop()
 	select {
@@ -366,6 +376,88 @@ func pageHost(ctx context.Context) {
 	case <-ctx.Done():
 	}
 }
+
+// pageNeedsHost reports whether the page (or the panel) entry of dir is
+// no use before its plugin's part for the host is up. Every page of such
+// a plugin used to wait, so for the seconds a start of magpie takes to
+// bring the host up they all opened blank, though most only read files
+// the part writes beside them (AXmake110 on X). One does wait when:
+//   - it names a service (magpie.page.service);
+//   - it names none and sends its frame to this computer itself, as
+//     cty1735/magpie-select-translate's does: a file of its folder has
+//     both a loopback address and a change of location;
+//   - its HTML names a script the part writes: one that isn't there yet
+//     (the first start after an install or an update), or that is newer
+//     than the HTML by more than an install takes. Read at once it would
+//     be the last run's, and a page that reads it from a tag doesn't ask
+//     again.
+//
+// A folder that can't be read, or is too big to look through, waits too.
+func pageNeedsHost(dir, entry string, service *plugin.ServiceSpec) bool {
+	if service != nil {
+		return true
+	}
+	file, ok := plugin.FileIn(dir, entry)
+	if !ok {
+		return false // nothing to serve
+	}
+	html, err := os.ReadFile(file)
+	if err != nil {
+		return true
+	}
+	of, err := os.Stat(file)
+	if err != nil {
+		return true
+	}
+	for _, m := range inlineScript.FindAllStringSubmatch(string(html), -1) {
+		ref, ok := localRef(m[2] + m[3])
+		if !ok || ref == pluginBridgePath {
+			continue
+		}
+		script, ok := plugin.FileIn(dir, ref)
+		if !ok {
+			return true
+		}
+		if st, err := os.Stat(script); err != nil || st.ModTime().Sub(of.ModTime()) > time.Minute {
+			return true
+		}
+	}
+	files, err := os.ReadDir(filepath.Dir(file))
+	if err != nil {
+		return true
+	}
+	size := 0
+	for _, f := range files {
+		if ext := strings.ToLower(filepath.Ext(f.Name())); ext != ".html" && ext != ".htm" && ext != ".js" && ext != ".mjs" {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Join(filepath.Dir(filepath.FromSlash(entry)), f.Name()))
+		name, ok := plugin.FileIn(dir, rel)
+		if !ok {
+			continue
+		}
+		st, err := os.Stat(name)
+		if err != nil {
+			return true
+		}
+		if size += int(st.Size()); size > maxInlinePage {
+			return true
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			return true
+		}
+		if src := string(b); pageLoopback.MatchString(src) && pageGoes.MatchString(src) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	pageLoopback = lazyre.New(`(?m)127\.0\.0\.1|\[::1\]|(?:^|[^.\w-])localhost`)
+	pageGoes     = lazyre.New(`\blocation\s*(?:\.\s*href\s*)?=[^=]|\blocation\s*\.\s*(?:replace|assign)\s*\(`)
+)
 
 // servePluginPage serves a file of a plugin's page, by its token, and on
 // a page served to a browser (web) the page's local service too.
@@ -378,11 +470,12 @@ func servePluginPage(rw http.ResponseWriter, r *http.Request, web bool) {
 	}
 	// the page's or the panel's folder, by its token
 	dir, entry, hosted := "", "", false
+	var service *plugin.ServiceSpec
 	var page *pluginPage
 	pages, panels := windowParts()
 	for i, p := range pages {
 		if hmac.Equal([]byte(p.token), []byte(tok)) {
-			dir, entry, hosted = p.dir, p.file, p.hosted
+			dir, entry, hosted, service = p.dir, p.file, p.hosted, p.service
 			page = &pages[i]
 		}
 	}
@@ -401,7 +494,7 @@ func servePluginPage(rw http.ResponseWriter, r *http.Request, web bool) {
 	}
 	for _, p := range panels {
 		if hmac.Equal([]byte(p.token), []byte(tok)) {
-			dir, entry, hosted = p.dir, p.file, p.hosted
+			dir, entry, hosted, service = p.dir, p.file, p.hosted, p.service
 		}
 	}
 	if dir == "" {
@@ -409,9 +502,9 @@ func servePluginPage(rw http.ResponseWriter, r *http.Request, web bool) {
 		return
 	}
 	// the page itself, of a plugin with a part for the host: that part is
-	// up before the page is (pageHost)
+	// started, and is up before a page that needs it (pageHost)
 	if hosted && rel == entry {
-		pageHost(r.Context())
+		pageHost(r.Context(), pageNeedsHost(dir, entry, service))
 	}
 	h := rw.Header()
 	// A page in a browser comes as one document (pageinline.go): its

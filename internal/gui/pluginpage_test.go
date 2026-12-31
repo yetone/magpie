@@ -288,7 +288,7 @@ func TestPluginPageStartsItsHost(t *testing.T) {
 	if err := os.CopyFS(hosted, os.DirFS("testdata/page-plugin")); err != nil {
 		t.Fatal(err)
 	}
-	pkg := `{"name": "page-chat", "main": "./index.mjs", "magpie": {"page": {"title": "Chat", "file": "page/index.html"}}}`
+	pkg := `{"name": "page-chat", "main": "./index.mjs", "magpie": {"page": {"title": "Chat", "file": "page/index.html", "service": {"port": 3477}}}}`
 	if err := os.WriteFile(filepath.Join(hosted, "package.json"), []byte(pkg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -365,6 +365,136 @@ func TestPluginPageStartsItsHost(t *testing.T) {
 	}
 	if d := time.Since(start); d < 100*time.Millisecond || d > 3*time.Second {
 		t.Errorf("the page with its host stuck waited %v; want pageHostWait (100ms)", d)
+	}
+}
+
+// TestPluginPageNotHeldByItsHost: only a page that needs its plugin's
+// part for the host waits for it. All of them did, up to pageHostWait, so
+// after a start of magpie a page that only reads what the part writes
+// beside it (WorkBuddy Plus's) opened blank for as long (AXmake110 on X).
+// The part is started all the same.
+func TestPluginPageNotHeldByItsHost(t *testing.T) {
+	on, _ := pagePlugins(t)
+	dir := filepath.Join(filepath.Dir(on), "plus")
+	if err := os.CopyFS(dir, os.DirFS("testdata/page-plugin")); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"name": "page-plus", "main": "./index.mjs", "magpie": {"page": {"title": "Plus", "file": "page/index.html"}, "panels": [{"slot": "usage", "title": "Plus", "file": "page/index.html"}]}}`)
+	write("index.mjs", "export default {}\n")
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": dir}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	warmed := make(chan struct{}, 8)
+	hold := make(chan struct{})
+	warmHost = func(ctx context.Context) error { warmed <- struct{}{}; <-hold; return nil }
+	old := pageHostWait
+	pageHostWait = 200 * time.Millisecond
+	t.Cleanup(func() { warmHost, pageHostWait = plugin.Warm, old; close(hold) })
+
+	pages, panels := windowParts()
+	if len(pages) != 1 || len(panels) != 1 {
+		t.Fatalf("pages %+v, panels %+v", pages, panels)
+	}
+	h := pageMux()
+	// held reports whether the entry at u waited for the host, which every
+	// open of it starts
+	held := func(u string) bool {
+		t.Helper()
+		start := time.Now()
+		if w := do(h, httptest.NewRequest("GET", u, nil)); w.Code != 200 || !strings.Contains(w.Body.String(), "Usage glance") {
+			t.Fatalf("%s: %d %s", u, w.Code, w.Body)
+		}
+		d := time.Since(start)
+		select {
+		case <-warmed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the page didn't start its host")
+		}
+		return d >= pageHostWait
+	}
+	// a wait is as long as the test says; only a page served at once is
+	// under it, so a slow machine is let try again
+	atOnce := func(what, u string) {
+		t.Helper()
+		for i := 0; held(u); i++ {
+			if i == 4 {
+				t.Errorf("%s waited for its host", what)
+				return
+			}
+		}
+	}
+	atOnce("a page that needs no host", pages[0].URL)
+	atOnce("a panel that needs no host", panels[0].URL)
+
+	html, err := os.ReadFile(filepath.Join(dir, "page", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// an address in a text sends nobody there, nor does a link of its own
+	write("page/i18n.js", "const words = {bad: \"127.0.0.1:3439 doesn't answer\"};\n")
+	atOnce("a page that names an address in a text", pages[0].URL)
+	write("page/i18n.js", "const at = location.href; if (location.hash == \"#a\") history.back(); location.reload();\n")
+	atOnce("a page that reloads itself", pages[0].URL)
+	write("page/i18n.js", "document.querySelector(\"a\").onclick = () => { location.href = \"more.html\"; };\n")
+	atOnce("a page that goes to another file of its own", pages[0].URL)
+
+	for name, src := range map[string]string{
+		"replace": "location.replace(\"http://127.0.0.1:\" + port + \"/\");\n",
+		"assign":  "window.location.assign(`http://localhost:${port}/`);\n",
+		"href":    "location.href = \"http://[::1]:3477/\";\n",
+		"set":     "location = 'http://127.0.0.1:3477/';\n",
+	} {
+		write("page/i18n.js", src)
+		if !held(pages[0].URL) {
+			t.Errorf("%s: a page that goes to a server here was served before its host", name)
+		}
+	}
+	write("page/i18n.js", "\n")
+	atOnce("the page as it was", pages[0].URL)
+
+	// the data its part writes, named in the HTML
+	entry := filepath.Join(dir, "page", "index.html")
+	write("page/index.html", strings.Replace(string(html), "<script", "<script src=\"data.js\"></script><script", 1))
+	if !held(pages[0].URL) {
+		t.Error("the page was served before the data it reads was written")
+	}
+	write("page/data.js", "globalThis.DATA = 1;\n")
+	st, err := os.Stat(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := func(d time.Duration) {
+		t.Helper()
+		if err := os.Chtimes(filepath.Join(dir, "page", "data.js"), st.ModTime().Add(d), st.ModTime().Add(d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp(5 * time.Second) // unpacked with the page
+	atOnce("a page whose data came with it", pages[0].URL)
+	stamp(time.Hour) // its part's last run
+	if !held(pages[0].URL) {
+		t.Error("the page was served with its last run's data")
+	}
+	stamp(5 * time.Second)
+
+	// a service the plugin declares runs in the part, for a panel too
+	write("package.json", `{"name": "page-plus", "main": "./index.mjs", "magpie": {"page": {"title": "Plus", "file": "page/index.html", "service": {"port": 3477}}, "panels": [{"slot": "usage", "title": "Plus", "file": "page/index.html"}]}}`)
+	pages, panels = windowParts()
+	if len(pages) != 1 || len(panels) != 1 {
+		t.Fatalf("with a service: pages %+v, panels %+v", pages, panels)
+	}
+	if !held(pages[0].URL) {
+		t.Error("a page with a service was served before its host")
+	}
+	if !held(panels[0].URL) {
+		t.Error("a panel whose plugin has a service was served before its host")
 	}
 }
 
