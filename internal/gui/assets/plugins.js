@@ -1538,16 +1538,17 @@
     if (gw || e.isGateway) nm.append(kindChip("mw", "Request hook"));
     if (e.isPrivacy) nm.append(kindChip("pm"));
     if (ag || e.isAgent) nm.append(kindChip("ag"));
-    // a plugin of tools alone signs in to nothing: no Provider chip
-    const toolsOnly = !!e.tools?.length && !e.providers?.length;
-    if (e.tools?.length) nm.append(kindChip("tl"));
+    // a plugin of tools alone, a web search API being one as Discover has
+    // it, signs in to nothing: no Provider chip
+    const gives = e.tools?.length || e.searches, toolsOnly = gives && !e.providers?.length;
+    if (gives) nm.append(kindChip("tl"));
     if (e.page) nm.append(kindChip("pg"));
     if (e.panels?.length) nm.append(kindChip("pn"));
     // a page or panels that are all it is, or a page whose module is its
     // page's service (isPage, as Discover reads it: NG_shiyu on X): no
     // Provider chip, no "signs in to nothing", a page's glyph
     const pg = (e.inMagpieOnly || e.isPage) && (e.page || e.panels?.length);
-    if (e.providers?.length || !(e.gatewayOnly || e.middlewareOnly || e.inMagpieOnly || pg || e.isAgent || toolsOnly || (mw && !e.isMiddleware) || (ag && !e.isAgent))) nm.append(kindChip("pv"));
+    if (e.providers?.length || !(e.gatewayOnly || e.middlewareOnly || e.inMagpieOnly || pg || ag || e.isAgent || toolsOnly || (mw && !e.isMiddleware))) nm.append(kindChip("pv"));
     who.append(nm);
     const subs = subsOf(pkg);
     const sub = el("div", "sub");

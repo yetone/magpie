@@ -232,6 +232,10 @@ type pluginEntryJSON struct {
 	// offers every agent under MCP's name: with their descriptions while
 	// the host runs, by name alone from what it noted last when it doesn't
 	Tools []pluginToolJSON `json:"tools,omitempty"`
+	// Searches are the web search APIs it gives, by name, as the host noted
+	// them last: with no provider beside them its row is a tools plugin's,
+	// as its card in Discover is, not a provider's that signs in to nothing
+	Searches []string `json:"searches,omitempty"`
 	// ToolsServer is the Library's server of those tools, whose agents
 	// the row turns them off and on for (chengming0v0 on Discord)
 	ToolsServer *library.PluginServer `json:"toolsServer,omitempty"`
@@ -365,6 +369,11 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		}
 	}
 	toolNames := gateway.ToolNames(tools)
+	searches := map[string][]string{}
+	noted, _ := plugin.NotedSearches()
+	for _, p := range noted {
+		searches[p.Spec] = append(searches[p.Spec], p.Name)
+	}
 	var servers map[string]library.PluginServer
 	if len(tools) > 0 {
 		servers = library.PluginServers()
@@ -526,6 +535,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 				j.ToolsServer = &sv
 			}
 		}
+		j.Searches = searches[e.Spec]
 		j.Moved = provider.MovedOnto(e.Spec)
 		if j.Moved == nil {
 			j.Moved = []string{}
