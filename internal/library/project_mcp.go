@@ -241,6 +241,7 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 				now[name] = was(name)
 			}
 		}
+		var keyKept *error // asked once for the file, and only for a key
 		for _, s := range want[rel] {
 			s := withWrote(f.withCmdVars(s), was(s.Name))
 			old := entries[s.Name]
@@ -252,6 +253,25 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 				if cur, ok := f.current(s.Name, old, s); ok && cur.same(s) && !f.behind(s, old) {
 					mine = append(mine, s.Name)
 					now[s.Name] = f.written(s, old)
+					continue
+				}
+			}
+			if newKeys(s, old) {
+				// a key goes into no file the project's git keeps
+				if keyKept == nil {
+					err := p.keyKept(rel, !exists(abs) || slices.Contains(p.MadeFiles, rel))
+					keyKept = &err
+				}
+				if err := *keyKept; err != nil {
+					what := "mcp:" + s.Name
+					if s.Name == HubEntry { // magpie's own entry has no row to say it on
+						what = ""
+					}
+					fail(what, err)
+					if old != nil {
+						mine = append(mine, s.Name)
+						now[s.Name] = was(s.Name)
+					}
 					continue
 				}
 			}

@@ -1402,7 +1402,7 @@ magpie.plugin("library", (ctx) => {
     const told = written(res.problems).filter((p) => !settled || failure(p) || settled.includes(p.agent));
     if (told.length) {
       const p = told[0];
-      status(t("{agent}: {error}", { agent: tilde(nameOf(p.agent)), error: p.error }) + (told.length > 1 ? " " + t("(and {n} more)", { n: told.length - 1 }) : ""), "warn", 8000);
+      status(t("{agent}: {error}", { agent: tilde(nameOf(p.agent)), error: problemSaid(p.error) }) + (told.length > 1 ? " " + t("(and {n} more)", { n: told.length - 1 }) : ""), "warn", 8000);
       return;
     }
     const n = res.changed?.length || 0;
@@ -1488,7 +1488,7 @@ magpie.plugin("library", (ctx) => {
       const li = el("li");
       const who = p.what.startsWith("project:") ? tilde(p.agent) : p.agent ? nameOf(p.agent) : "";
       if (who) li.append(el("b", "", who), el("span", "lib-problems-sep", " · "));
-      li.append(el("span", "", problemWhat(p.what)), el("span", "lib-problems-err", p.error));
+      li.append(el("span", "", problemWhat(p.what)), el("span", "lib-problems-err", problemSaid(p.error)));
       ul.append(li);
     }
     // an agent's own skills in the library's way are settled right here:
@@ -12051,7 +12051,7 @@ magpie.plugin("library", (ctx) => {
     head.onclick = () => { isOpen ? openProjects.delete(p.dir) : openProjects.add(p.dir); projectShown.delete(p.dir); render(); };
     head.title = hk ? (isOpen ? t("Hide its hooks") : t("Pick the hooks it gets")) : ins ? (isOpen ? t("Hide its instructions") : t("Write its instructions")) : plg ? (isOpen ? t("Hide its plugins") : t("Pick the plugins it gets")) : sub ? (isOpen ? t("Hide its subagents") : t("Pick the subagents it gets")) : mcp ? (isOpen ? t("Hide its servers") : t("Pick the servers it gets")) : isOpen ? t("Hide its skills") : t("Pick the skills it gets");
     card.append(head);
-    if (p.problems?.[""]) card.append(el("div", "lib-err", p.problems[""]));
+    if (p.problems?.[""]) card.append(el("div", "lib-err", problemSaid(p.problems[""])));
     if (!isOpen) return card;
     card.dataset.dir = p.dir;
     projectMainOnly(p, card);
@@ -12671,6 +12671,19 @@ magpie.plugin("library", (ctx) => {
     ? t("{agent} reaches {skill} through the skill router, which can't leave it out in one project: set it to not go through the router first", { agent: a.name, skill: s.name })
     : "";
 
+  // A project's problem as Go says it (library.ProjectKeySaid), in the
+  // reader's language when it is one of these; any other as it is.
+  const KEY_SAID = [
+    /^(?<name>\S+) goes into the project's git, and a key of this server's would go with it/,
+    /^This server has a key, and magpie couldn't tell whether (?<name>\S+) stays out of the project's git \((?<why>.*)\): keep the key/s,
+  ];
+  function problemSaid(text) {
+    const [inGit, unknown] = KEY_SAID.map((re) => text?.match(re)?.groups);
+    if (inGit) return t("{name} goes into this project's git, and so would this server's key, in plain text: keep the key in a variable and name the variable in the server", inGit);
+    if (unknown) return t("This server has a key, and magpie can't tell whether {name} stays out of this project's git ({why}): keep the key in a variable and name the variable in the server", unknown);
+    return text;
+  }
+
   // The project's card, open on the MCP tab: each library server with the
   // chips of the agents that read a project's own servers.
   function projectServers(p, card) {
@@ -12680,7 +12693,7 @@ magpie.plugin("library", (ctx) => {
       row._server = s.name;
       const w = el("div", "who");
       const n = el("div", "name mono", s.name);
-      const problem = p.problems?.["mcp:" + s.name];
+      const problem = problemSaid(p.problems?.["mcp:" + s.name]);
       if (problem) n.append(tag(t("Not written"), "warn", problem));
       w.append(n);
       const sub = el("div", "sub mono", problem || serverLine(s));
