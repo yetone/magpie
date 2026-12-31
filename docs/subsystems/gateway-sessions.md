@@ -3206,6 +3206,15 @@ that is a round trip a file. A reader that needs to know what was written to
 lately and doesn't go through `dirent.Each` asks `os.Lstat`, not the entry's
 `Info` (`TestHeldOpen*`).
 
+`dirent.Stats` keeps each session folder's last listing at its size, and room
+for a second one (its spare) only while the folder is being read again: a
+spare unused for a minute goes (`spareFor`, `TestSpareGoesOnceUnread`), and
+at most eight rooms no folder has are kept (`keptRooms`).
+
+What requests-v1.bin says of each session file is found by the listing's own
+paths (`knownSources`, known_sources.go), so an open Requests page holds no
+second copy of them.
+
 Codex session identity is read from native thread metadata, rather than inferred
 from a shared session header or `Kind` (`x-openai-subagent`). The sessions API
 adds `role` (`main`, `subagent` or `unknown`), and when native metadata

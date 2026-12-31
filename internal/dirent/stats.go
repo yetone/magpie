@@ -71,18 +71,14 @@ func (l Listing) Get(name string) (Stat, bool) {
 //
 // A caller done reading the listing gives it back (Done) for the next.
 func Stats(dir string) (Listing, bool) {
-	old, room := taken(dir)
+	old := lastOf(dir)
 	if old != nil && current(dir, old) {
-		if room != nil {
-			listings.Lock()
-			keepSpare(dir, room)
-			listings.Unlock()
-		}
+		leaveSpare(dir)
 		return old, true
 	}
 	seq, began := begin(dir), time.Now()
 	reads.Add(1)
-	l, ok := stats(dir, room, old)
+	l, ok := stats(dir, roomFor(dir, len(old)), old)
 	if old != nil {
 		listings.Lock()
 		keepSpare(dir, old)
@@ -91,6 +87,7 @@ func Stats(dir string) (Listing, bool) {
 	if !ok {
 		return nil, false
 	}
+	l = fitted(l)
 	slices.SortFunc(l, func(a, b Entry) int { return cmp.Compare(a.Name, b.Name) })
 	mark(l, seq, began)
 	return l, true
@@ -121,47 +118,97 @@ func Each(dir string, f func(name string, s Stat) bool) (ok bool) {
 var listings struct {
 	sync.Mutex
 	last    map[string]Listing // a folder's last listing
-	spare   map[string]Listing // the one before it, cleared: room for its next
+	spare   map[string]spare   // the one before it, cleared: room for its next
 	room    []Listing          // cleared
 	entries int                // the room of those kept
 }
 
 const keptEntries = 1 << 17
 
+// keptRooms is how many rooms no folder has are kept.
+const keptRooms = 8
+
+// spare is the room for a folder's next listing, and when it was last
+// needed.
+type spare struct {
+	room Listing
+	at   time.Time
+}
+
+// spareFor is how long a folder's spare is kept once its listing is taken
+// as it was, unread (current). A folder a session is written to is read at
+// each poll and has use for one; the others, nearly all of a history's,
+// each held room for a second listing as long as a page was open.
+var spareFor = time.Minute
+
 // reads counts the folders Stats has read, for the tests.
 var reads atomic.Int64
 
-// taken is dir's last listing and room for its next, each taken from
-// what is kept, or none.
-func taken(dir string) (old, room Listing) {
+// lastOf is dir's last listing, taken from what is kept, or none.
+func lastOf(dir string) Listing {
 	listings.Lock()
 	defer listings.Unlock()
-	if old = listings.last[dir]; old != nil {
+	old := listings.last[dir]
+	if old != nil {
 		delete(listings.last, dir)
 		listings.entries -= cap(old)
 	}
-	if room = listings.spare[dir]; room != nil {
+	return old
+}
+
+// roomFor is room for the next listing of dir, which had n entries, taken
+// from what is kept, or none.
+func roomFor(dir string, n int) Listing {
+	listings.Lock()
+	defer listings.Unlock()
+	if s, ok := listings.spare[dir]; ok {
 		delete(listings.spare, dir)
-		listings.entries -= cap(room)
-		return old, room
+		listings.entries -= cap(s.room)
+		return s.room
 	}
-	n := len(listings.room)
-	if n == 0 {
-		return old, nil
+	last := len(listings.room) - 1
+	if last < 0 {
+		return nil
 	}
-	at := n - 1 // room enough for dir as last listed, or the last given back
+	at := last // room enough for dir as last listed, or the last given back
 	for i, r := range listings.room {
-		if cap(r) >= len(old) {
+		if cap(r) >= n {
 			at = i
 			break
 		}
 	}
-	room = listings.room[at]
-	listings.room[at] = listings.room[n-1]
-	listings.room[n-1] = nil
-	listings.room = listings.room[:n-1]
+	room := listings.room[at]
+	listings.room[at] = listings.room[last]
+	listings.room[last] = nil
+	listings.room = listings.room[:last]
 	listings.entries -= cap(room)
-	return old, room
+	return room
+}
+
+// leaveSpare lets dir's spare go once dir hasn't been read for spareFor.
+func leaveSpare(dir string) {
+	listings.Lock()
+	defer listings.Unlock()
+	if s, ok := listings.spare[dir]; ok && time.Since(s.at) > spareFor {
+		delete(listings.spare, dir)
+		listings.entries -= cap(s.room)
+	}
+}
+
+// fitted is l in room of about its size. A folder first listed is read into
+// room that doubles as it goes, or that a larger folder had, and it is held
+// for as long as the folder stays as it is: l is copied then, and the room
+// is the next folder's to be read into.
+func fitted(l Listing) Listing {
+	most := len(l) + len(l)/16 + 1 // some more, for files that come
+	if cap(l) <= most+len(l)/16+1 {
+		return l
+	}
+	fit := append(make(Listing, 0, most), l...)
+	listings.Lock()
+	keepRoom(l)
+	listings.Unlock()
+	return fit
 }
 
 // keepSpare keeps l, dir's listing before the one just read, cleared, as
@@ -173,22 +220,23 @@ func keepSpare(dir string, l Listing) {
 	if listings.entries+cap(l) > keptEntries {
 		return
 	}
-	if prev := listings.spare[dir]; prev != nil { // read twice at once
-		listings.entries -= cap(prev)
-		keepRoom(prev)
+	if prev, ok := listings.spare[dir]; ok { // read twice at once
+		listings.entries -= cap(prev.room)
+		keepRoom(prev.room)
 	}
 	if listings.spare == nil {
-		listings.spare = map[string]Listing{}
+		listings.spare = map[string]spare{}
 	}
-	listings.spare[dir] = l[:0]
+	listings.spare[dir] = spare{l[:0], time.Now()}
 	listings.entries += cap(l)
 }
 
 // keepRoom keeps l, cleared, as room for a next listing, while the kept
-// have room. listings is held.
+// have room. listings is held. What is past l's end is clear as it is: l
+// was read into cleared room.
 func keepRoom(l Listing) {
-	clear(l[:cap(l)])
-	if listings.entries+cap(l) <= keptEntries {
+	clear(l)
+	if len(listings.room) < keptRooms && cap(l) <= 1<<14 && listings.entries+cap(l) <= keptEntries {
 		listings.room = append(listings.room, l[:0])
 		listings.entries += cap(l)
 	}

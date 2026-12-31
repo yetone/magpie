@@ -118,6 +118,56 @@ func TestWatchedFolderReadOnlyWhenChanged(t *testing.T) {
 	}
 }
 
+// A folder no longer read lets the room for its next listing go: each of a
+// history's folders held one, as large as its listing, for as long as a
+// page was open.
+func TestSpareGoesOnceUnread(t *testing.T) {
+	root, day, rollout := dayFolder(t)
+	was := spareFor
+	t.Cleanup(func() { spareFor = was })
+	statsOf(t, day) // before the watch has word of it
+	forgetListed()
+	statsOf(t, day)
+	if spareOf(day) == 0 {
+		t.Fatal("a folder read twice has no room spare")
+	}
+	if !quiet(t, root, day) {
+		t.Fatal("an unchanged watched folder was read again")
+	}
+	if spareOf(day) == 0 {
+		t.Fatalf("the room went within %v", spareFor)
+	}
+	spareFor = 0
+	if !quiet(t, root, day) {
+		t.Fatal("an unchanged watched folder was read again")
+	}
+	if n := spareOf(day); n != 0 {
+		t.Fatalf("a folder no longer read holds room for %d more entries", n)
+	}
+	listings.Lock()
+	kept := 0
+	for _, l := range listings.last {
+		kept += cap(l)
+	}
+	for _, l := range listings.room {
+		kept += cap(l)
+	}
+	for _, s := range listings.spare {
+		kept += cap(s.room)
+	}
+	if kept != listings.entries {
+		t.Errorf("%d entries kept, counted as %d", kept, listings.entries)
+	}
+	listings.Unlock()
+	if err := os.WriteFile(rollout, []byte("{}\n{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aged(t, rollout)
+	if n, _ := sizeOf(t, root, day, "rollout-a.jsonl"); n != 6 {
+		t.Fatalf("after a write the file has %d bytes, want 6", n)
+	}
+}
+
 // A write to a file held open is heard only when it closes, and Codex
 // holds its rollout open for the whole session: a folder with a file
 // written lately is read every time, and a change in the root's own

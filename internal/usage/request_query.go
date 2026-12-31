@@ -261,7 +261,7 @@ type requestIndex struct {
 	// from requests-v1.bin for (root, meta); evicted holds the same for local
 	// chunks dropped by trim(bound > 0) before the next save. Both clear on
 	// adopt and trim(0) so idle memory stays zero.
-	diskKnown       map[string]sourceKnown
+	diskKnown       knownSources
 	diskKnownLoaded bool
 	evicted         map[string]sourceKnown
 }
@@ -741,7 +741,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 	if !since.IsZero() && !idx.diskKnownLoaded {
 		for _, s := range sources {
 			if idx.chunks[s.Path] == nil {
-				idx.diskKnown = readDiskKnown(idx.root, idx.meta)
+				idx.diskKnown = readKnownSources(idx.root, idx.meta, sources)
 				idx.diskKnownLoaded = true
 				break
 			}
@@ -919,7 +919,7 @@ func (idx *requestIndex) adopt(st requestState) {
 		idx.pageOld = nil
 		idx.pairs = nil
 		idx.key = ""
-		idx.diskKnown = nil
+		idx.diskKnown = knownSources{}
 		idx.diskKnownLoaded = false
 		idx.evicted = nil
 	}
@@ -998,7 +998,7 @@ func sourceMayHave(idx *requestIndex, s sessions.CallSource, since time.Time) bo
 		}
 		return true
 	}
-	if k, ok := idx.diskKnown[s.Path]; ok {
+	if k, ok := idx.diskKnown.known(s.Path); ok {
 		if k.size == s.Size && k.modified == s.Modified.UnixNano() {
 			return k.latest != 0 && k.latest >= sinceNano
 		}
@@ -1116,7 +1116,7 @@ func (idx *requestIndex) save(on map[string]bool) {
 		defer idx.Unlock()
 		idx.saving = false
 		if wrote && idx.root == root && idx.meta == meta {
-			idx.diskKnown, idx.diskKnownLoaded, idx.evicted = nil, false, nil
+			idx.diskKnown, idx.diskKnownLoaded, idx.evicted = knownSources{}, false, nil
 		}
 		// a read since has copied the chunk with a use of its own: the same
 		// chunk while its serial is
@@ -1198,7 +1198,7 @@ func (idx *requestIndex) trim(bound int64) {
 		dropped++
 	}
 	if bound == 0 {
-		idx.diskKnown, idx.diskKnownLoaded, idx.evicted = nil, false, nil
+		idx.diskKnown, idx.diskKnownLoaded, idx.evicted = knownSources{}, false, nil
 	}
 	// a map never gives back its table: the forget's trim(0) emptied the
 	// map of a real history and kept its 853 KB for the life of the process

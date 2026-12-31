@@ -231,6 +231,131 @@ func TestListingsOfDifferentSizesMadeOnce(t *testing.T) {
 	}
 }
 
+// filesIn makes a folder of n session files.
+func filesIn(t *testing.T, n int) string {
+	t.Helper()
+	dir := t.TempDir()
+	for i := range n {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("rollout-%04d.jsonl", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// A folder's listing is held in room of about its size: it was held in the
+// room it was read into, up to twice that, for as long as the folder
+// stayed as it was. The room it was read into is the next folder's.
+func TestListingHeldAtItsSize(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("listed in one call a folder on macOS and Windows only")
+	}
+	Forget()
+	t.Cleanup(Forget)
+	dirs := []string{filesIn(t, 700), filesIn(t, 9), filesIn(t, 0), filesIn(t, 300)}
+	for i, dir := range dirs {
+		l, ok := Stats(dir)
+		if !ok {
+			t.Fatal("Stats failed")
+		}
+		if most := len(l) + len(l)/8 + 2; cap(l) > most {
+			t.Errorf("folder %d: %d entries held in room for %d, want at most %d", i, len(l), cap(l), most)
+		}
+		for j, e := range l {
+			if want := fmt.Sprintf("rollout-%04d.jsonl", j); e.Name != want {
+				t.Fatalf("folder %d: entry %d is %q, want %q", i, j, e.Name, want)
+			}
+		}
+		l.Done(dir)
+	}
+	listings.Lock()
+	defer listings.Unlock()
+	if n := len(listings.room); n != 1 {
+		t.Errorf("%d rooms were made for folders read one after another, want 1", n)
+	}
+	for _, r := range listings.room {
+		for _, e := range r[:cap(r)] {
+			if e != (Entry{}) {
+				t.Fatalf("a room given back still holds %q", e.Name)
+			}
+		}
+	}
+}
+
+// The rooms no folder has are few, however many folders outgrow theirs.
+func TestFewRoomsKept(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	listings.Lock()
+	for range 3 * keptRooms {
+		keepRoom(make(Listing, 100))
+	}
+	keepRoom(make(Listing, 1<<14+1))
+	rooms, entries := len(listings.room), listings.entries
+	listings.Unlock()
+	if rooms != keptRooms || entries != 100*keptRooms {
+		t.Fatalf("%d rooms of %d entries kept, want %d of %d", rooms, entries, keptRooms, 100*keptRooms)
+	}
+	Forget()
+	listings.Lock()
+	keepRoom(make(Listing, 1<<14+1))
+	rooms = len(listings.room)
+	listings.Unlock()
+	if rooms != 0 {
+		t.Fatal("room larger than any listing kept was kept")
+	}
+}
+
+// A folder read at each poll keeps the room of its listing before.
+func TestSpareKeptWhileRead(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("listed in one call a folder on macOS and Windows only")
+	}
+	Forget()
+	t.Cleanup(Forget)
+	dir := filesIn(t, 50) // not watched: read each time
+	for range 3 {
+		l, _ := Stats(dir)
+		l.Done(dir)
+	}
+	leaveSpare(dir)
+	if n := spareOf(dir); n < 50 {
+		t.Fatalf("a folder read a moment ago has room for %d entries spare, want 50 or more", n)
+	}
+}
+
+// Room given out is no longer counted, so the bound on what is kept doesn't
+// fill up with room that is gone.
+func TestRoomTakenIsNotCounted(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	left := func() int {
+		listings.Lock()
+		defer listings.Unlock()
+		return listings.entries
+	}
+	listings.Lock()
+	keepRoom(make(Listing, 100))
+	keepSpare("a", make(Listing, 50))
+	listings.Unlock()
+	if n := left(); n != 150 {
+		t.Fatalf("%d entries counted, want 150", n)
+	}
+	if n := cap(roomFor("a", 50)); n != 50 || left() != 100 {
+		t.Fatalf("the folder's spare taken: room for %d and %d still counted, want 50 and 100", n, left())
+	}
+	if n := cap(roomFor("b", 100)); n != 100 || left() != 0 {
+		t.Fatalf("the kept room taken: room for %d and %d still counted, want 100 and 0", n, left())
+	}
+}
+
+// spareOf is the room dir has spare.
+func spareOf(dir string) int {
+	listings.Lock()
+	defer listings.Unlock()
+	return cap(listings.spare[dir].room)
+}
+
 // Forget lets go of every listing given back, and Stats still answers
 // what the folder has after it.
 func TestForgetLetsListingsGo(t *testing.T) {
