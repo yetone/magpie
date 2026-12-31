@@ -26,4 +26,5 @@ export const SPONSORS = [
   { id: "x6ai", readme: "https://console.x6.ai/register?code=gkSc9RGu" },
   { id: "ccodes", home: "https://www.ccodes.dev/?utm_source=magpie&utm_medium=home", homeEnded: "2026-12-26", readme: "https://www.ccodes.dev" },
   { id: "packyapi", readme: "https://www.packyapi.net/register?aff=VU4a" },
+  { id: "modelflare", home: "https://modelflare.dev/sign-up?utm_source=magpieweb&utm_campaign=magpie", readme: "https://modelflare.dev/sign-up?utm_source=github&utm_campaign=magpie" },
 ];
