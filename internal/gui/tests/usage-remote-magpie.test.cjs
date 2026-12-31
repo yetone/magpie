@@ -89,10 +89,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
       await p.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${name}.png`) });
     };
-    const open = async (lang, width, state) => {
+    const open = async (lang, width, state, every) => {
       const ctx = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" });
       t.after(() => ctx.close());
       const p = await ctx.newPage();
+      if (every !== undefined) await p.addInitScript((v) => localStorage.setItem("magpie.usageEvery", v), every);
       p.setDefaultTimeout(8000);
       p.setDefaultNavigationTimeout(60000);
       const errors = [], asked = [], at = { state };
@@ -150,7 +151,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
     await t.test("en: its older days come in, its details name it, one too old isn't offered", async () => {
-      const { p, errors, asked, at } = await open("en", 1280, "reading");
+      // the page's own refresh is off: on a slow machine it came within the wait below and counted as an ask (#12093)
+      const { p, errors, asked, at } = await open("en", 1280, "reading", "0");
       const rows = p.locator(".led tbody tr.led-row");
       assert.equal(await rows.count(), 2);
       at.state = "more";
