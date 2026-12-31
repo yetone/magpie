@@ -2297,6 +2297,11 @@ standards since 10-18, widened to a worktree and its logs. See
   6b8f7e6c6b. The rule was in the code standards and still missed, so
   the guard got a twin in the package that change did run:
   internal/gui's TestGUITestPagesLoadWithAMinute.
+  On 12-31, a fifth day, and from an asset this time: c5d18c5fb4 ran
+  ux-safety alone, and a comment after a line of app.js quoted the Usage
+  plugin's "Unidentified". i18n-keys was red on the cli job until
+  a6ff07d15d (1h42m). The twin covers nav-timeout only, and the row now
+  names a change under internal/gui/assets too.
 - **A test never swaps time.Local** (11-12, 12-07, 12-08). On 12-07
   5216611303 made TestHistoryDaysInTheZoneSet wait for a leftover
   narrowWhenRead, and said the history code still reads time.Local, so
