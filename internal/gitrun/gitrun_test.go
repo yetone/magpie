@@ -278,7 +278,16 @@ func TestTheUsersOwnIsRun(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if s := read(t, r.mark); !strings.Contains(s, "global") || strings.Contains(s, "folder") {
+	// Only the word each run was given counts: the line starts with the
+	// program's path, and macOS' temporary folder is /var/folders/… (#12069).
+	s := read(t, r.mark)
+	var told []string
+	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			told = append(told, f[len(f)-1])
+		}
+	}
+	if !slices.Contains(told, "global") || slices.Contains(told, "folder") {
 		t.Errorf("ran %q", s)
 	}
 }
