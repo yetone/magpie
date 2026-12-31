@@ -632,7 +632,7 @@ func (b *backend) claim(units []unit) (chunks []string, parts [][]part, wait <-c
 			}
 			continue
 		}
-		if fs, ok := b.cache.get(u.k); ok && fits(fs, u.s) {
+		if b.cache.knows(u.k, len(u.s)) {
 			continue
 		}
 		if len(rest) > 0 && n+len(u.s) > b.size() {
@@ -1047,10 +1047,15 @@ func (b *backend) have(s string, k [32]byte, got map[[32]byte][]redact.Found) ([
 	if fs, ok := got[k]; ok {
 		return fs, true
 	}
-	if fs, ok := b.cache.get(k); ok && fits(fs, s) {
-		return fs, true
+	return b.cache.inside(k, len(s))
+}
+
+// knows says got or the cache has s, whose hash is k; b.cache.mu is held.
+func (b *backend) knows(s string, k [32]byte, got map[[32]byte][]redact.Found) bool {
+	if _, ok := got[k]; ok {
+		return true
 	}
-	return nil, false
+	return b.cache.knows(k, len(s))
 }
 
 // joined is what is known of u from its pieces, once all of them are
@@ -1074,17 +1079,6 @@ func (b *backend) joined(u *unread, got map[[32]byte][]redact.Found) ([]redact.F
 	fs := spread(t, merge(all))
 	b.cache.put(u.k, fs)
 	return fs, true
-}
-
-// fits says every span of fs is inside t: one read from a damaged file
-// that isn't is asked about again.
-func fits(fs []redact.Found, t string) bool {
-	for _, f := range fs {
-		if f.Start < 0 || f.End > len(t) || f.Start >= f.End {
-			return false
-		}
-	}
-	return true
 }
 
 // chunkSize is how long a chunk of joined texts grows, by default
@@ -1291,7 +1285,7 @@ func (b *backend) missing(miss []*unread, got map[[32]byte][]redact.Found, seen 
 			return
 		}
 		seen[k] = true
-		if _, ok := b.have(s, k, got); !ok {
+		if !b.knows(s, k, got) {
 			out = append(out, unit{s, k})
 		}
 	}
@@ -1372,7 +1366,8 @@ func within(fs []redact.Found, a, b int) []redact.Found {
 // from one such walk to the next: 27% of all the model read then was text
 // it had read before, and 64% where the user turned the model on, which
 // reads all of a request. 50,000 is fourteen such agents. Full, the cache
-// is 2.7 MB beside the finds (TestFullCacheObjects).
+// is 2.7 MB beside the finds (TestFullCacheObjects), and those some 2 MB
+// more, packed (TestFullCacheSpansAreSmall).
 const foundMax = 50000
 
 // cache keeps what was found in the texts seen last, by their hashes.
@@ -1395,8 +1390,10 @@ type lru struct {
 	at []int32
 	// finds are the spans of the entries that have any, by slot.find less
 	// one; none is the places in it that are free.
-	finds      [][]redact.Found
-	none       []int32
+	finds []packed
+	none  []int32
+	// labels are the names the spans have, each by its place (pack).
+	labels     []string
 	head, tail int32 // the newest and oldest slot, -1 with none
 	// fresh is what put learned since the cache file was last written,
 	// all the next write adds to the file (saveCache); lost is that more
@@ -1408,14 +1405,9 @@ type lru struct {
 	// how many it held before each slot's entry was last written, in
 	// steps of c.step(). Only the file's last max are read at the next
 	// start, whatever was in use: one asked for again that is getting far
-	// from the end is written once more (get).
+	// from the end is written once more (used).
 	filed int
 	where []uint8
-}
-
-type entry struct {
-	k  [32]byte
-	fs []redact.Found
 }
 
 // slot is an entry in the cache: its hash, its spans (lru.finds), and the
@@ -1489,50 +1481,44 @@ func (c *lru) unindex(i int32) {
 }
 
 // foundIn are slot s's spans.
-func (c *lru) foundIn(s *slot) []redact.Found {
+func (c *lru) foundIn(s *slot) packed {
 	if s.find == 0 {
-		return nil
+		return ""
 	}
 	return c.finds[s.find-1]
 }
 
 // setFound makes fs slot s's spans.
-func (c *lru) setFound(s *slot, fs []redact.Found) {
+func (c *lru) setFound(s *slot, p packed) {
 	switch {
-	case len(fs) == 0:
+	case p == "":
 		if s.find != 0 {
-			c.finds[s.find-1] = nil
+			c.finds[s.find-1] = ""
 			c.none = append(c.none, s.find)
 			s.find = 0
 		}
 	case s.find != 0:
-		c.finds[s.find-1] = fs
+		c.finds[s.find-1] = p
 	case len(c.none) > 0:
 		s.find = c.none[len(c.none)-1]
 		c.none = c.none[:len(c.none)-1]
-		c.finds[s.find-1] = fs
+		c.finds[s.find-1] = p
 	default:
-		c.finds = append(c.finds, fs)
+		c.finds = append(c.finds, p)
 		s.find = int32(len(c.finds))
 	}
 }
 
-// entry is what slot i holds.
-func (c *lru) entry(i int32) entry {
-	s := c.slot(i)
-	return entry{s.k, c.foundIn(s)}
-}
-
 // reset forgets every entry.
 func (c *lru) reset() {
-	c.slots, c.at, c.finds, c.none, c.where = nil, nil, nil, nil, nil
+	c.slots, c.at, c.finds, c.none, c.labels, c.where = nil, nil, nil, nil, nil, nil
 	c.n, c.head, c.tail, c.filed = 0, -1, -1, 0
 }
 
 // oldestFirst calls f with each entry, from the one used longest ago.
-func (c *lru) oldestFirst(f func(entry)) {
+func (c *lru) oldestFirst(f func(*slot)) {
 	for i := c.tail; i >= 0; i = c.slot(i).prev {
-		f(c.entry(i))
+		f(c.slot(i))
 	}
 }
 
@@ -1579,10 +1565,27 @@ func (c *lru) learnt(k [32]byte) {
 	c.fresh[k] = struct{}{}
 }
 
-func (c *lru) get(k [32]byte) ([]redact.Found, bool) {
+// inside is what c has of a text of size bytes whose hash is k: false for
+// nothing, and for spans that aren't in it.
+func (c *lru) inside(k [32]byte, size int) ([]redact.Found, bool) {
+	p, ok := c.used(k)
+	if !ok || !c.within(p, size) {
+		return nil, false
+	}
+	return c.spans(p), true
+}
+
+// knows is inside for a caller that asks no more than whether.
+func (c *lru) knows(k [32]byte, size int) bool {
+	p, ok := c.used(k)
+	return ok && c.within(p, size)
+}
+
+// used is the spans c has for k, which is then the entry used last.
+func (c *lru) used(k [32]byte) (packed, bool) {
 	i, ok := c.find(k)
 	if !ok {
-		return nil, false
+		return "", false
 	}
 	if i != c.head {
 		c.unlink(i)
@@ -1613,22 +1616,23 @@ func (c *lru) filedWhole() {
 }
 
 func (c *lru) put(k [32]byte, fs []redact.Found) {
-	if i, ok := c.find(k); ok && slices.Equal(c.foundIn(c.slot(i)), fs) {
-		c.get(k) // nothing learnt: used once more
+	p := packed(c.pack(nil, fs))
+	if i, ok := c.find(k); ok && c.foundIn(c.slot(i)) == p {
+		c.used(k) // nothing learnt: used once more
 		return
 	}
 	c.learnt(k)
-	c.place(k, fs)
+	c.place(k, p)
 }
 
 // place is put for what the cache file holds already (loadCache).
-func (c *lru) place(k [32]byte, fs []redact.Found) {
+func (c *lru) place(k [32]byte, p packed) {
 	if i, ok := c.find(k); ok {
 		if i != c.head {
 			c.unlink(i)
 			c.toFront(i)
 		}
-		c.setFound(c.slot(i), fs)
+		c.setFound(c.slot(i), p)
 		c.where[i] = c.end()
 		return
 	}
@@ -1657,7 +1661,7 @@ func (c *lru) place(k [32]byte, fs []redact.Found) {
 	}
 	s := c.slot(i)
 	s.k = k
-	c.setFound(s, fs)
+	c.setFound(s, p)
 	c.where[i] = c.end()
 	c.toFront(i)
 	c.index(i)

@@ -57,7 +57,7 @@ type diskState struct {
 	// holds count entries in size bytes, as this process read or wrote
 	// it last (info). A write adds what was learnt since to its end and
 	// counts it in the head (appendCache), rather than write the whole
-	// cache (some 2 MB) again for a burst's few answers. file is "" when
+	// cache (some 10 MB) again for a burst's few answers. file is "" when
 	// that isn't known, and the next write is the whole cache.
 	leftFile
 	// sent is the same of the sent file (saveSent), and speed the model's
@@ -107,14 +107,14 @@ func (bk *backend) loadCache() {
 	if err != nil {
 		return
 	}
-	es, err := decodeCache(b)
+	n, err := readEntries(b, func([32]byte, []redact.Found) {})
 	if err != nil {
 		return // a file cut short or not ours: nothing is kept, the model asked again
 	}
 	if bytes.HasPrefix(b, []byte(cacheMagic)) {
 		if info, err := fileid.Stat(p); err == nil && info.Size() == int64(len(b)) {
 			disk.saving.Lock()
-			disk.file, disk.count, disk.size, disk.info = p, len(es), info.Size(), info
+			disk.file, disk.count, disk.size, disk.info = p, n, info.Size(), info
 			disk.saving.Unlock()
 		}
 	}
@@ -125,14 +125,17 @@ func (bk *backend) loadCache() {
 	var had map[[32]byte]bool
 	if cache.len() > 0 {
 		had = make(map[[32]byte]bool, cache.len())
-		cache.oldestFirst(func(en entry) { had[en.k] = true })
+		cache.oldestFirst(func(s *slot) { had[s.k] = true })
 	}
-	for i, e := range es {
-		cache.filed = i + 1
-		if !had[e.k] {
-			cache.place(e.k, e.fs)
+	cache.filed = 0
+	var room []byte
+	readEntries(b, func(k [32]byte, fs []redact.Found) {
+		cache.filed++
+		if !had[k] {
+			room = cache.pack(room[:0], fs)
+			cache.place(k, packed(room))
 		}
-	}
+	})
 }
 
 // saveSoon writes the file saveAfter from now, unless a write is due.
@@ -183,7 +186,7 @@ func (bk *backend) saveCache() error {
 		n := 0
 		for k := range cache.fresh {
 			if i, ok := cache.find(k); ok {
-				add = appendEntry(add, cache.entry(i))
+				add = cache.appendEntry(add, cache.slot(i))
 				n++
 			}
 		}
@@ -432,25 +435,26 @@ func writeWhole(p string, b []byte) error {
 // and label.
 func encodeCache(c *lru) []byte {
 	size := len(cacheMagic) + 4
-	c.oldestFirst(func(en entry) {
+	c.oldestFirst(func(s *slot) {
 		size += 34
-		for _, f := range en.fs {
+		for f := range c.each(c.foundIn(s)) {
 			size += 13 + min(len(f.Label), 255)
 		}
 	})
 	b := make([]byte, 0, size)
 	b = append(b, cacheMagic...)
 	b = binary.LittleEndian.AppendUint32(b, uint32(c.len()))
-	c.oldestFirst(func(en entry) { b = appendEntry(b, en) })
+	c.oldestFirst(func(s *slot) { b = c.appendEntry(b, s) })
 	return b
 }
 
-// appendEntry is en as the file holds it: its hash, its spans' count and
-// each span's start, end, score and label.
-func appendEntry(b []byte, en entry) []byte {
-	b = append(b, en.k[:]...)
-	b = binary.LittleEndian.AppendUint16(b, uint16(len(en.fs)))
-	for _, f := range en.fs {
+// appendEntry is s's entry as the file holds it: its hash, its spans' count
+// and each span's start, end, score and label.
+func (c *lru) appendEntry(b []byte, s *slot) []byte {
+	p := c.foundIn(s)
+	b = append(b, s.k[:]...)
+	b = binary.LittleEndian.AppendUint16(b, uint16(p.count()))
+	for f := range c.each(p) {
 		label := f.Label
 		if len(label) > 255 {
 			label = label[:255]
@@ -466,76 +470,77 @@ func appendEntry(b []byte, en entry) []byte {
 
 var errBadCache = errors.New("not a cache file")
 
-// decodeCache reads what encodeCache wrote. The file holds a label for
-// every span, from a handful of names: each name is made once, and every
-// span with it shares it.
-func decodeCache(b []byte) ([]entry, error) {
+// readEntries reads what encodeCache wrote: it calls f with each entry's
+// hash and spans, oldest first, and gives how many there are. fs is one
+// slice, used again for the next entry: a file can hold 75,000, and all of
+// them as slices of their own are twice the file's own size. The file holds
+// a label for every span, from a handful of names: each name is made once.
+// f has been called with what came before a part that can't be read, so a
+// file is read once through with nothing kept before what it holds is.
+func readEntries(b []byte, f func(k [32]byte, fs []redact.Found)) (int, error) {
 	scored := bytes.HasPrefix(b, []byte(cacheMagic))
 	if !scored && !bytes.HasPrefix(b, []byte(cacheMagic1)) {
-		return nil, errBadCache
+		return 0, errBadCache
 	}
 	p := b[len(cacheMagic):]
 	if len(p) < 4 {
-		return nil, io.ErrUnexpectedEOF
+		return 0, io.ErrUnexpectedEOF
 	}
 	n := binary.LittleEndian.Uint32(p)
 	p = p[4:]
 	if n > uint32(len(b)/34) { // each entry is 34 bytes at least
-		return nil, errBadCache
+		return 0, errBadCache
 	}
 	head := 8 // a span's start and end, then its score if scored
 	if scored {
 		head = 12
 	}
 	labels := map[string]string{}
-	out := make([]entry, 0, n)
-	for i := uint32(0); i < n; i++ {
+	var fs []redact.Found
+	for range n {
 		if len(p) < 34 {
-			return nil, io.ErrUnexpectedEOF
+			return 0, io.ErrUnexpectedEOF
 		}
-		var e entry
-		copy(e.k[:], p)
+		k := [32]byte(p)
 		spans := int(binary.LittleEndian.Uint16(p[32:]))
 		p = p[34:]
 		if spans > len(p)/(head+1) {
-			return nil, io.ErrUnexpectedEOF
+			return 0, io.ErrUnexpectedEOF
 		}
-		if spans > 0 {
-			e.fs = make([]redact.Found, 0, spans)
-		}
-		for j := 0; j < spans; j++ {
+		fs = fs[:0]
+		for range spans {
 			if len(p) < head+1 {
-				return nil, io.ErrUnexpectedEOF
+				return 0, io.ErrUnexpectedEOF
 			}
 			start, end := binary.LittleEndian.Uint32(p), binary.LittleEndian.Uint32(p[4:])
 			score := float32(1)
 			if scored {
 				score = math.Float32frombits(binary.LittleEndian.Uint32(p[8:]))
 				if !(score >= 0 && score <= 1) {
-					return nil, errBadCache
+					return 0, errBadCache
 				}
 			}
 			l := int(p[head])
 			p = p[head+1:]
 			if len(p) < l {
-				return nil, io.ErrUnexpectedEOF
+				return 0, io.ErrUnexpectedEOF
 			}
 			name := p[:l]
 			p = p[l:]
 			if start >= end {
-				return nil, errBadCache
+				return 0, errBadCache
 			}
 			label, ok := labels[string(name)]
 			if !ok {
 				label = string(name)
 				labels[label] = label
 			}
-			e.fs = append(e.fs, redact.Found{Start: int(start), End: int(end), Label: label, Score: float64(score)})
+			fs = append(fs, redact.Found{Start: int(start), End: int(end), Label: label, Score: float64(score)})
 		}
-		out = append(out, e)
+		f(k, fs)
 	}
 	if len(p) > 0 {
-		return nil, errBadCache // more than it said
+		return 0, errBadCache // more than it said
 	}
-	return out, nil
+	return int(n), nil
 }

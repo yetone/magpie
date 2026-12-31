@@ -66,12 +66,12 @@ func TestCacheOrderAsAList(t *testing.T) {
 				}
 			}
 			var got, want [][32]byte
-			c.oldestFirst(func(en entry) {
+			for _, en := range entriesOf(c) {
 				got = append(got, en.k)
 				if !slices.Equal(en.fs, val[en.k]) {
 					t.Fatalf("max %d step %d: %v has %v, want %v", max, step, en.k[0], en.fs, val[en.k])
 				}
-			})
+			}
 			for e := ref.Back(); e != nil; e = e.Prev() {
 				want = append(want, e.Value.([32]byte))
 			}
