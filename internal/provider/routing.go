@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -2130,7 +2131,8 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 	}
 	// a pool's own windows, set aside for routing, hold its models at
 	// their caps (pluviophile714 on Discord), under their LineName, and
-	// stand in for each member's synthetic summary window in routing (#11851)
+	// are what routing goes by where a model's own only copies one of them
+	// (routingLimits, #11851)
 	for _, w := range ws {
 		if !w.PoolWindow() || w.Text {
 			continue
@@ -2188,29 +2190,43 @@ func (a Allowance) FreeLeft(model string) bool {
 	return false
 }
 
-// routingLimits visits the windows of a that count model for pace,
-// renewal, loss and rate-cap checks: when a model's synthetic summary
-// window carries real pool windows (QuotaWindow.PoolWindow, aside false),
-// those real windows stand in for it so a shorter high-usage window does
-// not hide the longer budget window (#11851).
+// routingLimits visits the windows of a that count model, for its pace,
+// renewal, loss and rate caps: the windows of the pool it draws on
+// (QuotaWindow.PoolWindow) come in place of its own when its own is only
+// a copy of one of them, as agy-tui's and agy-cli's is of the fullest, so
+// a fuller 5 hours doesn't hide the pool's 7 days (#11851). One read
+// apart from them, as an Antigravity Starter plan's model with a 5 hours
+// of its own beside a pool of 7 days only, still counts beside them.
 func (a Allowance) routingLimits(model string, fn func(Limit)) {
 	model = strings.ToLower(model)
 	for _, l := range a {
 		if !l.applies(model) {
 			continue
 		}
-		expanded := false
+		copied := false
 		for _, pl := range l.pool {
 			if pl.aside {
 				continue
 			}
-			expanded = true
+			copied = copied || l.copyOf(pl)
 			fn(pl)
 		}
-		if !expanded {
+		if !copied {
 			fn(l)
 		}
 	}
+}
+
+// copyOf says whether l reads as p does: the same share used and the same
+// reset, or, where one tells no reset, no other span.
+func (l Limit) copyOf(p Limit) bool {
+	if math.Abs(l.Used-p.Used) > 0.5 {
+		return false
+	}
+	if l.Resets.IsZero() || p.Resets.IsZero() {
+		return l.Span == 0 || p.Span == 0 || l.Span == p.Span
+	}
+	return l.Resets.Sub(p.Resets).Abs() < time.Minute
 }
 
 // capLimits are the windows of a that count model, each with the windows

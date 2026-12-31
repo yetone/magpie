@@ -240,3 +240,27 @@ func TestAgyPoolWindowsRouteByRealBudgetAndCap(t *testing.T) {
 		t.Errorf("near-full 5h PaceShort = (%.2f, %v), want (2, true)", left, short)
 	}
 }
+
+// A pool read with only its 7 days, as an Antigravity Starter plan's,
+// leaves its models' own 5 hours counting: that window copies none of the
+// pool's, and nearly full it is still the rate cap that holds the model.
+func TestAgyOwnFiveHoursCountsBesideAPoolOfDays(t *testing.T) {
+	now := time.Date(2026, 12, 29, 16, 14, 0, 0, time.UTC)
+	week, five := now.Add(100*time.Hour), now.Add(2*time.Hour)
+	a := allowanceOf([]QuotaWindow{
+		{Name: "Gemini 4 Neon", Model: "gemini-4-neon", Family: "gemini", Used: 92, Span: 5 * time.Hour, ResetsAt: &five},
+		{Name: "7 days", Pool: "Gemini", Aside: true, Used: 20, Span: 7 * 24 * time.Hour, ResetsAt: &week},
+	}, now)
+	if len(a) != 1 || len(a[0].pool) != 1 {
+		t.Fatalf("the model isn't in the pool: %+v", a)
+	}
+	if got := a.CapUsed("gemini-4-neon", now); got != 92 {
+		t.Errorf("CapUsed = %.2f, want the model's own 5 hours, 92", got)
+	}
+	if renews := a.Renewal("gemini-4-neon", now); len(renews) != 2 || !renews[0].Equal(week) || !renews[1].Equal(five) {
+		t.Errorf("Renewal = %v, want [%v, %v]", renews, week, five)
+	}
+	if got := a.LostAt("gemini-4-neon", now); !got.Equal(week) {
+		t.Errorf("LostAt = %v, want the 7 days' reset %v", got, week)
+	}
+}
