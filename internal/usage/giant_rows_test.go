@@ -205,8 +205,8 @@ func TestFirstBuildOpensGiantsInOneBuffer(t *testing.T) {
 		codexEffortBuilding.Lock()
 		effortOlds = map[Period]*effortOld{}
 		codexEffortBuilding.Unlock()
-		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
-			os.Remove(path)
+		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath(), dayFileDir()} {
+			os.RemoveAll(path)
 		}
 	}
 	t.Cleanup(restart)

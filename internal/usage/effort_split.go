@@ -352,6 +352,8 @@ func effortSplit(sums effortSums, p Period, now time.Time, gateways, chunks, oth
 				old, kept = &effortOld{root: disk.root, cut: cut, since: since, settled: serials, before: before, at: time.Now(), key: key, sums: s}, true
 			} else if s, found := effortAdvance(disk, cut, since, until, identities, sets, key); found {
 				old, kept = &effortOld{root: disk.root, cut: cut, since: since, settled: serials, before: before, at: time.Now(), key: key, sums: s}, true
+			} else if s, found := effortDays(disk, cut, since, until, identities, sets, key, newCellPass(p, Filter{}, now, true), settledKey); found {
+				old, kept = &effortOld{root: disk.root, cut: cut, since: since, settled: serials, before: before, at: time.Now(), key: key, sums: s}, true
 			} else if s, found := effortCold(cut, since, until, identities, sets, key, newCellPass(p, Filter{}, now, true), settledKey); found {
 				old, kept = &effortOld{root: disk.root, cut: cut, since: since, settled: serials, before: before, at: time.Now(), key: key, sums: s}, true
 			}

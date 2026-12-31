@@ -81,6 +81,7 @@ func (s *settledReads) read() (got settledAnswer, most [3]int) {
 // cold is what each tells with nothing kept on disk.
 func (s *settledReads) cold() settledAnswer {
 	s.t.Helper()
+	os.RemoveAll(dayFileDir())
 	for _, p := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
 		if err := os.Remove(p); err != nil {
 			s.t.Fatal(err)

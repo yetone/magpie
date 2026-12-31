@@ -46,8 +46,8 @@ func TestFirstBuildPairsSpans(t *testing.T) {
 		codexEffortBuilding.Lock()
 		effortOlds = map[Period]*effortOld{}
 		codexEffortBuilding.Unlock()
-		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
-			os.Remove(path)
+		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath(), dayFileDir()} {
+			os.RemoveAll(path)
 		}
 	}
 	restart()
@@ -123,8 +123,8 @@ func TestFirstBuildPairsOnceForPageAndEffort(t *testing.T) {
 		codexEffortBuilding.Lock()
 		effortOlds = map[Period]*effortOld{}
 		codexEffortBuilding.Unlock()
-		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
-			os.Remove(path)
+		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath(), dayFileDir()} {
+			os.RemoveAll(path)
 		}
 	}
 	restart()
@@ -208,8 +208,8 @@ func TestColdSpansBeginOnTheOldestRowsLocalDay(t *testing.T) {
 		requestCache.Lock()
 		requestCache.parts, requestCache.pageOld, requestCache.heatParts, requestCache.heatOld, requestCache.heats, requestCache.pairs, requestCache.pages = nil, nil, nil, nil, nil, nil, map[pageKey]RequestPage{}
 		requestCache.Unlock()
-		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath()} {
-			os.Remove(path)
+		for _, path := range []string{pageDiskPath(), heatDiskPath(), effortDiskPath(), dayFileDir()} {
+			os.RemoveAll(path)
 		}
 	}
 	restart()
