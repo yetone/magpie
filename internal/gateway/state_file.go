@@ -27,6 +27,9 @@ type stateFile[V any] struct {
 	most int               // how many records are kept, the latest ones
 	age  time.Duration     // a record not touched for longer is let go
 	at   func(V) time.Time // when a record was last touched
+	// lazy: a test binary writes it as flushSticks does only, not at every
+	// record, one an answer.
+	lazy bool
 
 	// disk is held over a read or a write of the file, never by a reader of
 	// recs.
@@ -38,6 +41,7 @@ type stateFile[V any] struct {
 	seen bool      // path was looked at once, whatever was there
 	mod  time.Time // the file as last read or written; zero, none was
 	due  bool      // a write waits
+	wait *time.Timer
 }
 
 func (s *stateFile[V]) file() string {
@@ -76,7 +80,8 @@ func (s *stateFile[V]) read() bool {
 	fi, err := os.Stat(path)
 	s.mu.Lock()
 	if path != s.path {
-		s.recs, s.path, s.seen, s.mod, s.due = nil, path, false, time.Time{}, false
+		s.recs, s.path, s.seen, s.mod = nil, path, false, time.Time{}
+		s.written()
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		if !s.mod.IsZero() {
@@ -123,26 +128,37 @@ func (s *stateFile[V]) get(key string) (V, bool) {
 	return v, ok
 }
 
-// edit changes the records with f and has the file written. f mustn't call
-// back into s.
-func (s *stateFile[V]) edit(f func(recs map[string]V)) {
+// edit changes the records with f, which says whether it did, and has the
+// file written. f mustn't call back into s.
+func (s *stateFile[V]) edit(f func(recs map[string]V) bool) {
 	s.look()
 	s.mu.Lock()
 	if s.recs == nil {
 		s.recs = map[string]V{}
 	}
-	f(s.recs)
+	if !f(s.recs) {
+		s.mu.Unlock()
+		return
+	}
 	if len(s.recs) > s.most+s.most/4 {
 		s.trim()
 	}
-	waits := s.due
 	s.due = true
+	if sticksFlushAfter > 0 && s.wait == nil {
+		s.wait = time.AfterFunc(sticksFlushAfter, s.flush)
+	}
 	s.mu.Unlock()
-	switch {
-	case sticksFlushAfter <= 0:
+	if sticksFlushAfter <= 0 && !s.lazy {
 		s.flush()
-	case !waits:
-		time.AfterFunc(sticksFlushAfter, s.flush)
+	}
+}
+
+// written has nothing waiting to be written any more. Called with mu held.
+func (s *stateFile[V]) written() {
+	s.due = false
+	if s.wait != nil {
+		s.wait.Stop()
+		s.wait = nil
 	}
 }
 
@@ -164,15 +180,15 @@ func (s *stateFile[V]) trim() {
 func (s *stateFile[V]) flush() {
 	s.disk.Lock()
 	defer s.disk.Unlock()
-	if !s.read() {
-		return
-	}
+	ok := s.read()
 	s.mu.Lock()
-	if !s.due {
+	due := s.due
+	s.written()
+	if !ok || !due {
+		s.due = due // the next record's write takes it along
 		s.mu.Unlock()
 		return
 	}
-	s.due = false
 	s.trim()
 	out, path := maps.Clone(s.recs), s.path
 	s.mu.Unlock()
@@ -197,6 +213,7 @@ func (s *stateFile[V]) flush() {
 // forget drops what is in memory, as a restart does.
 func (s *stateFile[V]) forget() {
 	s.mu.Lock()
-	s.recs, s.path, s.seen, s.mod, s.due = nil, "", false, time.Time{}, false
+	s.recs, s.path, s.seen, s.mod = nil, "", false, time.Time{}
+	s.written()
 	s.mu.Unlock()
 }

@@ -28,6 +28,7 @@ func resetDynamicTestState(t *testing.T) {
 	forgetSpeeds()
 	learned.forget()
 	noRests() // a model one test has answer 500 isn't resting in the next
+	noSticks()
 	t.Cleanup(func() {
 		dynamicClock = time.Now
 		forgetDynamicTelemetry()
@@ -36,7 +37,16 @@ func resetDynamicTestState(t *testing.T) {
 		forgetSpeeds()
 		learned.forget()
 		noRests()
+		noSticks()
 	})
+}
+
+// noSticks forgets who answered each conversation: two tests that name one
+// alike don't share its cache.
+func noSticks() {
+	sticks.Lock()
+	sticks.m, sticks.opening, sticks.forks = map[string]stick{}, map[string]stick{}, map[string]string{}
+	sticks.Unlock()
 }
 
 func TestDynamicProfileTiers(t *testing.T) {
@@ -257,8 +267,15 @@ func setupDynamicTestEnv(t *testing.T, group provider.Group) *dynamicTestEnv {
 			fmt.Fprintf(w, `{"error":{"message":"upstream %d"}}`, code)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
 		promptToks := max(1200, cached+1200)
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}\n\n", req.Model)
+			fmt.Fprintf(w, "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":40,\"total_tokens\":%d,\"prompt_tokens_details\":{\"cached_tokens\":%d}}}\n\n", req.Model, promptToks, promptToks+40, cached)
+			io.WriteString(w, "data: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"ok from %s"},"finish_reason":"stop"}],"usage":{"prompt_tokens":%d,"completion_tokens":40,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":%d}}}`, req.Model, req.Model, promptToks, promptToks+40, cached)
 	}))
 	t.Cleanup(up.Close)
@@ -312,10 +329,15 @@ func setupDynamicTestEnv(t *testing.T, group provider.Group) *dynamicTestEnv {
 
 func (e *dynamicTestEnv) sendChat(t *testing.T, session string, messages []map[string]any, effort string, extraHeaders map[string]string) (*httptest.ResponseRecorder, Route) {
 	t.Helper()
+	return e.send(t, session, messages, effort, extraHeaders, false)
+}
+
+func (e *dynamicTestEnv) send(t *testing.T, session string, messages []map[string]any, effort string, extraHeaders map[string]string, stream bool) (*httptest.ResponseRecorder, Route) {
+	t.Helper()
 	payload := map[string]any{
 		"model":    "group/dyn",
 		"messages": messages,
-		"stream":   false,
+		"stream":   stream,
 	}
 	if effort != "" {
 		payload["reasoning_effort"] = effort

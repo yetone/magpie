@@ -3,7 +3,6 @@ package gateway
 import (
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/routes"
@@ -16,8 +15,9 @@ import (
 // up where one told (upPace). Kept in memory, a few numbers
 // each, written once as an answer ends (noteSpeed) and read with a map
 // lookup per candidate as a pool routed by speed is weighed: the usage
-// history is never read for it. A restart forgets them, and each is
-// measured again as Fastest's probes give it a turn.
+// history is never read for it. speeds.json carries them over a restart
+// (stateFile), for Dynamic most of all: it weighs a speed long after
+// Speed first has it measured again (speedGuess).
 
 // speedHalfLife: a sample counts half after this, against those since.
 // speedStale: this long after its last answer a seat counts as not
@@ -32,24 +32,37 @@ const (
 // ms on. A few bytes more than usual are no larger request.
 const uploadLeast = 100
 
-// speedMost bounds the records: past it, those not measured lately go.
+// speedMost bounds the records: past it, those measured longest ago go.
 const speedMost = 4096
 
+// speedKeep: a record not added to for this long is let go. It says next
+// to nothing by then (speedFades).
+const speedKeep = 7 * 24 * time.Hour
+
 type speedRec struct {
-	ttft, ttftW float64   // the average ms to the first token, and its samples' weight
-	tps, tpsW   float64   // the average output tokens a second, and its samples' weight
-	at, tpsAt   time.Time // the last sample of each
-	// size is the average bytes of the requests ttft is of, by the same
-	// weight: their upload is in it. up is how many bytes of a request, as
+	TTFT  float64   `json:"ttft"` // the average ms to the first token, and its samples' weight
+	TTFTW float64   `json:"ttftW"`
+	TPS   float64   `json:"tps,omitempty"` // the average output tokens a second, and its samples' weight
+	TPSW  float64   `json:"tpsW,omitempty"`
+	At    time.Time `json:"at"` // the last sample of each
+	TPSAt time.Time `json:"tpsAt,omitzero"`
+	// Size is the average bytes of the requests TTFT is of, by the same
+	// weight: their upload is in it. Up is how many bytes of a request, as
 	// the agent sent it, went up in a second.
-	size, up, upW float64
-	upAt          time.Time
+	Size float64   `json:"size,omitempty"`
+	Up   float64   `json:"up,omitempty"`
+	UpW  float64   `json:"upW,omitempty"`
+	UpAt time.Time `json:"upAt,omitzero"`
 }
 
-var speeds = struct {
-	sync.Mutex
-	m map[string]speedRec // candidate restID → its speed lately
-}{m: map[string]speedRec{}}
+// speeds is candidate restID → its speed lately.
+var speeds = &stateFile[speedRec]{
+	name: "speeds.json",
+	most: speedMost,
+	age:  speedKeep,
+	at:   func(r speedRec) time.Time { return r.At },
+	lazy: true,
+}
 
 func decayed(w float64, since time.Duration) float64 {
 	if since <= 0 {
@@ -73,26 +86,20 @@ func noteSpeed(c *candidate, ttft int64, tokens int, w int64, now time.Time) {
 		return
 	}
 	id := c.restID()
-	speeds.Lock()
-	defer speeds.Unlock()
-	r := speeds.m[id]
-	if c.size > 0 {
-		r.size, _ = fold(r.size, r.ttftW, now.Sub(r.at), float64(c.size))
-	}
-	r.ttft, r.ttftW = fold(r.ttft, r.ttftW, now.Sub(r.at), float64(ttft))
-	r.at = now
-	if tokens > 0 && w > 0 {
-		r.tps, r.tpsW = fold(r.tps, r.tpsW, now.Sub(r.tpsAt), float64(tokens)*1000/float64(w))
-		r.tpsAt = now
-	}
-	if _, had := speeds.m[id]; !had && len(speeds.m) >= speedMost {
-		for k, o := range speeds.m {
-			if now.Sub(o.at) > speedStale {
-				delete(speeds.m, k)
-			}
+	speeds.edit(func(recs map[string]speedRec) bool {
+		r := recs[id]
+		if c.size > 0 {
+			r.Size, _ = fold(r.Size, r.TTFTW, now.Sub(r.At), float64(c.size))
 		}
-	}
-	speeds.m[id] = r
+		r.TTFT, r.TTFTW = fold(r.TTFT, r.TTFTW, now.Sub(r.At), float64(ttft))
+		r.At = now
+		if tokens > 0 && w > 0 {
+			r.TPS, r.TPSW = fold(r.TPS, r.TPSW, now.Sub(r.TPSAt), float64(tokens)*1000/float64(w))
+			r.TPSAt = now
+		}
+		recs[id] = r
+		return true
+	})
 }
 
 // noteTrySpeed is noteSpeed of a try that answered, its pace as
@@ -117,23 +124,24 @@ func noteUpload(c *candidate, t Try, now time.Time) {
 		return
 	}
 	id := c.restID()
-	speeds.Lock()
-	defer speeds.Unlock()
-	r, ok := speeds.m[id]
-	if !ok {
-		return
-	}
-	var up float64
-	if t.Net.Up > 0 {
-		// by the agent's bytes, which the next request is weighed by: what
-		// goes up of them is less, translated or compressed (Codex's zstd)
-		up = float64(c.size) / (float64(t.Net.body) / t.Net.Up)
-	} else if up = float64(c.size) * 1000 / float64(t.TTFT); r.up == 0 || up <= r.up {
-		return
-	}
-	r.up, r.upW = fold(r.up, r.upW, now.Sub(r.upAt), up)
-	r.upAt = now
-	speeds.m[id] = r
+	speeds.edit(func(recs map[string]speedRec) bool {
+		r, ok := recs[id]
+		if !ok {
+			return false
+		}
+		var up float64
+		if t.Net.Up > 0 {
+			// by the agent's bytes, which the next request is weighed by: what
+			// goes up of them is less, translated or compressed (Codex's zstd)
+			up = float64(c.size) / (float64(t.Net.body) / t.Net.Up)
+		} else if up = float64(c.size) * 1000 / float64(t.TTFT); r.Up == 0 || up <= r.Up {
+			return false
+		}
+		r.Up, r.UpW = fold(r.Up, r.UpW, now.Sub(r.UpAt), up)
+		r.UpAt = now
+		recs[id] = r
+		return true
+	})
 }
 
 // uploadOf is how many ms longer c's request takes to go up than those its
@@ -141,42 +149,37 @@ func noteUpload(c *candidate, t Try, now time.Time) {
 // second it is counted at: none for a request no bigger, or so little that
 // it takes under uploadLeast, and where the pace wasn't measured lately.
 func uploadOf(c *candidate, now time.Time) (ms, up float64) {
-	speeds.Lock()
-	r := speeds.m[c.restID()]
-	speeds.Unlock()
-	more := float64(c.size) - r.size
-	if more <= 0 || r.up <= 0 || now.Sub(r.upAt) > speedStale || now.Sub(r.at) > speedStale {
+	r, _ := speeds.get(c.restID())
+	more := float64(c.size) - r.Size
+	if more <= 0 || r.Up <= 0 || now.Sub(r.UpAt) > speedStale || now.Sub(r.At) > speedStale {
 		return 0, 0
 	}
-	if ms = more / r.up * 1000; ms < uploadLeast {
+	if ms = more / r.Up * 1000; ms < uploadLeast {
 		return 0, 0
 	}
-	return ms, r.up
+	return ms, r.Up
 }
 
 // speedOf is c's speed lately: its average ms to the first token and
 // tokens a second, 0 for what wasn't measured lately.
 func speedOf(c *candidate, now time.Time) (ttft, tps float64) {
-	speeds.Lock()
-	r, ok := speeds.m[c.restID()]
-	speeds.Unlock()
+	r, ok := speeds.get(c.restID())
 	if !ok {
 		return 0, 0
 	}
-	if now.Sub(r.at) > speedStale {
+	if now.Sub(r.At) > speedStale {
 		return 0, 0
 	}
-	if !r.tpsAt.IsZero() && now.Sub(r.tpsAt) <= speedStale {
-		tps = r.tps
+	if !r.TPSAt.IsZero() && now.Sub(r.TPSAt) <= speedStale {
+		tps = r.TPS
 	}
-	return r.ttft, tps
+	return r.TTFT, tps
 }
 
 // forgetSpeeds drops every speed: a test starts anew.
 func forgetSpeeds() {
-	speeds.Lock()
-	speeds.m = map[string]speedRec{}
-	speeds.Unlock()
+	speeds.forget()
+	forgetDynamicProbes()
 }
 
 // speedProbe is a pool routed Speed first that counted a request toward

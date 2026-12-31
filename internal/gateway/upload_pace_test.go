@@ -425,17 +425,18 @@ func TestSpeedFirstPutsASlowUploadBehindForALargeRequest(t *testing.T) {
 		t.Errorf("sent after %d ms of %d to the first token: %+v", big.Sent, big.TTFT, n)
 	}
 	// as many small answers would leave them: slowup's the sooner
-	speeds.Lock()
-	for id, r := range speeds.m {
-		r.ttft, r.size, r.ttftW = 900, small, 5
-		if strings.HasPrefix(id, "slowup") {
-			r.ttft = 500
-		} else if r.up != 0 {
-			t.Errorf("other's upload wasn't measured, and has a pace: %+v", r)
+	speeds.edit(func(recs map[string]speedRec) bool {
+		for id, r := range recs {
+			r.TTFT, r.Size, r.TTFTW = 900, small, 5
+			if strings.HasPrefix(id, "slowup") {
+				r.TTFT = 500
+			} else if r.Up != 0 {
+				t.Errorf("other's upload wasn't measured, and has a pace: %+v", r)
+			}
+			recs[id] = r
 		}
-		speeds.m[id] = r
-	}
-	speeds.Unlock()
+		return true
+	})
 	asked.Store(0)
 	if r := ask("group/g", small); r.Order[0].Provider != "slowup" || r.Order[0].LateUp != 0 || r.Order[1].LateUp != 0 {
 		t.Errorf("a small request's order changed: %+v", r.Order)

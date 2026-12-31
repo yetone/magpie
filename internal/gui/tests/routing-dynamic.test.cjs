@@ -46,6 +46,7 @@ const words = {
     traceLead: "Dynamic routing (Balanced) classified this debug turn at 2.4/3",
     traceEsc: "Escalated (classifier).",
     traceTop: "Dynamic top candidates:",
+    traceProbe: "Its speed wasn't measured lately, so it takes this turn to be timed.",
   },
   zh: {
     edit: "编辑", save: "保存", add: "添加", routing: "路由", dynamic: "动态路由",
@@ -60,10 +61,11 @@ const words = {
     traceLead: "动态路由（适中）判定本轮 debug 难度为 2.4/3",
     traceEsc: "已自动升级（classifier）。",
     traceTop: "动态路由候选评分：",
+    traceProbe: "最近没有测过它的速度，这一轮用它来测。",
   },
 };
 
-function serve(lang, posts) {
+function serve(lang, posts, seen) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   let groupsList = [
     {
@@ -106,7 +108,7 @@ function serve(lang, posts) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {});
-      return json({ mine: true, now: new Date().toISOString(), seq: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [traceRoute] });
+      return json({ mine: true, now: new Date().toISOString(), seq: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes: [{ ...traceRoute, dynamic: { ...traceRoute.dynamic, ...seen } }] });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], decisions: [], suggestedClassifier: "c/mini", groups: groupsList });
@@ -140,9 +142,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const page = await (await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
-      const errors = [], posts = [];
+      const errors = [], posts = [], seen = {};
       page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
-      await page.route("**/*", serve(lang, posts));
+      await page.route("**/*", serve(lang, posts, seen));
       await page.goto("http://magpie.test/?view=groups");
 
       // 1. Dynamic group card displays live lanes, goal/floor tags, and idle rules tag.
@@ -226,6 +228,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const bodyText = await page.evaluate(() => document.documentElement.innerText);
       assert.ok(bodyText.includes(w.traceEsc), "trace missing escalation note");
       assert.ok(bodyText.includes(w.traceTop), "trace missing top candidate scores");
+      assert.ok(!bodyText.includes(w.traceProbe), "trace says a model picked on its merits is being timed");
+      Object.assign(seen, { escalated: false, probe: true });
+      await page.reload();
+      await page.waitForFunction((lead) => document.documentElement.innerText.includes(lead), w.traceLead);
+      assert.ok((await page.evaluate(() => document.documentElement.innerText)).includes(w.traceProbe), "trace doesn't say the model is being timed");
       assert.deepEqual(errors, []);
     });
   }

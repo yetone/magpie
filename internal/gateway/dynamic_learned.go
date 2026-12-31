@@ -86,13 +86,14 @@ func judgeTurn(providerID, model, task string, difficulty, weight float64, bad b
 		went = 1
 	}
 	level := usualLevel(difficulty)
-	learned.edit(func(recs map[string]learnedRec) {
+	learned.edit(func(recs map[string]learnedRec) bool {
 		usual := recs[usualKey(level)].decayed(now)
 		expected := (usual.Bad + usualPrior*usualBad[level]) / (usual.Turns + usualPrior)
 		key := learnedKey(providerID, model, task)
 		r := recs[key].decayed(now)
 		recs[key] = learnedRec{Bad: r.Bad + weight*(went-expected), Turns: r.Turns + weight, At: now}
 		recs[usualKey(level)] = learnedRec{Bad: usual.Bad + weight*went, Turns: usual.Turns + weight, At: now}
+		return true
 	})
 	bumpDynamicVersion()
 }

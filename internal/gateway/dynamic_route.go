@@ -38,6 +38,7 @@ type DynamicDecision struct {
 	EscalateWhy        string             `json:"escalateWhy,omitempty"` // loop, classifier, retry, outgrown
 	CacheKept          bool               `json:"cacheKept,omitempty"`
 	CacheTokens        int                `json:"cacheTokens,omitempty"`
+	Probe              bool               `json:"probe,omitempty"` // picked to have its speed measured (dynamicProbe)
 	ClassifierBy       string             `json:"classifierBy,omitempty"`
 	ClassifierVia      string             `json:"classifierVia,omitempty"`
 	ClassifierMs       int                `json:"classifierMs,omitempty"`
@@ -75,6 +76,7 @@ type dynamicSession struct {
 	byProvider  string // who answered last, after any failover
 	byModel     string
 	loopedUnit  string // unit that hit failLoop on previous turn
+	probed      bool   // unitKey was picked to have its speed measured
 	at          time.Time
 }
 
@@ -288,19 +290,6 @@ func fitScore(pr dynamicProfile, task, targetTier, goal string, difficulty float
 	return clamp01(s)
 }
 
-func speedScore(c *candidate, now time.Time) float64 {
-	ttft, tps := speedOf(c, now)
-	sTTFT := 0.60 // neutral prior when unmeasured
-	if ttft > 0 {
-		sTTFT = clamp01(1.0 - math.Log(math.Max(ttft, 500)/500)/math.Log(15000.0/500.0))
-	}
-	sTPS := 0.60
-	if tps > 0 {
-		sTPS = clamp01(tps / 100.0)
-	}
-	return 0.70*sTTFT + 0.30*sTPS
-}
-
 func costScore(u dynamicUnit) float64 {
 	if u.free {
 		return 1.0
@@ -332,7 +321,7 @@ func scoreDynamicUnit(u dynamicUnit, targetTier, floor, goal, task string, diffi
 	w := weightsForGoal(goal)
 	fit := learnedFit(u.head.p.ID, u.head.model, task, now)
 	sQ := clamp01(fitScore(u.profile, task, targetTier, goal, difficulty) + fit)
-	sS := speedScore(&u.head, now)
+	sS, _, _ := speedGuess(&u.head, now)
 	sC := costScore(u)
 	sH, _, _, _, _ := dynamicHealth(u.head.p.ID, u.head.model, now)
 
@@ -560,6 +549,7 @@ func (s *Server) planDynamic(
 	}
 	now := dynamicClock()
 	learned.look()
+	speeds.look()
 	goal := g.Dynamic.EffectiveGoal()
 	floor := g.Dynamic.EffectiveFloor()
 	set := settings.Ref()
@@ -774,7 +764,11 @@ func (s *Server) planDynamic(
 		}
 	}
 
-	orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, verdict.Task, verdict.Difficulty, warmKey, warmTokens, allowCache, avoidUnit, now)
+	// A model that took the turn before to be timed keeps the conversation
+	// only if what was measured makes it the pick: its cache, made in that
+	// one turn, doesn't hold it there.
+	cacheCounts := allowCache && !(hadPrev && prev.probed && prev.unitKey == warmKey)
+	orderIdx, scored := rankDynamicUnits(units, targetTier, floor, goal, verdict.Task, verdict.Difficulty, warmKey, warmTokens, cacheCounts, avoidUnit, now)
 	win := units[orderIdx[0]]
 	cacheKept := allowCache && win.key == warmKey
 
@@ -799,6 +793,17 @@ func (s *Server) planDynamic(
 			orderIdx = slices.Insert(orderIdx, 1, idx)
 			scored = slices.Delete(scored, bestOther, bestOther+1)
 			scored = slices.Insert(scored, 1, sc)
+		}
+	}
+
+	probe := false
+	if !cacheKept && !escalated && req != nil && req.Stream && cands[0].size <= probeBytes {
+		if k := dynamicProbe(g.ID, units, orderIdx, scored, weightsForGoal(goal).wS, floor, now); k > 0 {
+			// the one it takes the turn from is next, should it fail
+			probe, win = true, units[orderIdx[k]]
+			sc := scored[k]
+			orderIdx = moveToFront(orderIdx, orderIdx[k])
+			scored = slices.Insert(slices.Delete(scored, k, k+1), 0, sc)
 		}
 	}
 
@@ -831,6 +836,7 @@ func (s *Server) planDynamic(
 		EscalateWhy:        escWhy,
 		CacheKept:          cacheKept,
 		CacheTokens:        warmTokens,
+		Probe:              probe,
 		ClassifierBy:       verdict.Model,
 		ClassifierVia:      verdict.Via,
 		ClassifierMs:       verdict.Ms,
@@ -849,6 +855,7 @@ func (s *Server) planDynamic(
 		wanted:     res.wanted,
 		task:       verdict.Task,
 		difficulty: verdict.Difficulty,
+		probed:     probe,
 		at:         now,
 	})
 	return res

@@ -1884,6 +1884,7 @@ function routingPage(part) {
       : t("Dynamic routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}).", { goal, task: d.task || "general", diff, tier, model })];
     if (d.escalated) bits.push(t("Escalated ({why}).", { why: d.escalateWhy || "auto" }));
     if (d.cacheKept && d.cacheTokens > 0) bits.push(t("Kept warm prompt cache ({tokens} tokens).", { tokens: tokens(d.cacheTokens) }));
+    if (d.probe) bits.push(t("Its speed wasn't measured lately, so it takes this turn to be timed."));
     if (d.classifierFallback && d.classifierError) bits.push(t("Classifier unavailable ({error}); fell back to local heuristics.", { error: d.classifierError }));
     return bits.join(" ");
   }

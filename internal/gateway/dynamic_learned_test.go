@@ -234,7 +234,10 @@ func TestDynamicLoopIsCountedOnce(t *testing.T) {
 func TestStateFile(t *testing.T) {
 	const key = "p/m|coding"
 	put := func(turns float64, at time.Time) {
-		learned.edit(func(m map[string]learnedRec) { m[key] = learnedRec{Turns: turns, At: at} })
+		learned.edit(func(m map[string]learnedRec) bool {
+			m[key] = learnedRec{Turns: turns, At: at}
+			return true
+		})
 	}
 	turns := func() float64 {
 		learned.look()
@@ -282,7 +285,10 @@ func TestStateFile(t *testing.T) {
 		if turns() != 7 {
 			t.Errorf("an older record took a newer one's place: %v", turns())
 		}
-		learned.edit(func(m map[string]learnedRec) { m["p/third|qa"] = learnedRec{Turns: 1, At: now} })
+		learned.edit(func(m map[string]learnedRec) bool {
+			m["p/third|qa"] = learnedRec{Turns: 1, At: now}
+			return true
+		})
 		learned.forget()
 		learned.look()
 		if _, ok := learned.get("p/other|qa"); !ok {
@@ -345,11 +351,12 @@ func TestStateFile(t *testing.T) {
 	})
 	t.Run("bounded", func(t *testing.T) {
 		learnedEnv(t)
-		learned.edit(func(m map[string]learnedRec) {
+		learned.edit(func(m map[string]learnedRec) bool {
 			m["old"] = learnedRec{Turns: 1, At: now.Add(-2 * learned.age)}
 			for i := range 2 * learned.most {
 				m[learnedKey("p", string(rune('a'+i%26))+time.Duration(i).String(), "qa")] = learnedRec{Turns: 1, At: now.Add(-time.Duration(i) * time.Second)}
 			}
+			return true
 		})
 		learned.mu.Lock()
 		n := len(learned.recs)

@@ -2943,8 +2943,8 @@ each of these groups ordered by the share used.
   Tool calls within a turn, and a conversation kept where it is by Stays:
   Session or Strict, aren't counted in the five. One
   resting after a failure goes behind the others, as in any routing.
-  Replies that aren't streamed tell no speed, and a restart starts the
-  measuring over. Images, videos, speech, transcriptions, embeddings and
+  Replies that aren't streamed tell no speed. What was measured outlasts a
+  restart. Images, videos, speech, transcriptions, embeddings and
   rerank tell none either: for them Speed first keeps the list order, and
   no request is spent on measuring. A decision (System One) goes by the
   speed the model's chats told, with none spent on measuring too. The
@@ -3021,6 +3021,11 @@ each of these groups ordered by the share used.
   answers you call wrong, or that loops or is stopped, loses ground for
   that kind of task, and one whose turns go well gains a little. It wears
   off over some weeks, and removing `dynamic-learned.json` starts it over.
+  Speed is measured on your own answers too. A model as good as the one
+  picked whose speed isn't known gets one turn in five to be timed, and from
+  then on is weighed by how fast it was. Only the start of a turn that is
+  streamed, isn't a retry and has no cache to lose is used for it, and the
+  Routing page says so on that turn.
   The group needs a classifier; picking Dynamic in the editor picks a
   small one, which you can change. If the classifier fails or is slow,
   magpie judges the turn itself and the turn goes on. The agent's tool
@@ -6342,6 +6347,8 @@ The gateway and usage:
 - `dynamic-learned.json` — how your turns went with each model on each kind
   of task, for Dynamic routing: numbers and model names, nothing of what was
   said, sent nowhere
+- `speeds.json` — how fast each model at each account answered lately, for
+  Dynamic and Speed first: account ids, model names and numbers, sent nowhere
 - `vision-cache.jsonl` — successful inline-image descriptions reused after a
   restart (0600); `vision-cache.jsonl.lock` serializes writers during handover
 - `served.json` — when each account and key last answered

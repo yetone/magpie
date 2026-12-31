@@ -4699,6 +4699,7 @@ func weighRouted(p *provider.Provider, cs []candidate, model string, from provid
 	if st.BySpeed {
 		// a map lookup each (speed.go): what was measured as answers
 		// ended, never the usage history
+		speeds.look()
 		wg.speed = map[string][3]float64{}
 		for i := range cs {
 			c := &cs[i]

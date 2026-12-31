@@ -99,9 +99,10 @@ func TestGroupSkipsMemberWithPointsSpent(t *testing.T) {
 			// ran out: Speed first puts it first
 			now := time.Now()
 			fast := candidate{p: provider.Provider{ID: "spent"}, rest: "spent", model: "m"}
-			speeds.Lock()
-			speeds.m[fast.restID()] = speedRec{ttft: 100, ttftW: 5, at: now, tps: 100, tpsW: 5, tpsAt: now}
-			speeds.Unlock()
+			speeds.edit(func(recs map[string]speedRec) bool {
+				recs[fast.restID()] = speedRec{TTFT: 100, TTFTW: 5, At: now, TPS: 100, TPSW: 5, TPSAt: now}
+				return true
+			})
 
 			s := New()
 			const n = 4

@@ -90,22 +90,24 @@ func TestSpeedFirstGroupSendsTheFastestLately(t *testing.T) {
 		t.Fatalf("with nothing measured Speed first left the list: %+v", first.Order)
 	}
 	var slowID string
-	speeds.Lock()
-	for id, r := range speeds.m {
-		if strings.HasPrefix(id, "slowv") && r.ttft > 0 {
-			slowID = id
+	speeds.edit(func(recs map[string]speedRec) bool {
+		for id, r := range recs {
+			if strings.HasPrefix(id, "slowv") && r.TTFT > 0 {
+				slowID = id
+			}
 		}
-	}
-	speeds.Unlock()
+		return false
+	})
 	if slowID == "" {
 		t.Fatal("the streamed answer wasn't measured")
 	}
 	// what each has answered at lately, as many answers would leave it
 	now := time.Now()
-	speeds.Lock()
-	speeds.m[slowID] = speedRec{ttft: 3000, ttftW: 5, at: now, tps: 40, tpsW: 5, tpsAt: now}
-	speeds.m[strings.Replace(slowID, "slowv", "fastv", 1)] = speedRec{ttft: 800, ttftW: 5, at: now, tps: 60, tpsW: 5, tpsAt: now}
-	speeds.Unlock()
+	speeds.edit(func(recs map[string]speedRec) bool {
+		recs[slowID] = speedRec{TTFT: 3000, TTFTW: 5, At: now, TPS: 40, TPSW: 5, TPSAt: now}
+		recs[strings.Replace(slowID, "slowv", "fastv", 1)] = speedRec{TTFT: 800, TTFTW: 5, At: now, TPS: 60, TPSW: 5, TPSAt: now}
+		return true
+	})
 
 	last := ask()
 	if last.Order[0].Provider != "fastv" {
@@ -113,6 +115,11 @@ func TestSpeedFirstGroupSendsTheFastestLately(t *testing.T) {
 	}
 	if last.Order[0].LateTTFT < 700 || last.Order[0].LateTTFT > 800 || last.Order[0].LateTPS == 0 {
 		t.Fatalf("the trace row doesn't tell fastv's speed: %+v", last.Order[0])
+	}
+	flushSticks()
+	forgetSpeeds() // a restart
+	if again := ask(); again.Order[0].Provider != "fastv" || again.Order[0].LateTTFT == 0 {
+		t.Fatalf("after a restart Speed first went to %q first: %+v", again.Order[0].Provider, again.Order)
 	}
 
 	// In order, on the same speeds: the list, and no row tells a speed
