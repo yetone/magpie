@@ -1804,6 +1804,10 @@ magpie plugin logout google-plugin
 magpie plugin off opencode-gemini-auth  # on brings it back; rm removes it; update updates them all
 ```
 
+A plugin removed leaves its options behind, any keys in them too, for when
+it is added again. `magpie plugin rm --all` deletes them with it, as the
+tick box in the app's Remove does.
+
 `magpie plugin add` reads a new plugin's own files before it is installed,
 as the app does. When the plugin check warns of them, it prints what it
 found and asks before any code of the plugin runs; where there is no

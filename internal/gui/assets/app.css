@@ -6264,6 +6264,8 @@ html.theming, html.theming *, html.theming *::before, html.theming *::after { tr
 .action-confirm::backdrop { background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .action-confirm h2 { margin: 0 0 12px; font-size: 16px; overflow-wrap: anywhere; }
 .action-confirm p { margin: 0 0 20px; color: var(--fg-2); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.action-confirm .confirm-also { display: flex; align-items: flex-start; gap: 8px; margin: -6px 0 20px; color: var(--fg-2); font-size: 13px; line-height: 1.5; }
+.action-confirm .confirm-also input { flex: none; margin: 3px 0 0; }
 .action-confirm .bar { display: flex; align-items: center; gap: 10px; margin: 0; }
 /* a page about to open (openKeysPage): its host as the address names it,
    then the whole address, which the reader checks before Open */

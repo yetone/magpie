@@ -1360,6 +1360,23 @@ func agentGoing(name, left string) error {
 // plugin is installed again. The agent it adds is taken off magpie first
 // (PluginAgentGoing).
 func RemovePlugin(ctx context.Context, name string) error {
+	return removePluginWith(ctx, name, plugin.Remove)
+}
+
+// RemovePluginAll is RemovePlugin with nothing set aside: the plugin's
+// options (plugin.RemoveAll) and its providers' model picks are deleted.
+func RemovePluginAll(ctx context.Context, name string) error {
+	pkg := plugin.PackageName(installedSpec(name))
+	if err := removePluginWith(ctx, name, plugin.RemoveAll); err != nil {
+		return err
+	}
+	if err := dropLeft(pkg); err != nil {
+		return fmt.Errorf("%s is removed; its model picks were left in providers.json: %w", name, err)
+	}
+	return nil
+}
+
+func removePluginWith(ctx context.Context, name string, remove func(context.Context, string) error) error {
 	if err := agentGoing(name, "installed"); err != nil {
 		return err
 	}
@@ -1368,7 +1385,7 @@ func RemovePlugin(ctx context.Context, name string) error {
 	spec := installedSpec(name)
 	ids, known := pluginRecordIDs(spec)
 	pkg := plugin.PackageName(spec)
-	if err := plugin.Remove(ctx, name); err != nil {
+	if err := remove(ctx, name); err != nil {
 		return err
 	}
 	for _, id := range moved {

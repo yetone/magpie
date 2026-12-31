@@ -142,6 +142,38 @@ func TestRemovePluginSetsItsPicksAside(t *testing.T) {
 	}
 }
 
+// Removed with its settings (RemovePluginAll), a plugin's options and its
+// providers' picks are kept nowhere; the user's own providers and another
+// plugin's picks are left alone, as RemovePlugin leaves them.
+func TestRemovePluginAllKeepsNothingAside(t *testing.T) {
+	claudeHome(t)
+	foo, _ := leftPlugins(t)
+	if err := plugin.SetOptions(foo, map[string]any{"key": "sk-typed"}); err != nil {
+		t.Fatal(err)
+	}
+	writeProviders(t, []Provider{
+		{ID: "zap", Name: "My zap", Chat: "https://zap.example/v1", Key: "sk-mine"},
+		{ID: "foo", Models: []string{"foo-1"}},
+		{ID: "bar", Models: []string{"bar-1"}},
+	})
+	if err := RemovePluginAll(context.Background(), foo); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := storedIDs(t), []string{"bar", "zap"}; !slices.Equal(got, want) {
+		t.Fatalf("providers.json: %v, want %v", got, want)
+	}
+	f, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.PluginLeft) != 0 {
+		t.Fatalf("its picks are set aside: %+v", f.PluginLeft)
+	}
+	if l := plugin.Load(); l.Left != nil || len(l.Plugins) != 1 {
+		t.Fatalf("plugins.json: %+v", l)
+	}
+}
+
 // What the plugins serve not known (no listing kept, plugin-providers.json
 // missing), removing one leaves providers.json as it was: unknown is never
 // "none of them is the user's".

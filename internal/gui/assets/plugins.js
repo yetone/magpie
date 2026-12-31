@@ -1465,9 +1465,13 @@
 
   // Remove: a plugin's row asks, and so does its page's tab in the
   // sidebar (pluginpagemenu.js, chen on Discord), in the same dialog,
-  // then removes it the same way
-  const removeIt = (e, n) => act(name(e.spec), "remove", { spec: e.spec }, () => status(t("{name} removed", { name: n }), "ok"));
-  const askRemove = async (e, n, why) => { if (await confirmRemoval(n, why)) removeIt(e, n); };
+  // then removes it the same way. One with options is asked whether they go
+  // too (pluginremove.js)
+  const removeIt = (e, n, all) => act(name(e.spec), "remove", { spec: e.spec, all }, () => status(t("{name} removed", { name: n }), "ok"));
+  const askRemove = async (e, n, why) => {
+    const yes = await (e.options ? import("./pluginremove.js").then((m) => m.ask(n, why), () => confirmRemoval(n, why)) : confirmRemoval(n, why));
+    if (yes) removeIt(e, n, yes.all);
+  };
   window.pmRemove = { askName, held: (e) => held(name(e.spec), e.spec), ask: askRemove };
 
   function installedRow(e) {

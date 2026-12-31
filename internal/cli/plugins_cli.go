@@ -30,7 +30,7 @@ import (
 const pluginUsage = `usage: magpie plugin [list] [--json]
        magpie plugin add <name | npm | git | path> install a community plugin by its name (workbuddy, think-tags, Qoder), an OpenCode provider plugin, a pi package or a gateway hook/middleware (opencode-gemini-auth, pi-antigravity, github:owner/repo, ./my-plugin.js, ./alias.middleware.js, ./recall.hooks.ts); npm:<name> is npm's package of a name a community plugin goes by
        magpie plugin add --yes <name | npm | git | path> install one the plugin check warns of without asking; its warnings are still said
-       magpie plugin rm <name>                     remove one
+       magpie plugin rm [--all] <name>             remove one; its options, any keys in them too, are kept for when it is added again, and --all deletes them
        magpie plugin update                        install the newest version of each one that is on
        magpie plugin on|off <name>                 turn one on or off
        magpie plugin autoupdate <name> [on|off|default] show or set whether magpie updates it by itself (default: the magpie community's do, anyone else's wait for you)
@@ -192,16 +192,28 @@ func pluginCmd(args []string) error {
 		provider.HandOver(ctx, false)
 		return listPlugins(ctx, false)
 	case "rm", "remove", "uninstall":
+		remove := provider.RemovePlugin
+		all := slices.Contains(rest, "--all")
+		if all {
+			remove = provider.RemovePluginAll
+			rest = slices.DeleteFunc(slices.Clone(rest), func(a string) bool { return a == "--all" })
+		}
 		if len(rest) != 1 {
 			return errors.New(pluginUsage)
 		}
 		rest[0] = installedName(rest[0])
 		moved := provider.MovedOnto(rest[0])
 		wired := wiredPluginAgent(rest[0])
-		if err := provider.RemovePlugin(ctx, rest[0]); err != nil {
+		kept := !all && slices.ContainsFunc(plugin.Load().Plugins, func(e plugin.Entry) bool {
+			return (e.Spec == rest[0] || plugin.Name(e.Spec) == rest[0]) && len(e.Options) > 0
+		})
+		if err := remove(ctx, rest[0]); err != nil {
 			return err
 		}
 		fmt.Println(green.Render("✓"), "removed", rest[0])
+		if kept {
+			fmt.Println(faint.Render("  its options are kept for when it is added again; rm --all deletes them too"))
+		}
 		sayAgentBack(wired)
 		for _, id := range moved {
 			fmt.Println(faint.Render("  " + id + " is off until the plugin is added again; its accounts are kept"))

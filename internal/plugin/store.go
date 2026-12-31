@@ -1199,8 +1199,16 @@ func indexOf(l List, name string) int {
 	return slices.IndexFunc(l.Plugins, func(x Entry) bool { return Name(x.Spec) == name })
 }
 
-// Remove takes a plugin off the list (and out of plugins/).
-func Remove(ctx context.Context, name string) error {
+// Remove takes a plugin off the list (and out of plugins/). Its entry is
+// set aside in the list's left, for when it is installed again.
+func Remove(ctx context.Context, name string) error { return remove(ctx, name, true) }
+
+// RemoveAll is Remove with nothing set aside: the plugin's options go too,
+// the keys typed on its page among them, from plugins.json and from its
+// .bak. Its sign-ins stay until the user signs out, as with Remove.
+func RemoveAll(ctx context.Context, name string) error { return remove(ctx, name, false) }
+
+func remove(ctx context.Context, name string, keep bool) error {
 	listFileMu.Lock()
 	listMu.Lock()
 	l, err := LoadNow()
@@ -1216,7 +1224,21 @@ func Remove(ctx context.Context, name string) error {
 		return fmt.Errorf("no plugin %q", name)
 	}
 	e := l.Plugins[i]
-	setLeft(&l, e, i)
+	if keep {
+		setLeft(&l, e, i)
+	} else {
+		// written without them while it is still on the list: the list a
+		// save replaces is its .bak, so the next one leaves them in neither,
+		// and one that fails can be asked for again
+		pkg := PackageName(e.Spec)
+		l.Left = slices.DeleteFunc(l.Left, func(x Left) bool { return x.Package == pkg })
+		l.Plugins[i].Options = nil
+		if err := save(l); err != nil {
+			listMu.Unlock()
+			listFileMu.Unlock()
+			return err
+		}
+	}
 	l.Plugins = slices.Delete(l.Plugins, i, i+1)
 	maps.DeleteFunc(l.Prefer, func(_, s string) bool { return s == e.Spec })
 	err = save(l)

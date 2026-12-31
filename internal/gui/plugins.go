@@ -733,16 +733,18 @@ func pluginMarketState(ctx context.Context, w Windows) pluginMarketJSON {
 
 const pluginIdleAfter = 30 * 24 * time.Hour
 
-// addPlugin, removePlugin, setPluginOff, updatePlugins and upgradePlugin are
-// what /api/plugins/{op} and pluginsState run, for tests to stand in for.
+// addPlugin, removePlugin, removePluginAll, setPluginOff, updatePlugins and
+// upgradePlugin are what /api/plugins/{op} and pluginsState run, for tests
+// to stand in for.
 var (
-	addPlugin     = provider.AddPlugin
-	removePlugin  = provider.RemovePlugin
-	setPluginOff  = provider.SetPluginOff
-	updatePlugins = plugin.Update
-	upgradePlugin = plugin.Upgrade
-	dropLeftover  = plugin.RemoveLeftover
-	keepPlugins   = plugin.Keep
+	addPlugin       = provider.AddPlugin
+	removePlugin    = provider.RemovePlugin
+	removePluginAll = provider.RemovePluginAll
+	setPluginOff    = provider.SetPluginOff
+	updatePlugins   = plugin.Update
+	upgradePlugin   = plugin.Upgrade
+	dropLeftover    = plugin.RemoveLeftover
+	keepPlugins     = plugin.Keep
 	// how far Update all has gone, and whom each download waits for, which
 	// GET /api/plugins/progress gives
 	updateProgress = plugin.UpdateProgress
@@ -1117,6 +1119,9 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 			// add's: the warnings of the plugin check the user saw and
 			// installed past (library.HoldPackage)
 			Seen int
+			// remove's: its options and model picks are deleted too,
+			// none set aside for when it is installed again
+			All bool
 		}
 		// options' Options weigh up to plugin.MaxOptions, as a page's do
 		// (#5688): a 64 KiB cut gave the editor "unexpected EOF"
@@ -1144,7 +1149,11 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 		case "remove":
-			err = removePlugin(ctx, in.Spec)
+			if in.All {
+				err = removePluginAll(ctx, in.Spec)
+			} else {
+				err = removePlugin(ctx, in.Spec)
+			}
 		case "update":
 			err = updatePlugins(ctx)
 		case "upgrade":

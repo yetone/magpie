@@ -129,6 +129,20 @@ func takeBackLeft(spec string) error {
 	return store(f)
 }
 
+// dropLeft deletes the records set aside under pkg.
+func dropLeft(pkg string) error {
+	f, err := read()
+	if err != nil {
+		return err
+	}
+	n := len(f.PluginLeft)
+	f.PluginLeft = slices.DeleteFunc(f.PluginLeft, func(l LeftRecord) bool { return l.Package == pkg })
+	if len(f.PluginLeft) == n {
+		return nil
+	}
+	return store(f)
+}
+
 // AddPlugin installs the plugin spec, as plugin.Add does, and puts back
 // what was set aside of it when it was last removed.
 func AddPlugin(ctx context.Context, spec string) (plugin.Entry, error) {

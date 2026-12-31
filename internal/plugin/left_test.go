@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,6 +149,66 @@ func TestReinstallGivesBackItsEntry(t *testing.T) {
 		a, _ := json.MarshalIndent(after, "", " ")
 		b, _ := json.MarshalIndent(before, "", " ")
 		t.Fatalf("plugins.json installed again, dates aside:\n%s\nwant as before the removal:\n%s", a, b)
+	}
+}
+
+// RemoveAll leaves nothing of the plugin's: a key typed on its page is in
+// neither plugins.json nor its .bak, one Remove set aside before included,
+// and the plugin installed again starts with no options. Remove keeps them,
+// and the other plugins stay as they were either way.
+func TestRemoveAllLeavesNoOptions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	first, mine, page, last := leftFixtures(t, ctx)
+	const key = "sk-typed-on-the-page"
+	holding := func() (in []string) {
+		t.Helper()
+		for _, p := range []string{listPath(), listPath() + ".bak"} {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), key) {
+				in = append(in, filepath.Base(p))
+			}
+		}
+		return in
+	}
+	for _, s := range []string{page, mine} {
+		if err := SetOptions(s, map[string]any{"keys": map[string]any{"tavily": key}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := Remove(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if got := holding(); !slices.Equal(got, []string{"plugins.json", "plugins.json.bak"}) {
+			t.Fatalf("Remove keeps the options for the next install; the key is in %v", got)
+		}
+		if _, err := Add(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if err := RemoveAll(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if got := holding(); got != nil {
+			t.Fatalf("the key is still in %v", got)
+		}
+		if l := Load(); l.Left != nil || slices.Contains(specsOf(l), s) {
+			t.Fatalf("after RemoveAll: %+v", l)
+		}
+		if _, err := Add(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if l := Load(); l.Plugins[indexOf(l, s)].Options != nil {
+			t.Fatalf("installed again with options: %+v", l.Plugins)
+		}
+	}
+	got := specsOf(Load())
+	slices.Sort(got)
+	want := []string{first, mine, page, last}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the plugins: %v, want %v", got, want)
 	}
 }
 

@@ -979,6 +979,14 @@ it; Cancel and Escape remove nothing, Remove calls plugins/remove with that
 plugin's spec and its tab goes. 1200px and the narrow sidebar (800px),
 every language, Chromium and WebKit, with the API faked.
 
+`plugin-remove-settings.test.cjs` checks the tick box Remove's dialog has for
+a plugin with options, from its row and from its page's tab: it says they are
+kept otherwise, is off each time the dialog opens, and is a stop of Tab's both
+ways round. Ticked, plugins/remove is sent `all: true` with the spec; not
+ticked, or for a plugin with no options (no box), the spec alone; cancelled,
+nothing. 1200px and 420px, every language, Chromium and WebKit, with the API
+faked.
+
 `plugin-npm-unknown.test.cjs` checks that a suggested plugin npm said
 nothing of (npm or the dist branch not read in time) offers Install, not
 Coming soon, and that the page asks again and then shows its version,
