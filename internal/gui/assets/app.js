@@ -2941,7 +2941,8 @@ function importButton(a) {
   b.onclick = (ev) => {
     ev.stopPropagation();
     // the host's own app, even from a browser on another machine
-    api("open", { url: a.import }).then(() => status(t("Sent to {name}: confirm adding magpie there", a), "ok"), statusErr);
+    // Lody's own command on a server adds it, with nothing to confirm (said)
+    api("open", { url: a.import }).then((d) => status(t(d?.said || "Sent to {name}: confirm adding magpie there", a), "ok"), statusErr);
   };
   return b;
 }

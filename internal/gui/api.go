@@ -5355,6 +5355,12 @@ func fail(rw http.ResponseWriter, err error) {
 	if errors.As(err, &noHandler) {
 		out["code"], out["app"], out["exe"], out["said"] = "no_link_handler", noHandler.App, noHandler.Exe, linkSaid[noHandler.Exe != ""]
 	}
+	// Lody's own command, which adds magpie where there is no app to open a
+	// link, as on a server
+	var lodyImport *agent.LodyImportError
+	if errors.As(err, &lodyImport) {
+		out["code"], out["app"], out["command"], out["why"], out["said"] = "lody_import", "Lody", lodyImport.Command, lodyImport.Said, lodySaid(lodyImport)
+	}
 	// a save refused because a folder on the way to magpie's own isn't the
 	// user's: the window offers to make it theirs again
 	if permissionDenied(err) {
@@ -5744,6 +5750,27 @@ func sizeName(n int64) string {
 var linkSaid = map[bool]string{
 	false: "Nothing on this computer opens {app}'s links, so {app} didn't open: open {app} once or install it again, then click Add magpie again",
 	true:  "Nothing on this computer opens {app}'s links, so {app} didn't open: open {app} once or install it again, then click Add magpie again ({exe})",
+}
+
+// lodyAddedSaid is said when Lody's own command added magpie; lodyNoneSaid,
+// lodyWhySaid and lodyKeySaid when it didn't (agent.LodyImportError). They
+// are i18n.js keys like linkSaid's, with {app}, {command} and {why} filled
+// from the reply.
+const (
+	lodyAddedSaid = "Added magpie to {name}"
+	lodyNoneSaid  = "Nothing on this computer opens {app}'s links. With the {app} app here, open it once, then click Add magpie again; on a server, run {command}"
+	lodyWhySaid   = "{app} didn't add magpie: {why}. To try it yourself, run {command}"
+	lodyKeySaid   = "{app} can't add magpie while the gateway asks this computer's agents for a key: {app}'s import has no place for one"
+)
+
+func lodySaid(e *agent.LodyImportError) string {
+	switch {
+	case e.Key:
+		return lodyKeySaid
+	case e.Said != "":
+		return lodyWhySaid
+	}
+	return lodyNoneSaid
 }
 
 // appOutJSON is Codex on magpie while its ChatGPT account is used up: the

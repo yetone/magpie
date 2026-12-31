@@ -210,6 +210,7 @@
     <p>Lody 只接受本机回环地址上的 HTTP（127.0.0.1、localhost 或 ::1），Key 也只能是它公开的归属令牌，不接受局域网 Key 或供应商的凭证。所以网关不在本机回环地址上时（例如你把 magpie 的地址改成了局域网地址），magpie 不会打开 Lody，而是直接说明原因。</p>
     <h2 id="linux"><a class="anchor" href="#linux">Linux 上的 Lody</a></h2>
     <p>macOS 和 Windows 上，Lody 的应用包和安装程序会自己注册 <code>lody://</code>，magpie 直接打开链接。Linux 上 Lody 的 AppImage 只为自己频道的协议注册默认程序，<code>lody://</code> 交给桌面数据库，而没跑 update-desktop-database 时没人建它，所以 xdg-open 和浏览器会拒绝这个链接（「failed to open uri」）。因此在 Linux 上，magpie 按 Lody 的桌面入口（<code>ai.lody.desktop</code>、Nightly 和 OSS 版的入口）里的命令直接用链接启动 Lody；已经在运行的 Lody 会接过链接，第二个实例随即退出。找不到 Lody 的入口时，再交给系统打开。</p>
+    <p>服务器上只有 <code>lody</code> 命令、没有桌面应用时，点「添加 magpie」会运行 Lody 自己的命令 <code>lody agent-config import-magpie</code>，把 magpie 添加到那台机器，不弹确认框。Lody 要在那台机器上运行着（<code>lody start</code>）；命令没成功时，magpie 会显示原因和命令，你可以自己运行。</p>
     <h2 id="usage"><a class="anchor" href="#usage">用量与 Key</a></h2>
     <p>链接里的 Key 是 Lody 专用的，所以它的请求在 magpie 的用量里单独记为 Lody，和其他 Agent 分开。</p>
 

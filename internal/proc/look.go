@@ -219,7 +219,7 @@ func findDirsFor(name string) []string { return append(findDirs(), ownDirs(name)
 // ownBins are the folders under the home that an agent's own install script
 // puts its command in, and no other (read on 2026-12-25: opencode.ai/install,
 // mimo.xiaomi.com/install, code.kimi.com/kimi-code/install.sh and
-// ante.run/install.sh). The script adds the folder to PATH in ~/.bashrc,
+// ante.run/install.sh; Lody's on 2026-12-31). The script adds the folder to PATH in ~/.bashrc,
 // ~/.zshrc or the like, for the terminals opened later: a magpie started
 // before that, or whose shell doesn't say its PATH, hasn't it. An agent
 // whose script puts or links its command in ~/.local/bin isn't here.
@@ -228,6 +228,7 @@ var ownBins = map[string]string{
 	"mimo":     ".mimocode/bin",
 	"kimi":     ".kimi-code/bin",
 	"ante":     ".ante/bin",
+	"lody":     ".lody/rust/bin",
 }
 
 // ownDirs are the folders only the tool name is looked for in, and never put

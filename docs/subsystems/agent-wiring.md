@@ -524,18 +524,32 @@ channel's scheme (`ai.lody.stable`), so `lody://` reaches it only through
 a desktop database that nothing builds without `update-desktop-database`,
 and xdg-open's gio answers "Operation not supported" while Lody runs
 (Atlas, 10-25). A second Lody hands the link to the running one. With no
-entry whose program is there, the link goes to xdg-open as before
-(`TestOpenLodyRunsItsDesktopEntry`, `TestLodyImportRunsLodyOnLinux`). The
-web page opens the link from the browser and is not covered. A compatible
-Lody build must implement this import route.
+entry whose program is there, a `lody` command found here is run instead
+(below), else the link goes to xdg-open as before
+(`TestOpenLodyRunsItsDesktopEntry`, `TestLodyImportRunsLodyOnLinux`). A
+compatible Lody build must implement this import route.
+
+A server has no Lody Desktop, only its command (netube99, 12-31: "nothing
+on this computer opens Lody's links"). There `agent.OpenLody` runs Lody's
+own `lody agent-config import-magpie --gateway <this gateway> --json`,
+which adds the same providers to that machine with no dialog: on Linux when
+no desktop entry's program is there, on macOS and Windows only when nothing
+opens `lody://`. It takes no key (its token is always `magpie-lody`), so
+while the gateway asks this computer's agents for one it isn't run. Only
+`"ok":true` in its JSON counts as added; anything else is a
+`LodyImportError` with Lody's own reason and the command to run oneself,
+which is also what a machine with neither the app nor the command is told
+(`TestOpenLodyRunsLodysOwnImport`, `TestLodyImportNotRunWhereAKeyIsAsked`,
+`TestLodyImportOnAServer`, `TestLodyAddOnAServer`). `lody` is looked for on
+the PATH and in its installer's `~/.lody/rust/bin`.
 
 Lody asks which Providers to add, names them with `-magpie`, and writes only
 to the current desktop's local machine after confirmation (Lody 0.108.1:
 the import's machine is always the desktop's own, and its link names no
-other). So a machine Lody Desktop reaches as a remote, one that runs only
-Lody's command-line agent, takes no import from magpie running there:
-nothing on it opens `lody://`, and a link opened on the desktop's computer
-would point that computer's agents at its own loopback. Lody Desktop
+other). So a link opened on the desktop's computer never reaches a machine
+Lody Desktop has as a remote: it would point the desktop's own agents at
+its own loopback. magpie running on that machine adds itself there with
+Lody's command, as above. Lody Desktop
 opened on that machine itself shares the agent's `~/.lody/machine-id`, so
 the import lands on the same machine (Atlas, 10-25). Magpie does not
 read or write Lody's private document store, select models there, or claim

@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
@@ -162,16 +165,112 @@ var startLody = func(cmd *exec.Cmd) error {
 // and leaves lody:// to the desktop database, which nothing builds without
 // update-desktop-database, so xdg-open, gio and a browser turn the link
 // away though Lody is running (Atlas, 10-25: "failed to open uri"). A
-// second Lody passes the link to the running one and quits. With no entry
-// of Lody's, and on macOS and Windows, where Lody's bundle and installer
-// claim lody:// themselves, open opens it.
-func OpenLody(link string, open func(string) error) error {
+// second Lody passes the link to the running one and quits. On macOS and
+// Windows Lody's bundle and installer claim lody:// themselves, and open
+// opens it.
+//
+// A server runs Lody's command alone, with no app to open a link: there
+// Lody's own "agent-config import-magpie" adds magpie, and added is true
+// (netube99 on X, 12-31). The same command stands in on macOS and Windows
+// when nothing opens lody://.
+func OpenLody(link string, open func(string) error) (added bool, err error) {
 	if argv := lodyCommand(link); argv != nil {
 		if err := startLody(proc.Command(argv[0], argv[1:]...)); err == nil {
-			return nil
+			return false, nil
 		}
 	}
-	return open(link)
+	if lodyGOOS != "darwin" && lodyGOOS != "windows" {
+		if bin := lodyBin(); bin != "" {
+			return importLody(bin)
+		}
+	}
+	err = open(link)
+	var none *NoLinkHandlerError
+	if !(errors.As(err, &none) && none.Exe == "") && !errors.Is(err, exec.ErrNotFound) {
+		return false, err
+	}
+	if bin := lodyBin(); bin != "" {
+		return importLody(bin)
+	}
+	return false, &LodyImportError{Command: lodyImportLine()}
+}
+
+// LodyImportError is why Lody's own command didn't add magpie: Said is what
+// it answered, empty when no lody was found here to run. Key is set when
+// the gateway asks this computer's programs for a key, which Lody's import
+// has no place for (it takes the public magpie-lody only). Command is the
+// line to run by hand.
+type LodyImportError struct {
+	Command, Said string
+	Key           bool
+}
+
+func (e *LodyImportError) Error() string {
+	switch {
+	case e.Key:
+		return "Lody's import can't carry a gateway key, and this gateway asks programs on this computer for one"
+	case e.Said != "":
+		return "Lody didn't add magpie: " + e.Said + ". To try it yourself, run: " + e.Command
+	}
+	return "nothing on this computer opens Lody's links (lody://). With Lody's app here, open it once and try again; on a server, run: " + e.Command
+}
+
+// lodyBin is Lody's command-line tool here, "" with none; tests stand in
+// another.
+var lodyBin = func() string { return proc.FindTool("lody") }
+
+// runLody runs Lody's command-line tool and gives what it printed; tests
+// stand in for it.
+var runLody = func(bin string, args ...string) (stdout, stderr []byte, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, bin, args...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		err = errors.New("it didn't finish within a minute")
+	}
+	return out.Bytes(), errOut.Bytes(), err
+}
+
+// lodyImportArgs asks Lody to add magpie's gateway to the runtimes of this
+// machine. Lody takes a loopback origin and nothing after it, and keeps the
+// ones it has already (its import-magpie, read on 2026-12-31).
+func lodyImportArgs() []string {
+	return []string{"agent-config", "import-magpie", "--gateway", strings.TrimRight(gateway.URL(), "/")}
+}
+
+// lodyImportLine is that command as a person types it.
+func lodyImportLine() string { return "lody " + strings.Join(lodyImportArgs(), " ") }
+
+// importLody has the lody at bin add magpie. Only its own "ok" counts: a
+// lody from before the command prints its help and may well end with 0.
+func importLody(bin string) (bool, error) {
+	if gateway.KeyHere() {
+		return false, &LodyImportError{Command: lodyImportLine(), Key: true}
+	}
+	stdout, stderr, err := runLody(bin, append(lodyImportArgs(), "--json")...)
+	var said struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if i, j := bytes.IndexByte(stdout, '{'), bytes.LastIndexByte(stdout, '}'); i >= 0 && j > i {
+		if json.Unmarshal(stdout[i:j+1], &said) == nil && said.OK {
+			return true, nil
+		}
+	}
+	why := strings.TrimSpace(said.Error)
+	if why == "" {
+		why = lastLines(string(stderr), 1)
+	}
+	if why == "" && err != nil {
+		why = err.Error()
+	}
+	if why == "" {
+		why = "this lody has no import-magpie, update it"
+	}
+	return false, &LodyImportError{Command: lodyImportLine(), Said: strings.TrimRight(why, ". ")}
 }
 
 // lodyCommand is the command Lody's desktop entry runs for link, nil with

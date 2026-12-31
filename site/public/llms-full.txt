@@ -6257,6 +6257,8 @@ Lody takes only HTTP on a loopback address (127.0.0.1, localhost or ::1), and on
 
 On macOS and Windows, Lody's bundle and installer claim `lody://` themselves, and magpie opens the link. On Linux, Lody's AppImage makes itself the default only for its own channel's scheme and leaves `lody://` to the desktop database, which nothing builds without update-desktop-database, so xdg-open and browsers turn the link away (“failed to open uri”). So on Linux magpie runs Lody with the link, as its desktop entry (`ai.lody.desktop`, or the Nightly or OSS one) says; a Lody already running takes the link and the second one quits. With no entry of Lody's, it hands the link to the system.
 
+On a server that has only the `lody` command and no desktop app, Add magpie runs Lody's own command, `lody agent-config import-magpie`, which adds magpie to that machine without a dialog. Lody has to be running there (`lody start`); if its command refuses, magpie shows the reason and the command, so you can run it yourself.
+
 ## Usage and keys
 
 The key in the link is Lody's own, so its requests are counted as Lody's in magpie's usage, apart from other agents.

@@ -3,11 +3,13 @@ package gui
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +59,6 @@ func TestImportLinkNothingOpens(t *testing.T) {
 		{agent.CindyLink("http://127.0.0.1:3425"), "Cindy", `C:\gone\Cindy.exe`},
 		{agent.AionUiScheme + "a=1", "AionUi", ""},
 		{agent.CherryStudioLink("http://127.0.0.1:3425"), "Cherry Studio", ""},
-		{agent.LodyLink("http://127.0.0.1:3425"), "Lody", ""},
 	} {
 		appLink = func(link string, open func(string) error) error {
 			return &agent.NoLinkHandlerError{App: c.app, Scheme: "x", Exe: c.exe}
@@ -94,6 +95,94 @@ func TestLinkSaidIsTranslated(t *testing.T) {
 		if !strings.Contains(said, "{app}") || strings.Contains(said, "{exe}") != exe {
 			t.Errorf("%v: %q doesn't say {app}, or {exe} only when it is set", exe, said)
 		}
+	}
+}
+
+// The same for what is said of Lody's own command (agent.LodyImportError).
+func TestLodySaidIsTranslated(t *testing.T) {
+	words, err := os.ReadFile("assets/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		said string
+		has  []string
+	}{
+		{lodyAddedSaid, []string{"{name}"}},
+		{lodySaid(&agent.LodyImportError{Command: "c"}), []string{"{app}", "{command}"}},
+		{lodySaid(&agent.LodyImportError{Command: "c", Said: "s"}), []string{"{app}", "{command}", "{why}"}},
+		{lodySaid(&agent.LodyImportError{Command: "c", Key: true}), []string{"{app}"}},
+	} {
+		key, _ := json.Marshal(c.said)
+		var lines []string
+		for _, l := range strings.Split(string(words), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), string(key)+":") {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) != 5 {
+			t.Errorf("i18n.js has %q in %d languages, want zh, zh-TW, ja, de and ko", c.said, len(lines))
+		}
+		for _, f := range []string{"{app}", "{name}", "{command}", "{why}"} {
+			want := slices.Contains(c.has, f)
+			if strings.Contains(c.said, f) != want {
+				t.Errorf("%q: %s is said %v, want %v", c.said, f, !want, want)
+			}
+			for _, l := range lines {
+				if _, v, _ := strings.Cut(l, string(key)+":"); strings.Contains(v, f) != want {
+					t.Errorf("%s: %s is said %v, want %v", l, f, !want, want)
+				}
+			}
+		}
+	}
+}
+
+// netube99 (X, 12-31): the magpie of a server, opened from another
+// computer's browser, said nothing there opens Lody's links. The server's
+// own lody adds magpie, and the page says so, or says what it answered.
+func TestLodyImportOnAServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for lody")
+	}
+	home := sandboxHome(t)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(home, "share"))
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	old := appLink
+	t.Cleanup(func() { appLink = old })
+	appLink = func(string, func(string) error) error {
+		return &agent.NoLinkHandlerError{App: "Lody", Scheme: "lody"}
+	}
+	post := func(answer string, exit int) (int, map[string]string) {
+		t.Helper()
+		script := fmt.Sprintf("#!/bin/sh\nprintf '%%s' '%s'\nexit %d\n", answer, exit)
+		if err := os.WriteFile(filepath.Join(bin, "lody"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w := &importWindows{}
+		mux := http.NewServeMux()
+		providerRoutes(mux, w)
+		body, _ := json.Marshal(map[string]string{"url": agent.LodyLink("http://127.0.0.1:3425")})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/open", strings.NewReader(string(body))))
+		if w.opened != "" {
+			t.Errorf("handed over %q", w.opened)
+		}
+		var out map[string]string
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	if code, out := post(`{"ok":true,"providers":[]}`, 0); code != http.StatusOK || len(out) != 1 || out["said"] != lodyAddedSaid {
+		t.Errorf("added: %d %v", code, out)
+	}
+	code, out := post(`{"ok":false,"error":"Current machine is offline. Run lody start first."}`, 1)
+	if code != http.StatusBadRequest || out["code"] != "lody_import" || out["app"] != "Lody" || out["said"] != lodyWhySaid ||
+		out["why"] != "Current machine is offline. Run lody start first" || !strings.HasPrefix(out["command"], "lody agent-config import-magpie --gateway http://") {
+		t.Errorf("refused: %d %v", code, out)
 	}
 }
 
@@ -148,6 +237,7 @@ func TestLodyImportHandoff(t *testing.T) {
 	w := &importWindows{}
 	mux := http.NewServeMux()
 	providerRoutes(mux, w)
+	t.Setenv("PATH", t.TempDir()) // no lody of the machine's is run either
 	for _, link := range []string{row.Import, "lody://session/example", "lody://provider/delete?all=1", "file:///tmp/example"} {
 		w.opened = ""
 		body, _ := json.Marshal(map[string]string{"url": link})

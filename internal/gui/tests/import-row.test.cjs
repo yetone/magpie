@@ -35,6 +35,7 @@ async function serve(route, lang, added, ctl = {}) {
   if (url.pathname === "/api/state") return json({ agents: [crush(added), cindy(added), aionui(!added), cherry(added), { id: "lody", name: "Lody", path: "", icon: "lody", import: "lody://provider/import?v=1&data=fixture", fields: [] }], profiles: [], settings: { lang, theme: "light", textSize: 100 } });
   if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true, window: true } });
   if (url.pathname === "/api/plugins") return json({ plugins: [] });
+  if (url.pathname === "/api/open" && ctl.added) return json({ said: "Added magpie to {name}" });
   // nothing here opens the app's links (agent.NoLinkHandlerError)
   if (url.pathname === "/api/open" && ctl.noHandler) return route.fulfill({ status: 400, json: { error: "nothing on this computer opens Cindy's links (cindy://)", code: "no_link_handler", app: "Cindy", exe: ctl.exe || "", said: LINK_SAID + (ctl.exe ? " ({exe})" : "") } });
   if (url.pathname.startsWith("/api/")) return json({});
@@ -68,6 +69,15 @@ const OPENED = {
   "zh-TW": "已交給 Cindy：請在其中確認新增 magpie",
   ja: "Cindy に渡しました。そちらで magpie の追加を確認してください",
   de: "An Cindy übergeben: dort das Hinzufügen von magpie bestätigen",
+};
+// what api.go's lodySaid sends when Lody's own command added magpie on a
+// server, with no dialog left to confirm (netube99, 12-31)
+const LODY_ADDED = {
+  en: "Added magpie to Lody",
+  zh: "已把 magpie 添加到 Lody",
+  "zh-TW": "已把 magpie 新增到 Lody",
+  ja: "Lody に magpie を追加しました",
+  de: "magpie zu Lody hinzugefügt",
 };
 // the i18n.js key api.go's linkSaid sends
 const LINK_SAID = "Nothing on this computer opens {app}'s links, so {app} didn't open: open {app} once or install it again, then click Add magpie again";
@@ -191,6 +201,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         ctl.exe = "C:\\gone\\Cindy.exe";
         await row.locator(".ag-start").click();
         await said(NO_HANDLER[lang] + " (C:\\gone\\Cindy.exe)", "err");
+        // added by the app's own command: said so, not "confirm it there"
+        ctl.noHandler = false;
+        ctl.added = true;
+        // out from under the reason still shown at the window's foot
+        await page.setViewportSize({ width: 960, height: 1000 });
+        await lody.locator(".ag-start").click();
+        await said(LODY_ADDED[lang], "ok");
       });
     }
   }

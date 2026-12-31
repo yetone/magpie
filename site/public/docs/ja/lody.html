@@ -210,6 +210,7 @@
     <p>Lody はループバックアドレス（127.0.0.1、localhost、::1）上の HTTP と、キーとしては公開の帰属トークンだけを受け付け、LAN のキーやベンダーの認証情報は受け付けません。そのためゲートウェイがループバック上にないとき（magpie のアドレスを LAN のものにしたときなど）、magpie は Lody を開かず理由を伝えます。</p>
     <h2 id="linux"><a class="anchor" href="#linux">Linux の Lody</a></h2>
     <p>macOS と Windows では Lody のアプリとインストーラーが自分で <code>lody://</code> を登録するので、magpie はリンクを開くだけです。Linux では Lody の AppImage が自分のチャンネルのスキームだけを既定にし、<code>lody://</code> はデスクトップデータベースに任せますが、update-desktop-database を実行しないと誰も作らないため、xdg-open やブラウザーはリンクを断ります（「failed to open uri」）。そこで Linux では、magpie が Lody のデスクトップエントリー（<code>ai.lody.desktop</code>、Nightly 版や OSS 版のもの）のコマンドどおりにリンク付きで Lody を起動します。既に動いている Lody がリンクを受け取り、2 つ目はすぐ終了します。Lody のエントリーがなければシステムに渡します。</p>
+    <p>デスクトップアプリがなく <code>lody</code> コマンドだけのサーバーでは、「magpie を追加」は Lody 自身のコマンド <code>lody agent-config import-magpie</code> を実行し、確認ダイアログなしでそのマシンに magpie を追加します。Lody がそこで動いている必要があります（<code>lody start</code>）。コマンドが断ったときは、magpie が理由とコマンドを表示するので、自分で実行できます。</p>
     <h2 id="usage"><a class="anchor" href="#usage">使用量とキー</a></h2>
     <p>リンクのキーは Lody 専用なので、そのリクエストは magpie の使用量で他のエージェントとは別に Lody として数えられます。</p>
 

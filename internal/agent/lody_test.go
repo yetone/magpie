@@ -3,17 +3,21 @@ package agent
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 func TestLodyLink(t *testing.T) {
@@ -254,9 +258,10 @@ func TestOpenLodyRunsItsDesktopEntry(t *testing.T) {
 	sys := filepath.Join(home, "sys")
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("XDG_DATA_DIRS", sys)
-	oldOS, oldStart := lodyGOOS, startLody
-	t.Cleanup(func() { lodyGOOS, startLody = oldOS, oldStart })
+	oldOS, oldStart, oldBin := lodyGOOS, startLody, lodyBin
+	t.Cleanup(func() { lodyGOOS, startLody, lodyBin = oldOS, oldStart, oldBin })
 	lodyGOOS = "linux"
+	lodyBin = func() string { return "" }
 	var ran []string
 	startErr := error(nil)
 	startLody = func(cmd *exec.Cmd) error {
@@ -292,8 +297,8 @@ func TestOpenLodyRunsItsDesktopEntry(t *testing.T) {
 	try := func(want []string) {
 		t.Helper()
 		ran, opened = nil, ""
-		if err := OpenLody(link, open); err != nil {
-			t.Fatal(err)
+		if added, err := OpenLody(link, open); err != nil || added {
+			t.Fatalf("added %v, %v: the app was handed the link, and asks there", added, err)
 		}
 		if want == nil {
 			if ran != nil || opened != link {
@@ -367,5 +372,136 @@ func TestDesktopExec(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%q: %q, want %q", c.entry, got, c.want)
 		}
+	}
+}
+
+// netube99 (X, 12-31): on a server, with Lody's command alone, Add magpie
+// said nothing here opens Lody's links. Lody's own agent-config
+// import-magpie adds it there, asked for this gateway on its loopback;
+// only its own ok counts, and its reason is what is said.
+func TestOpenLodyRunsLodysOwnImport(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(home, "sys"))
+	oldOS, oldStart, oldBin, oldRun := lodyGOOS, startLody, lodyBin, runLody
+	t.Cleanup(func() { lodyGOOS, startLody, lodyBin, runLody = oldOS, oldStart, oldBin, oldRun })
+	startLody = func(cmd *exec.Cmd) error { t.Errorf("started %q", cmd.Args); return nil }
+	link := LodyLink("http://127.0.0.1:3425")
+	want := []string{"/srv/lody", "agent-config", "import-magpie", "--gateway", strings.TrimRight(gateway.URL(), "/"), "--json"}
+	line := "lody agent-config import-magpie --gateway " + strings.TrimRight(gateway.URL(), "/")
+	nothing := &NoLinkHandlerError{App: "Lody", Scheme: "lody"}
+	gone := &NoLinkHandlerError{App: "Lody", Scheme: "lody", Exe: "/gone/Lody"}
+	noXDGOpen := fmt.Errorf("opening it: %w", &exec.Error{Name: "xdg-open", Err: exec.ErrNotFound})
+	const ok = `{"ok":true,"workspaceId":"w","machineId":"m","gatewayUrl":"http://127.0.0.1:3425","providers":[{"target":"codex","status":"added"}],"synced":true}`
+	for _, c := range []struct {
+		name, goos, bin string
+		open            error
+		stdout, stderr  string
+		exit            error
+		ran, opened     bool
+		added           bool
+		said            string // of a LodyImportError, "-" for none
+		err             error  // as open gave it
+	}{
+		{name: "a server's lody adds it, no link opened", goos: "linux", bin: "/srv/lody", stdout: ok, ran: true, added: true, said: "-"},
+		{name: "words before its JSON", goos: "linux", bin: "/srv/lody", stdout: "Checking the daemon…\n" + ok + "\n", ran: true, added: true, said: "-"},
+		{name: "its reason is said", goos: "linux", bin: "/srv/lody", stdout: `{"ok":false,"error":"Current machine is offline. Run lody start first."}`, exit: errors.New("exit status 1"), ran: true, said: "Current machine is offline. Run lody start first"},
+		{name: "an older lody prints its help and ends well", goos: "linux", bin: "/srv/lody", stdout: "Usage: lody <command>\n", ran: true, said: "this lody has no import-magpie, update it"},
+		{name: "an older lody says so on stderr", goos: "linux", bin: "/srv/lody", stderr: "error: unknown command 'import-magpie'\n\n", exit: errors.New("exit status 1"), ran: true, said: "error: unknown command 'import-magpie'"},
+		{name: "it can't be run", goos: "linux", bin: "/srv/lody", exit: errors.New("permission denied"), ran: true, said: "permission denied"},
+		{name: "a server with no lody found", goos: "linux", open: nothing, opened: true, said: ""},
+		{name: "a server with no xdg-open either", goos: "linux", open: noXDGOpen, opened: true, said: ""},
+		{name: "macOS opens the link first", goos: "darwin", bin: "/srv/lody", opened: true, said: "-"},
+		{name: "macOS with lody's command alone", goos: "darwin", bin: "/srv/lody", open: nothing, stdout: ok, opened: true, ran: true, added: true, said: "-"},
+		{name: "Windows with lody's command alone", goos: "windows", bin: "/srv/lody", open: nothing, stdout: ok, opened: true, ran: true, added: true, said: "-"},
+		{name: "a Lody that is gone is still named", goos: "darwin", bin: "/srv/lody", open: gone, opened: true, said: "-", err: gone},
+	} {
+		lodyGOOS = c.goos
+		lodyBin = func() string { return c.bin }
+		var ran []string
+		runLody = func(bin string, args ...string) ([]byte, []byte, error) {
+			ran = append([]string{bin}, args...)
+			return []byte(c.stdout), []byte(c.stderr), c.exit
+		}
+		opened := false
+		added, err := OpenLody(link, func(string) error { opened = true; return c.open })
+		if added != c.added || opened != c.opened || (ran != nil) != c.ran || c.ran && !reflect.DeepEqual(ran, want) {
+			t.Errorf("%s: added %v, opened %v, ran %q", c.name, added, opened, ran)
+		}
+		var why *LodyImportError
+		if errors.As(err, &why) != (c.said != "-") {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if why == nil {
+			if !errors.Is(err, c.err) {
+				t.Errorf("%s: %v, want %v", c.name, err, c.err)
+			}
+			continue
+		}
+		if why.Said != c.said || why.Key || why.Command != line || !strings.Contains(why.Error(), line) || !strings.Contains(why.Error(), c.said) {
+			t.Errorf("%s: %+v: %v", c.name, why, why)
+		}
+	}
+}
+
+// Lody's import takes no key but the public magpie-lody, so with a key asked
+// of this computer's agents its command isn't run, and no key of the user's
+// is ever on a command line.
+func TestLodyImportNotRunWhereAKeyIsAsked(t *testing.T) {
+	syncHome(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_DIRS", t.TempDir())
+	oldOS, oldBin, oldRun := lodyGOOS, lodyBin, runLody
+	t.Cleanup(func() { lodyGOOS, lodyBin, runLody = oldOS, oldBin, oldRun })
+	lodyGOOS = "linux"
+	lodyBin = func() string { return "/srv/lody" }
+	runLody = func(bin string, args ...string) ([]byte, []byte, error) {
+		t.Errorf("ran %s %q", bin, args)
+		return []byte(`{"ok":true}`), nil, nil
+	}
+	if err := settings.Save(settings.Settings{LocalKey: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !gateway.KeyHere() {
+		t.Fatal("no key is asked here")
+	}
+	added, err := OpenLody(LodyLink("http://127.0.0.1:3425"), func(string) error { t.Error("opened"); return nil })
+	var why *LodyImportError
+	if added || !errors.As(err, &why) || !why.Key || !strings.Contains(err.Error(), "key") {
+		t.Fatalf("added %v, %v", added, err)
+	}
+}
+
+// The real command: its answer is read from what it prints, and Lody's own
+// install folder is looked in, which a magpie started before the install
+// hasn't on its PATH.
+func TestLodyImportRunsTheLodyItsInstallerPut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands in for lody")
+	}
+	home := syncHome(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(home, "sys"))
+	bin := filepath.Join(home, ".lody", "rust", "bin", "lody")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := filepath.Join(home, "got")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+got+"'\necho '{\"ok\":true,\"providers\":[]}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldOS := lodyGOOS
+	t.Cleanup(func() { lodyGOOS = oldOS })
+	lodyGOOS = "linux"
+	added, err := OpenLody(LodyLink("http://127.0.0.1:3425"), func(string) error { t.Error("opened"); return nil })
+	if err != nil || !added {
+		t.Fatalf("added %v, %v", added, err)
+	}
+	b, _ := os.ReadFile(got)
+	if want := "agent-config\nimport-magpie\n--gateway\n" + strings.TrimRight(gateway.URL(), "/") + "\n--json\n"; string(b) != want {
+		t.Fatalf("lody was run with %q, want %q", b, want)
 	}
 }
