@@ -19,13 +19,18 @@ import (
 	"github.com/yetone/magpie/internal/proc"
 )
 
-// The first time a build of magpie opens the program, CoreML compiles it
-// for this Mac inside the process, once for the model and once for its
-// plan, and keeps some 60 MB for as long as the process runs. What it
-// compiled goes to the system's cache for that build, and a process that
-// finds it there needs about 10 MB. So the first opening is done by a
-// process of its own (OpenCommand), which ends, and magpie opens the
-// program after it.
+// The first time the program is opened, CoreML compiles it for this Mac
+// inside the process, once for the model and once for its plan, and keeps
+// some 60 MB for as long as the process runs. What it compiled goes to the
+// system's cache, and a process that finds it there needs about 10 MB. So
+// the first opening is done by a process of its own (OpenCommand), which
+// ends, and magpie opens the program after it.
+//
+// The cache is the app's, by its bundle id: a new version of the app finds
+// what the last one compiled, and only a new copy of the program is
+// compiled again. An executable outside an app has it compiled anew each
+// time it changes. OpenCommand is run for each build either way: with the
+// cache filled it takes about .1 s.
 
 // OpenCommand is the command of magpie that opens the program at the path
 // it is given, writes the device its plan names and ends (OpenMain).
