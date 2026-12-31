@@ -1330,7 +1330,9 @@ func claudeWrittenSince(dir string, t time.Time, depth int) bool {
 	for _, f := range files {
 		name := f.Name()
 		if strings.HasSuffix(name, ".jsonl") && !f.IsDir() {
-			fi, err := f.Info()
+			// os.Lstat, not f.Info(), here and for a subagent's: on Windows
+			// that has a file held open as it was when opened (#12048)
+			fi, err := os.Lstat(filepath.Join(dir, name))
 			if err != nil {
 				continue
 			}
@@ -1371,7 +1373,7 @@ func claudeSubagentWrittenSince(dir string, t time.Time, depth int) bool {
 			if depth > 0 && !strings.HasPrefix(name, "agent-") {
 				continue
 			}
-			if fi, err := f.Info(); err == nil && fi.ModTime().After(t) {
+			if fi, err := os.Lstat(filepath.Join(dir, name)); err == nil && fi.ModTime().After(t) {
 				return true
 			}
 		} else if depth < claudeTreeDepth && claudeFolder(dir, f) && claudeSubagentWrittenSince(filepath.Join(dir, name), t, depth+1) {

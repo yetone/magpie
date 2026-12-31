@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -121,7 +122,13 @@ func (f *fakeCodexApp) start() {
 	cmd := proc.CommandContext(ctx, os.Args[0], "-test.run=^TestCodexSwitchAppHelper$")
 	// TMPDIR is this test's: given no testenv.Marker, the helper makes a
 	// test home of its own there, which it never removes once ended
-	cmd.Env = []string{"MAGPIE_CODEX_SWITCH_HELPER=1", "TMPDIR=" + f.t.TempDir(), "HOME=" + f.t.TempDir()}
+	tmp, home := f.t.TempDir(), f.t.TempDir()
+	cmd.Env = []string{"MAGPIE_CODEX_SWITCH_HELPER=1", "TMPDIR=" + tmp, "HOME=" + home}
+	if runtime.GOOS == "windows" {
+		// Windows has other names for both, and without TMP the temp folder
+		// is C:\Windows, which a user who isn't an admin can't write to
+		cmd.Env = append(cmd.Env, "TMP="+tmp, "TEMP="+tmp, "USERPROFILE="+home, "SystemRoot="+os.Getenv("SystemRoot"))
+	}
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -178,6 +185,9 @@ func TestRestartSwitchedCodexAppReal(t *testing.T) {
 	}
 	endCodexAppServer = proc.End
 	f.start()
+	if len(f.started) == 0 {
+		t.Fatal("the fake app didn't start")
+	}
 	first := f.started[0]
 	if err := RestartSwitchedCodexApp(context.Background()); err != nil {
 		t.Fatal(err)

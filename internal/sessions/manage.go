@@ -909,7 +909,9 @@ func recent(p string, now time.Time) bool {
 		if err != nil {
 			return nil
 		}
-		if fi, err := d.Info(); err == nil && now.Sub(fi.ModTime()) < ActiveWindow {
+		// Not d.Info(): on Windows that has the time a file held open had when
+		// it was opened, and a session being written to read as left (#12048).
+		if fi, err := os.Lstat(q); err == nil && now.Sub(fi.ModTime()) < ActiveWindow {
 			hot = true
 			return filepath.SkipAll
 		}

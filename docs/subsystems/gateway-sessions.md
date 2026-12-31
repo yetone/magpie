@@ -3198,6 +3198,14 @@ walk root that is a link is walked where it leads, its files still named
 under the agent's folder (`walkLinked`, #2233). `TestIsFolder` and the
 `*BehindALink` tests make real links, junctions on Windows (#2268).
 
+On Windows a folder's entry has the size and times a file had when it was last
+closed, so a session an agent holds open and writes to is listed as it was
+when opened, hours before (#12048). `dirent.Each` asks each file of a listing
+for its own there, but not on a share or in a WSL distro (`onShare`), where
+that is a round trip a file. A reader that needs to know what was written to
+lately and doesn't go through `dirent.Each` asks `os.Lstat`, not the entry's
+`Info` (`TestHeldOpen*`).
+
 Codex session identity is read from native thread metadata, rather than inferred
 from a shared session header or `Kind` (`x-openai-subagent`). The sessions API
 adds `role` (`main`, `subagent` or `unknown`), and when native metadata

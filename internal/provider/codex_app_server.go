@@ -1017,8 +1017,8 @@ func codexSessionsQuietFor(home string, now time.Time, d time.Duration) bool {
 // over every session file of the history, and each walk allocated a
 // listing, a path and an lstat's answer a file. Nothing is made for a
 // file now, only a path for each folder. ok is false where a folder can't
-// be read so (no bulk listing, Windows, an error), and the caller walks
-// the folder itself.
+// be read so (no bulk listing, an error), and the caller walks the folder
+// itself.
 func codexSessionsQuietListed(dir string, now time.Time, d time.Duration) (quiet, ok bool) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return true, true

@@ -251,7 +251,10 @@ func agyTurnWithin(window time.Duration, homes ...string) string {
 				if !strings.HasSuffix(n, ".db-wal") {
 					continue
 				}
-				if fi, err := e.Info(); err == nil && fi.Size() > 0 && fi.ModTime().After(since) {
+				// os.Lstat, not e.Info(): on Windows that is the folder's entry,
+				// with the size and time the log had before the running app opened
+				// it (#12048).
+				if fi, err := os.Lstat(filepath.Join(dir, n)); err == nil && fi.Size() > 0 && fi.ModTime().After(since) {
 					return filepath.Join(dir, n)
 				}
 			}

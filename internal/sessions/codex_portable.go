@@ -201,7 +201,9 @@ func portCodexRollouts(ctx context.Context, home string, left bool) (CodexPort, 
 			if err != nil || d.IsDir() || codexThreadOf(d.Name()) == "" {
 				return nil
 			}
-			if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() && !fi.ModTime().Before(since) {
+			// os.Lstat, not d.Info(): on Windows that is the folder's entry, a
+			// session held open told as it was when opened (#12048).
+			if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && !fi.ModTime().Before(since) {
 				add(p)
 			}
 			return nil
@@ -282,7 +284,7 @@ var codexRolloutName = lazyre.New(`^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-
 // whole history, ~16k files, and each file was a listing entry, an lstat
 // and its answer, and a regexp match: ~14 MB a pass. Nothing is made for an
 // old file now, and the name is matched only for a changed one. It is false
-// where a folder can't be listed so (no bulk listing, Windows, an error);
+// where a folder can't be listed so (no bulk listing, an error);
 // what add was given by then is given again by the caller's walk, which
 // add takes once.
 func rolloutsChangedSince(root string, since time.Time, add func(string)) bool {

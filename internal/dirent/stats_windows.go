@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -16,7 +18,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var procNtQueryDirectoryFile = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtQueryDirectoryFile")
+var (
+	ntdll                         = windows.NewLazySystemDLL("ntdll.dll")
+	procNtQueryDirectoryFile      = ntdll.NewProc("NtQueryDirectoryFile")
+	procNtQueryFullAttributesFile = ntdll.NewProc("NtQueryFullAttributesFile")
+)
 
 const (
 	fileFullDirectoryInformation = 2
@@ -30,6 +36,8 @@ const (
 	winEpochDiffTicks = 116444736000000000
 	ticksPerSecond    = 10_000_000
 
+	objCaseInsensitive = 0x40
+
 	ioReparseTagSymlink = 0xA000000C
 	ioReparseTagAfUnix  = 0x80000023
 	ioReparseTagDedup   = 0x80000013
@@ -38,6 +46,31 @@ const (
 type ioStatusBlock struct {
 	status      uintptr
 	information uintptr
+}
+
+// unicodeString and objectAttributes name a file by its folder's handle and
+// its name in the folder, and networkOpenInfo is what NtQueryFullAttributesFile
+// says of it. They live in each's pooled buffer, so what would be pointers in
+// them are uintptrs, into the same buffer.
+type unicodeString struct {
+	length, maximumLength uint16
+	buffer                uintptr
+}
+
+type objectAttributes struct {
+	length             uint32
+	rootDirectory      windows.Handle
+	objectName         uintptr
+	attributes         uint32
+	securityDescriptor uintptr
+	securityQoS        uintptr
+}
+
+type networkOpenInfo struct {
+	creationTime, lastAccessTime, lastWriteTime, changeTime int64
+	allocationSize, endOfFile                               int64
+	fileAttributes                                          uint32
+	_                                                       uint32
 }
 
 // fileBasicInfo mirrors FILE_BASIC_INFO for GetFileInformationByHandleEx.
@@ -129,6 +162,21 @@ func encodeUTF16Path(s string, dst []uint16) (int, bool) {
 	return n, true
 }
 
+// onShare is whether dir is on another computer's share or in a WSL distro
+// (\\wsl.localhost\…), where asking each file is a round trip of its own:
+// a listing there is told as it came.
+func onShare(dir string) bool {
+	v := filepath.VolumeName(dir)
+	if len(v) <= len("C:") {
+		return false
+	}
+	// \\?\C:\… and \\.\C:\… are this computer's own, \\?\UNC\nas\… a share's
+	if long := v[min(len(v), len(`\\?\`)):]; strings.HasPrefix(v, `\\?\`) || strings.HasPrefix(v, `\\.\`) {
+		return strings.EqualFold(long, "UNC") || len(long) > 3 && strings.EqualFold(long[:4], `UNC\`)
+	}
+	return true
+}
+
 func each(dir string, f func(name []byte, s Stat) bool) bool {
 	if procNtQueryDirectoryFile.Find() != nil {
 		return false
@@ -139,13 +187,19 @@ func each(dir string, f func(name []byte, s Stat) bool) bool {
 	// Slice the pooled 64 KiB buffer into aligned regions so each() makes zero
 	// heap allocations per directory listing:
 	//   [0:16)      IO_STATUS_BLOCK
-	//   [16:1040)   UTF-8 filename decode scratch (max NTFS name is 255 UTF-16 = 765 UTF-8 bytes)
-	//   [1040:2064) UTF-16 directory path scratch (512 uint16)
-	//   [2064:)     FILE_FULL_DIR_INFORMATION buffer (16-byte aligned, ~63 KiB)
+	//   [16:64)     OBJECT_ATTRIBUTES of the file being asked
+	//   [64:80)     UNICODE_STRING, its name
+	//   [80:144)    FILE_NETWORK_OPEN_INFORMATION, what it answered
+	//   [144:1168)  UTF-8 filename decode scratch (max NTFS name is 255 UTF-16 = 765 UTF-8 bytes)
+	//   [1168:2192) UTF-16 directory path scratch (512 uint16)
+	//   [2192:)     FILE_FULL_DIR_INFORMATION buffer (16-byte aligned, ~63 KiB)
 	iosb := (*ioStatusBlock)(unsafe.Pointer(&buf[0]))
-	nameScratch := buf[16:1040:1040]
-	pathScratch := buf[1040:2064:2064]
-	data := buf[2064:]
+	attr := (*objectAttributes)(unsafe.Pointer(&buf[16]))
+	uname := (*unicodeString)(unsafe.Pointer(&buf[64]))
+	own := (*networkOpenInfo)(unsafe.Pointer(&buf[80]))
+	nameScratch := buf[144:1168:1168]
+	pathScratch := buf[1168:2192:2192]
+	data := buf[2192:]
 
 	h, fileObj, err := openDir(dir, pathScratch)
 	if err != nil {
@@ -156,6 +210,14 @@ func each(dir string, f func(name []byte, s Stat) bool) bool {
 	} else {
 		defer windows.CloseHandle(h)
 	}
+
+	*attr = objectAttributes{
+		length:        uint32(unsafe.Sizeof(objectAttributes{})),
+		rootDirectory: h,
+		objectName:    uintptr(unsafe.Pointer(uname)),
+		attributes:    objCaseInsensitive,
+	}
+	ask := procNtQueryFullAttributesFile.Find() == nil && !onShare(dir)
 
 	addr := procNtQueryDirectoryFile.Addr()
 	for {
@@ -211,6 +273,24 @@ func each(dir string, f func(name []byte, s Stat) bool) bool {
 				mode := winMode(attrs, eaSize)
 				var size int64
 				if mode == 0 {
+					// The folder's entry has the size and times the file had when it
+					// was last closed: a session an agent is writing to now, held
+					// open, is listed as it was when opened (#12048). The file itself
+					// has them as they are, as os.Lstat gives them. One that can't be
+					// asked (gone since, locked away) is told as it is listed.
+					if ask && attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+						*uname = unicodeString{
+							length:        uint16(nameBytes),
+							maximumLength: uint16(nameBytes),
+							buffer:        uintptr(unsafe.Pointer(&rawName[0])),
+						}
+						r1, _, _ := syscall.SyscallN(procNtQueryFullAttributesFile.Addr(),
+							uintptr(unsafe.Pointer(attr)), uintptr(unsafe.Pointer(own)))
+						if uint32(r1) == statusSuccess {
+							createTicks, writeTicks = own.creationTime, own.lastWriteTime
+							changeTicks, endOfFile = own.changeTime, own.endOfFile
+						}
+					}
 					size = endOfFile
 				}
 				s := Stat{
