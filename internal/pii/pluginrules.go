@@ -268,7 +268,6 @@ func refreshRulePacks() []*RulePack {
 		// (#10941). A file actually modified mid-build gets ctime >= now
 		// (never settled relative to now) and a new content hash/mtime.
 		now := ruleNow()
-		seen = plugin.SeenStampNow()
 		l, err := plugin.LoadChecked()
 		if err != nil {
 			return failRulePacks(ver, err)
@@ -335,7 +334,11 @@ func refreshRulePacks() []*RulePack {
 			continue
 		}
 		after := captureRuleSnapshot(lAfter, prevBySpec, now)
-		if seen != afterSeen || !reflect.DeepEqual(l, lAfter) || !sameRuleSnapshots(before, after) {
+		// seen isn't compared: it changes with every plugin, so one that has
+		// no rules, turned on or edited meanwhile, left no request masked
+		// and none sent (#12054). What changes after afterSeen gives the
+		// next request another stamp.
+		if !sameRuleSnapshots(ruledSnapshots(before), ruledSnapshots(after)) {
 			unstable = errRuleChanged
 			continue
 		}
@@ -353,7 +356,7 @@ func refreshRulePacks() []*RulePack {
 				stop = append(stop, p.model)
 			}
 		}
-		nextStamp := seen + "|rules|" + rulePackWatchStampFrom(final, before, now)
+		nextStamp := afterSeen + "|rules|" + rulePackWatchStampFrom(final, before, now)
 		rulePacks.Lock()
 		if rulePacks.ver != ver {
 			list := rulePacks.list
@@ -586,6 +589,19 @@ func captureRuleSnapshot(l plugin.List, prevBySpec map[string]*RulePack, now tim
 			})
 		}
 		out[i] = snap
+	}
+	return out
+}
+
+// ruledSnapshots are the plugins of snaps a pack is built from: one that
+// declares privacy rules, or had some at the last look. Any other plugin
+// builds none, whatever is read of it.
+func ruledSnapshots(snaps []ruleSnapshot) []ruleSnapshot {
+	var out []ruleSnapshot
+	for _, snap := range snaps {
+		if snap.hasWatch {
+			out = append(out, snap)
+		}
 	}
 	return out
 }

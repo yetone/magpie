@@ -7,9 +7,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -229,6 +231,132 @@ func TestRulePackSameSizeRewriteAndMidBuildEdit(t *testing.T) {
 	afterRulePackBuild = previous
 	if fixed := findRulePack(t, first.ID); fixed.Err() != nil || fixed.Generation() == second.Generation() {
 		t.Fatalf("stable pack did not recover: %+v", fixed)
+	}
+}
+
+// A plugin without privacy rules turned on or off, added, removed or edited
+// while the packs are built says nothing about them. Taken for a change of
+// the rules, it left every request masked by a pack that can't be read, and
+// none was sent (#12054).
+func TestRulePackOtherPluginChangesMidBuild(t *testing.T) {
+	resetRulePacks(t)
+	rules, other, third := t.TempDir(), t.TempDir(), t.TempDir()
+	writeRulePackage(t, rules, "rules-steady", "detect", "USCC")
+	if err := os.WriteFile(filepath.Join(rules, "detect"), []byte("one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(other, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"name":"other","version":"1.0.0"}`)
+	list := []plugin.Entry{{Spec: other}, {Spec: rules}}
+	writeRulePlugins(t, list...)
+	want := findRulePack(t, "plugin:rules-steady").Generation()
+
+	was := afterRulePackBuild
+	t.Cleanup(func() { afterRulePackBuild = was })
+	builds := 0
+	for _, c := range []struct {
+		name string
+		do   func()
+	}{
+		{"turned off and on", func() {
+			list[0].Off = !list[0].Off
+			writeRulePlugins(t, list...)
+		}},
+		{"edited", func() {
+			write("package.json", fmt.Sprintf(`{"name":"other","version":"1.0.%d"}`, builds))
+			write("index.js", strings.Repeat("x", builds))
+			writeRulePlugins(t, list...)
+		}},
+		{"half written", func() {
+			write("package.json", `{"name":"oth`+strings.Repeat("e", builds))
+			writeRulePlugins(t, list...)
+		}},
+		{"one added", func() { writeRulePlugins(t, append([]plugin.Entry{{Spec: third}}, list...)...) }},
+		{"removed", func() { writeRulePlugins(t, list[1]) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			afterRulePackBuild = was
+			writeRulePlugins(t, list...)
+			RulePacks()
+			writeRulePlugins(t, append(slices.Clone(list), plugin.Entry{Spec: "not-installed"})...)
+			before := builds
+			afterRulePackBuild = func() { builds++; c.do() }
+			got := RulePacks()
+			if builds != before+1 {
+				t.Errorf("built %d times, want once", builds-before)
+			}
+			if len(got) != 1 || got[0].Err() != nil || got[0].Generation() != want {
+				t.Fatalf("the rules changed with another plugin: %+v", got)
+			}
+			// and with nothing changed since, the next request has them as
+			// they are
+			RulePacks()
+			if builds != before+1 {
+				t.Errorf("the next request built them %d times more", builds-before-1)
+			}
+		})
+	}
+}
+
+// The plugin of the rules turned off, or one with rules added, is a change
+// of them: what was built from the list before is never handed out.
+func TestRulePackRulesPluginChangesMidBuild(t *testing.T) {
+	resetRulePacks(t)
+	rules, more := t.TempDir(), t.TempDir()
+	for dir, name := range map[string]string{rules: "rules-steady", more: "rules-more"} {
+		writeRulePackage(t, dir, name, "detect", "USCC")
+		if err := os.WriteFile(filepath.Join(dir, "detect"), []byte("one"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was := afterRulePackBuild
+	t.Cleanup(func() { afterRulePackBuild = was })
+	for name, next := range map[string][]plugin.Entry{
+		"turned off":           {{Spec: rules, Off: true}},
+		"another with rules":   {{Spec: rules}, {Spec: more}},
+		"other options of its": {{Spec: rules, Options: map[string]any{"a": 1.0}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			afterRulePackBuild = was
+			writeRulePlugins(t, plugin.Entry{Spec: rules})
+			if p := findRulePack(t, "plugin:rules-steady"); p.Err() != nil {
+				t.Fatal(p.Err())
+			}
+			writeRulePlugins(t, plugin.Entry{Spec: rules}, plugin.Entry{Spec: "not-installed"})
+			builds := 0
+			afterRulePackBuild = func() {
+				if builds++; builds == 1 {
+					writeRulePlugins(t, next...)
+				}
+			}
+			got := RulePacks()
+			if builds != 2 {
+				t.Errorf("built %d times, want twice", builds)
+			}
+			on := 0
+			for _, p := range got {
+				if p.Err() != nil {
+					t.Error(p.Err())
+				}
+				if !p.Off {
+					on++
+				}
+			}
+			want := 0
+			for _, e := range next {
+				if !e.Off {
+					want++
+				}
+			}
+			if on != want {
+				t.Errorf("%d packs on, want %d: %+v", on, want, got)
+			}
+		})
 	}
 }
 
