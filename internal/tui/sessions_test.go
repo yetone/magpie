@@ -55,8 +55,10 @@ func TestSessionsPage(t *testing.T) {
 		t.Fatalf("page %d, range %d", m.page, m.srange)
 	}
 	v := m.View()
+	// The chart runs from the fixtures' Sep 20 to today: a column a day, and
+	// a week once those days don't fit in the width (TestSessChart).
 	for _, want := range []string{"5 sessions", " all ", "all models", "all folders", "11.9K tokens", "cache read 25.2K (68% hit)", "active 7m on 2 days",
-		"█", "Sep 20", "tokens · a day", "models", "gpt-6-astra", "claude-opus-5-5", "folders", "/work/app", "/work/it's", "M model", "f folder"} {
+		"█", "Sep 20", "tokens · a ", "models", "gpt-6-astra", "claude-opus-5-5", "folders", "/work/app", "/work/it's", "M model", "f folder"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q in\n%s", want, v)
 		}
@@ -83,7 +85,7 @@ func TestSessionsPage(t *testing.T) {
 	}
 	// x clears the filters, c charts cost
 	m = press(t, m, "x", "c")
-	if m.smodel != "" || !strings.Contains(m.View(), "cost · a day") {
+	if m.smodel != "" || !strings.Contains(m.View(), "cost · a ") {
 		t.Errorf("x, c:\n%s", m.View())
 	}
 	// today has nothing in the fixtures, and no chart of one day
