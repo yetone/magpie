@@ -12,9 +12,9 @@ import (
 var decisionEndpoints = []string{"/v1/systemone", "/v1/decisions"}
 
 // pluggedDecisionModels are magpie's decision models as an agent plugin's
-// connect is given them, apart from models: the models a routing group's
-// pickers offer (provider.OfferedDeciders, what /v1/models lists under
-// X-Magpie-Deciders), then the routing groups of them, each with the
+// connect is given them, apart from models: the models /v1/models lists
+// under X-Magpie-Deciders (provider.ListedDeciders), then the routing
+// groups of them, each with the
 // paths it is asked on. models is chat models only, which an agent offers
 // for a conversation; a decision model there would be offered for one
 // and fail (baranwang on X: a plugin wiring magpie's judging models into
@@ -23,7 +23,7 @@ func pluggedDecisionModels(agent string) []map[string]any {
 	// one catalog for all: each group's members are looked up in it
 	// (Group.Decides), and with nothing holding it each built it again
 	defer provider.Hold()()
-	ds := provider.OfferedDeciders(nil)
+	ds := provider.ListedDeciders()
 	for i := range ds {
 		ds[i].Name = cmp.Or(ds[i].Name, ds[i].Model)
 	}

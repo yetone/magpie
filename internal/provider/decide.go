@@ -1341,7 +1341,8 @@ func Deciders() []Entry {
 // those among the picks alone, as its editor shows the
 // rest unpicked (coeo91 on Discord: two OpenRouter models picked, and a
 // new group's picker listed OpenRouter's twenty-odd decision models after
-// them). With none picked every one is offered, as before. keep, when
+// them). With none picked every one is offered, as before, or on Free only
+// (Provider.FreeOnly) every one its list marks free. keep, when
 // given, says a decision model a group names already, offered whatever
 // the picks, so a group made of one before reads as it did. A vendor's
 // own one decision model beside its chat models (a Bailian plan's, Ark's
@@ -1351,6 +1352,17 @@ func OfferedDeciders(keep func(id string) bool) []Entry {
 		keep = func(string) bool { return false }
 	}
 	return deciders(keep)
+}
+
+// ListedDeciders are the OfferedDeciders given out by a list of them: to
+// another magpie (DecidersHeader), to Pi's extension and to an agent
+// plugin's connect. A provider kept for routing groups alone
+// (Provider.Unlisted) is left out, as it is of an agent's list of chat
+// models (Mahiro on Discord: "Only through routing groups" ticked, and its
+// decision models in the other magpie's list still). magpie's own pickers
+// take OfferedDeciders: a group is where such a provider is used.
+func ListedDeciders() []Entry {
+	return slices.DeleteFunc(OfferedDeciders(nil), func(e Entry) bool { return e.Provider.Unlisted })
 }
 
 // PickerDeciders are the OfferedDeciders a picker of a decision model
@@ -1404,6 +1416,15 @@ func deciders(keep func(id string) bool) []Entry {
 				}
 				ms = slices.DeleteFunc(ms, func(m catalog.Model) bool { // decideModels' own list
 					return !slices.Contains(chosen, m.ID) && !keep(p.ID+"/"+m.ID)
+				})
+			} else if keep != nil && !p.picking() && p.FreeOnly {
+				// Free only says it of every model the vendor lists: a paid
+				// decision model is no more offered than a paid chat model
+				// (Mahiro on Discord: OpenRouter on Free only, and its paid
+				// decision models listed to another magpie)
+				free := p.FreeOf(&s, ms)
+				ms = slices.DeleteFunc(ms, func(m catalog.Model) bool {
+					return !slices.ContainsFunc(free, func(f catalog.Model) bool { return f.ID == m.ID }) && !keep(p.ID+"/"+m.ID)
 				})
 			}
 		}

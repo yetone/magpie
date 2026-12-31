@@ -45,11 +45,17 @@ func readPiExtension(t *testing.T, path string) piExtensionData {
 	if !strings.HasPrefix(src, piExtensionMark) {
 		t.Fatalf("%s is not magpie's: %.200s", path, src)
 	}
+	return readPiExtensionSource(t, src)
+}
+
+// readPiExtensionSource is the data in src, the extension's source.
+func readPiExtensionSource(t *testing.T, src string) piExtensionData {
+	t.Helper()
 	_, rest, ok := strings.Cut(src, "const MAGPIE = ")
 	line, _, _ := strings.Cut(rest, ";\n")
 	var d piExtensionData
 	if !ok || json.Unmarshal([]byte(line), &d) != nil {
-		t.Fatalf("no MAGPIE data in %s: %.400s", path, rest)
+		t.Fatalf("no MAGPIE data in the extension: %.400s", rest)
 	}
 	return d
 }
@@ -103,6 +109,29 @@ func TestPiExtensionListsDecisionAndImageModels(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("extension removed while providers.magpie still needs it: %v", err)
+	}
+}
+
+// A provider kept for routing groups alone is in no list Pi is given, its
+// decision models too (Mahiro on Discord).
+func TestPiExtensionLeavesOutAGroupsOnlyDecider(t *testing.T) {
+	home := piExtensionHome(t)
+	p, err := provider.Find("mixed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Unlisted = true
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	d := readPiExtensionSource(t, piExtensionFor(here(home).v1(), "k"))
+	if _, ok := hasModel(d.Classifiers, "mixed/typesafe/jev"); ok {
+		t.Errorf("kept for routing groups, and a classifier of Pi's: %+v", d.Classifiers)
+	}
+	for _, m := range pluggedDecisionModels("judged") {
+		if m["id"] == "mixed/typesafe/jev" {
+			t.Errorf("kept for routing groups, and given to an agent plugin: %v", m)
+		}
 	}
 }
 

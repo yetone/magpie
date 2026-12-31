@@ -62,7 +62,7 @@ func piInput(images bool) []string {
 // piExtensionFor is the extension's source for a gateway at baseURL (its
 // /v1) and key; "" when magpie has no decision or image model to list.
 func piExtensionFor(baseURL, key string) string {
-	ds := provider.OfferedDeciders(nil)
+	ds := provider.ListedDeciders()
 	for i := range ds {
 		ds[i].Name = cmp.Or(ds[i].Name, ds[i].Model)
 	}

@@ -30,13 +30,20 @@ const (
 // records the path and model of every other request.
 func fakeOpenRouterLists(t *testing.T) (asked func() []string) {
 	t.Helper()
+	return fakeOpenRouterDeciding(t, orDecisionsList)
+}
+
+// fakeOpenRouterDeciding is fakeOpenRouterLists with decisions as the list
+// of decision models.
+func fakeOpenRouterDeciding(t *testing.T, decisions string) (asked func() []string) {
+	t.Helper()
 	var mu sync.Mutex
 	var got []string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/models" {
 			switch r.URL.Query().Get("output_modalities") {
 			case "decisions":
-				w.Write([]byte(orDecisionsList))
+				w.Write([]byte(decisions))
 			case "image":
 				w.Write([]byte(`{"data":[]}`))
 			default:
