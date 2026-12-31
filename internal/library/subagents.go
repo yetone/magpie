@@ -476,6 +476,10 @@ func (l *Library) syncSubagents(t *Target, b *backups, res *Result) {
 type ownFile struct {
 	name, path string
 	body       func() []byte
+	// same is whether a file there says what body does in all but its line
+	// ends and the like, for one magpie has no record of; nil: only the
+	// very same bytes do
+	same func(cur []byte) bool
 }
 
 // syncOwnFiles writes each file wanted, and takes out every one magpie
@@ -564,6 +568,11 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		switch {
 		case err == nil && bytes.Equal(cur, body):
 			// the same as magpie would write: taken as magpie's
+		case err == nil && w.same != nil && w.same(cur):
+			// the same text: magpie's as well, and written as magpie does
+			if !write(w.name, w.path, body) {
+				continue
+			}
 		case err == nil:
 			res.fail(id, noun+":"+w.name, fmt.Errorf("%s has a %s of its own at %s, which magpie leaves as it is", t.Agent.Name, ownNoun[noun], w.path))
 			continue

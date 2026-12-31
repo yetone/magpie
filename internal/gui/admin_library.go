@@ -58,6 +58,7 @@ type adminInstructions struct {
 	Agents   []string           `json:"agents"`
 	Extra    map[string]*string `json:"extra"`
 	Rewrite  []string           `json:"rewrite"`
+	Take     []string           `json:"take"`
 	Texts    map[string]*string `json:"texts"`
 	Activate string             `json:"activate"`
 	Create   *struct {
@@ -83,7 +84,7 @@ type adminInstructions struct {
 
 func (in adminInstructions) change() library.InstructionsChange {
 	c := library.InstructionsChange{
-		Shared: in.Shared, Agents: in.Agents, Extra: in.Extra, Rewrite: in.Rewrite,
+		Shared: in.Shared, Agents: in.Agents, Extra: in.Extra, Rewrite: in.Rewrite, Take: in.Take,
 		Texts: in.Texts, Activate: in.Activate, Remove: in.Remove, On: in.On, SetAgents: in.SetAgents, Join: in.Join,
 		SubTexts: in.SubTexts, SubLock: in.SubLock, SubAdd: in.SubAdd, SubMove: in.SubMove, SubRemove: in.SubRemove, SubOrder: in.SubOrder,
 	}

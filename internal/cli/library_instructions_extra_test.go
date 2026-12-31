@@ -287,3 +287,48 @@ func TestLibraryInstructionsProblemsAreAnError(t *testing.T) {
 		}
 	}
 }
+
+// take puts an agent's edit of its file into the shared text (#12087), and
+// rewrite puts the shared text over one; both want an agent named.
+func TestLibraryInstructionsTakeAndRewrite(t *testing.T) {
+	projectSandbox(t)
+	text := "Use tabs."
+	if _, err := library.SaveInstructions(library.InstructionsChange{Agents: []string{"claude", "codex"}, Shared: &text}); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(from, to string) {
+		t.Helper()
+		p := instrRowOf(t, "claude").Path
+		b, err := os.ReadFile(p)
+		if err != nil || !strings.Contains(string(b), from) {
+			t.Fatalf("claude's file: %q %v", b, err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Replace(string(b), from, to, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said := func(id, want string) {
+		t.Helper()
+		if b, err := os.ReadFile(instrRowOf(t, id).Path); err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("%s's file: %q %v, want %q", id, b, err, want)
+		}
+	}
+	edit("Use tabs.", "Use tabs.\nRun the tests.")
+	if _, err := instrOut(t, "take", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	said("codex", "Use tabs.\nRun the tests.")
+	edit("Run the tests.", "Run nothing.")
+	if _, err := instrOut(t, "rewrite", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	said("claude", "Use tabs.\nRun the tests.")
+	if _, err := instrOut(t, "take", "claude"); err == nil {
+		t.Error("nothing was changed, and take says nothing of it")
+	}
+	for _, how := range []string{"take", "rewrite"} {
+		if _, err := instrOut(t, how, "none"); err == nil || !strings.Contains(err.Error(), "name an agent") {
+			t.Errorf("%s none: %v", how, err)
+		}
+	}
+}

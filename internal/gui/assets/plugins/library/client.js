@@ -4882,6 +4882,9 @@ magpie.plugin("library", (ctx) => {
       acts.append(b);
     }
     if (a.edited) {
+      const take = button(t("Take into the library"), "action", () => change("instructions/save", { take: [a.agent] }, t("{agent}'s changes are in the library now", { agent: a.name })));
+      take.title = t("Puts what was changed in {agent}'s files into the shared text, for every agent that gets it", { agent: a.name });
+      acts.append(take);
       const b = button(t("Write the library's text again"), "action", () => change("instructions/save", { rewrite: [a.agent] }, t("{agent}'s file has the library's text again", { agent: a.name })));
       b.title = t("Replaces what was changed in magpie's part of the file; the file is kept aside first");
       acts.append(b);

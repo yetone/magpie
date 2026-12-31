@@ -27,6 +27,8 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library instructions        print the shared instructions
   magpie library instructions set <file|->   replace them with a file's text (- for stdin)
   magpie library instructions agents <a,b…|none>   the agents that get them
+  magpie library instructions take <agent>         take its file's edits into the library, for every agent
+  magpie library instructions rewrite <agent>      write the library's text over them, each file kept aside first
   magpie library instructions extra [--json]   the agents that get instructions of their own besides them
   magpie library instructions extra <agent> [--json]   what that agent gets besides them
   magpie library instructions extra <agent> <text…>|--file <f>|-|none   set it ("" or none takes it out; a text
@@ -150,6 +152,17 @@ func libraryCmd(args []string) error {
 			var as []string
 			if as, err = libraryAgents(rest[1], "instructions"); err == nil {
 				res, err = library.SaveInstructions(library.InstructionsChange{Agents: as})
+			}
+		case (rest[0] == "take" || rest[0] == "rewrite") && len(rest) == 2:
+			var as []string
+			if as, err = libraryAgents(rest[1], "instructions"); err == nil && len(as) == 0 {
+				err = fmt.Errorf("name an agent: magpie library instructions %s <agent>", rest[0])
+			} else if err == nil {
+				c := library.InstructionsChange{Take: as}
+				if rest[0] == "rewrite" {
+					c = library.InstructionsChange{Rewrite: as}
+				}
+				res, err = library.SaveInstructions(c)
 			}
 		default:
 			return fmt.Errorf("usage:\n  %s", libraryUsage)

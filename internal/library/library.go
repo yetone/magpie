@@ -163,6 +163,9 @@ type Library struct {
 	// untouched are the agents' copies takeEdits found unchanged since
 	// magpie made them, for the sync not to look through them again
 	untouched map[string]bool
+	// subsWere are the sub-rules' texts before the change being saved, by
+	// set and name (rememberSubs)
+	subsWere map[string]string
 	// blockedSkills are copies takeEdits couldn't scan, kept in place for
 	// this sync rather than replaced or removed. Keys are physical paths.
 	blockedSkills map[string]bool

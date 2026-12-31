@@ -428,6 +428,10 @@ type instrPlan struct {
 	files  []ownFile
 	links  []LinkChange
 	inline bool // the sub-rules went into the part: no files beside it
+	// what the part is made of, in order, and the files by name, for an
+	// edit made there to be put where it belongs (instr_edits.go)
+	pieces []instrPiece
+	subs   map[string]*instrSub
 }
 
 // subSlug is the folder a set's sub-rules are written into, of its name.
@@ -525,25 +529,30 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 		top = "." + subRulesDir
 	}
 	slugs := l.subSlugs()
-	texts := []string{}
+	asIs := func(x string) string { return x }
+	piece := func(set, sub, text string, back func(string) string) {
+		if text != "" {
+			p.pieces = append(p.pieces, instrPiece{set: set, sub: sub, text: text, back: back})
+		}
+	}
+	p.subs = map[string]*instrSub{}
 	for _, s := range l.onSets() {
 		if !s.gives(agent) {
 			continue
 		}
 		main := l.mainText(s.ID)
 		if len(s.Subs) == 0 {
-			texts = append(texts, main)
+			piece(s.ID, "", main, asIs)
 			continue
 		}
 		subs := l.subTexts(s)
 		if p.inline {
 			// no folder to write them into: after the main rule, as a set
 			// was before it had any
-			parts := []string{main}
+			piece(s.ID, "", main, asIs)
 			for _, n := range s.Subs {
-				parts = append(parts, subs[n])
+				piece(s.ID, n, subs[n], asIs)
 			}
-			texts = append(texts, strings.TrimSpace(strings.Join(slices.DeleteFunc(parts, func(x string) bool { return x == "" }), "\n\n")))
 			continue
 		}
 		base := top + "/" + slugs[s.ID]
@@ -568,7 +577,8 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 			}
 		}
 		text, ch := relinkMD(main, ".", "", from("."))
-		texts = append(texts, text)
+		self := filepath.Base(entry)
+		piece(s.ID, "", text, func(x string) string { return linksBack(x, self, "", base, self, s.Subs) })
 		p.links = append(p.links, ch...)
 		for _, n := range s.Subs {
 			body := subs[n]
@@ -576,24 +586,32 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 				continue
 			}
 			w := pathpkg.Dir(base + "/" + n)
+			x := &instrSub{set: s.ID, name: n,
+				render: func(text string) string { text, _ = relinkMD(text, pathpkg.Dir(n), n, from(w)); return text },
+				back:   func(text string) string { return linksBack(text, base+"/"+n, n, base, self, s.Subs) },
+			}
+			lib := body
 			body, ch = relinkMD(body, pathpkg.Dir(n), n, from(w))
 			p.links = append(p.links, ch...)
 			out := []byte(body + "\n")
-			p.files = append(p.files, ownFile{name: s.ID + "/" + n, path: filepath.Join(dir, filepath.FromSlash(base+"/"+n)), body: func() []byte { return out }})
+			f := ownFile{name: s.ID + "/" + n, path: filepath.Join(dir, filepath.FromSlash(base+"/"+n)), body: func() []byte { return out },
+				same: func(cur []byte) bool { return x.sameSub(cur, lib) }}
+			p.subs[f.name] = x
+			p.files = append(p.files, f)
 		}
 	}
-	parts := []string{}
-	for _, s := range append(texts, l.extraFor(agent, all), l.memoryDigest(agent)) {
-		if s != "" {
-			parts = append(parts, s)
-		}
-	}
-	if len(parts) > 0 && len(p.files) > 0 {
+	piece("", "", l.extraFor(agent, all), nil)
+	piece("", "", l.memoryDigest(agent), nil)
+	if len(p.pieces) > 0 && len(p.files) > 0 {
 		// the agent reads its file with no word of where it is: the links
 		// are of no use to it unless it knows where they start
 		if h := homeShort(dir); h != "" {
-			parts = append([]string{"Relative links below are files in " + strings.TrimSuffix(h, "/") + "/ — read one when its subject comes up."}, parts...)
+			p.pieces = slices.Insert(p.pieces, 0, instrPiece{text: "Relative links below are files in " + strings.TrimSuffix(h, "/") + "/ — read one when its subject comes up."})
 		}
+	}
+	parts := make([]string, len(p.pieces))
+	for i, x := range p.pieces {
+		parts[i] = x.text
 	}
 	p.part = markersOut(strings.Join(parts, "\n\n"))
 	return p

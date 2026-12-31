@@ -896,6 +896,8 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 		}
 		if _, have, _, ok := split(file); ok && have != l.wantedIn(t, targets) && !l.isSetFile(t.Instructions) {
 			ai.Edited = true
+		} else if len(l.instrEdited(t, targets)) > 0 {
+			ai.Edited = true
 		}
 		if t.Override != "" && readText(t.Override) != "" {
 			ai.Override = t.Override
@@ -1003,6 +1005,9 @@ type InstructionsChange struct {
 	// Rewrite writes magpie's part again into these agents' files, over
 	// edits made there.
 	Rewrite []string `json:"rewrite,omitempty"`
+	// Take takes the edits made in these agents' files into the library's
+	// texts, for every agent to get them.
+	Take []string `json:"take,omitempty"`
 	// The sets: texts by set, a set to switch on alone, one to add (id
 	// and name), one to rename and one to remove; sets switched on or off,
 	// and the agents a set is for (none, or every agent switched on, is
@@ -1042,6 +1047,7 @@ func changeInstructions(f func(l *Library) error) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	l.rememberSubs()
 	if err := f(l); err != nil {
 		return nil, err
 	}
@@ -1054,6 +1060,7 @@ func changeInstructions(f func(l *Library) error) (*Result, error) {
 		b = newBackups()
 	}
 	all := Targets()
+	l.takeInstrEdits(all, b, res)
 	for _, t := range all {
 		l.syncInstructions(t, all, b, res, false)
 	}
@@ -1073,6 +1080,16 @@ func saveInstructions(c InstructionsChange, api bool) (*Result, error) {
 			l.api = true
 			if err := l.apiTakes(c); err != nil {
 				return err
+			}
+		}
+		// the agents' own edits first, for what else the change does to be
+		// done to the texts with them
+		if len(c.Take) > 0 {
+			all := Targets()
+			for _, id := range c.Take {
+				if err := l.takeFile(id, all); err != nil {
+					return err
+				}
 			}
 		}
 		// what each twin's own text becomes is settled before anything is
@@ -1134,6 +1151,7 @@ func saveInstructions(c InstructionsChange, api bool) (*Result, error) {
 		}
 		for _, id := range c.Rewrite {
 			l.applied(id).InstrHash = ""
+			l.rewriteSubs(id, Targets())
 		}
 		return nil
 	})
