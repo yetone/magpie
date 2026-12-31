@@ -11439,7 +11439,9 @@ function renderModels(p) {
       tag.title = t("Asked on {api} alone; right-click to change", { api: apiLabel(now) });
       c.append(tag);
     }
-    if (p.marksKinds && !decidesModel(p, id)) kindTag(c, modelKindNow(p, id));
+    // a decision model says so, in a list of others (FremontDango, Discord)
+    if (!decidesModel(p, id)) p.marksKinds && kindTag(c, modelKindNow(p, id));
+    else if (!now && !decideOnly(p)) kindTag(c, "decide");
     // its own proxy, once modelorder.js is in (it is, as an editor opens)
     window.modelProxyTag?.(c, p, id);
   };
@@ -12264,14 +12266,15 @@ function retrievalRows(p, inline, at = el("span")) {
 // too (Hank on Discord: a speech model added by hand had only image and
 // video to pick); kindAct, the menu, is modelorder.js's
 const KIND_NAMES = { "": "Auto", image: "Image model", video: "Video model", speech: "Speech model", transcription: "Transcription model" };
-const KIND_TAGS = { image: "image", video: "video", speech: "speech", transcription: "transcription" };
+const KIND_TAGS = { image: "image", video: "video", speech: "speech", transcription: "transcription", decide: "decision" };
 const savedModelKind = (p, id) => p.models.find((m) => m.id === id)?.kind ?? p.mediaKinds?.[id] ?? "";
 const modelKindNow = (p, id) => draft.modelPrefs?.[id]?.kind ?? savedModelKind(p, id);
 
-// kindTag: chip c's tag of what the user said it makes, or none
+// kindTag: chip c's tag of what the user said it makes, or that it decides
+// ("decide"), or none
 function kindTag(c, kind) {
   c.querySelector(".mkind-tag")?.remove();
-  if (kind) c.append(Object.assign(el("span", "badge mkind-tag", t(KIND_TAGS[kind] || "image")), { title: t("{kind}, as you said; right-click to change", { kind: t(KIND_NAMES[kind]) }) }));
+  if (kind) c.append(Object.assign(el("span", "badge mkind-tag", t(KIND_TAGS[kind] || "image")), { title: KIND_NAMES[kind] ? t("{kind}, as you said; right-click to change", { kind: t(KIND_NAMES[kind]) }) : t("Decision model: routing groups ask it, agents never see it") }));
 }
 
 // renderRouting: spread over keys or accounts and stickiness, staged in

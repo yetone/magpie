@@ -405,7 +405,10 @@ Transcription model (a chip's right-click *Makes…*, settings'
 leaves them; the first of each API (`gateway.FirstServing`, Settings › Models ›
 Speech's Automatic), the lists that page offers and a group's
 audio members (`servesKind`) read the same mark (Hank on Discord;
-`TestCustomProviderAudioTheUserMarks`, `model-kind.test.cjs`). The server says
+`TestCustomProviderAudioTheUserMarks`, `model-kind.test.cjs`). Such a mark is a
+tag on the model's chip in the provider's editor. A decision model has one too
+where the provider serves others beside it (`decidesModel`, `kindTag`:
+FremontDango on Discord; `decision-tag.test.cjs`). The server says
 whether there is any of the four (`apiModels`), the one field
 `retrievalRows` asks before it imports retrievalrows.js. A gateway key's model
 picker (`/api/caller-keys/models`) offers the audio, embedding and rerank
