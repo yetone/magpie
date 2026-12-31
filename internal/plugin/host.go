@@ -3181,7 +3181,7 @@ func hostEnv(env []string) []string {
 			out = append(out, "MAGPIE_"+k+"="+v)
 		case "MAGPIE_ADDR":
 			// an empty one is Settings' (hostAddr)
-		case "MAGPIE_EXE", "MAGPIE_HELPER_EXE", "MAGPIE_LOCAL_KEY":
+		case "MAGPIE_EXE", "MAGPIE_HELPER_EXE", "MAGPIE_LOCAL_KEY", "MAGPIE_HOST_ONLY":
 			// this magpie's own, below
 		default:
 			out = append(out, e)
@@ -3212,7 +3212,26 @@ func hostEnv(env []string) []string {
 	if p := helperExe(); p != "" {
 		out = append(out, "MAGPIE_HELPER_EXE="+p)
 	}
-	return out
+	return oneTranspiler(out)
+}
+
+// syncTranspile has Bun turn the modules it imports into what it runs on
+// its own thread. It does that on a pool of threads otherwise, and what
+// each of them took stays with the process: 14 plugins left a host at rest
+// with 37 MB, and with 32 MB this way.
+const syncTranspile = "BUN_FEATURE_FLAG_DISABLE_ASYNC_TRANSPILER"
+
+// oneTranspiler is the host's environment with syncTranspile set, unless
+// the user's own sets it. MAGPIE_HOST_ONLY names it for host.js, which
+// takes both out again before a plugin loads: Bun has read it by then, and
+// a program a plugin starts is to run as it would anywhere else.
+func oneTranspiler(env []string) []string {
+	for _, e := range env {
+		if k, _, _ := strings.Cut(e, "="); strings.EqualFold(k, syncTranspile) {
+			return env
+		}
+	}
+	return append(env, syncTranspile+"=1", "MAGPIE_HOST_ONLY="+syncTranspile)
 }
 
 // helperExe is helperexe.Path; a var for tests.

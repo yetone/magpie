@@ -39,6 +39,13 @@ import { Duplex } from "node:stream"
 import tls from "node:tls"
 import { pathToFileURL } from "node:url"
 
+// What magpie set for this Bun alone (oneTranspiler in host.go) is not for
+// the programs the plugins start.
+if (process.env.MAGPIE_HOST_ONLY) {
+  delete process.env[process.env.MAGPIE_HOST_ONLY]
+  delete process.env.MAGPIE_HOST_ONLY
+}
+
 const rpcWrite = process.stdout.write.bind(process.stdout)
 
 // Everything the child writes goes through one ordered queue: a line goes out
