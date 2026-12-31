@@ -85,6 +85,36 @@ func ClearProxy() {
 	}
 }
 
+// goCacheVars are the go command's module and build caches. Unless they are
+// set, go finds both by the home (go/pkg/mod, and go-build in the user's
+// cache folder).
+var goCacheVars = []string{"GOMODCACHE", "GOCACHE"}
+
+// KeepGoCaches sets each of goCacheVars that isn't set to the machine's own
+// folder, as the go command answers for it. Isolate calls it before the home
+// moves; a package that isolates itself in its own TestMain calls it there
+// too. A go a test starts (go list, go build, go mod download) otherwise
+// fetches the modules, and a toolchain, over the network into the temporary
+// home, up to 480 MB each time, and the home then outlives even a run that
+// ends well: go writes the module cache read-only, so remove can't. Without
+// a go that answers they stay unset.
+func KeepGoCaches() {
+	unset := slices.DeleteFunc(slices.Clone(goCacheVars), func(k string) bool { return os.Getenv(k) != "" })
+	if len(unset) == 0 {
+		return
+	}
+	cmd := exec.Command("go", append([]string{"env"}, unset...)...)
+	cmd.Dir = os.TempDir() // in no module: a go.mod's toolchain line makes go fetch that one first
+	out, err := cmd.Output()
+	dirs := strings.Split(strings.TrimSpace(string(out)), "\n") // a line each
+	if err != nil || len(dirs) != len(unset) {
+		return
+	}
+	for i, k := range unset {
+		os.Setenv(k, strings.TrimSpace(dirs[i]))
+	}
+}
+
 // Main runs the package's tests in a home of their own and exits with
 // their code.
 func Main(m *testing.M) {
@@ -140,8 +170,10 @@ func RunIn(m *testing.M, setup func(home string)) int {
 // first on PATH and gives the folder. It fails when Go would still
 // resolve any of them, or a stand-in's tool, outside that folder. The
 // system's config folders ($XDG_CONFIG_DIRS, /etc/xdg when unset), where
-// a package keeps its autostart entry (#3372), are one in it too.
+// a package keeps its autostart entry (#3372), are one in it too. Go's own
+// caches stay the machine's (KeepGoCaches).
 func Isolate() (string, error) {
+	KeepGoCaches()
 	home, err := os.MkdirTemp("", prefix)
 	if err != nil {
 		return "", err

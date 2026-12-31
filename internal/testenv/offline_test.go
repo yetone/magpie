@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,7 +78,9 @@ func TestRunHoldsTheNetwork(t *testing.T) {
 				cmd.Env = append(cmd.Env, k+"="+v)
 			}
 		}
-		for _, k := range folderVars {
+		// goCacheVars too, so that no go is asked for them (KeepGoCaches): it
+		// counts its use in this home, and may while that is being removed.
+		for _, k := range slices.Concat(folderVars, goCacheVars) {
 			cmd.Env = append(cmd.Env, k+"="+home)
 		}
 		cmd.Env = append(cmd.Env, underRunEnv+"=1", Marker+"="+marker)

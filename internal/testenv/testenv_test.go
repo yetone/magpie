@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,7 +42,7 @@ func TestStandInsComeBeforeTheInstalled(t *testing.T) {
 }
 
 func TestIsolate(t *testing.T) {
-	for _, k := range append(folderVars, "XDG_CONFIG_DIRS", "CODEX_HOME", "PATH", Marker) {
+	for _, k := range slices.Concat(folderVars, goCacheVars, []string{"XDG_CONFIG_DIRS", "CODEX_HOME", "PATH", Marker}) {
 		t.Setenv(k, os.Getenv(k)) // restored after the test
 	}
 	os.Setenv("CODEX_HOME", filepath.Join(t.TempDir(), "codex"))
@@ -74,12 +76,58 @@ func TestIsolate(t *testing.T) {
 	}
 }
 
+// A go a test starts in the test home is given the module and build caches
+// of the machine, and one the caller chose stays: with them in the test
+// home, each such test fetched its modules over the network into a folder
+// that remove couldn't take away again, and test hosts filled up with them.
+func TestIsolateKeepsGosCaches(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go on PATH")
+	}
+	for name, set := range map[string]map[string]string{
+		"the machine's": nil,
+		"one chosen":    {"GOCACHE": t.TempDir()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, k := range slices.Concat(folderVars, goCacheVars, []string{"XDG_CONFIG_DIRS", "PATH", Marker}) {
+				t.Setenv(k, os.Getenv(k)) // restored after the test
+			}
+			for _, k := range goCacheVars {
+				os.Unsetenv(k)
+			}
+			for k, v := range set {
+				os.Setenv(k, v)
+			}
+			// asked outside the test home: a go run in it writes its counts
+			// there from a process that can outlive the home's removal
+			want := map[string]string{}
+			for _, k := range goCacheVars {
+				out, err := exec.Command("go", "env", k).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				want[k] = strings.TrimSpace(string(out))
+			}
+			home, err := Isolate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { remove(home) })
+			for k, dir := range want {
+				if got := os.Getenv(k); got != dir {
+					t.Errorf("%s is %q in the test home, %q outside it", k, got, dir)
+				}
+			}
+		})
+	}
+}
+
 // wsl.exe, which magpie runs by that name to list and open the WSL
 // distros, is a failing stand-in under Isolate: the distros' homes lie
 // outside the test home, and a Windows test read the real one's Codex
 // sessions (#4177).
 func TestIsolateStandsInForWSL(t *testing.T) {
-	for _, k := range append(folderVars, "PATH", Marker) {
+	for _, k := range slices.Concat(folderVars, goCacheVars, []string{"PATH", Marker}) {
 		t.Setenv(k, os.Getenv(k)) // restored after the test
 	}
 	home, err := Isolate()

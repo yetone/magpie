@@ -68,6 +68,7 @@ func TestMain(m *testing.M) {
 // alone does not isolate the macOS Keychain, and account caches eventually
 // expire: discovery must keep finding only the test's sign-ins and CLIs.
 func isolatedTests(m *testing.M) (int, error) {
+	testenv.KeepGoCaches()
 	home, err := os.MkdirTemp("", "magpie-gateway-test-")
 	if err != nil {
 		return 1, err
@@ -106,6 +107,11 @@ func isolatedTests(m *testing.M) (int, error) {
 	// searcher goes out through a proxy that cannot reach the test's
 	// servers.
 	testenv.ClearProxy()
+	// The folder kept images go to is worked out once a process: here, in
+	// the package's home. Left to the first test that keeps an image, it was
+	// in that test's own folder, and the later tests' images made that folder
+	// again after it was removed: up to 280 MB left behind by a run.
+	imageFilesDir()
 	// The fakes of ChatGPT's backend read turns plain; codex_zstd_test's
 	// send them zstd, as the real one is sent.
 	provider.CodexZstdForTests(false)
@@ -223,6 +229,16 @@ func withoutRotation(t *testing.T) {
 	}
 	rotation = nil
 	t.Cleanup(serveRotation)
+}
+
+// A test's kept images are in the package's home, which is removed after the
+// run, whichever test keeps the first one.
+func TestKeptImagesAreInThePackagesHome(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	home := os.Getenv(testenv.Marker)
+	if rel, err := filepath.Rel(home, imageFilesDir()); err != nil || !filepath.IsLocal(rel) {
+		t.Errorf("images are kept in %s, outside the package's home %s", imageFilesDir(), home)
+	}
 }
 
 // groupsServed is plugins/groups on, as for a user with a group of their
