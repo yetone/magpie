@@ -156,3 +156,62 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// Out of sight a list has no width, which was taken for a new one: leaving
+// the page lined every bar up with nothing to see, and coming back did it
+// once more before the page's first picture. The lists now come back as they
+// stood, with nothing written; another window's width or font meanwhile is
+// lined up for as ever.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": back on the page, the bars stand as they were lined up", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const errors = [];
+    const p = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" });
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.route("**/*", server("en", false));
+    await p.goto("http://magpie.test/");
+    const go = async (view) => {
+      await p.locator(`#nav button[data-view="${view}"]`).click();
+      await p.locator("#view-" + view).waitFor();
+      await p.evaluate(() => new Promise((r) => { const next = (n) => n ? requestAnimationFrame(() => next(n - 1)) : r(); next(6); }));
+    };
+    await go("usage");
+    await p.locator("#usageKeys .row.stat").first().waitFor();
+    const LISTS = "#usageAgents, #usageModels, #usageAccounts, #usageKeys";
+    const stand = () => p.evaluate((sel) => [...document.querySelectorAll(sel)].map((b) => `${b.id} ${b.className} ${b.style.cssText}`), LISTS);
+    // how often the lists' columns are written on a way out and back, with
+    // what changed meanwhile; they stand then as they would lined up now
+    const away = async (change = async () => {}) => {
+      await p.evaluate((sel) => {
+        window.linedN = 0;
+        window.lined = new MutationObserver((rs) => { window.linedN += rs.length; });
+        for (const b of document.querySelectorAll(sel)) window.lined.observe(b, { attributes: true, attributeFilter: ["class", "style"] });
+      }, LISTS);
+      await go("providers");
+      await change();
+      await go("usage");
+      const wrote = await p.evaluate(() => { const n = window.linedN + window.lined.takeRecords().length; window.lined.disconnect(); return n; });
+      const back = await stand();
+      await p.evaluate(() => usageLineUp());
+      assert.deepEqual(back, await stand(), "the lists stand as they would lined up now");
+      lineUp(await tracks(p, "#usageAgents .row.stat .share"), "Agents, back on the page");
+      return wrote;
+    };
+    const first = await stand();
+    assert(first.every((s) => /--us-num: \d{2,}px/.test(s)), "lined up as the page opens: " + first);
+    assert.equal(await away(), 0, "nothing is written on the lists on a way out and back");
+    assert.deepEqual(await stand(), first);
+    await away(() => p.setViewportSize({ width: 700, height: 800 }));
+    assert.notDeepEqual(await stand(), first, "a narrower window's lists are lined up for it");
+    await away(() => p.setViewportSize({ width: 1200, height: 800 }));
+    assert.deepEqual(await stand(), first);
+    await away(() => p.evaluate(() => {
+      const root = document.documentElement;
+      root.style.setProperty("--ui-font", "monospace");
+      root.setAttribute("data-fonts", "");
+    }));
+    assert.notDeepEqual(await stand(), first, "another font's figures are measured anew");
+    assert.deepEqual(errors, []);
+  });
+}

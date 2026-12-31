@@ -7042,10 +7042,18 @@ function renderSessSkills() {
 // under the name (.us-stack): there each bar is the row's width
 const USAGE_BAR_LISTS = [["#usageAgents", "#usageAgentsHid .list"], ["#usageModels"], ["#usageAccounts"], ["#usageKeys"]];
 const USAGE_PHONE = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px)";
+// A list out of sight has no width: it stays lined up, and comes back so in
+// the page's first picture, unless the page is written another way since
+// (usageLook: the font, the text size, the language). Its width with its
+// border, as usW is: without it every word from here was a new width.
+let usageLined = "";
+const usageLook = () => document.documentElement.lang + document.documentElement.style.cssText;
 const usageBarsResized = new ResizeObserver((es) => {
-  if (es.some((e) => Math.abs(e.contentRect.width - (e.target.usW || 0)) > 0.5)) usageLineUp();
+  const seen = es.filter((e) => e.contentRect.width);
+  if (seen.some(({ target: b, borderBoxSize: [box] }) => Math.abs(box.inlineSize - (b.usW || 0)) > 0.5) || seen.length && usageLined !== usageLook()) usageLineUp();
 });
 function usageLineUp() {
+  usageLined = usageLook();
   const groups = USAGE_BAR_LISTS.map((g) => g.map((s) => $(s)).filter((b) => b?.isConnected));
   for (const b of groups.flat()) usageBarsResized.observe(b);
   lineUpBars(groups);
