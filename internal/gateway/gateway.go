@@ -12135,6 +12135,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			pending = nil
 		}
 	}
+	// halfData: the line still pending is an event's data the upstream
+	// stopped inside
+	halfData := func() bool {
+		d, ok := bytes.CutPrefix(bytes.TrimSpace(pending), []byte("data:"))
+		d = bytes.TrimSpace(d)
+		return ok && len(d) > 0 && string(d) != "[DONE]" && !json.Valid(d)
+	}
 	// dropHalf throws the line still pending away, unless it is a whole
 	// event's data the upstream stopped short of ending (its JSON parses,
 	// or [DONE]): that one is no half event, and goes out as before, with
@@ -12486,6 +12493,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			f.Flush()
 		}
 		sniff.u.Stop, unfinished = fin, false
+	}
+	// one that ended inside an event's data was cut, whatever it says of
+	// its end: the half line went to the client as it was, and what it
+	// had was no reply and no error either (#7012)
+	if proto == provider.Chat && sniff.failed == "" && sniff.u.Stop == "" && !sniff.ended && halfData() {
+		unfinished = true
 	}
 	if sse && r.Context().Err() == nil && (!sniff.whole() || unfinished) {
 		// the upstream died mid-reply, or ended it short of its last

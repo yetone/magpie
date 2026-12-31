@@ -79,6 +79,10 @@ type bareErrorReader struct {
 	bareStr   bool
 	bareEsc   bool
 	bareDead  bool
+	// begun is how the line under way starts, as much of it as tells a
+	// data line, for a comment put inside one (strayComments)
+	begun [5]byte
+	began int
 	// blank: the last line handed on was blank, or none was; an event
 	// written in is set apart from a data line before it otherwise
 	blank bool
@@ -122,6 +126,10 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 			b.waits()
 		}
 		n, err := b.r.Read(b.buf[len(b.in):])
+		if k := b.strayComments(b.buf[len(b.in) : len(b.in)+n]); k > 0 {
+			n -= k
+			copy(b.buf[len(b.in):], b.buf[len(b.in)+k:len(b.in)+k+n])
+		}
 		b.in = b.in[:len(b.in)+n]
 		b.err = err
 		if b.all += int64(n); b.all > relayMost() && err == nil {
@@ -139,6 +147,64 @@ func (b *bareErrorReader) Read(p []byte) (int, error) {
 		b.out, b.gone, b.view = b.own[:0], 0, false
 	}
 	return n, nil
+}
+
+// strayComments is how much of x, just read, is comments the upstream put
+// inside a data line of its own: a relay that keeps its client alive on a
+// timer writes ": keepalive" between two pieces of its vendor's event, and
+// every reader then has one line of both, JSON no client can parse (#7012:
+// OpenCode ends the turn on it and doesn't ask again). They are dropped,
+// for the line to go on with its own rest; magpie keeps its client alive
+// itself.
+func (b *bareErrorReader) strayComments(x []byte) int {
+	k := 0
+	if string(b.begun[:b.began]) == "data:" {
+		for {
+			n := strayComment(x[k:])
+			if n == 0 {
+				break
+			}
+			k += n
+		}
+	}
+	line := x[k:]
+	if i := bytes.LastIndexByte(line, '\n'); i >= 0 {
+		b.began, line = 0, line[i+1:]
+	}
+	b.began += copy(b.begun[b.began:], line)
+	return k
+}
+
+// strayComment is how long the comment is that x, going on inside a data
+// line, starts with: 0 for the line's own rest. A line's JSON ends in a
+// bracket, so what starts with a colon and reaches the line's end without
+// one, or a quote, is none of it. The blank line after a comment goes with
+// it, but not the two line ends that end the event itself.
+func strayComment(x []byte) int {
+	if len(x) == 0 || x[0] != ':' {
+		return 0
+	}
+	n := bytes.IndexByte(x[:min(len(x), 128)], '\n') + 1
+	if n == 0 || bytes.ContainsAny(x[:n], "\"{}[]") {
+		return 0
+	}
+	ends, blank := 0, 0
+	for at := n; ; ends++ {
+		if bytes.HasPrefix(x[at:], []byte("\r\n")) {
+			at += 2
+		} else if bytes.HasPrefix(x[at:], []byte("\n")) {
+			at++
+		} else {
+			break
+		}
+		if ends == 0 {
+			blank = at - n
+		}
+	}
+	if ends == 2 {
+		return n
+	}
+	return n + blank
 }
 
 // bareBufs are bareErrorReader's first buffers, given back once a
