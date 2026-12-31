@@ -499,6 +499,28 @@ func TestArtifactsAlwaysLoadedStaySmall(t *testing.T) {
 	}
 }
 
+// #12044: a page given as html is written whole into one tool call, and an
+// agent that shows a call only once it is complete says nothing for the
+// minutes a large one takes. The publish tool sends a large page through a
+// file, where it is written in steps, and keeps html for a small one.
+func TestArtifactsPublishSendsALargePageThroughAFile(t *testing.T) {
+	for _, x := range artifactsMCPTools() {
+		m := x.(map[string]any)
+		if m["name"] != artifactPublishTool {
+			continue
+		}
+		if s := m["description"].(string); !strings.Contains(s, "file_path (write a large page to a file first)") {
+			t.Errorf("the publish tool doesn't send a large page through a file: %s", s)
+		}
+		html := m["inputSchema"].(map[string]any)["properties"].(map[string]any)["html"].(map[string]any)
+		if s := html["description"].(string); !strings.Contains(s, "small page") {
+			t.Errorf("html isn't said to be for a small page: %s", s)
+		}
+		return
+	}
+	t.Fatal("no publish tool")
+}
+
 // #7665: with magpie web at MAGPIE_PUBLIC_URL (SetArtifactsAt), what an
 // agent is told and lists names the page there, where the user's browser
 // on another computer is signed in; open_artifact still opens this

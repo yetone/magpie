@@ -201,8 +201,11 @@ call for good.
 
 The server's `instructions` and the publish tool's description tell the
 agent when to make one: whenever a page would be clearer than text, or the
-user would use the page rather than only read it. They say neither magpie's
-limits nor a vendor's. Their first sentence carries the trigger (every HTML
+user would use the page rather than only read it. The tool's description
+sends a large page through a file (`file_path`) and keeps `html` for a small
+one: a page inlined in the call shows nothing until the whole call is
+written, in an agent that shows a call only when it is complete (#12044).
+They say neither magpie's limits nor a vendor's. Their first sentence carries the trigger (every HTML
 page, chart, tool or game made for the user goes to `publish_artifact`):
 Codex 0.172 defers MCP tools behind `tool_search` and shows a server only as
 the first ~250 characters of its instructions, so a trigger later in the
