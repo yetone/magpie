@@ -12,6 +12,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -966,7 +967,7 @@ func (x *ixReader) event(ev gjson.Result) (string, bool) {
 // when they each said them whole, else what its start named.
 func ixArgs(s *ixStep) json.RawMessage {
 	for _, v := range []string{s.args.String(), s.last, s.init} {
-		if v = strings.TrimSpace(v); v != "" && gjson.Valid(v) && strings.HasPrefix(v, "{") {
+		if v = strings.TrimSpace(v); v != "" && jsonread.Valid(v) && strings.HasPrefix(v, "{") {
 			return json.RawMessage(v)
 		}
 	}

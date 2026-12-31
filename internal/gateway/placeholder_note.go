@@ -8,6 +8,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 )
@@ -93,7 +94,7 @@ func placeholderNoteIn(from provider.Protocol, body []byte) bodySplice {
 		return bodySplice{}
 	}
 	if len(body) < validMemoMin {
-		if !gjson.ValidBytes(body) {
+		if !jsonread.ValidBytes(body) {
 			return bodySplice{}
 		}
 	} else if valid, _ := longBody(body); !valid {

@@ -16,6 +16,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // StepCode keeps its configuration in ~/.stepcode/config.toml (or
@@ -109,7 +110,7 @@ func stepcodeValidateModels(path string) error {
 		return nil
 	}
 	normalized := jsonc.ToJSON(b)
-	if !gjson.ValidBytes(normalized) {
+	if !jsonread.ValidBytes(normalized) {
 		return fmt.Errorf("%s: invalid JSON", path)
 	}
 	root := gjson.ParseBytes(normalized)

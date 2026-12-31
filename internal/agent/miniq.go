@@ -40,6 +40,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // miniqDataDir is miniQ's data folder at the place, as miniq-local's
@@ -194,12 +195,12 @@ func miniqAt(at place) *Agent {
 	// v isn't ""; none, where they had none, and the file goes where magpie
 	// made it
 	restore := func(v string) error {
-		if v != "" && !gjson.Valid(unstashPeek(keyProvider)) {
+		if v != "" && !jsonread.Valid(unstashPeek(keyProvider)) {
 			return errors.New("miniQ had no provider of its own to use " + v + " with: set one in miniQ's Settings")
 		}
 		was := unstash(keyProvider)
 		made := unstash(keyNew) != ""
-		if was != "" && gjson.Valid(was) {
+		if was != "" && jsonread.Valid(was) {
 			var p map[string]any
 			json.Unmarshal([]byte(was), &p)
 			if v != "" {

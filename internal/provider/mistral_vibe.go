@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // A Vibe key's request is billed to the organization's vibe_budget only
@@ -130,7 +132,7 @@ func mistralKindOf(ctx context.Context, key string, ask bool) string {
 // byte. A call_source already there, a metadata that isn't an object, and
 // a body that isn't a JSON object go as they came.
 func withVibeSource(body []byte) []byte {
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return body
 	}
 	root := gjson.ParseBytes(body)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -253,7 +254,7 @@ func (i *infinitaryReply) event(ev []byte) []byte {
 	}
 	// read whole only when something in it is written anew: the last event
 	// of a Responses reply is all of it again
-	if out == nil || !gjson.ValidBytes(data) {
+	if out == nil || !jsonread.ValidBytes(data) {
 		return ev
 	}
 	return withData(ev, append(out, data[done:]...))

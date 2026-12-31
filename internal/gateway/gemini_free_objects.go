@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -267,7 +268,7 @@ func geminiServed(wires map[string]string, p provider.Provider, model string) bo
 // original schema accepts: an object schema's only a JSON object, an
 // unconstrained one's any JSON value. Everything else stays byte for byte.
 func freeArgs(args string, paths *freePaths) string {
-	if paths == nil || !gjson.Valid(args) {
+	if paths == nil || !jsonread.Valid(args) {
 		return args
 	}
 	type rep struct {
@@ -279,7 +280,7 @@ func freeArgs(args string, paths *freePaths) string {
 	walk = func(v gjson.Result, p *freePaths) {
 		if p.free && v.Type == gjson.String {
 			s := strings.TrimSpace(v.String())
-			if (p.jsonValue || strings.HasPrefix(s, "{")) && gjson.Valid(s) {
+			if (p.jsonValue || strings.HasPrefix(s, "{")) && jsonread.Valid(s) {
 				reps = append(reps, rep{v.Index, len(v.Raw), s})
 			}
 			return

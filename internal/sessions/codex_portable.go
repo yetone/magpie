@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/magpie/internal/codexsummary"
 	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
@@ -879,7 +880,7 @@ const retiredItem = "magpie_compaction"
 // its bytes, as magpie's own readers read a line's head by them.
 func retireReasoning(line []byte) ([]byte, bool) {
 	body := bytes.TrimRight(line, "\r\n")
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return line, false
 	}
 	var at []gjson.Result // items, in the order they are in body, with their place

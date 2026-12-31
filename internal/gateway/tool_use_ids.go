@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // Claude Code keeps every tool_use id of a session in one Set, and drops a
@@ -307,7 +309,7 @@ func (t *toolUseIDs) flush() []byte {
 
 func (t *toolUseIDs) event(ev []byte) []byte {
 	data := eventData(ev)
-	if len(data) == 0 || !bodyHasBytes(data, toolUseType) || !gjson.ValidBytes(data) {
+	if len(data) == 0 || !bodyHasBytes(data, toolUseType) || !jsonread.ValidBytes(data) {
 		return ev
 	}
 	e := gjson.ParseBytes(data)

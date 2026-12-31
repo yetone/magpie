@@ -40,6 +40,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -738,7 +739,7 @@ func vscodeChatOf(dir string) vscodeChat {
 		return vscodeChat{vendor: vscodeEndpoint, none: true}
 	}
 	b, err := os.ReadFile(filepath.Join(at, "package.json"))
-	if err != nil || !gjson.ValidBytes(b) {
+	if err != nil || !jsonread.ValidBytes(b) {
 		return vscodeChat{vendor: vscodeEndpoint, version: version}
 	}
 	if version == "" {
@@ -761,7 +762,7 @@ func vscodeChatOf(dir string) vscodeChat {
 // version of the github.copilot-chat-<version> folders not marked
 // obsolete. found is false only when the folder was read and has none.
 func vscodeChatInstalled(dir string) (at, version string, found bool) {
-	if b, err := os.ReadFile(filepath.Join(dir, "extensions.json")); err == nil && gjson.ValidBytes(b) {
+	if b, err := os.ReadFile(filepath.Join(dir, "extensions.json")); err == nil && jsonread.ValidBytes(b) {
 		for _, e := range gjson.ParseBytes(b).Array() {
 			if !strings.EqualFold(e.Get("identifier.id").String(), vscodeChatID) {
 				continue

@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // cannedRefusals are lines a vendor's word-list filter answers with in
@@ -97,7 +99,7 @@ func (c *cannedRead) said() string {
 // chunk) are ok with none.
 func replyText(ev []byte) (text string, end, ok bool) {
 	data := eventData(ev)
-	if len(data) == 0 || !gjson.ValidBytes(data) {
+	if len(data) == 0 || !jsonread.ValidBytes(data) {
 		return "", false, false
 	}
 	v := gjson.ParseBytes(data)
@@ -197,7 +199,7 @@ func endsOrFiltered(reason string, ends func(string) bool) bool {
 // it, ended as a whole reply ends. Read only for a reply small enough to
 // be one.
 func wholeCanned(b []byte) (string, bool) {
-	if len(b) > 4*cannedLongest+4096 || !gjson.ValidBytes(b) {
+	if len(b) > 4*cannedLongest+4096 || !jsonread.ValidBytes(b) {
 		return "", false
 	}
 	v := gjson.ParseBytes(b)

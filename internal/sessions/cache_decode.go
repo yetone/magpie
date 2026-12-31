@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // decodeCache is the kept file b, in the binary form (cache_binary.go) or
@@ -22,7 +24,7 @@ func decodeCache(b []byte, zone string) (map[string]*state, bool) {
 	if isBinaryCache(b) {
 		return decodeCacheBinary(b, zone)
 	}
-	if !gjson.ValidBytes(b) {
+	if !jsonread.ValidBytes(b) {
 		return nil, false
 	}
 	// b is never changed, and nothing read from it is kept but cloned keys

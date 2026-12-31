@@ -36,6 +36,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
@@ -6725,7 +6726,7 @@ var nimScreenedWords = lazyre.New(`(?i)^input rejected by content safety screeni
 // or a body that quotes them elsewhere (an input echo, an answer), is not
 // one.
 func nimScreened(raw []byte) (string, bool) {
-	if !gjson.ValidBytes(raw) {
+	if !jsonread.ValidBytes(raw) {
 		return "", false
 	}
 	v := gjson.ParseBytes(raw)

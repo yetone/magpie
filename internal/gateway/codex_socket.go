@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -462,7 +463,7 @@ func codexSocketMessage(req *http.Request) ([]byte, bool) {
 		return nil, false
 	}
 	body = bytes.TrimSpace(body)
-	if len(body) < 2 || body[0] != '{' || !gjson.ValidBytes(body) {
+	if len(body) < 2 || body[0] != '{' || !jsonread.ValidBytes(body) {
 		return nil, false
 	}
 	if !topGet(body, "stream").Bool() || topGet(body, "type").Exists() {

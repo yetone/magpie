@@ -38,6 +38,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // paimonProvider is the pydantic-ai provider magpie's models go through.
@@ -133,7 +134,7 @@ func paimonAt(at place) *Agent {
 		if was != "" {
 			kvs = append(kvs, edit.KV{Path: "model", Value: was})
 		}
-		if gjson.Valid(wasProv) && gjson.Parse(wasProv).IsObject() {
+		if jsonread.Valid(wasProv) && gjson.Parse(wasProv).IsObject() {
 			var p map[string]any
 			json.Unmarshal([]byte(wasProv), &p)
 			kvs = append(kvs, edit.KV{Path: "providers." + paimonProvider, Value: p})

@@ -15,6 +15,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -879,7 +880,7 @@ func (x *ixWriter) part(p gjson.Result) {
 			id = "call_" + newID()
 		}
 		args := fc.Get("args").Raw
-		if args == "" || !gjson.Valid(args) {
+		if args == "" || !jsonread.Valid(args) {
 			args = "{}"
 		}
 		step := map[string]any{"type": "function_call", "id": id, "name": fc.Get("name").String(), "arguments": map[string]any{}}

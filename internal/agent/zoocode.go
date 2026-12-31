@@ -46,6 +46,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // zooImport is the setting naming the file Zoo Code imports at start-up,
@@ -85,7 +86,7 @@ func zooCodeAt(dir, exts string) *Agent {
 	// profile is magpie's profile in the file, "" when there's none
 	profile := func() string {
 		b, err := os.ReadFile(file)
-		if err != nil || !gjson.ValidBytes(b) {
+		if err != nil || !jsonread.ValidBytes(b) {
 			return ""
 		}
 		return gjson.GetBytes(b, "providerProfiles.apiConfigs."+magpieID).Raw

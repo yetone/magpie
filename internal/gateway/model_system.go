@@ -7,6 +7,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -98,7 +99,7 @@ func magpiesOwnAsk(r *http.Request) bool {
 // it, is returned as it is; the edit is made in place in the bytes, the
 // rest as the client wrote it.
 func addSystem(from provider.Protocol, body []byte, text string) []byte {
-	if text == "" || !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
+	if text == "" || !jsonread.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return body
 	}
 	switch from {

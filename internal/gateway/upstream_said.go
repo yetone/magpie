@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -81,7 +82,7 @@ func providerError(p provider.Provider, fallback string, body []byte) string {
 // looked at then.
 func nameOnce(p provider.Provider, msg string) string {
 	words := msg
-	if t := strings.TrimSpace(msg); strings.HasPrefix(t, "{") && gjson.Valid(t) {
+	if t := strings.TrimSpace(msg); strings.HasPrefix(t, "{") && jsonread.Valid(t) {
 		for _, k := range []string{"message", "error.message"} {
 			if m := gjson.Get(t, k); m.Type == gjson.String {
 				words = m.String()

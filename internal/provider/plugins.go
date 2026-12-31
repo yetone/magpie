@@ -17,6 +17,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/probelog"
@@ -1371,7 +1372,7 @@ func withModel(body []byte, model string) []byte {
 // has no such "model". Decoding a body and marshalling it again to ask
 // a plugin for its model id allocated ten times a 45 MB request (#4004).
 func replaceModel(body []byte, model string) ([]byte, bool) {
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return nil, false
 	}
 	n := 0

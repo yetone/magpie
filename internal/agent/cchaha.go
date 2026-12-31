@@ -43,6 +43,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 const (
@@ -100,7 +101,7 @@ func ccHaha(home string) *Agent {
 	keyActive, keyEntry, keyMade, keyNew := key("active"), key("entry"), key("made"), key("new")
 	index := func() (gjson.Result, bool) {
 		raw, err := edit.Read(path)
-		if err != nil || !gjson.ValidBytes(raw) {
+		if err != nil || !jsonread.ValidBytes(raw) {
 			return gjson.Result{}, false
 		}
 		r := gjson.ParseBytes(raw)
@@ -150,7 +151,7 @@ func ccHaha(home string) *Agent {
 		if made && isFile(legacy) {
 			return errors.New("cc-haha hasn't moved its providers into " + dir + " yet: open cc-haha once, then pick the model again")
 		}
-		if !made && !gjson.ValidBytes(raw) {
+		if !made && !jsonread.ValidBytes(raw) {
 			return errors.New(path + " isn't JSON magpie can read: it's left as it is")
 		}
 		idx := gjson.ParseBytes(raw)
@@ -278,7 +279,7 @@ func ccHaha(home string) *Agent {
 		switch {
 		case wasActive == "-":
 			del = append(del, "activeId")
-		case wasActive != "" && gjson.Valid(wasActive) && (gjson.Parse(wasActive).Type != gjson.String || slices.ContainsFunc(elems, func(e json.RawMessage) bool {
+		case wasActive != "" && jsonread.Valid(wasActive) && (gjson.Parse(wasActive).Type != gjson.String || slices.ContainsFunc(elems, func(e json.RawMessage) bool {
 			return gjson.GetBytes(e, "id").String() == gjson.Parse(wasActive).String()
 		})):
 			set = append(set, edit.KV{Path: "activeId", Value: json.RawMessage(wasActive)})
@@ -523,7 +524,7 @@ func ccHahaSettingsOff(path, id string) error {
 // a new one: no provider, none active, and empty lists.
 func ccHahaEmpty(path string) bool {
 	raw, err := edit.Read(path)
-	if err != nil || !gjson.ValidBytes(raw) {
+	if err != nil || !jsonread.ValidBytes(raw) {
 		return false
 	}
 	empty := true

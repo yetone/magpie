@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // idTidy keeps each output item of a relayed Responses stream under the
@@ -46,7 +48,7 @@ func (t *idTidy) event(ev []byte) []byte {
 			}
 		}
 	}
-	if len(data) == 0 || !gjson.ValidBytes(data) {
+	if len(data) == 0 || !jsonread.ValidBytes(data) {
 		return ev
 	}
 	// read in place: what is kept past the event is cloned (an id named

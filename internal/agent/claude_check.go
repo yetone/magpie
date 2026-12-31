@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/uncpath"
 )
 
@@ -465,7 +466,7 @@ func claudeSettingsRead(path string) (gjson.Result, error) {
 	if len(strings.TrimSpace(string(b))) == 0 {
 		return gjson.Result{}, nil
 	}
-	if !gjson.ValidBytes(b) || !gjson.ParseBytes(b).IsObject() {
+	if !jsonread.ValidBytes(b) || !gjson.ParseBytes(b).IsObject() {
 		return gjson.Result{}, fmt.Errorf("%s isn't valid JSON", path)
 	}
 	return gjson.ParseBytes(b), nil

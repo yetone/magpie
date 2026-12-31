@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -673,7 +674,7 @@ func (p *titlePrompts) observe(r *http.Request, body []byte, m sessionMetadata, 
 }
 
 func titleReplyDigest(body []byte, shape *titleShape) string {
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		completed := false
 		readSSE(strings.NewReader(string(body)), func(_, data string) error {
 			switch gjson.Get(data, "type").String() {
@@ -700,7 +701,7 @@ func titleReplyDigest(body []byte, shape *titleShape) string {
 	} // exactly the title handed to Codex
 
 	// A native reply must really contain the structured title Codex accepts.
-	if !gjson.Valid(text) {
+	if !jsonread.Valid(text) {
 		return ""
 	}
 	title := gjson.Get(text, "title")

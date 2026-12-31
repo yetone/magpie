@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // errorTypes are OpenRouter's canonical names for what went wrong, and
@@ -67,7 +69,7 @@ var errorTypePaths = []string{
 // none, or one that isn't in the list: a vendor's own error_type is its
 // own word, and is left to its message.
 func TypedError(b []byte) (name string, status int) {
-	if !bytes.Contains(b, []byte(`"error_type"`)) || !gjson.ValidBytes(b) {
+	if !bytes.Contains(b, []byte(`"error_type"`)) || !jsonread.ValidBytes(b) {
 		return "", 0
 	}
 	for _, path := range errorTypePaths {

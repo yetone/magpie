@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -140,7 +141,7 @@ func stdBase64Body(proto provider.Protocol, body []byte) []byte {
 // base64, in place: the rest of the body keeps its bytes. A response in a
 // response is looked into as deep as walkImages does.
 func geminiStdBase64(body []byte) []byte {
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return body
 	}
 	var edits []rawEdit

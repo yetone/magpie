@@ -22,6 +22,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -138,7 +139,7 @@ func claudeCheckAsked(r *http.Request) (hook gjson.Result, model, why string) {
 		return hook, "", "not from Claude Code on this computer"
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, claudeCheckBody+1))
-	if err != nil || len(body) > claudeCheckBody || !utf8.Valid(body) || !gjson.ValidBytes(body) {
+	if err != nil || len(body) > claudeCheckBody || !utf8.Valid(body) || !jsonread.ValidBytes(body) {
 		return hook, "", "the hook's body can't be read"
 	}
 	hook = gjson.ParseBytes(body)

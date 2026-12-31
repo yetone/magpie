@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -68,7 +69,7 @@ var passthroughScans atomic.Int64
 // size times its items (BigFish on Discord, #feedback).
 func withoutPassthroughIf(body []byte, drop func(field string) bool) ([]byte, bool) {
 	passthroughScans.Add(1)
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return body, false
 	}
 	input := topGet(body, "input")

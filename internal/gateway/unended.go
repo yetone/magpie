@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // unendedTidy ends, in a relayed Responses stream the vendor itself ended
@@ -317,7 +319,7 @@ func (t *unendedTidy) completed(ev, data []byte) []byte {
 	t.open = openList[*openItem]{}
 	// the list is the whole reply again: it is parsed only when something
 	// is open, or when it names a kind the stream had none of
-	if len(open) == 0 && !t.names(data) || !gjson.ValidBytes(data) {
+	if len(open) == 0 && !t.names(data) || !jsonread.ValidBytes(data) {
 		return t.numbered(ev, data)
 	}
 	res := topView(data, "response")
@@ -684,7 +686,7 @@ func (it *openItem) endCall(out *relayOut, listed gjson.Result) {
 
 // wholeObject says whether a call's arguments are a whole JSON object.
 func wholeObject(s string) bool {
-	return gjson.Valid(s) && gjson.Parse(s).IsObject()
+	return jsonread.Valid(s) && gjson.Parse(s).IsObject()
 }
 
 // with is the item as it was added, its key now v and its status status.

@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -32,7 +32,7 @@ const neededBudget = 1024
 // is refused with (temperature, top_p, top_k) left out. false for a body
 // that asks to think already, or isn't JSON.
 func withThinkingEnabled(body []byte) ([]byte, bool) {
-	if !gjson.ValidBytes(body) {
+	if !jsonread.ValidBytes(body) {
 		return nil, false
 	}
 	switch topGet(body, "thinking").Get("type").String() {

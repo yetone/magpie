@@ -31,6 +31,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/skydive/ear"
 	"github.com/yetone/magpie/internal/skydive/turn"
@@ -109,7 +110,7 @@ func (t *skydiveSession) wordsIn(ctx context.Context, wav []byte, language strin
 		return "", skydiveSaid{fmt.Sprint("HTTP ", w.Code), said}
 	}
 	text := gjson.GetBytes(body, "text")
-	if !gjson.ValidBytes(body) || text.Type != gjson.String {
+	if !jsonread.ValidBytes(body) || text.Type != gjson.String {
 		return "", errors.New("the transcription model answered with what magpie can't read")
 	}
 	return text.Str, nil

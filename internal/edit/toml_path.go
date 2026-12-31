@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -409,7 +410,7 @@ func tomlJSONOf(v any) (gjson.Result, error) {
 			return gjson.Result{}, err
 		}
 	}
-	if !gjson.ValidBytes(b) {
+	if !jsonread.ValidBytes(b) {
 		return gjson.Result{}, fmt.Errorf("not JSON: %q", string(b))
 	}
 	return gjson.ParseBytes(b), nil

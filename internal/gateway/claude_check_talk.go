@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // What the check is shown of a conversation (claudeCheckMaterial), in
@@ -309,7 +311,7 @@ func (row claudeRow) queue(q []string) []string {
 
 func claudeRowOf(line []byte) claudeRow {
 	var row claudeRow
-	if !bytes.Contains(line, []byte(`"parentUuid"`)) && !bytes.Contains(line, []byte(`"queue-operation"`)) || !gjson.ValidBytes(line) {
+	if !bytes.Contains(line, []byte(`"parentUuid"`)) && !bytes.Contains(line, []byte(`"queue-operation"`)) || !jsonread.ValidBytes(line) {
 		return row
 	}
 	var (

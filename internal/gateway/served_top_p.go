@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // The top_p a ChatGPT account's reply names, in a check of a model on each
@@ -89,7 +91,7 @@ func (h *topPHearing) topP() float64 {
 	var p float64
 	for line := range bytes.Lines(h.last.got) {
 		data, ok := bytes.CutPrefix(line, []byte("data:"))
-		if !ok || !bytes.Contains(data, []byte(`"top_p"`)) || !gjson.ValidBytes(data) {
+		if !ok || !bytes.Contains(data, []byte(`"top_p"`)) || !jsonread.ValidBytes(data) {
 			continue
 		}
 		if v := gjson.GetBytes(data, "response.top_p"); v.Type == gjson.Number && v.Num > 0 && v.Num <= 1 {
@@ -111,7 +113,7 @@ func (h *topPHearing) named() string {
 	m := h.last.head
 	for line := range bytes.Lines(h.last.got) {
 		data, ok := bytes.CutPrefix(line, []byte("data:"))
-		if !ok || !bytes.Contains(data, []byte(`"headers"`)) || !gjson.ValidBytes(data) {
+		if !ok || !bytes.Contains(data, []byte(`"headers"`)) || !jsonread.ValidBytes(data) {
 			continue
 		}
 		// the events a call's record reads it in (sniff.go)

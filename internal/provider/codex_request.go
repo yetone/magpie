@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -126,7 +127,7 @@ const CodexTurnMetadata = "X-Codex-Turn-Metadata"
 // ChatGPT is neither asked for nor has any use for.
 func CodexTurnModel(meta, model string) string {
 	have := gjson.Get(meta, "model")
-	if have.Type != gjson.String || have.Str == model || model == "" || have.Index <= 0 || !gjson.Valid(meta) {
+	if have.Type != gjson.String || have.Str == model || model == "" || have.Index <= 0 || !jsonread.Valid(meta) {
 		return meta
 	}
 	name, err := json.Marshal(model)

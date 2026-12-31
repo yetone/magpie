@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -62,7 +63,7 @@ func withoutBillingLine(body []byte) []byte {
 		return body
 	}
 	sys := topGet(body, "system")
-	if sys.Index <= 0 || sys.IsArray() && !gjson.Valid(sys.Raw) {
+	if sys.Index <= 0 || sys.IsArray() && !jsonread.Valid(sys.Raw) {
 		return body
 	}
 	out, changed := systemWithoutBilling(sys)

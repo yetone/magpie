@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -730,7 +731,7 @@ func noteGeminiSigners(b []byte, by string) {
 			note(r)
 		}
 	}
-	if gjson.ValidBytes(b) {
+	if jsonread.ValidBytes(b) {
 		// a whole reply, however it is laid out
 		all(gjson.ParseBytes(b))
 		return

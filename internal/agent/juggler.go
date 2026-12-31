@@ -58,6 +58,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/jsonread"
 )
 
 // jugglerMac is Juggler's macOS bundle (v0.8.5's Info.plist:
@@ -364,7 +365,7 @@ func (j jugglerFiles) disconnect(gw string) error {
 		was := peek(ke, kk)
 		at := "accounts." + jugglerAccount
 		if e := gjson.Get(doc, at); had && e.Exists() {
-			if raw := was[ke]; raw != "" && gjson.Valid(raw) && gjson.Parse(raw).IsObject() {
+			if raw := was[ke]; raw != "" && jsonread.Valid(raw) && gjson.Parse(raw).IsObject() {
 				err = edit.SetJSON(j.accounts(), edit.KV{Path: at, Value: json.RawMessage(raw)})
 			} else {
 				err = edit.DelJSON(j.accounts(), at)

@@ -42,6 +42,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/jsonread"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -224,7 +225,7 @@ func writeOMBIndex(path string, put map[string]map[string]any, drop []string) er
 		raw = nil
 	case err != nil:
 		return err
-	case !gjson.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject():
+	case !jsonread.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject():
 		return fmt.Errorf("%s isn't the JSON object OpenMausBot writes, so magpie leaves it as it is", path)
 	}
 	var b bytes.Buffer
