@@ -172,6 +172,7 @@ magpie library mcp router off</pre>
       <li><b><code>call_tool</code></b>：ツールを名前で、引数とともに実行します。</li>
     </ul>
     <p>MCP ツールを自分で検索するエージェントにはすべてのツールを渡し、そのエージェント自身の検索が毎回のリクエストからツールを外します：Claude Code、Claude Desktop、Codex、Pi、Droid、omp、OpenCode 2。ツールが 10 個以下のエージェントと、<a href="#apps">ほかのアプリ</a> のアドレスに接続するアプリ（どのアプリかは magpie にはわかりません）にもすべてのツールを渡します。ツールを自分で検索しないアプリは、アドレスに <code>?tools=on-demand</code> を付けるとオンデマンドで受け取れます。例：<code>http://127.0.0.1:3425/mcp/magpie/hub?tools=on-demand</code>。</p>
+    <p>特定のツールを検索なしで常にモデルに渡すには、サーバーのツール一覧でその行のピンを押すか、<code>magpie library mcp pin &lt;サーバー&gt; &lt;ツール,ツール…&gt;</code> を実行します（<code>none</code> ですべてのピンを外します）。<code>find_tools</code> を使うエージェント、Claude Code、Antigravity、Pi で働きます。Codex、Droid、omp、OpenCode 2 は自分の検索だけで決めるため、ピンを付けても変わりません。</p>
     <p>すべてのエージェントにすべてのツールを渡すには、<span class="ui">ライブラリ</span> → <span class="ui">MCP</span> の <span class="ui">MCP ルーター</span> の下にある <span class="ui">ツールをオンデマンドで渡す</span> をオフにして、エージェントを再起動してください。</p>
 
     <h2 id="apps"><a class="anchor" href="#apps">ほかのアプリ</a></h2>

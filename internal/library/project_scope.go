@@ -253,7 +253,7 @@ func (l *Library) syncClaudeLocal(p *Project, hub *Server, fail func(what string
 		}
 		if hub != nil {
 			f := &mcpFile{Format: fmtClaude}
-			hub = withWrote(hub, timesWrote{call: rec.Call})
+			hub = withWrote(hub, entryWrote{call: rec.Call})
 			if err := edit.SetJSON(path, edit.KV{Path: base + ".mcpServers." + hub.Name, Value: f.merged(hub, old)}); err != nil {
 				fail("claude", err)
 			} else {

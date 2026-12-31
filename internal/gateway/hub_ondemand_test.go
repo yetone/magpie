@@ -678,3 +678,29 @@ func TestHubLongNamesAndQueriesAreBounded(t *testing.T) {
 		t.Errorf("find_tools with a long query: %.300q", got)
 	}
 }
+
+// A tool the user pinned in the Library (nuzar_0 on X) is listed whole
+// beside find_tools, and what its server said in _meta stays.
+func TestHubPinnedToolListedWhole(t *testing.T) {
+	fresh(t)
+	tools := manyHubTools(hubOnDemandOver + 2)
+	was := tools[3].Spec
+	was["_meta"] = json.RawMessage(`{"acme/kind":"note"}`)
+	tools[3].Spec = HubAlwaysLoad(was)
+	if string(was["_meta"]) != `{"acme/kind":"note"}` {
+		t.Fatalf("the server's own spec was changed: %s", was["_meta"])
+	}
+	withHub(t, &fakeHub{on: true, tools: map[string][]HubTool{"opencode": tools}})
+	h := lanGuard(New().Handler())
+	rec := hubPost(h, "opencode", here, toolsList)
+	body := rec.Body.String()
+	want := HubToolName(tools[3].Server, tools[3].Tool)
+	if got := listedNames(t, readMCP(t, hubPost(h, "opencode", here, toolsList))); !slices.Equal(got, []string{hubFindTool, hubCallTool, want, hubCodeTool}) {
+		t.Fatalf("listed %v", got)
+	}
+	for _, m := range []string{`"acme/kind":"note"`, `"anthropic/alwaysLoad":true`, `"antigravity/alwaysLoad":true`} {
+		if !strings.Contains(body, m) {
+			t.Fatalf("no %s in %s", m, body)
+		}
+	}
+}

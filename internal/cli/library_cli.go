@@ -49,6 +49,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library mcp router on|off   give each agent one MCP server, magpie, in place of the library's (magpie runs them, once for every agent)
   magpie library mcp router <name> shared|direct   with the router on, share the server through it (the default) or keep it each
                                      agent's own entry, as with the router off: for one that reads its project from the folder it starts in
+  magpie library mcp pin <name> <tool,tool…|none>   always give these tools of the server to the model, without a search first (none: search them all)
   magpie library skill agents <name> <a,b…|none>
   magpie library skill router on|off   give each agent one skill, magpie-skills, that lists the library's: it reads the one a task needs
   magpie library skill router-name <name>|--default   call that skill <name> in place of magpie-skills (lowercase letters,
@@ -250,6 +251,13 @@ func libraryCmd(args []string) error {
 		case len(rest) == 3 && (rest[0] == "router" || rest[0] == "hub") && (rest[2] == "shared" || rest[2] == "direct") && !strings.HasPrefix(rest[1], "-"):
 			// a server out of the hub, each agent's own entry (#4382)
 			res, err = library.ServerHub(rest[1], rest[2] == "direct")
+		case len(rest) == 3 && rest[0] == "pin" && !strings.HasPrefix(rest[1], "-") && !strings.HasPrefix(rest[2], "-"):
+			// the tools always given to the model (nuzar_0 on X)
+			var tools []string
+			if rest[2] != "none" {
+				tools = splitList(rest[2])
+			}
+			res, err = library.ServerShownTools(rest[1], tools)
 		default:
 			return fmt.Errorf("usage:\n  %s", libraryUsage)
 		}

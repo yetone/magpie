@@ -244,7 +244,7 @@ func forgetFailed(name string) {
 
 func healthKey(s *Server, own ownSignIns) string {
 	c := *s
-	c.Name, c.Agents, c.ToolDefaults = "", nil, nil
+	c.Name, c.Agents, c.ShownTools, c.ToolDefaults = "", nil, nil, nil
 	b, _ := json.Marshal(c)
 	st := mcpauth.StatusOf(s.Name, s.URL)
 	// and where a command is started, which its agents decide, and the

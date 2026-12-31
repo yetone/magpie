@@ -943,6 +943,18 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-tool .lib-switch::before { line-height: 16px; }
 .lib-tool .lib-switch.on i { transform: translateX(12px); }
 .lib-tool.off .lib-tooltxt { opacity: .5; }
+/* a tool's pin (nuzar_0 on X): filled and in sight when on; else faint, and
+   with a mouse only on the row it would pin. One turned off has none, its
+   place kept so nothing moves */
+.lib-toolpin { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; transition: opacity .12s ease, color .12s ease, background .12s ease; }
+.lib-toolpin.on { color: var(--fg); }
+.lib-toolpin.on path { fill: currentColor; }
+.lib-tool.off .lib-toolpin { visibility: hidden; }
+@media (hover: hover) and (pointer: fine) {
+  .lib-toolpin:not(.on) { opacity: 0; }
+  .lib-tool:hover .lib-toolpin, .lib-toolpin:focus-visible { opacity: 1; }
+  .lib-toolpin:hover { background: var(--pill); color: var(--fg); }
+}
 .lib-tool.off .lib-toolname { text-decoration: line-through; }
 .lib-toolcant { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line-2); font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .lib-toolname { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }

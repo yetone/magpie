@@ -1427,6 +1427,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "servers/tools":
 			// the tools its agents leave out (nf1qaz2w on Discord)
 			res, err = library.ServerTools(in.Name, in.Names)
+		case "servers/tools-shown":
+			// the tools its agents always give their model (nuzar_0 on X)
+			res, err = library.ServerShownTools(in.Name, in.Names)
 		case "servers/tool-default":
 			// what one of its tools is given for an argument a call
 			// leaves out (rigentei on X); Value is JSON, "" for nothing

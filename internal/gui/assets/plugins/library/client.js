@@ -58,6 +58,8 @@ magpie.plugin("library", (ctx) => {
   let modal = null;      // what the library has open in the dialog
   const hid = new Set(); // the write failures the reader hid, by agent and what (#3745)
 
+  // a pin, the title bar's (index.html #pin) at 16: a tool always given
+  const PIN = "M8 11.33v3.34 M6 7.17a1.33 1.33 0 0 1-.74 1.19l-1.19.6a1.33 1.33 0 0 0-.74 1.2v.51a.67.67 0 0 0 .67.67h8a.67.67 0 0 0 .67-.67v-.51a1.33 1.33 0 0 0-.74-1.2l-1.19-.6A1.33 1.33 0 0 1 10 7.17v-2.5A.67.67 0 0 1 10.67 4a1.33 1.33 0 0 0 0-2.67H5.33a1.33 1.33 0 0 0 0 2.67.67.67 0 0 1 .67.67z";
   const GLYPH = {
     star: "M8 2.6l1.65 3.35 3.7.54-2.68 2.6.63 3.68L8 11.04l-3.3 1.73.63-3.68-2.68-2.6 3.7-.54z",
     cmd: "M3 4.5h10v7H3z M5.5 7l1.5 1.2-1.5 1.3 M8.5 9.5h2",
@@ -6680,7 +6682,7 @@ magpie.plugin("library", (ctx) => {
     const caret = typing && [typing.selectionStart, typing.selectionEnd];
     const ul = el("ul", "lib-toollist");
     ul.onscroll = () => toolsAt.set(name, ul.scrollTop);
-    const off = toolsOffOf(name);
+    const off = toolsOffOf(name), pinned = toolsPinnedOf(name), pins = pinActs(name);
     for (const tl of list) {
       const li = el("li", "lib-tool" + (off.includes(tl.name) ? " off" : ""));
       const txt = el("div", "lib-tooltxt");
@@ -6688,7 +6690,10 @@ magpie.plugin("library", (ctx) => {
       top.append(el("span", "lib-toolname mono", tl.name));
       txt.append(top);
       if (tl.description) txt.append(el("span", "lib-tooldesc", tl.description));
-      li.append(txt, toolSwitch(name, tl.name, !off.includes(tl.name)));
+      li.append(txt);
+      const on = pinned.includes(tl.name);
+      if (pins || on) li.append(toolPin(name, tl.name, on));
+      li.append(toolSwitch(name, tl.name, !off.includes(tl.name)));
       toolArgs(li, top, name, tl);
       ul.append(li);
     }
@@ -6733,34 +6738,72 @@ magpie.plugin("library", (ctx) => {
     };
     return s;
   }
-  async function setToolsOff(name, want) {
-    const w = toolsSending.get(name);
+  const setToolsOff = (name, want) => sendTools(toolsSending, "library/servers/tools", name, want, (box) => {
+    // the switches go back to what the library has
+    const off = toolsOffOf(name);
+    for (const s of box.querySelectorAll(".lib-switch[data-tool]")) {
+      const on = !off.includes(s.dataset.tool);
+      s.classList.toggle("on", on);
+      s.setAttribute("aria-checked", String(on));
+      s.closest("li")?.classList.toggle("off", !on);
+    }
+  });
+  // sendTools saves name's list of tools want, held in sending until it is
+  // answered: a click meanwhile only changes what is sent next. On an error
+  // back paints each open list as the library has it.
+  async function sendTools(sending, route, name, want, back) {
+    const w = sending.get(name);
     if (w) { w.want = want; return; }
     const me = { want };
-    toolsSending.set(name, me);
+    sending.set(name, me);
     let sent = null, v = null;
     try {
       while (!sent || sent.join("\n") !== me.want.join("\n")) {
         sent = me.want;
-        v = await api("library/servers/tools", { name, names: sent });
+        v = await api(route, { name, names: sent });
       }
-      toolsSending.delete(name);
+      sending.delete(name);
       take(v);
       report(v, t("Tools of {name} saved", { name }));
     } catch (e) {
-      toolsSending.delete(name);
+      sending.delete(name);
       status(e.message, "err");
-      // the switches go back to what the library has
-      for (const box of page.querySelectorAll(`.lib-tools[data-server="${CSS.escape(name)}"]`)) {
-        const off = toolsOffOf(name);
-        for (const s of box.querySelectorAll(".lib-switch[data-tool]")) {
-          const on = !off.includes(s.dataset.tool);
-          s.classList.toggle("on", on);
-          s.setAttribute("aria-checked", String(on));
-          s.closest("li")?.classList.toggle("off", !on);
-        }
-      }
+      for (const box of page.querySelectorAll(`.lib-tools[data-server="${CSS.escape(name)}"]`)) back(box);
     }
+  }
+  // A tool can be pinned (nuzar_0 on X): the model is always given it whole,
+  // where the router or the agent would have it searched for first. The pin
+  // shows where it does something: a server in the router, or Pi's own
+  // entry, and on a tool already pinned, to take it off.
+  const toolsPinning = new Map(); // server → { want: the tools pinned, as last clicked }
+  const toolsPinnedOf = (name) => toolsPinning.get(name)?.want || lib.servers.find((s) => s.name === name)?.shownTools || [];
+  const pinActs = (name) => {
+    const s = lib.servers.find((x) => x.name === name);
+    return !!s && (!!lib.mcpHub && inHub(s) || (s.agents || []).some((id) => /^pi([@#]|$)/.test(id)));
+  };
+  function paintPin(b, on) {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.title = on ? t("Always given to the model. Click to let it be searched for again.") : t("Always give this tool to the model, without a search first");
+  }
+  function toolPin(name, tool, on) {
+    const b = el("button", "lib-toolpin");
+    b.type = "button";
+    b.dataset.tool = tool;
+    b.setAttribute("aria-label", t("Always give {tool} to the model", { tool }));
+    b.append(svg(PIN, 13, 1.4));
+    paintPin(b, on);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const now = b.getAttribute("aria-pressed") !== "true";
+      paintPin(b, now);
+      const cur = toolsPinnedOf(name);
+      sendTools(toolsPinning, "library/servers/tools-shown", name, now ? [...new Set([...cur, tool])].sort() : cur.filter((x) => x !== tool), (box) => {
+        const pinned = toolsPinnedOf(name);
+        for (const p of box.querySelectorAll(".lib-toolpin")) paintPin(p, pinned.includes(p.dataset.tool));
+      });
+    };
+    return b;
   }
   // A tool's arguments can have defaults (rigentei on X): what a call
   // leaves out is filled in with them where it goes through magpie. They

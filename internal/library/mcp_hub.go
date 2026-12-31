@@ -167,7 +167,7 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	if t.MCP != nil && t.MCP.Format == fmtPiNative {
 		s.about = gateway.HubLine(hubAbouts(ss))
 		for _, a := range ss {
-			for _, n := range ownDirect(a) {
+			for _, n := range shownDirect(a) {
 				s.direct = append(s.direct, gateway.HubToolName(a.Name, n))
 			}
 		}
@@ -632,6 +632,9 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 					continue
 				}
 				t = d.Relax(name, t)
+				if slices.Contains(s.ShownTools, name) {
+					t = gateway.HubAlwaysLoad(t)
+				}
 				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Client: wantsClient(s), Wait: s.callWait()})
 			}
 		}()
@@ -858,7 +861,7 @@ var hubPool = struct {
 func hubKey(s *Server) string {
 	// with the opt-outs it is started with: turning them off starts it again
 	c := *noTrack(s.live())
-	c.Agents, c.DisabledTools, c.ToolDefaults, c.Accounts, c.Account = nil, nil, nil, nil, ""
+	c.Agents, c.DisabledTools, c.ShownTools, c.ToolDefaults, c.Accounts, c.Account = nil, nil, nil, nil, nil, ""
 	b, _ := json.Marshal(c)
 	// the sign-in in use too: another account is another to start
 	in := s.Transport == "http" && mcpauth.SignedIn(s.Name, s.URL)

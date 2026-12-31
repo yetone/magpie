@@ -17,7 +17,7 @@ import (
 // magpie's: neither a key magpie writes, nor a default or a timeout as it
 // wrote it (w), nor the tools it left out there (off). Whether the entry
 // was switched off isn't one: a server given again is on.
-func (f *mcpFile) ownFields(s *Server, e map[string]any, w timesWrote, off []string) map[string]any {
+func (f *mcpFile) ownFields(s *Server, e map[string]any, w entryWrote, off []string) map[string]any {
 	if s == nil || len(e) == 0 {
 		return nil
 	}
@@ -93,7 +93,7 @@ func wholeNumbers(v any) any {
 // keepOwn puts by what the user added to the entry of name taken out of
 // the agent's file. s is the Library's server, nil when it has none by
 // that name any more: nothing is kept for one.
-func (a *Applied) keepOwn(f *mcpFile, s *Server, name string, e map[string]any, w timesWrote, off []string) {
+func (a *Applied) keepOwn(f *mcpFile, s *Server, name string, e map[string]any, w entryWrote, off []string) {
 	own := f.ownFields(s, e, w, off)
 	if own == nil {
 		return

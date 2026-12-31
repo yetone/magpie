@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -323,7 +324,26 @@ func hubAlwaysLoadMeta() map[string]any {
 	return map[string]any{hubAlwaysClaude: true, hubAlwaysAgy: true}
 }
 
-// hubAlwaysLoaded is whether t's server marks it always loaded.
+// HubAlwaysLoad is spec, a tool as its server lists it, marked always
+// loaded: one the user keeps in front of the model whole (the Library's
+// ShownTools). What else its _meta says stays, and spec isn't changed.
+func HubAlwaysLoad(spec map[string]json.RawMessage) map[string]json.RawMessage {
+	var m map[string]any
+	if json.Unmarshal(spec["_meta"], &m) != nil || m == nil {
+		m = map[string]any{}
+	}
+	maps.Copy(m, hubAlwaysLoadMeta())
+	b, err := json.Marshal(m)
+	if err != nil {
+		return spec
+	}
+	out := maps.Clone(spec)
+	out["_meta"] = b
+	return out
+}
+
+// hubAlwaysLoaded is whether t's server, or the user, marks it always
+// loaded.
 func hubAlwaysLoaded(t hubTool) bool {
 	var m map[string]any
 	json.Unmarshal(t.Spec["_meta"], &m)

@@ -484,7 +484,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	}
 	how := toolsOffOf(t)
 	toolsOff := map[string][]string{}  // what magpie's in each entry's list now
-	startup := map[string]timesWrote{} // the timeouts magpie's in each entry now
+	startup := map[string]entryWrote{} // the timeouts magpie's in each entry now
 	entries, err := t.MCP.entries()
 	if err != nil {
 		res.fail(id, "mcp", err)
@@ -541,7 +541,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		if !write("mcp:"+name, func() error { return t.MCP.del(name) }) {
 			mine = append(mine, name)
 			toolsOff[name] = a.ToolsOff[name]
-			startup[name] = wroteOf(a.Startup, a.Calls, name)
+			startup[name] = wroteOf(a.Startup, a.Calls, a.Direct, name)
 			continue
 		}
 		s, as := l.server(name), name
@@ -551,7 +551,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		if s == nil && name == HubEntry {
 			s = l.hubServerFor(t)
 		}
-		a.keepOwn(t.MCP, s, as, e, wroteOf(a.Startup, a.Calls, name), a.ToolsOff[name])
+		a.keepOwn(t.MCP, s, as, e, wroteOf(a.Startup, a.Calls, a.Direct, name), a.ToolsOff[name])
 		if had, ok := t.MCP.decode(name, e); ok && e != nil {
 			res.dropped = append(res.dropped, had)
 		}
@@ -572,7 +572,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 				continue
 			}
 			if write("mcp:"+s.Name, func() error { return t.MCP.del(s.Name) }) {
-				a.keepOwn(t.MCP, s, s.Name, entries[s.Name], timesWrote{}, nil)
+				a.keepOwn(t.MCP, s, s.Name, entries[s.Name], entryWrote{}, nil)
 			}
 		}
 	}
@@ -592,7 +592,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			if slices.Contains(a.MCP, s.Name) {
 				mine = append(mine, s.Name)
 				toolsOff[s.Name] = a.ToolsOff[s.Name]
-				startup[s.Name] = wroteOf(a.Startup, a.Calls, s.Name)
+				startup[s.Name] = wroteOf(a.Startup, a.Calls, a.Direct, s.Name)
 			}
 			continue
 		}
@@ -625,7 +625,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			}
 		}
 		s = t.MCP.withCmdVars(s)
-		s = withWrote(s, wroteOf(a.Startup, a.Calls, s.Name))
+		s = withWrote(s, wroteOf(a.Startup, a.Calls, a.Direct, s.Name))
 		old := entries[s.Name]
 		if err := t.MCP.foreign(old); err != nil {
 			res.fail(id, "mcp:"+s.Name, err)
@@ -646,7 +646,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			// written over, while magpie still has it down as its own
 			mine = append(mine, s.Name)
 			toolsOff[s.Name] = prev
-			startup[s.Name] = wroteOf(a.Startup, a.Calls, s.Name)
+			startup[s.Name] = wroteOf(a.Startup, a.Calls, a.Direct, s.Name)
 			continue
 		}
 		offMine := prev
@@ -671,7 +671,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			startup[s.Name] = t.MCP.written(s, from)
 		} else if old != nil {
 			toolsOff[s.Name] = prev // the entry is as it was
-			startup[s.Name] = wroteOf(a.Startup, a.Calls, s.Name)
+			startup[s.Name] = wroteOf(a.Startup, a.Calls, a.Direct, s.Name)
 		}
 	}
 	a.MCP = mine
@@ -681,7 +681,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			delete(startup, k)
 		}
 	}
-	a.Startup, a.Calls = splitWrote(startup)
+	a.Startup, a.Calls, a.Direct = splitWrote(startup)
 	for k, v := range toolsOff {
 		if len(v) == 0 {
 			delete(toolsOff, k)
@@ -1422,6 +1422,9 @@ func SaveServer(old string, s Server) (*Result, error) {
 			// the tools turned off stay, the editor not sending them
 			if s.DisabledTools == nil {
 				s.DisabledTools = l.MCP[i].DisabledTools
+			}
+			if s.ShownTools == nil {
+				s.ShownTools = l.MCP[i].ShownTools
 			}
 			if s.ToolDefaults == nil {
 				s.ToolDefaults = l.MCP[i].ToolDefaults

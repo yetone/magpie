@@ -45,6 +45,9 @@ type Project struct {
 	// Calls are, by the project's file, the tool timeout magpie wrote in
 	// each server's entry there, as Applied's
 	Calls map[string]map[string]float64 `json:"calls,omitempty"`
+	// Direct are, by the project's file, the tools magpie declared whole in
+	// each server's entry there, as Applied's
+	Direct map[string]map[string][]string `json:"direct,omitempty"`
 	// MadeFiles are the files magpie made to write servers in, listed in
 	// the .gitignore and taken away again once nothing's left in them
 	MadeFiles []string `json:"madeFiles,omitempty"`

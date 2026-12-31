@@ -172,6 +172,7 @@ magpie library mcp router off</pre>
       <li><b><code>call_tool</code></b> runs a tool by name, with its arguments.</li>
     </ul>
     <p>An agent that searches its MCP tools itself is given every tool, and its own search keeps them out of each request: Claude Code, Claude Desktop, Codex, Pi, Droid, omp and OpenCode 2. So is an agent given 10 tools or fewer, and an app at the <a href="#apps">Other apps</a> address, since magpie can’t tell which app that is. An app there that doesn’t search its tools itself can ask for them on demand: add <code>?tools=on-demand</code> to the address, as in <code>http://127.0.0.1:3425/mcp/magpie/hub?tools=on-demand</code>.</p>
+    <p>To have one tool always given to the model without a search first, press the pin on its line in the server’s list of tools, or run <code>magpie library mcp pin &lt;server&gt; &lt;tool,tool…&gt;</code> (<code>none</code> takes the pins away). It works for agents that use <code>find_tools</code>, for Claude Code, Antigravity and Pi. Codex, Droid, omp and OpenCode 2 go by their own search alone, so a pin changes nothing there.</p>
     <p>To give every agent every tool instead, turn off <span class="ui">Tools on demand</span> under <span class="ui">MCP router</span> in <span class="ui">Library</span> → <span class="ui">MCP</span>, then restart your agents.</p>
 
     <h2 id="apps"><a class="anchor" href="#apps">Other apps</a></h2>

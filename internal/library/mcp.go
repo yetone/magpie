@@ -49,6 +49,10 @@ type Server struct {
 	// names the server gives them, written in each agent's own way where
 	// it has one (mcp_tools_off.go)
 	DisabledTools []string `json:"disabledTools,omitempty"`
+	// ShownTools are the server's tools the user has its agents keep in
+	// front of their model whole, never behind a tool search, by the names
+	// the server gives them (nuzar_0 on X; mcp_tools_shown.go)
+	ShownTools []string `json:"shownTools,omitempty"`
 	// ToolDefaults are the arguments magpie fills in where a call leaves
 	// them out, by tool and argument (rigentei on X), for a call that goes
 	// through magpie: no agent has such a setting (mcp_tool_defaults.go)
@@ -144,6 +148,9 @@ type Server struct {
 	// the entry's own unit (callKeys), 0 for none: one the entry has
 	// otherwise is the user's, and stays (callTheirs)
 	callWrote float64
+	// directWrote are the tools magpie last declared whole in Pi's entry
+	// (piDirect), nil for none: a toolExposure otherwise is the user's
+	directWrote []string
 }
 
 // OAuthApp is an OAuth app made with a server's vendor, by the names
@@ -313,7 +320,7 @@ func piDirect(s *Server) []string {
 	if s.Name == HubEntry {
 		return s.direct
 	}
-	return ownDirect(s)
+	return shownDirect(s)
 }
 
 // ownDirect are the tools of magpie's own server s that are declared
@@ -338,9 +345,10 @@ const memoryKey = "magpie mcp memory"
 var memoryDirect = []string{"memory_search"}
 
 // piDirectBefore is whether old's toolExposure is one magpie wrote
-// before piDirect(s) grew: some of its tools, each "direct", and nothing
-// else (v0.1.4756 wrote publish_artifact alone). Anything else in it is
-// the user's.
+// before piDirect(s) changed: what it has down as written there
+// (directWrote), or, from before it kept that, some of today's tools, each
+// "direct", and nothing else (v0.1.4756 wrote publish_artifact alone).
+// Anything else in it is the user's.
 func piDirectBefore(s *Server, old map[string]any) bool {
 	if _, ok := old["exposure"]; ok {
 		return false
@@ -350,12 +358,47 @@ func piDirectBefore(s *Server, old map[string]any) bool {
 		return false
 	}
 	d := piDirect(s)
+	if directAre(ex, s.directWrote) {
+		return !directAre(ex, d)
+	}
 	for k, v := range ex {
 		if v != "direct" || !slices.Contains(d, k) {
 			return false
 		}
 	}
 	return len(ex) < len(d)
+}
+
+// directAre is whether ex, a toolExposure, declares just the tools of want
+// whole, and says nothing of any other.
+func directAre(ex map[string]any, want []string) bool {
+	if len(ex) != len(want) {
+		return false
+	}
+	for _, n := range want {
+		if ex[n] != "direct" {
+			return false
+		}
+	}
+	return true
+}
+
+// directWritten are the tools the entry magpie writes for s over old
+// declares whole by magpie's word: none where the toolExposure in it is the
+// user's.
+func (f *mcpFile) directWritten(s *Server, old map[string]any) []string {
+	if f.Format != fmtPiNative {
+		return nil
+	}
+	d := piDirect(s)
+	if len(d) == 0 {
+		return nil
+	}
+	ex, _ := old["toolExposure"].(map[string]any)
+	if piExposed(old) && !piDirectBefore(s, old) && (len(s.directWrote) == 0 || !directAre(ex, s.directWrote)) {
+		return nil
+	}
+	return slices.Sorted(slices.Values(d))
 }
 
 // ---- each agent's own format ----------------------------------------------
@@ -818,37 +861,40 @@ func (f *mcpFile) startupBehind(s *Server, old map[string]any) bool {
 	return !isNumber(v, float64(s.StartupTimeout*f.startupPer()))
 }
 
-// timesWrote is what magpie last wrote in a server's entry of the timeouts it
-// keeps a record of: the startup timeout in seconds, and the agent's tool
-// timeout in its own unit (callKeys). One there
-// other than these is the user's.
-type timesWrote struct{ startup, call float64 }
+// entryWrote is what magpie last wrote in a server's entry of the fields it
+// keeps a record of: the startup timeout in seconds, the agent's tool
+// timeout in its own unit (callKeys), and the tools declared whole to Pi
+// (piDirect). One there other than these is the user's.
+type entryWrote struct {
+	startup, call float64
+	direct        []string
+}
 
-// withWrote is s with the timeouts magpie last wrote in its entry.
-func withWrote(s *Server, w timesWrote) *Server {
-	if s.startupWrote == w.startup && s.callWrote == w.call {
+// withWrote is s with what magpie last wrote in its entry.
+func withWrote(s *Server, w entryWrote) *Server {
+	if s.startupWrote == w.startup && s.callWrote == w.call && slices.Equal(s.directWrote, w.direct) {
 		return s
 	}
 	c := *s
-	c.startupWrote, c.callWrote = w.startup, w.call
+	c.startupWrote, c.callWrote, c.directWrote = w.startup, w.call, w.direct
 	return &c
 }
 
-// written is what of the timeouts magpie keeps a record of are its own in
+// written is what of the fields magpie keeps a record of are its own in
 // the entry it writes for s over old.
-func (f *mcpFile) written(s *Server, old map[string]any) timesWrote {
-	return timesWrote{f.startupWritten(s, old), f.callWritten(s, old)}
+func (f *mcpFile) written(s *Server, old map[string]any) entryWrote {
+	return entryWrote{f.startupWritten(s, old), f.callWritten(s, old), f.directWritten(s, old)}
 }
 
-// wroteOf is what a record by server, Startup's and Calls', says magpie
-// wrote in name's entry.
-func wroteOf(startup, calls map[string]float64, name string) timesWrote {
-	return timesWrote{startup[name], calls[name]}
+// wroteOf is what a record by server, Startup's, Calls' and Direct's, says
+// magpie wrote in name's entry.
+func wroteOf(startup, calls map[string]float64, direct map[string][]string, name string) entryWrote {
+	return entryWrote{startup[name], calls[name], direct[name]}
 }
 
-// splitWrote is w as the two records, Startup's and Calls', each nil for
-// none; a server with none is left out of each.
-func splitWrote(w map[string]timesWrote) (startup, calls map[string]float64) {
+// splitWrote is w as the three records, Startup's, Calls' and Direct's, each
+// nil for none; a server with none is left out of each.
+func splitWrote(w map[string]entryWrote) (startup, calls map[string]float64, direct map[string][]string) {
 	for k, v := range w {
 		if v.startup != 0 {
 			if startup == nil {
@@ -862,8 +908,14 @@ func splitWrote(w map[string]timesWrote) (startup, calls map[string]float64) {
 			}
 			calls[k] = v.call
 		}
+		if len(v.direct) > 0 {
+			if direct == nil {
+				direct = map[string][]string{}
+			}
+			direct[k] = v.direct
+		}
 	}
-	return startup, calls
+	return startup, calls, direct
 }
 
 // gooseOldTimeout is the timeout magpie wrote for every Goose server before
@@ -885,7 +937,7 @@ func (f *mcpFile) behind(s *Server, old map[string]any) bool {
 	if f.Format == fmtCodex && slices.ContainsFunc(codexRefused(s), func(k string) bool { _, ok := old[k]; return ok }) {
 		return true
 	}
-	if f.Format == fmtPiNative && old != nil && len(piDirect(s)) > 0 && (!piExposed(old) || piDirectBefore(s, old)) {
+	if f.Format == fmtPiNative && old != nil && (len(piDirect(s)) > 0 && !piExposed(old) || piDirectBefore(s, old)) {
 		return true
 	}
 	return old != nil && f.callBehind(s, old)
@@ -2295,7 +2347,8 @@ func (f *mcpFile) merged(s *Server, old map[string]any) ordered {
 			o = slices.DeleteFunc(o, func(e kv) bool { return e.k == "toolExposure" })
 		}
 	}
-	// a toolExposure magpie wrote before it named more tools is magpie's
+	// a toolExposure magpie wrote before its tools changed is magpie's, and
+	// goes when none is left to declare
 	ownExposure := f.Format == fmtPiNative && old != nil && piDirectBefore(s, old)
 	for i, e := range o {
 		if v, ok := old[e.k]; ok && !slices.Contains(mine, e.k) && !(ownExposure && e.k == "toolExposure") {
@@ -2316,7 +2369,7 @@ func (f *mcpFile) merged(s *Server, old map[string]any) ordered {
 		refused = codexRefused(s)
 	}
 	for _, k := range keys {
-		if slices.Contains(mine, k) || slices.ContainsFunc(o, func(e kv) bool { return e.k == k }) || slices.Contains(refused, k) {
+		if slices.Contains(mine, k) || slices.ContainsFunc(o, func(e kv) bool { return e.k == k }) || slices.Contains(refused, k) || ownExposure && k == "toolExposure" {
 			continue
 		}
 		o = append(o, kv{k, old[k]})

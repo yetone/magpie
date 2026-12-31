@@ -189,6 +189,7 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 	wrote := map[string][]string{}
 	startup := map[string]map[string]float64{}
 	calls := map[string]map[string]float64{}
+	direct := map[string]map[string][]string{}
 	for _, rel := range slices.Sorted(func(yield func(string) bool) {
 		for r := range files {
 			if !yield(r) {
@@ -203,8 +204,8 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 		abs := filepath.Join(p.Dir, filepath.FromSlash(rel))
 		f := &mcpFile{Path: abs, Format: format, NoCmdRefs: rel == projectMCPFiles["droid"].rel}
 		had := p.Wrote[rel]
-		was := func(name string) timesWrote { return wroteOf(p.Startup[rel], p.Calls[rel], name) }
-		now := map[string]timesWrote{}
+		was := func(name string) entryWrote { return wroteOf(p.Startup[rel], p.Calls[rel], p.Direct[rel], name) }
+		now := map[string]entryWrote{}
 		err := p.inside(abs)
 		var entries map[string]map[string]any
 		if err == nil {
@@ -219,6 +220,9 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 				}
 				if v := p.Calls[rel]; v != nil {
 					calls[rel] = v
+				}
+				if v := p.Direct[rel]; v != nil {
+					direct[rel] = v
 				}
 			}
 			continue
@@ -272,13 +276,15 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 			now[s.Name] = f.written(s, old)
 		}
 		sort.Strings(mine)
-		if st, c := splitWrote(now); st != nil || c != nil {
-			if st != nil {
-				startup[rel] = st
-			}
-			if c != nil {
-				calls[rel] = c
-			}
+		st, c, d := splitWrote(now)
+		if st != nil {
+			startup[rel] = st
+		}
+		if c != nil {
+			calls[rel] = c
+		}
+		if d != nil {
+			direct[rel] = d
 		}
 		if len(mine) > 0 {
 			wrote[rel] = mine
@@ -314,6 +320,10 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 		calls = nil
 	}
 	p.Calls = calls
+	if len(direct) == 0 {
+		direct = nil
+	}
+	p.Direct = direct
 	sort.Strings(p.MadeFiles)
 }
 
