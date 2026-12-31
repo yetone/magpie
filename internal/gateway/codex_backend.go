@@ -4576,7 +4576,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 	// stays Codex's previous one until a compaction gets through
 	prev := previousModelCompaction(r, body)
 	if msg, held := s.compactFails.held(key, model); held && !prev {
-		log.Printf("codex compaction: %s", msg)
+		log.Printf("codex compaction: %s", logWords(msg))
 		writeError(w, provider.Responses, http.StatusBadRequest, msg)
 		return
 	}
@@ -4634,7 +4634,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		if err != nil {
 			msg = "broken off: " + err.Error()
 		}
-		log.Printf("codex compaction: %s answered %d (%s); asking again with the roles as the client sent them", who, rec.status, msg)
+		log.Printf("codex compaction: %s answered %d (%s); asking again with the roles as the client sent them", who, rec.status, logWords(msg))
 		rec, res, err = ask(askAsSent(r), body)
 	}
 	local := ""
@@ -4644,7 +4644,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		if err != nil {
 			why = err.Error()
 		}
-		log.Printf("codex compaction: %s: %s; compacting locally", who, why)
+		log.Printf("codex compaction: %s: %s; compacting locally", who, logWords(why))
 		local = localSummary(body, why)
 		rec, res, err = &recorder{header: http.Header{}, status: 200}, compactResult{}, nil
 	}
@@ -4661,7 +4661,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		if err != nil {
 			msg = "broken off: " + err.Error()
 		}
-		log.Printf("codex compaction: %s answered %d (%s, %d bytes); asking again with the conversation as text", who, first, msg, len(body))
+		log.Printf("codex compaction: %s answered %d (%s, %d bytes); asking again with the conversation as text", who, first, logWords(msg), len(body))
 		rec, res, err = ask(r, plainCompact(body))
 		if late() {
 			local = lateSummary()
@@ -4673,7 +4673,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 			} else {
 				_, again = compactFailure(body, rec)
 			}
-			log.Printf("codex compaction: %s answered %d again (%s); compacting locally", who, rec.status, again)
+			log.Printf("codex compaction: %s answered %d again (%s); compacting locally", who, rec.status, logWords(again))
 			local = localSummary(body, fmt.Sprintf("%s answered %d to the summary request: %s", who, first, msg))
 			rec, res, err = &recorder{header: http.Header{}, status: 200}, compactResult{}, nil
 		}
@@ -4687,7 +4687,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		if err != nil {
 			msg = "broken off: " + err.Error()
 		}
-		log.Printf("codex compaction: %s answered %d (%s) on the model the thread is leaving; compacting locally", who, rec.status, msg)
+		log.Printf("codex compaction: %s answered %d (%s) on the model the thread is leaving; compacting locally", who, rec.status, logWords(msg))
 		local = localSummary(body, fmt.Sprintf("%s answered %d to the summary request: %s", who, rec.status, msg))
 		rec, res, err = &recorder{header: http.Header{}, status: 200}, compactResult{}, nil
 	}
@@ -4732,7 +4732,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 	}
 	if err != nil && prev {
 		who, _ := compactFailure(body, rec)
-		log.Printf("codex compaction: %s: %v on the model the thread is leaving; compacting locally", who, err)
+		log.Printf("codex compaction: %s: %s on the model the thread is leaving; compacting locally", who, logWords(err.Error()))
 		local, err = localSummary(body, who+": "+err.Error()), nil
 	}
 	if err != nil {
@@ -4771,7 +4771,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 				_, msg := compactFailure(body, prec)
 				again = fmt.Sprintf("%d: %s", prec.status, msg)
 			}
-			log.Printf("codex compaction: %s asked again as text: %s; compacting locally", who, again)
+			log.Printf("codex compaction: %s asked again as text: %s; compacting locally", who, logWords(again))
 			local = localSummary(body, who+" wrote no summary"+called+", asked again as text: "+again)
 		}
 	}

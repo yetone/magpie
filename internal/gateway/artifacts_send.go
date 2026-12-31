@@ -763,7 +763,7 @@ func sendDsh(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 	}
 	out, errb, err := sendRun(ctx, dir, prompt, nil, bin, args...)
 	if sid != "" && err != nil && bytes.Contains(errb, []byte(`dsh: session "`+sid+`"`)) {
-		log.Printf("artifact send: dsh didn't take up %s (%s); a new session takes the comment", sid, saidLine(errb))
+		log.Printf("artifact send: dsh didn't take up %s (%s); a new session takes the comment", sid, logWords(saidLine(errb)))
 		out, errb, err = sendRun(ctx, dir, prompt, nil, bin, args[:2]...)
 	}
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
@@ -973,7 +973,7 @@ func opencodeText(out []byte) string {
 // reason for the card.
 func runError(err error, errb, out []byte) error {
 	if len(bytes.TrimSpace(errb)) > 0 || len(bytes.TrimSpace(out)) > 0 {
-		log.Printf("artifact send: the agent gave no answer (%v); stderr: %s; stdout: %s", err, logTail(errb), logTail(out))
+		log.Printf("artifact send: the agent gave no answer (%v); stderr: %s; stdout: %s", err, logWords(string(logTail(errb))), logWords(string(logTail(out))))
 	}
 	line := saidLine(errb)
 	if line == "" {

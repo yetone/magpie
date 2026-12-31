@@ -224,7 +224,7 @@ func keepClaudeOutFor(user, family string, until time.Time, said string, now tim
 	m := claudeSaidNow()
 	pruneClaudeSaid(m, now)
 	key := strings.ToLower(user)
-	e := claudeSaid{Until: until, Said: clipLine(strings.TrimSpace(said))}
+	e := claudeSaid{Until: until, Said: WordsToKeep(clipLine(strings.TrimSpace(said)))}
 	v := m[key]
 	if family == "" {
 		e.Models = v.Models

@@ -204,7 +204,7 @@ func runDynamicClassify(ask dynamicAsker, wait time.Duration, spare bool, who ac
 			classified.failed[rest] = cf
 		}
 		if was, ok := classified.last[model]; !ok || was.err != cf.err {
-			log.Printf("routing: dynamic classifier %s couldn't say: %s", model, cf.err)
+			log.Printf("routing: dynamic classifier %s couldn't say: %s", model, logWords(cf.err))
 		}
 		classified.last[model] = cf
 		classified.Unlock()

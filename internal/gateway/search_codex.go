@@ -119,7 +119,7 @@ func (s *Server) codexSearchBy(ctx context.Context, p provider.Provider, query s
 	if m == "" {
 		return "", nil, err
 	}
-	log.Printf("web search on ChatGPT (%s) failed, searching with %s: %v", p.Name, m, err)
+	log.Printf("web search on ChatGPT (%s) failed, searching with %s: %s", p.Name, m, logWords(err.Error()))
 	said, hits, next := s.searchWith(ctx, p, m, query, searchEffort(p, m))
 	if next != nil {
 		return "", nil, errors.Join(err, next)

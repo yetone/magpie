@@ -628,7 +628,7 @@ func (s *Server) codexPrediction(w http.ResponseWriter, r *http.Request, body []
 		retried := false
 		if plain, ok := plainPrediction(reqBody); ok {
 			retried = true
-			log.Printf("codex prediction: %s answered %d (%s); asking again with the conversation as text", who, rec.status, msg)
+			log.Printf("codex prediction: %s answered %d (%s); asking again with the conversation as text", who, rec.status, logWords(msg))
 			rec, res, err = ask(plain)
 		}
 		if predictionInputRefused(rec, err) || (retried && badRequest(rec.status)) {
@@ -638,7 +638,7 @@ func (s *Server) codexPrediction(w http.ResponseWriter, r *http.Request, body []
 			} else if rec.status >= 400 {
 				_, again = compactFailure(reqBody, rec)
 			}
-			log.Printf("codex prediction: %s refused the input (%d: %s); answering with no prediction", who, rec.status, again)
+			log.Printf("codex prediction: %s refused the input (%d: %s); answering with no prediction", who, rec.status, logWords(again))
 			id := fmt.Sprintf("resp_magpie_%d", time.Now().UnixNano())
 			var out []any
 			if object {

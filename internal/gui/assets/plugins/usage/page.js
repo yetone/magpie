@@ -3371,7 +3371,7 @@ function ledDetail(r) {
   if (ledFailed_(r)) {
     add("Status", r.status ? String(r.status) : "—", "bad");
     add("Error type", r.err_type, "bad");
-    add(r.source === "log" ? "Error" : "Upstream said", r.err, "said");
+    add(r.source === "log" ? "Error" : "Upstream said", t(r.err || ""), "said");
   } else {
     // how it went, here as well as in the row's last column, which a narrow
     // window leaves out of sight (#799)
@@ -5415,7 +5415,7 @@ function renderLedger() {
     st.append(el("i", "dot"), document.createTextNode(word));
     td(st, "", [r.handed_on && t("This try failed and the request was handed on to the next: the request is counted by how it ended, not by this try"),
       r.canceled && t("Canceled by the agent before an answer came: a reply stopped, or a message sent while it was coming. Not counted as failed."),
-      bad ? (r.err || t("Failed: the agent was answered {status}", { status: r.status })) : ""].filter(Boolean).join("\n"));
+      bad ? (t(r.err || "") || t("Failed: the agent was answered {status}", { status: r.status })) : ""].filter(Boolean).join("\n"));
     // a click that ends a text selection is the reader copying, not asking
     tr.onclick = (e) => { if (!String(getSelection() || "")) ledReqOpen(r, e); };
     tr.onkeydown = (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); ledReqOpen(r, e); } };

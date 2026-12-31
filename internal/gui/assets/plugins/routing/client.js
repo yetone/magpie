@@ -874,7 +874,7 @@ function routingPage(part) {
   // it (HINTS): the steps' "It said", and the row of a try gone on from
   const saidOf = (tr) => {
     const e = typeof tr.error === "string" ? tr.error : "", hint = e && HINTS.find((h) => e.endsWith(" — " + h));
-    return { said: hint ? e.slice(0, -(hint.length + 3)) : e, hint };
+    return { said: hint ? e.slice(0, -(hint.length + 3)) : t(e), hint };
   };
   // a row the request went on from: its status, magpie's reading of the
   // failure when it has a kind (a proxy down, a rate limit) and the vendor's
@@ -1359,7 +1359,7 @@ function routingPage(part) {
       : t("magpie hasn't routed this request yet, so who takes it isn't picked yet.");
     const held = capHeldSaid(r.capHeld, r.capHeld && who(r.capHeld));
     if (held) return held.long;
-    if (r.error) return t("Nothing took this request: {error}", { error: r.error });
+    if (r.error) return t("Nothing took this request: {error}", { error: t(r.error) });
     return t("Nothing could take {model}.", { model: r.model });
   }
 
@@ -5987,7 +5987,7 @@ function routingPage(part) {
     if (lone) items.push([t("{name} has no fallback, so nothing took over.", { name: lone.name }), "aside fallback-none", { model: lone.id }, lone.w]);
     const heldSaid = r.done && !r.tries.length && capHeldSaid(r.capHeld, r.capHeld && who(r.capHeld));
     if (heldSaid) items.push([heldSaid.long, "bad"]);
-    else if (r.done && !r.tries.length) items.push([t("Nothing was tried: {error}", { error: r.error || r.status }), "bad"]);
+    else if (r.done && !r.tries.length) items.push([t("Nothing was tried: {error}", { error: t(r.error || "") || r.status }), "bad"]);
     // one magpie held too long before routing it was stopped, and what
     // held it saved to a report (the app's log goes only to stderr, which
     // its user can't reach): its line copies it. Its name rides as the
@@ -6458,7 +6458,7 @@ function routingPage(part) {
     // magpie's own 429 at the cap the user set: which window, its use and
     // the cap, first, as a cut row keeps them (zwm_vincent on X)
     const held = !last && capHeldSaid(r.capHeld);
-    return [last ? endWord(r, last) : `${r.status || ""} ${held ? held.short : r.error || ""}`.trim(), "bad"];
+    return [last ? endWord(r, last) : `${r.status || ""} ${held ? held.short : t(r.error || "")}`.trim(), "bad"];
   }
 
   // a request that ended with no answer: it failed, or its agent canceled
@@ -18443,7 +18443,7 @@ function routingPage(part) {
     if (!r.done) to.append(partsEl("span", "pr-where", w ? seatBits(t("{who} is answering…", { who: place }), w) : [waitWord(r)]));
     else if (noAnswer(how)) {
       const last = r.tries[r.tries.length - 1];
-      to.append(el("span", "pr-where", last ? endWord(r, last) : `${r.status || ""} ${r.error || ""}`.trim()));
+      to.append(el("span", "pr-where", last ? endWord(r, last) : `${r.status || ""} ${t(r.error || "")}`.trim()));
     } else {
       to.append(partsEl("span", "pr-where", seatBits(place, w)));
       const model = tr?.model || w?.model;

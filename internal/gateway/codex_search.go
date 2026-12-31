@@ -88,14 +88,14 @@ func (s *Server) alphaSearchBody(w http.ResponseWriter, r *http.Request, body []
 			return
 		}
 		// a failure would end the turn: magpie searches in its place
-		log.Printf("web search on ChatGPT for %s: %s", q.Model, why)
+		log.Printf("web search on ChatGPT for %s: %s", q.Model, logWords(why))
 		note = "ChatGPT's web search failed (" + why + "); magpie searched in its place.\n\n"
 	} else if ts := s.relaySearchers(r, q.Model); len(ts) > 0 {
 		answered, why := s.alphaSearchOn(w, r, body, ts)
 		if answered {
 			return
 		}
-		log.Printf("web search on %s for %s: %s", ts[0].p.Name, q.Model, why)
+		log.Printf("web search on %s for %s: %s", ts[0].p.Name, q.Model, logWords(why))
 		note = ts[0].p.Name + "'s web search failed (" + why + "); magpie searched in its place.\n\n"
 	}
 	s.alphaSearchHere(w, r, q, note)
@@ -341,7 +341,7 @@ func (s *Server) alphaSearchHere(w http.ResponseWriter, r *http.Request, q alpha
 			if r.Context().Err() != nil {
 				return
 			}
-			log.Printf("web search for %s: %v", q.Model, err)
+			log.Printf("web search for %s: %s", q.Model, logWords(err.Error()))
 			msg := "magpie couldn't search the web for " + query + ": " + err.Error()
 			if errors.Is(err, errNoSearcher) {
 				msg += ": add a search API in magpie's Settings → Models → Web search (or magpie search add <api> <key>), or a provider that can search"

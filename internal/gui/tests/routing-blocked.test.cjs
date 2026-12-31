@@ -16,8 +16,12 @@ const at = (i) => new Date(now.getTime() - (i + 1) * 60e3).toISOString();
 const hint = "the provider's network firewall blocked requests from this IP; wait a while, or switch to another network or proxy";
 const vendor = "ZCode: 405 Method Not Allowed";
 const key = { id: "zcode", provider: "zcode", name: "ZCode", kind: "provider", model: "glm-5.1" };
-// newest first: the block, then another 405 with nothing to add
-const errs = [vendor + " — " + hint, "ZCode: 405 Method Not Allowed", "", "", "", ""];
+// what a kept row says of a failure while Show request content is off
+// (internal/gateway/kept_words.go)
+const notKept = "the error's own words aren't kept: Show request content is off";
+// newest first: the block, another 405 with nothing to add, then one whose
+// words weren't kept
+const errs = [vendor + " — " + hint, "ZCode: 405 Method Not Allowed", notKept, "", "", ""];
 const routes = errs.map((error, i) => {
   const status = error ? 405 : 200;
   return {
@@ -54,8 +58,8 @@ function serve(lang) {
 }
 
 const want = {
-  en: { said: "It said: " + vendor, hint },
-  zh: { said: "原话：" + vendor, hint: "供应商的网络防火墙拦截了此 IP 的请求；请稍后再试，或更换网络或代理" },
+  en: { said: "It said: " + vendor, hint, notKept: "It said: " + notKept },
+  zh: { said: "原话：" + vendor, hint: "供应商的网络防火墙拦截了此 IP 的请求；请稍后再试，或更换网络或代理", notKept: "原话：错误原文没有保留：「显示请求内容」已关闭" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -110,6 +114,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       got = await steps();
       assert.equal(got.filter(([c]) => c === "aside said").length, 1);
       assert(!got.some(([, s]) => s.includes("firewall") || s.includes("防火墙")), JSON.stringify(got));
+
+      // words that weren't kept: magpie says so in the page's language (#12086)
+      await page.locator(".rt-req").nth(2).click();
+      await page.waitForTimeout(300);
+      got = await steps();
+      assert.deepEqual(got.filter(([c]) => c === "aside said").map(([, s]) => s), [want[lang].notKept]);
       assert.deepEqual(errors, []);
     });
   }

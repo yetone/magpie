@@ -599,7 +599,7 @@ func (s *Server) systemOne(ctx context.Context, p provider.Provider, model strin
 	}
 	rec.Millis = time.Since(start).Milliseconds()
 	s.keepDecide(ctx, p, &rec, d)
-	budget.Append(rec)
+	budget.Append(keptRow(rec))
 	if out != nil {
 		return nil, out
 	}

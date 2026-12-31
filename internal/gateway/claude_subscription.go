@@ -5284,10 +5284,13 @@ type lockedWriter struct{ run *subscriptionRun }
 func (w *lockedWriter) Write(p []byte) (int, error) {
 	// the interactive mode's helper says on its own line why it ended,
 	// then Claude Code's screen row by row (claudetui.Run): the user's
-	// folders and secrets taken out (logSafe), as a one-off run's are
+	// folders and secrets taken out (logSafe), as a one-off run's are. A
+	// screen can show the conversation: none of it with Show request
+	// content off (kept_words.go)
 	if bodyHas(p, "claude-tui: ") {
+		hide := HidesRequestText()
 		for _, l := range strings.Split(string(p), "\n") {
-			if why, ok := strings.CutPrefix(l, "claude-tui: "); ok {
+			if why, ok := strings.CutPrefix(l, "claude-tui: "); ok && !(hide && strings.HasPrefix(why, "screen| ")) {
 				log.Printf("claude: %s", logSafe(why))
 			}
 		}

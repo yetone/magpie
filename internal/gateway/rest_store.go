@@ -88,6 +88,7 @@ func saveRests() {
 	defer restsSaving.Unlock()
 	out := map[string]savedRest{}
 	now := time.Now()
+	hide := HidesRequestText()
 	restingUntil.Lock()
 	for k, until := range restingUntil.m {
 		r, ok := restingUntil.note[k]
@@ -95,7 +96,13 @@ func saveRests() {
 			continue
 		}
 		r.Until = until
-		out[k] = savedRest{Rest: r, First: r.first, Unsaid: r.unsaid, AskAt: r.askAt, Agent: r.agent, User: r.user, Said: r.said}
+		v := savedRest{Rest: r, First: r.first, Unsaid: r.unsaid, AskAt: r.askAt, Agent: r.agent, User: r.user, Said: r.said}
+		if hide {
+			// said stays said: an agent is told a rest's words only when
+			// it has some (quotaHeld, restrictedHeld)
+			v.Rest.Error, v.Said = restWords(r.By, r.Error), restWords(r.By, r.said)
+		}
+		out[k] = v
 	}
 	restingUntil.Unlock()
 	b, err := json.Marshal(out)

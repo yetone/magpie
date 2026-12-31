@@ -188,9 +188,13 @@ func saveNotices() {
 	loadNoticesLocked(path)
 	now := time.Now()
 	out := map[string]LimitNotice{}
+	hide := HidesRequestText()
 	limitNotices.Lock()
 	for k, n := range limitNotices.m {
 		if n.live(now) {
+			if hide {
+				n.Error = wordsUnkept(n.Error)
+			}
 			out[k] = n
 		} else {
 			delete(limitNotices.m, k)

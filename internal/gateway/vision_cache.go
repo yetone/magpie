@@ -154,7 +154,12 @@ func (s *Server) waitSightSaves(ctx context.Context) bool {
 // A lock or disk failure only loses persistence, never the successful answer.
 // Compaction runs after the append and rereads the latest file under the same
 // cross-process lock, so another Server's completed record can't be overwritten.
+// With Show request content off nothing is saved: a description tells what the
+// request's image shows, so such an image is described again after a restart.
 func (s *Server) saveSight(key, text, by string) {
+	if HidesRequestText() {
+		return
+	}
 	v := savedSight{Version: sightCacheVersion, Kind: sightKindInline, Key: key, Text: text, By: by}
 	if !validSavedSight(v) {
 		return

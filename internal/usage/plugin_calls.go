@@ -20,7 +20,7 @@ const KindKeepalive = "cache_keepalive"
 func pluginCall(id, account string, u plugin.OwnCall) Record {
 	return Record{Agent: "magpie", Provider: provider.PluginID(id), ProviderAccount: provider.PluginAccountUser(id, account),
 		Model: u.Model, Requested: u.Model, Kind: u.Kind, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-		Status: u.Status, Millis: u.Millis, Error: clipProbeError(u.Error)}
+		Status: u.Status, Millis: u.Millis, Error: provider.WordsToKeep(clipProbeError(u.Error))}
 }
 
 func init() {

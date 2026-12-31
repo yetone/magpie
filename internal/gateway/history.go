@@ -174,7 +174,7 @@ var systemZone = func() *time.Location { return time.Local }
 func saveRoute(r Route) {
 	r.Seq = 0
 	r.LastConvs = nil // a live request's, named by its reply once done
-	b, err := json.Marshal(r)
+	b, err := json.Marshal(keptRoute(r))
 	if err != nil {
 		return
 	}

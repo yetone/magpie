@@ -1038,6 +1038,10 @@ func (s *Server) record(c Call) {
 	s.calls++
 	c.ID = s.calls
 	s.recent = keepRecent(s.recent, c)
+	if hide {
+		// app.log is on the disk (kept_words.go)
+		c.Error = wordsUnkept(c.Error)
+	}
 	if s.debug {
 		log.Printf("%s %s → %s (%s→%s) %d %dms %s", c.Model, c.Provider, c.Provider, c.From, c.To, c.Status, c.Millis, c.Error)
 	} else if line, ok := failedCallLine(c, time.Now()); ok {

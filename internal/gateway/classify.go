@@ -281,7 +281,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		// asked again with the next turn
 		c.v, c.err = v, nil
 		if was, ok := classified.last[model]; !ok || was.err != err.Error() {
-			log.Printf("routing: the classifier %s couldn't say: %s", model, err)
+			log.Printf("routing: the classifier %s couldn't say: %s", model, logWords(err.Error()))
 		}
 		classified.last[model] = classifyFailure{err: err.Error(), at: time.Now()}
 		delete(classified.failed, rest)
@@ -291,7 +291,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		// the effort alone, said this time and not kept, nor rested for
 		c.v = v
 		if was, ok := classified.last[model]; !ok || was.err != err.Error() {
-			log.Printf("routing: the classifier %s couldn't say: %s", model, err)
+			log.Printf("routing: the classifier %s couldn't say: %s", model, logWords(err.Error()))
 		}
 		classified.last[model] = classifyFailure{err: err.Error(), at: time.Now()}
 		delete(classified.failed, rest)
@@ -304,7 +304,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		}
 		if was, ok := classified.last[model]; !ok || was.err != f.err {
 			// said once in the log, not at every turn it fails the same way
-			log.Printf("routing: the classifier %s couldn't say: %s", model, f.err)
+			log.Printf("routing: the classifier %s couldn't say: %s", model, logWords(f.err))
 		}
 		classified.last[model] = f
 		return verdict{}, false, err
@@ -858,7 +858,7 @@ func (s *Server) askClassifierIn(wait time.Duration, who access.Identity, model 
 			// hour (zyh6036 on X: no turn was told, each went to the
 			// group's first member)
 			noteDecisionsRefused(d)
-			log.Printf("routing: OpenAI's Decisions API didn't serve %s (%v): asked through chat for %s", model, err, decisionsOffFor)
+			log.Printf("routing: OpenAI's Decisions API didn't serve %s (%s): asked through chat for %s", model, logWords(err.Error()), decisionsOffFor)
 			if wait -= time.Since(t0); wait <= 0 {
 				return verdict{}, err
 			}

@@ -163,7 +163,7 @@ func (s *Server) visionMCPRun(r *http.Request, image, prompt string) (string, er
 	}
 	if err != nil {
 		if r.Context().Err() == nil {
-			log.Printf("vision MCP: %v", err)
+			log.Printf("vision MCP: %s", logWords(err.Error()))
 		}
 		return "", searchMCPError(fmt.Sprintf("magpie couldn't look at the image with %s: %v%s", model, err, missingSeerNote()))
 	}

@@ -1163,7 +1163,7 @@ func appendUsageWith(r *http.Request, rec usage.Record, x usage.Extra) {
 	tapUsage(r, rec)
 	// the session's round average on the Sessions page (session_speed.go)
 	sessionPace(r, rec)
-	budget.AppendWith(rec, x)
+	budget.AppendWith(keptRow(rec), x)
 }
 
 // lanKeyed marks a request from another machine that carried the key.

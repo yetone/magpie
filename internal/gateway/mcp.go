@@ -296,7 +296,7 @@ func (s *Server) mcpProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if r.Context().Err() == nil {
-			log.Printf("mcp %s: %v", name, err)
+			log.Printf("mcp %s: %s", name, logWords(err.Error()))
 		}
 		http.Error(w, "couldn't reach the MCP server "+name+": "+err.Error(), http.StatusBadGateway)
 		return

@@ -2242,6 +2242,10 @@ card's text view say so with a way to the switch
 (`hiddenContentNote`, `ctxtext.js`'s `gone`), and drop the bodies they
 fetched before when it changes (`hidRead`, checked as each draws). See
 `TestRoutingRequestOpensItsBodies` and `request-text-hidden.test.cjs`.
+The usage ledger, the route history and app.log leave out a vendor's
+words for a failure while it is off, as those can quote the request
+(#12086, `internal/gateway/kept_words.go`): the Usage page then says that
+they aren't kept, with the status and the kind of failure.
 
 In gateway mode the switch is off unless the user turned it on there
 (`showRequestText`; TuChuan9527 on X: a gateway shared with other people

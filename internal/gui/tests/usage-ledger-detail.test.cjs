@@ -71,6 +71,7 @@ const L = {
     summary: ["Time", "Agent", "Source IP", "Requested", "Provider", "Account", "Sent", "Served", "Effort", "Cache hit rate", "Cost"], notRecorded: "Not recorded", back: "Requests",
     speed: "24 tok/s · 17 tok/s counting the wait for the first token", tokens: "300 in · 40 out · 0 cache read · 0 cache creation", labels: { fail: ["Status", "Error type", "Upstream said", "Duration", "Request ID", "Endpoint", "Protocol", "Session ID"], ok: ["Status", "Duration", "Tokens", "Speed", "Request ID", "Endpoint", "Protocol", "Called for", "First token", "In magpie", "Vendor's first token"], log: ["Request ID", "Session ID", "Data source"], logFail: ["Status", "Error type", "Error", "Request ID", "Session ID", "Data source"] },
     subagent: "Subagent",
+    notKept: "the error's own words aren't kept: Show request content is off",
     noStatus: "Read from the agent's session file. The account is shown only when local metadata identifies it; no service provider is inferred.",
   },
   zh: {
@@ -79,6 +80,7 @@ const L = {
     summary: ["时间", "Agent", "来源 IP", "请求模型", "供应商", "账号", "发送模型", "实际模型", "推理强度", "缓存命中率", "费用"], notRecorded: "未记录", back: "请求",
     speed: "24 token/秒 · 算上等首字的时间 17 token/秒", tokens: "输入 300 · 输出 40 · 缓存读取 0 · 缓存创建 0", labels: { fail: ["状态", "错误类型", "上游返回", "耗时", "请求 ID", "接口地址", "协议", "会话 ID"], ok: ["状态", "耗时", "Token", "速度", "请求 ID", "接口地址", "协议", "用途", "首字耗时", "magpie 内耗时", "厂商首字等待"], log: ["请求 ID", "会话 ID", "数据来源"], logFail: ["状态", "错误类型", "错误", "请求 ID", "会话 ID", "数据来源"] },
     subagent: "子代理",
+    notKept: "错误原文没有保留：「显示请求内容」已关闭",
     noStatus: "读自 Agent 的会话文件；仅在本地元数据能够明确识别时显示账号，不推断供应商。",
   },
 };
@@ -241,6 +243,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.locator("#ledReqPane .led-dl").waitFor();
         await p.keyboard.press("Escape");
         await rows.first().waitFor();
+
+        // a failure whose words weren't kept (Show request content is off):
+        // the page says so in its language (#12086)
+        const said = ROWS[0].err;
+        ROWS[0].err = "the error's own words aren't kept: Show request content is off";
+        try {
+          const n = refreshed.n;
+          await reader.click(p, p.locator("#usageReload"));
+          for (let i = 0; i < 60 && refreshed.n === n; i++) await p.waitForTimeout(40);
+          await p.waitForTimeout(150);
+          await open(0);
+          assert.equal((await values())[2], w.notKept);
+          await back();
+        } finally {
+          ROWS[0].err = said;
+        }
 
         // no left-border stripe on a failed row
         assert.equal(await rows.nth(0).locator("td").first().evaluate((td) => getComputedStyle(td).borderLeftWidth), "0px");

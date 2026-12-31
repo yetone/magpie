@@ -510,7 +510,7 @@ func (s *Server) review(req *http.Request, c *Request, model string) (redo bool,
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code >= 300 {
 		err = fmt.Errorf("%s: %d %s", model, w.Code, provider.APIError(w.Body.Bytes(), http.StatusText(w.Code)))
-		log.Printf("review: asking %s failed in %s, the reply goes as it is: %s", model, time.Since(began).Round(time.Millisecond), logSafe(err.Error()))
+		log.Printf("review: asking %s failed in %s, the reply goes as it is: %s", model, time.Since(began).Round(time.Millisecond), logWords(logSafe(err.Error())))
 		return false, "", err
 	}
 	var said bytes.Buffer

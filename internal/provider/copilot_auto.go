@@ -132,7 +132,7 @@ func notePick(ctx context.Context, a copilotAutoSession, req *http.Request) {
 		p.onPick(a.Model)
 	}
 	if a.Skipped != "" {
-		log.Printf("copilot auto: %s picked %s (/auto: %s)", a.Via, a.Model, a.Skipped)
+		log.Printf("copilot auto: %s picked %s (/auto: %s)", a.Via, a.Model, WordsToKeep(a.Skipped))
 	}
 }
 
@@ -148,7 +148,7 @@ func pickRefused(ctx context.Context, model, said string) {
 		if p.list[i].Model == model {
 			if p.list[i].Refused == "" {
 				p.list[i].Refused = said
-				log.Printf("copilot auto: %s (%s) refused: %s", model, p.list[i].Via, said)
+				log.Printf("copilot auto: %s (%s) refused: %s", model, p.list[i].Via, WordsToKeep(said))
 			}
 			return
 		}

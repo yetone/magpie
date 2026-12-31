@@ -396,7 +396,7 @@ func (s *Server) searchAsked(ctx context.Context, r *http.Request, query string,
 	said, hits, err := s.webSearch(ctx, query)
 	if err != nil {
 		if r.Context().Err() == nil {
-			log.Printf("web search asked at %s: %v", r.URL.Path, err)
+			log.Printf("web search asked at %s: %s", r.URL.Path, logWords(err.Error()))
 		}
 		return "", nil, searchAskedError(err)
 	}

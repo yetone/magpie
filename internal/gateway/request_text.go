@@ -10,6 +10,11 @@ package gateway
 // and what was kept before the switch went off goes at the next request or
 // read. The request archive is its own switch and does as it did.
 //
+// The disk had some of it all the same, in what a vendor said when it
+// refused a request: those words are left out there too, of the usage
+// ledger, the route history, the rests and notices, the image
+// descriptions and app.log (kept_words.go, #12086).
+//
 // In gateway mode (magpie web serving other computers' agents) it is off
 // unless the user turned it on themselves (settings' ShowRequestText;
 // TuChuan9527 on X): the people sending requests through a shared gateway
