@@ -10,7 +10,7 @@ import (
 )
 
 // dshIdle is how long the parsed dsh entries and patch lists stay in
-// memory after the last look at them. Startup's RenameLegacy filled them
+// memory after the last look at them. Startup's MoveOld filled them
 // (~2 MB of YAML nodes with real accounts) and a round that finds nothing
 // changed reads none, so they were kept for the life of the process for
 // nobody. The window's drift poll and a round that writes parse them again.

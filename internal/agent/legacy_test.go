@@ -45,7 +45,7 @@ func TestRenameLegacy(t *testing.T) {
 	write(".pi/agent/models.json", `{"providers": {"dial": {"api": "openai-completions", "apiKey": "dial", "baseUrl": "http://127.0.0.1:3425/v1", "models": []}}}`)
 	write(".claude/settings.json", `{"env": {"ANTHROPIC_BASE_URL": "`+gateway.URL()+`", "ANTHROPIC_AUTH_TOKEN": "dial", "ANTHROPIC_MODEL": "deepseek/deepseek-flash"}, "theme": "dark"}`)
 
-	RenameLegacy()
+	renameLegacy(local())
 
 	read := func(rel string) string {
 		b, err := os.ReadFile(filepath.Join(home, rel))
@@ -91,7 +91,7 @@ func TestRenameLegacy(t *testing.T) {
 	for _, rel := range []string{".config/opencode/opencode.jsonc", ".codex/config.toml", ".pi/agent/settings.json", ".pi/agent/models.json", ".claude/settings.json"} {
 		before[rel] = read(rel)
 	}
-	RenameLegacy()
+	renameLegacy(local())
 	for rel, b := range before {
 		if read(rel) != b {
 			t.Fatalf("%s changed on the second run", rel)
@@ -133,7 +133,7 @@ func TestMoveCursorEfforts(t *testing.T) {
 	}
 	write(`{"defaultProvider": "magpie", "defaultModel": "curs/grok-4.7-low", "theme": "dark"}`)
 	setUpInMagpie("pi")
-	moveEfforts("curs", base)
+	moveEfforts(local(), "curs", base)
 	for k, want := range map[string]string{"defaultProvider": "magpie", "defaultModel": "curs/grok-4.7", "defaultThinkingLevel": "low", "theme": "dark"} {
 		if v, _ := edit.GetJSON(pi, k); v != want {
 			t.Errorf("%s = %q, want %q", k, v, want)
@@ -141,12 +141,12 @@ func TestMoveCursorEfforts(t *testing.T) {
 	}
 	// an effort of its own stays; a model the picker doesn't offer stays
 	write(`{"defaultProvider": "magpie", "defaultModel": "curs/grok-4.7-low", "defaultThinkingLevel": "high"}`)
-	moveEfforts("curs", base)
+	moveEfforts(local(), "curs", base)
 	if v, _ := edit.GetJSON(pi, "defaultThinkingLevel"); v != "high" {
 		t.Errorf("thinking level %q", v)
 	}
 	write(`{"defaultProvider": "magpie", "defaultModel": "curs/gone-low"}`)
-	moveEfforts("curs", base)
+	moveEfforts(local(), "curs", base)
 	if v, _ := edit.GetJSON(pi, "defaultModel"); v != "curs/gone-low" {
 		t.Errorf("model %q", v)
 	}
@@ -154,13 +154,13 @@ func TestMoveCursorEfforts(t *testing.T) {
 	stash(map[string]string{"pi.connect.was": ""})
 	mine := `{"defaultProvider": "magpie", "defaultModel": "curs/grok-4.7-low"}`
 	write(mine)
-	moveEfforts("curs", base)
+	moveEfforts(local(), "curs", base)
 	if b, _ := os.ReadFile(pi); string(b) != mine {
 		t.Errorf("hand-wired Pi moved:\n%s", b)
 	}
 }
 
-// RenameLegacy reads a thinking level as it is: Pi's effort field, read
+// renameLegacy reads a thinking level as it is: Pi's effort field, read
 // against the models Pi is offered, had the whole catalog built for it at
 // every start (~52 MB with a real account's providers), though a level is
 // never a dial/ model.
@@ -183,10 +183,10 @@ func TestRenameLegacyBuildsNoModels(t *testing.T) {
 	builtModels.Lock()
 	builtModels.m = nil
 	builtModels.Unlock()
-	RenameLegacy()
+	renameLegacy(local())
 	builtModels.Lock()
 	defer builtModels.Unlock()
 	for k := range builtModels.m {
-		t.Errorf("RenameLegacy built %s's models", k)
+		t.Errorf("renameLegacy built %s's models", k)
 	}
 }

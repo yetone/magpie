@@ -21,9 +21,7 @@ func TestStartUpMovesAskNoWSL(t *testing.T) {
 		asked = append(asked, strings.Join(args, " "))
 		return run(d, args...)
 	}
-	RenameLegacy()
-	MoveCursorEfforts()
-	MoveAntigravityEfforts()
+	MoveOld()
 	if len(asked) != 0 {
 		t.Fatalf("start-up asked wsl.exe %q", asked)
 	}

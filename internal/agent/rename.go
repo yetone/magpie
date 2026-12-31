@@ -209,7 +209,7 @@ func renameRefs(renamed func(ref string) (string, bool), rename func() error) ([
 // with it, so the subscription is listed once signed in: a "WorkBuddy" key
 // saved as workbuddy before WorkBuddy's plan was a subscription hid it, and
 // signing in to it said "signed in, but magpie can't list it". Run at
-// start-up; errors are swallowed as RenameLegacy's are.
+// start-up; errors are swallowed as renameLegacy's are.
 func MoveOffAccountIDs() {
 	for _, id := range provider.OnAccountIDs() {
 		_, _ = RenameProvider(id, provider.FreeID(id))

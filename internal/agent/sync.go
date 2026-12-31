@@ -81,6 +81,8 @@ func SyncCatalog() {
 
 // syncRound is one round of SyncCatalog.
 func syncRound() {
+	// what start-up left to be moved in the same files, first
+	syncStep("moves", MakeMoves)
 	syncStep("codex-twins", ConnectCodexTwins)
 	// the catalog built once for every agent's lists, not for each
 	// look-up of each (thousands at magpie's start, with 30 providers)

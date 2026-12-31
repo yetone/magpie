@@ -75,7 +75,7 @@ var (
 // go: a read idleFor after the last sweep drops what wasn't read since,
 // so a parse goes between idleFor and twice that after its last read
 // (later, while nothing reads at all). What is read once, at start up
-// (RenameLegacy's look at every agent's config, ~2 MB of a tray-only
+// (MoveOld's look at every agent's config, ~2 MB of a tray-only
 // magpie's 12.8 MB live heap), was kept for the life of the process;
 // what a poll reads stays. Swept on a read, not a timer: a timer armed
 // inside a test's synctest bubble is the bubble's (see endWaits).

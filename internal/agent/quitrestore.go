@@ -61,6 +61,7 @@ func RestoreOnQuit(as []*Agent) (restored []string, err error) {
 // out first: an agent that can't be connected is said, not tried at every
 // start.
 func RewireOnStart(all []*Agent) (rewired []string, err error) {
+	MakeMoves() // in the same files, first
 	var ids []string
 	json.Unmarshal([]byte(unstash(quitRestoredKey)), &ids)
 	var errs []string
