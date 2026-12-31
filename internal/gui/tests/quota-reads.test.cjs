@@ -82,6 +82,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           page.on("pageerror", (e) => errors.push(e.message));
+          // a Mac's words, whatever runs this: elsewhere the row says tray panel
+          await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }));
           await page.route("**/*", server(lang, posts));
           await page.goto("http://magpie.test/?view=usage");
           await page.locator("#prefs").click();
