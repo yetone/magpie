@@ -7495,7 +7495,16 @@ function cardsShownFor(p) {
 // USAGE_NARROW: the narrowest a card is read at, in the columns Settings
 // asks for.
 const USAGE_MIN = 260, USAGE_NARROW = 125, USAGE_GAP = 7;
+// usagePacked: how the cards stand: n columns, of the most and least that fit
+// the width, for these keys; set: Settings' own number; hs: the heights they
+// are packed at; from: the width and the heights n was chosen by, before a
+// card was opened or folded (null while cards were still to come); tall:
+// each card's height as packed, and each part's of a card held taller than
+// it is; away: the page has been out of sight since.
 let usagePacked = null, usagePackFrame = 0;
+// to the 1/64px both engines lay out in: a box's place on the screen puts
+// 95.00003 for 95 in WebKit, and a card gained a row
+const usageTallOf = (e) => Math.round(e.getBoundingClientRect().height * 64) / 64;
 // usageTall: each card's height as last drawn in full, by its key, kept
 // for the next start (magpie.usageCardTall). A card still
 // waiting on its read or its curve (usageWaiting) is packed and
@@ -7564,49 +7573,73 @@ function packUsage() {
     const empty = ends.reduce((s, e) => s + tall - (e - USAGE_GAP), 0) * (width - (n - 1) * USAGE_GAP) / n;
     return { n, at, tall, empty };
   };
-  let held = [];
+  let held = [], own = [], stood = 0;
   const heights = (n) => {
-    for (const c of cards) c.style.minHeight = "";
+    for (const c of cards) if (c.style.minHeight) c.style.minHeight = "";
     fitQuota([...list.querySelectorAll(".quota-windows")]);
-    const hs = cards.map((c) => c.getBoundingClientRect().height);
+    own = cards.map(usageTallOf);
+    const hs = [...own];
     held = usageWaits(cards, hs);
+    stood = n;
     return foldedHeights(cards, hs, n);
   };
   const columns = (n) => {
     list.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
     list.classList.toggle("slim", !!cardColumns && n > 1 && (width + USAGE_GAP) / n - USAGE_GAP < USAGE_MIN);
   };
-  let best;
-  if (usagePacked && usagePacked.most === most && usagePacked.least === least && usagePacked.keys === keys && list.classList.contains("packed")) {
+  const was = usagePacked && usagePacked.most === most && usagePacked.least === least && usagePacked.keys === keys && list.classList.contains("packed") ? usagePacked : null;
+  const high = (p) => p.at.map(([, , h]) => h).join();
+  const tried = new Map();
+  let best, from = was?.from || null;
+  if (was && (!was.away || from?.width === width)) {
     // the same cards, as many columns fitting: the columns as they are, a
     // fixed number's narrower or wider with the window
-    if (cardColumns) columns(usagePacked.n);
-    best = place(usagePacked.n, heights(usagePacked.n));
-  } else {
+    if (cardColumns) columns(was.n);
+    best = place(was.n, heights(was.n));
+    // back on the page the number is chosen anew, unless the cards are as
+    // tall as when it was: the same would come out
+    if (was.away && from.hs !== high(best)) { tried.set(was.n, best); best = null; }
+  }
+  if (!best) {
     list.classList.remove("packed");
-    for (const c of cards) c.style.gridArea = "";
+    for (const c of cards) if (c.style.gridArea) c.style.gridArea = "";
     // while cards are still to come, the columns they were last seen
     // whole in ("#" + how many fit): the heights kept are that width's
     const waits = cards.some((c) => usageWaiting(c.dataset.key)), kept = usageTall["#" + most];
-    for (let n = most; n >= least; n--) {
-      if (waits && kept && n !== kept && kept >= least && kept <= most) continue;
+    const by = [];
+    for (let n = most; n >= least; n--) if (!(waits && kept && n !== kept && kept >= least && kept <= most)) by.push(n);
+    // the number they were last seen in is measured last: chosen again, as
+    // it mostly is, the cards stand in it already
+    const last = was?.n || kept;
+    for (const n of [...by].sort((a, b) => (a === last) - (b === last))) {
+      if (tried.has(n)) continue;
       columns(n);
-      const p = place(n, heights(n));
-      if (!best) best = p;
-      else if (p.tall <= best.tall * 1.3 && p.empty < best.empty * 0.6) best = p;
+      tried.set(n, place(n, heights(n)));
     }
-    // measured again: a count beside its name or under it is the width's
-    columns(best.n);
-    best = place(best.n, heights(best.n));
+    for (const n of by) {
+      const p = tried.get(n);
+      if (!best || p.tall <= best.tall * 1.3 && p.empty < best.empty * 0.6) best = p;
+    }
+    // measured again if they stand in another: a count beside its name or
+    // under it is the width's
+    if (stood !== best.n) {
+      columns(best.n);
+      best = place(best.n, heights(best.n));
+    }
+    from = waits ? null : { width, hs: high(best) };
   }
-  usagePacked = { most, least, keys, n: best.n };
   if (!cardColumns && !held.some(Boolean) && !cards.some((c) => usageWaiting(c.dataset.key)) && usageTall["#" + most] !== best.n) { usageTall["#" + most] = best.n; usageTallKeep(); }
+  const shut = usageShut(cards), tall = new Map(), stands = cards.map((c, i) => c.dataset.folded == 1 || shut || held[i]);
+  cards.forEach((c, i) => {
+    tall.set(c, stands[i] ? best.at[i][2] : own[i]);
+    if (stands[i]) for (const part of c.children) tall.set(part, usageTallOf(part));
+  });
+  usagePacked = { most, least, keys, n: best.n, set: cardColumns, width, hs: high(best), from, tall };
   list.classList.add("packed");
-  const shut = usageShut(cards);
   best.at.forEach(([c, top, h], i) => {
     const area = `${top + 1} / ${c + 1} / span ${Math.max(1, h)} / span 1`;
     if (cards[i].style.gridArea !== area) cards[i].style.gridArea = area;
-    const min = cards[i].dataset.folded == 1 || shut || held[i] ? h + "px" : "";
+    const min = stands[i] ? h + "px" : "";
     if (cards[i].style.minHeight !== min) cards[i].style.minHeight = min;
   });
   // the cards drawn anew or moved to another column: the one being read
@@ -7708,11 +7741,31 @@ function creditDays(daily, named) {
 // a card's height or the page's width moved: packed on the next frame (in
 // the observer's call WebKit reports a ResizeObserver loop). What is in a
 // card is watched too, so one that only shrinks is packed again (#2059).
-const usagePack = new ResizeObserver(() => { if (!usagePackFrame) usagePackFrame = requestAnimationFrame(packUsage); });
+// Sizes as they were packed ask for nothing: the first word on cards just
+// drawn, or a page back in sight. One gone out of sight stays packed, so it
+// comes back as it was.
+const usagePack = new ResizeObserver((told) => {
+  if (usagePackFrame) return;
+  const p = usagePacked, list = $("#subscriptionUsage"), width = list?.clientWidth;
+  if (!width) { if (p) p.away = true; return; }
+  const as = ({ target: e, borderBoxSize: [box] }) => {
+    if (e === list) return true;
+    const h = p.tall.get(e);
+    // a part of a card as tall as itself: the card's own height tells
+    if (h === undefined) return p.tall.has(e.parentNode) && !e.parentNode.style.minHeight;
+    return Math.abs(box.blockSize - h) < 1 / 32;
+  };
+  // (back in sight after a card was opened or folded, the number of columns
+  // is chosen anew)
+  if (p && p.width === width && p.set === cardColumns && (!p.away || p.from?.width === width && p.from.hs === p.hs) && told.every(as)) { p.away = false; return; }
+  usagePackFrame = requestAnimationFrame(packUsage);
+});
 // A late module can grow a card between frames. ResizeObserver runs
 // after layout, too late for the first frame with the new lines. Pack
-// when that module finishes drawing the last account, once per draw.
+// when that module finishes drawing the last account, once per draw. Of
+// several on their way the last one packs for all, or the next frame does.
 const packedDraws = new WeakSet();
+let packsLate = 0;
 function packUsageNow(list) {
   drawFoldAll();
   packUsage();
@@ -7720,7 +7773,8 @@ function packUsageNow(list) {
     const draw = modWait[name];
     if (!draw || packedDraws.has(draw)) continue;
     packedDraws.add(draw);
-    draw.then(packUsage);
+    packsLate++;
+    draw.finally(() => { if (--packsLate) usagePackFrame ||= requestAnimationFrame(packUsage); else packUsage(); });
   }
   usagePack.disconnect();
   usagePack.observe(list);
