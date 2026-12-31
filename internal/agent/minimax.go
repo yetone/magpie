@@ -23,12 +23,15 @@ package agent
 // one of its models, stays.
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"gopkg.in/yaml.v3"
 )
@@ -87,6 +90,93 @@ func miniMax(home string) *Agent { return miniMaxAt(here(home), MiniMaxDir(home)
 // miniMaxIn is MiniMax Code's mcode in a WSL distro (see wsl.go): ~/.minimax,
 // as MINIMAX_DATA_DIR there isn't read.
 func miniMaxIn(at place) *Agent { return miniMaxAt(at, at.join(".minimax")) }
+
+// miniMaxProfiles are the profiles made with mcode --profile (or
+// $MINIMAX_PROFILE): each keeps a data folder of its own beside the default
+// one, ~/.minimax-<name>, with its own config.yaml, sessions, permissions
+// and mcp.json, so each is a MiniMax Code of its own, minimax-code#<name>
+// (ZeroX2017 on X, whose ACP workers each run on one). A profile with no
+// config.yaml yet is still a row, and connecting it makes the file. The
+// folder the default row already has (MINIMAX_DATA_DIR, the desktop app's
+// move, a link left at an old place) isn't listed twice.
+func miniMaxProfiles(home string) []*Agent {
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	// first reports whether dir is a folder no row has yet, by where it leads
+	first := func(dir string) bool {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = r
+		}
+		if seen[dir] {
+			return false
+		}
+		seen[dir] = true
+		return true
+	}
+	var out []*Agent
+	for _, e := range entries { // by name, as os.ReadDir sorts them
+		name, ok := strings.CutPrefix(e.Name(), ".minimax-")
+		if !ok || !miniMaxProfileOK(name) || !dirent.IsFolder(home, e) {
+			continue
+		}
+		dir := filepath.Join(home, e.Name())
+		// ~/.minimax-code is where MiniMax Code's installer keeps the
+		// program; a profile of that name has a config.yaml in it
+		if name == "code" && !isFile(filepath.Join(dir, "config.yaml")) {
+			continue
+		}
+		if len(seen) == 0 {
+			first(MiniMaxDir(home))
+		}
+		if !first(dir) {
+			continue
+		}
+		at := here(home)
+		a := miniMaxAt(at, dir)
+		path := a.Path
+		a.ID, a.Name = "minimax-code#"+name, "MiniMax Code · "+name
+		// the default row keeps MiniMax Code's name, its command and its
+		// requests
+		a.Aliases, a.UA, a.Bin = nil, nil, ""
+		a.detect = func() bool { return isDir(dir) }
+		// a profile is set apart for a job, its default model with it:
+		// magpie's models go in its /model beside its own, and the model
+		// its sessions start on stays
+		a.Join = func() (bool, error) {
+			if err := a.noModelLeft(); err != nil {
+				return false, err
+			}
+			return true, edit.Once(path, func(file string) error { return writeMiniMaxEntryAt(file, at.gw()) })
+		}
+		// MiniMax Code Desktop runs on the default folder, never on a profile
+		a.Notice = func() string {
+			if Running(`(^|/)mcode( |$)`) {
+				return noticeMinimax.String()
+			}
+			return ""
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// miniMaxProfileOK reports whether MiniMax Code takes name for a profile
+// with a folder of its own, by its own rule (@minimax-ai/code 0.9.4):
+// "default" is ~/.minimax itself, and a copy it keeps of an old folder
+// (<folder>.backup-<time>) is no profile.
+func miniMaxProfileOK(name string) bool {
+	return miniMaxProfileRe.MatchString(name) && name != "default" &&
+		!strings.Contains(name, "..") && !strings.HasSuffix(name, ".") &&
+		!strings.Contains(name, ".backup-") && !windowsDeviceRe.MatchString(name)
+}
+
+var (
+	miniMaxProfileRe = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	windowsDeviceRe  = lazyre.New(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$`)
+)
 
 // miniMaxAt is MiniMax Code with its data folder at dir, reaching the
 // gateway as at does.
@@ -248,6 +338,15 @@ func miniMaxAt(at place, dir string) *Agent {
 	}, path)
 }
 
+// yamlAnew is an empty map at key in n, where the one before it was: taken
+// out and added again, it would go to the end, and a sync with nothing new
+// would write the file once more for the order alone.
+func yamlAnew(n *yaml.Node, key string) *yaml.Node {
+	m := yamlMap(n, key)
+	*m = yaml.Node{Kind: yaml.MappingNode}
+	return m
+}
+
 // writeMiniMaxEntryAt puts magpie's entry in MiniMax Code's config.yaml,
 // for a MiniMax Code reaching the gateway at gw, as the catalog is now, over
 // the one there: what magpie sets is set, a model gone from the catalog
@@ -302,15 +401,16 @@ func writeMiniMaxEntryAt(path, gw string) error {
 			mn = &yaml.Node{Kind: yaml.MappingNode}
 		}
 		yamlSet(mn, "name", m.Name)
-		yamlDel(mn, "limit")
 		if m.Context > 0 || m.Output > 0 {
-			limit := yamlMap(mn, "limit")
+			limit := yamlAnew(mn, "limit")
 			if m.Context > 0 {
 				yamlSet(limit, "context", m.Context)
 			}
 			if out := maxTokens(m); out > 0 {
 				yamlSet(limit, "output", out)
 			}
+		} else {
+			yamlDel(mn, "limit")
 		}
 		// a thinking model's levels, for its effort picker: none is left
 		// out, MiniMax Code would ask for it as a level; high where the
@@ -327,9 +427,8 @@ func writeMiniMaxEntryAt(path, gw string) error {
 		if d := yamlGet(yamlGet(mn, "thinking"), "defaultEffort"); d != nil && d.Kind == yaml.ScalarNode {
 			was = d.Value
 		}
-		yamlDel(mn, "thinking")
 		if len(levels) > 0 {
-			th := yamlMap(mn, "thinking")
+			th := yamlAnew(mn, "thinking")
 			yamlSet(th, "effortOptions", levels)
 			def := ""
 			if slices.Contains(levels, "high") {
@@ -338,6 +437,8 @@ func writeMiniMaxEntryAt(path, gw string) error {
 			if def = keptEffort(was, levels, def); def != "" {
 				yamlSet(th, "defaultEffort", def)
 			}
+		} else {
+			yamlDel(mn, "thinking")
 		}
 		// a thinking block the gateway writes for a model that isn't
 		// Claude has an empty signature, and MiniMax Code sends one back as

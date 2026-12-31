@@ -704,18 +704,23 @@ func (a *Agent) Wired() bool {
 	if a.Native != nil {
 		return a.Native.Read().Provider == "connected"
 	}
+	return a.namesMagpie() && !a.handWired()
+}
+
+// namesMagpie: the agent's config has magpie in it, whoever put it there.
+func (a *Agent) namesMagpie() bool {
 	// joined by a provider named magpie in the agent's own config (Hermes's
 	// providers.magpie, VS Code's magpie group), as a model on it is
 	if a.Joined != nil && a.Joined() || a.Beside != nil && a.Beside() {
-		return !a.handWired()
+		return true
 	}
 	if i := slices.IndexFunc(a.Fields, func(f Field) bool { return f.Wire }); i >= 0 {
-		return a.Fields[i].Get() == magpieID && !a.handWired()
+		return a.Fields[i].Get() == magpieID
 	}
 	vals := a.Values()
 	for _, f := range a.Fields {
 		if v := vals[f.Key]; v == magpieID || magpieValue(a, f, v, vals) || a.Routed != nil && setAsGroup(a.ID, f.Key, v) && a.Routed() {
-			return !a.handWired()
+			return true
 		}
 	}
 	return false

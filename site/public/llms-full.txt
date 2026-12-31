@@ -2273,7 +2273,7 @@ magpie opencode minimax/MiniMax-M3
 - **Gemini CLI.** speaks Gemini’s API. magpie points it at its gateway and translates. [Models in Gemini CLI](https://usemagpie.ai/docs/gemini-cli-models).
 - **OpenCode.** gets the model in `opencode.json`, with its reasoning variants and cost. [Models in OpenCode](https://usemagpie.ai/docs/opencode-models).
 
-MiniMax Code is one of the agents magpie connects too: its row takes MiniMax’s models or any other vendor’s.
+MiniMax Code is one of the agents magpie connects too: its row takes MiniMax’s models or any other vendor’s. Each profile you made with `mcode --profile` has a row of its own: connecting it adds magpie’s models and keeps that profile’s default model, permissions and sessions. A script can bring one up to date before it starts it with `magpie agent sync minimax-code --profile acp-workers`.
 
 ## Thinking and effort
 

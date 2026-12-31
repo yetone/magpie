@@ -255,6 +255,8 @@ const usage = `magpie — one place to pick every agent's model
   magpie agents                   list every supported agent
   magpie agents uninstall <agent> [--sessions] [--yes]
                                   uninstall an agent's CLI with the package manager that installed it
+  magpie agent sync <agent> [--profile <name>]
+                                  bring magpie's models in one agent's config up to date now (a MiniMax Code profile's too)
   magpie agent config <agent> --gateway <url> (--key-env <NAME>|--key <key>|-) [--model <m>] [--models <a,b>] [--version <v>] [--json]
                                   an agent's config files for a computer magpie isn't on (codex, claude, opencode, dsh),
                                   printed with their paths under its HOME; nothing is written here
@@ -867,6 +869,9 @@ func run(args []string) error {
 		if len(args) > 1 && args[1] == "uninstall" {
 			return agentUninstallCmd(args[2:])
 		}
+		if len(args) > 1 && args[1] == "sync" {
+			return agentSyncCmd(args[2:])
+		}
 		if len(args) > 1 {
 			return agentConfigCmd(args[1:])
 		}
@@ -874,6 +879,9 @@ func run(args []string) error {
 	case "agent":
 		if len(args) > 1 && args[1] == "uninstall" {
 			return agentUninstallCmd(args[2:])
+		}
+		if len(args) > 1 && args[1] == "sync" {
+			return agentSyncCmd(args[2:])
 		}
 		return agentConfigCmd(args[1:])
 	case "sync":

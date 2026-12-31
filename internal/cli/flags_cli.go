@@ -34,7 +34,7 @@ var knownFlags = sync.OnceValue(func() map[string]bool {
 		--model --models --move-sign-ins --multimodal --name --new --no-agent-settings --no-agents
 		--no-backup --no-keys --no-library --no-mcp --no-open --no-plugins --no-provider-picks
 		--no-sign-ins --no-skills --no-tls --no-usage --no-web --off --only-picked
-		--out --output --over --owner --path --plugins --provider --provider-picks --proxy --quiet
+		--out --output --over --owner --path --plugins --profile --provider --provider-picks --proxy --quiet
 		--read-only --reasoning --reasoning-override --ref --refill --remove --replace --replace-edits
 		--repo --reset --reset-at --reset-day --role --seconds --seen --sessions --settings --show-new --sign-ins --stdin
 		--stop --stop-at --text --tier --timeout --title --tls-cert --tls-key --to

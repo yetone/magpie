@@ -62,6 +62,9 @@ func helpFor(args []string) string {
 		if len(args) > 1 && args[1] == "uninstall" {
 			return agentUninstallUsage
 		}
+		if len(args) > 1 && args[1] == "sync" {
+			return agentSyncUsage
+		}
 		if cmd == "agent" || len(args) > 1 && args[1] == "config" {
 			return agentConfigUsage
 		}

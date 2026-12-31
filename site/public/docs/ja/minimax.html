@@ -226,7 +226,7 @@ magpie opencode minimax/MiniMax-M3</pre></div>
       <li><b>Gemini CLI</b> は Gemini の API を話します。magpie がゲートウェイに向けて変換します。<a href="/docs/ja/gemini-cli-models">Gemini CLI で他のモデル</a>。</li>
       <li><b>OpenCode</b> には、magpie が <code>opencode.json</code> にモデルを推論バリアントと価格つきで書きます。<a href="/docs/ja/opencode-models">OpenCode で他のモデル</a>。</li>
     </ul>
-    <p>MiniMax Code も magpie がつなぐエージェントの一つで、その行では MiniMax のモデルも他社のモデルも選べます。</p>
+    <p>MiniMax Code も magpie がつなぐエージェントの一つで、その行では MiniMax のモデルも他社のモデルも選べます。<code>mcode --profile</code> で作ったプロファイルはそれぞれ別の行になり、接続すると magpie のモデルが加わるだけで、そのプロファイルの既定モデル、権限、セッションは変わりません。スクリプトから起動する前に <code>magpie agent sync minimax-code --profile acp-workers</code> で最新にできます。</p>
 
     <h2 id="thinking"><a class="anchor" href="#thinking">思考と推論レベル</a></h2>
     <ul>

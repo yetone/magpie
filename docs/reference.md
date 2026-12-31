@@ -152,7 +152,7 @@ line; agents connected to magpie lose it when it quits.
 | Mistral Vibe | `config.toml` in `$VIBE_HOME`, else `~/.vibe` | model (a `[[providers]]` entry named magpie with the gateway's `/v1` and the key as an `Authorization` header in `extra_headers`, since Vibe reads keys only from the environment; one `[[models]]` entry per model, aliased `magpie/<provider>/<model>`; `active_model` set to the alias, what was there put back on Disconnect; a `thinking` level the user set on a model kept; restart open vibe sessions after connecting). Vibe Desktop (bundle `ai.mistral.lechat.desktop`; `le-chat-desktop\Vibe.exe` on Windows) runs the same app server on the same file, lists the agent with no CLI installed, and reads the file when a chat starts |
 | Bub | `config.yml` in `$BUB_HOME`, else `~/.bub` | model (a `providers.magpie` entry, Republic's `magpie` type with the gateway's `/v1` and the key naming Bub, `openai` on a Bub 0.5 install; `model` set to `magpie:<provider>/<model>`, what was there, and an entry of your own named magpie, put back on Disconnect; Bub lists the provider's models itself; restart open bub sessions after connecting) |
 | oi | `config.json` in `$XDG_CONFIG_HOME/oi`, else `~/.config/oi` (on Windows too) | model (a `providers.magpie` entry, chat completions at the gateway's `/v1` with no key and the catalog as its models, each with its window and reply limit; `model` set to `magpie/<provider>/<model>`; what was there, and an entry of your own named magpie, put back on Disconnect; restart open oi sessions after connecting) |
-| MiniMax Code (mcode) | `~/.minimax/config.yaml` (`$MINIMAX_DATA_DIR`, or the folder the desktop app moved it to) | model (a `magpie` custom provider; magpie's models in its /model) |
+| MiniMax Code (mcode) | `~/.minimax/config.yaml` (`$MINIMAX_DATA_DIR`, or the folder the desktop app moved it to) | model (a `magpie` custom provider; magpie's models in its /model). A profile (`mcode --profile <name>`, `~/.minimax-<name>`) is a row of its own; connecting it adds magpie's models and keeps its default model |
 | Droid (Factory) | `~/.factory/settings.json` (`$FACTORY_HOME_OVERRIDE`) | model (magpie's models as BYOK `customModels`, in Droid's /model) |
 | Cline (CLI)  | `~/.cline/data/settings/providers.json` (`$CLINE_DIR`) | model, effort (magpie takes its openai-compatible provider) |
 | Qoder (CLI)  | `~/.qoder/settings.json` (`$QODER_CONFIG_DIR`) | model, effort (a `magpie` custom provider; needs a Qoder plan with BYOK) |
@@ -5344,6 +5344,26 @@ curl -s http://nas.lan:3425/v1/magpie/agent-config \
 An agent magpie can't make files for yet is answered 422 with
 `agent_config_unsupported` and the list it can; a bad value 400.
 
+`magpie agent sync <agent>` brings magpie's models in one agent's config on
+this computer up to date at once, for a script that starts the agent right
+after: the models magpie serves now, each with its context window and
+thinking levels. The agent's default model, permissions, sessions and own
+providers stay as they are, and nothing keeps running afterwards. It is what
+magpie's own catalog sync does for a connected agent, so an open magpie does it
+by itself too.
+
+```sh
+magpie agent sync minimax-code --profile acp-workers
+```
+
+`--profile` names one of the agent's own profiles: MiniMax Code's (`mcode
+--profile <name>`, kept in `~/.minimax-<name>`) or omp's. A MiniMax Code
+profile that isn't connected yet is connected on the first go, which adds
+magpie's models to it and nothing else. An agent that isn't connected, and
+whose connecting would give it one of magpie's models as its own, is refused
+with a line saying to connect it on the Agents page. A session that is open
+reads the new models when it is started again.
+
 Such a page is in **gateway mode**: it shows Sessions, Library, Providers,
 Routing, Gateway, Usage, Masking, Plugins and Settings, with no Agents tab.
 The Library has its MCP servers, with the MCP router: other
@@ -5593,6 +5613,7 @@ magpie https                    # https://: on, off, trust, untrust (this comput
 magpie mtls                     # other computers need a client certificate magpie issued: on, off, issue <device>, revoke <device>, list
 magpie daemon install           # run magpie serve as a service (systemd, launchd); --web, --lan, --addr serve the page too; --tls-cert/--tls-key, --no-tls
 magpie ls                       # list every agent and its current settings
+magpie agent sync minimax-code --profile acp-workers   # magpie's models in one agent's config brought up to date now, before a script starts it; its default model, permissions and sessions stay (see below)
 magpie agent config codex --gateway http://nas.lan:3425 --key-env MAGPIE_KEY   # an agent's files for another computer, printed, nothing written here
 magpie agent config claude-code --gateway http://nas.lan:3425 --key - --model a/m --models a/m,b/n --json   # the key from stdin; --help lists the agents
 magpie claude opus              # set a model (agent names accept prefixes: cc, oc, gem …)
