@@ -328,6 +328,41 @@ for (const [engine, launch] of engines) {
     assert.deepEqual(errors, []);
   });
 
+  test(`${engine}: a long session with a request under way is drawn as the time shows, not with every beat`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const long = session(Date.now(), { first: 100, turns: 60 });
+    const { page, errors } = await sheet(browser, { still: false, whole: { "s-1": long } });
+    await until(page, (s, n) => s.had.size === n && !s.loading && !s.move && s.m.spans.some((x) => x.live), long.length);
+    // what goes by in ms: draws, the times the width was asked for, how
+    // much longer the request is, how far that is on the screen
+    const watch = (ms) => page.evaluate(async (ms) => {
+      const lanes = document.querySelector(".rt-flow-lanes"), main = lanes.closest(".rt-flow-main"), n = { draws: 0, widths: 0 };
+      const own = (o, k) => { while (o && !Object.getOwnPropertyDescriptor(o, k)) o = Object.getPrototypeOf(o); return Object.getOwnPropertyDescriptor(o, k); };
+      const g = lanes.getContext("2d"), wide = own(main, "clientWidth"), s = window.routeFlow.shown.state;
+      const len = () => s.m.spans[s.m.spans.length - 1].e, said = () => document.querySelector(".rt-flow-parts .ph:last-of-type em").textContent;
+      g.clearRect = function (...a) { n.draws++; return Object.getPrototypeOf(g).clearRect.apply(this, a); };
+      Object.defineProperty(main, "clientWidth", { configurable: true, get() { n.widths++; return wide.get.call(this); } });
+      const from = len(), word = said(), t0 = performance.now();
+      await new Promise((ok) => setTimeout(ok, ms));
+      const took = performance.now() - t0;
+      delete g.clearRect; delete main.clientWidth;
+      return { ...n, grew: len() - from, took, word, now: said(), px: took / (s.b - s.a) * main.clientWidth * devicePixelRatio, beats: took / 80 };
+    }, ms);
+    const far = await watch(4000);
+    // its seconds go on, and nothing is drawn in between that nobody can see
+    assert.ok(far.grew > far.took - 2000 && far.word !== far.now, `it stood still: ${JSON.stringify(far)}`);
+    assert.ok(far.px < 1 && far.draws <= 3, `${far.draws} draws for ${far.px.toFixed(2)} px, of ${Math.round(far.beats)} beats`);
+    // its own task fills the sheet, and there it is seen to grow
+    await page.locator(".rt-flow-scope .opt").first().click();
+    await until(page, (s) => s.scope === "turn" && !s.move);
+    const near = await watch(2000);
+    assert.ok(near.px > 10 && near.draws >= 4, `${near.draws} draws for ${near.px.toFixed(1)} px`);
+    // a draw places thousands of points by the sheet's width and asks for it once
+    assert.ok(near.widths <= near.beats * 4 + near.draws * 8, `the width was asked for ${near.widths} times in ${near.draws} draws`);
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: another session of the group, one that can't be read, and one read again`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());

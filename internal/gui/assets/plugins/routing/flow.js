@@ -217,7 +217,7 @@
     const st = {
       ask: null, had: new Map(), cut: false, m: null, failed: "", loading: true,
       scope: kept, turn: 0, fit: true, a: 0, b: 1,
-      sel: null, hot: null, pointer: null, hits: [], lanes: new Map(), move: null, frame: 0, dirty: false, at: 0, wide: 0,
+      sel: null, hot: null, pointer: null, hits: [], lanes: new Map(), move: null, frame: 0, dirty: false, at: 0, drew: 0,
       full: new Map(),
     };
     const self = { ed, merge, close };
@@ -288,10 +288,11 @@
       const u = turnNow();
       return [axis.at(u.s), Math.max(axis.at(u.s) + 1, axis.at(u.e))];
     }
-    function rebuild(fresh) {
+    function rebuild(fresh, drawn) {
       const was = st.m, follow = was && following(), old = was && range()[1], u = was && turnNow();
       const lastTurn = u && u === was.turns[was.turns.length - 1];
-      st.m = st.had.size ? build([...st.had.values()], x.now(), seat) : null;
+      st.at = x.now();
+      st.m = st.had.size ? build([...st.had.values()], st.at, seat) : null;
       note.textContent = st.m ? "" : st.failed ? "" : t(st.loading ? "Loading…" : "No requests of this session are kept.");
       note.hidden = !!st.m;
       if (st.failed && !st.m) {
@@ -314,7 +315,7 @@
       settle(!was || fresh ? "in" : "");
       paintHead();
       paintDetail();
-      dirty();
+      if (!drawn) dirty();
     }
 
     // settle puts each lane where the scope has it. With a move, the lanes
@@ -467,7 +468,7 @@
       ].filter(Boolean).join(" · "));
     }
 
-    let detailSaid = "";
+    let detailSaid = "", detailOf = null, times = [];
     async function paintDetail() {
       const r = st.sel && st.had.get(st.sel);
       if (!r || !st.m) { detail.replaceChildren(); detailSaid = ""; return; }
@@ -475,16 +476,21 @@
       if (!own.length) return;
       const end = own.find((s) => s.tr && s.tr.done && !s.bad) || own[own.length - 1];
       const whole = st.full.get(r.id), how = x.outcome(r);
-      const key = JSON.stringify([document.documentElement.lang, r.id, r.done, r.tries?.length, how, r.done ? 0 : Math.round((end.e - end.s) / 100), !!whole, r.cost]);
-      if (key === detailSaid) return;
+      const parts = phases(end), key = JSON.stringify([document.documentElement.lang, r.id, r.done, r.tries?.length, how, r.done ? 0 : parts.map((p) => p[0]), !!whole, r.cost]);
+      if (key === detailSaid && (r.done || r === detailOf)) {
+        if (!r.done) parts.forEach((p, i) => setText(times[i], x.took(Math.round(p[2]))));
+        return;
+      }
       detailSaid = key;
+      detailOf = r;
+      times = [];
       const line = el("div", "rt-flow-it"), l2 = el("div", "rt-flow-parts"), l3 = el("div", "rt-flow-why"), w = end.tr && x.tried(r, end.tr);
       line.append(icon(end.lane.icon), el("b", "", end.lane.model), el("span", "who", [w && x.who(w) !== end.lane.model ? x.who(w) : "", end.tr?.effort || "", x.kindOf(r), x.clock(r.time)].filter(Boolean).join(" · ")), el("span", "grow"));
       for (const n of x.metrics(r, how[1])) line.append(n);
-      const parts = phases(end);
       for (const [k, word, ms] of parts) {
         const p = el("span", "ph");
-        p.append(el("i", k), el("span", "", t(word)), el("em", "", x.took(Math.round(ms))));
+        times.push(el("em", "", x.took(Math.round(ms))));
+        p.append(el("i", k), el("span", "", t(word)), times[times.length - 1]);
         l2.append(p);
       }
       for (const s of own) if (s.bad && s.tr) l2.append(el("span", "bad", `${s.lane.model}: ${x.failWord(s.tr.fail, s.tr.rest)}`));
@@ -548,7 +554,11 @@
       g.arcTo(x0, y, x0 + w, y, r);
       g.closePath();
     }
-    const col = () => (main.clientWidth < 640 ? 44 : 176);
+    // the sheet's width: one draw places thousands of points by it, so a
+    // draw asks the page for it once
+    let seen = 0;
+    const across = () => seen || main.clientWidth;
+    const col = () => (across() < 640 ? 44 : 176);
     // the overview says more than the lanes do only with more than a
     // screenful in them
     const strip = () => !!st.m && (st.m.turns.length > 1 || st.m.spans.length > 24);
@@ -572,20 +582,24 @@
       main.classList.toggle("thin", col() < 100);
       over.hidden = !strip();
       st.dirty = false;
+      st.drew = st.at;
       if (st.m) {
-        if (!over.hidden) drawOver();
-        drawTop();
-        drawLanes();
+        seen = main.clientWidth;
+        try {
+          if (!over.hidden) drawOver();
+          drawTop();
+          drawLanes();
+        } finally { seen = 0; }
       } else for (const c of [top, cv]) ready(c, c.clientWidth || 1, c.clientHeight || 1);
       if (st.move || st.dirty) st.frame = requestAnimationFrame(draw);
     }
-    const width = () => Math.max(40, main.clientWidth - PAD * 2 - col());
+    const width = () => Math.max(40, across() - PAD * 2 - col());
     const px = (v) => (v - st.a) / (st.b - st.a) * width();
     const X = (ms) => px(st.m.axis.at(ms));
 
     // the whole session, a line a model, and the part of it the lanes show
     function drawOver() {
-      const w = Math.max(40, main.clientWidth - PAD * 2), g = ready(over, w, OVER), { m } = st, end = m.axis.end;
+      const w = Math.max(40, across() - PAD * 2), g = ready(over, w, OVER), { m } = st, end = m.axis.end;
       const wide = w - 2, at = (v) => 1 + v / end * wide;
       const n = m.lanes.length, gap = Math.min(6, (OVER - 12) / Math.max(1, n - 1 || 1)), h = Math.min(2.5, Math.max(1, gap - .5));
       const y0 = (OVER - gap * (n - 1)) / 2;
@@ -997,12 +1011,22 @@
     // is in sight, and in a session of thousands no more than a tenth of
     // the time goes to it
     let rest = 0;
+    // the time that passed shows in a word that counts it, and in the
+    // drawing once it is half a pixel of the screen. In a session of hours
+    // neither comes with every beat
+    const wider = () => Math.abs(x.now() - st.drew) / (st.b - st.a) * width() * (devicePixelRatio || 1) >= .5;
+    function longer() {
+      const by = x.now() - st.at, says = (ms) => x.took(Math.round(ms)) !== x.took(Math.round(ms + by));
+      return st.m.spans.some((s) => s.live && (says(s.e - st.m.spans[0].s) || says(phases(s).pop()?.[2] || 0)));
+    }
     function beat() {
       if (shown !== self) return;
       if (!ed.isConnected || $("#modal").hidden) return close();
       const from = performance.now();
       if (from < rest || !running() || document.hidden || st.move) return;
-      rebuild();
+      const draws = wider();
+      if (!draws && !longer()) return;
+      rebuild(false, !draws);
       rest = performance.now() + (performance.now() - from) * 9;
     }
     function close() {

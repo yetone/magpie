@@ -8311,6 +8311,12 @@ left out by its reply's id. Neither a session nor a conversation named is
 400. The page's own live requests are merged in as they come
 (`routeFlow.merge`), without asking again.
 
+While a request is under way the time that passed is looked at every
+80 ms (`beat`). The words that count it change when what they say does;
+the drawing is made again once that time is half a pixel of the screen
+wide (`wider`). A session of hours is so drawn once in minutes, not
+twelve times a second. A draw reads the sheet's width once (`seen`).
+
 Verified by `TestSessionRoutes*` and `TestSessionRouteLeavesThePoolOut`
 (gateway), `TestSessionTrace*` (gui) and `routing-flow.test.cjs`.
 
