@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -68,7 +69,7 @@ func TestDreamTidiesAndUndoes(t *testing.T) {
 		t.Fatalf("%v %d asked, %+v", err, len(asked), cs)
 	}
 	sent := asked[0]
-	if !strings.HasPrefix(sent, "auto/m\n") || !strings.Contains(sent, "n4 | fact | 2026-") || !strings.Contains(sent, "| fixed | Use tabs") ||
+	if !strings.HasPrefix(sent, "auto/m\n") || !regexp.MustCompile(`(?m)^n4 \| fact \| \d{4}-\d\d-\d\d \| used 0× \| fixed \| Use tabs$`).MatchString(sent) ||
 		strings.Contains(sent, a.ID) || strings.Contains(sent, "Alone in its project") {
 		t.Fatalf("sent:\n%s", sent)
 	}
