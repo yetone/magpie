@@ -384,6 +384,13 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	if len(kept) == 0 {
 		return live
 	}
+	out, again := mergeKept(live, kept)
+	keptDrop(again, 0)
+	return out
+}
+
+// mergeKept returns the combined calls and the kept ones found live again.
+func mergeKept(live, kept []Call) ([]Call, []Call) {
 	// only the live calls of a session some kept call is of can be one
 	sessions := map[[2]string]bool{}
 	for i := range kept {
@@ -429,8 +436,7 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	if len(live) > n {
 		sortCalls(live)
 	}
-	keptDrop(again, 0)
-	return live
+	return live, again
 }
 
 // keptSessions are the sessions of the kept calls, by agent.

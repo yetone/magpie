@@ -134,16 +134,18 @@ func TestKeptCallsTableOnlyKeptMessages(t *testing.T) {
 		c.Msg, c.RequestID, c.Session = fmt.Sprintf("other-%d", i), fmt.Sprintf("req-%d", i), "elsewhere"
 		many = append(many, c)
 	}
+	// Read the kept calls before measuring their merge. On Windows a
+	// ReadDir after GC may need a new 64 KiB buffer on just one side.
+	savedCalls := keptCallsOf(time.Time{}, "")
 	read := func(cs []Call) (got []Call, made uint64) {
 		in := append(make([]Call, 0, len(cs)+4), cs...)
 		var m0, m1 runtime.MemStats
 		runtime.GC()
 		runtime.ReadMemStats(&m0)
-		got = withKept(in, time.Time{}, "")
+		got, _ = mergeKept(in, savedCalls)
 		runtime.ReadMemStats(&m1)
 		return got, m1.TotalAlloc - m0.TotalAlloc
 	}
-	read(many[:1]) // the kept file read once
 	_, few := read(many[:1])
 	got, made := read(many)
 	if len(got) != n+2 {
