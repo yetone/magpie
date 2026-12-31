@@ -55,8 +55,12 @@ func quotaGroupRelay(srv *httptest.Server) Provider {
 
 const quotaGroupMonth = `{"data":{"left":87.5,"month":{"used":12.5,"limit":100}}}`
 
+// quotaGroupResets is when the overseas group starts again: a midnight to
+// come whenever the tests run, as a group past its reset holds nothing.
+var quotaGroupResets = time.Now().UTC().Truncate(24 * time.Hour).Add(72 * time.Hour)
+
 func quotaGroupOverseas(used string) string {
-	return `{"used":` + used + `,"resets_at":"2026-12-31T00:00:00Z"}`
+	return `{"used":` + used + `,"resets_at":"` + quotaGroupResets.Format(time.RFC3339) + `"}`
 }
 
 // Each group is a window on the provider's card, read from the Balance
@@ -88,8 +92,7 @@ func TestQuotaGroupsOnTheCard(t *testing.T) {
 	if month.Name != "Month" || !month.Group || !month.Aside || month.Amount != 12.5 || month.Limit != 100 || month.Used != 12.5 || month.Unit != "USD" || month.ResetsAt == nil || month.ResetsAt.Day() != 1 {
 		t.Errorf("month = %+v", month)
 	}
-	want := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
-	if over.Name != "Overseas" || !over.Group || over.Aside || over.Amount != 45 || over.Limit != 50 || over.Used != 90 || over.AlertAt != 80 || over.ResetsAt == nil || !over.ResetsAt.Equal(want) {
+	if over.Name != "Overseas" || !over.Group || over.Aside || over.Amount != 45 || over.Limit != 50 || over.Used != 90 || over.AlertAt != 80 || over.ResetsAt == nil || !over.ResetsAt.Equal(quotaGroupResets) {
 		t.Errorf("overseas = %+v", over)
 	}
 	got := asked()
