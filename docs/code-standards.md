@@ -134,6 +134,14 @@ listed as not run, never left out.
    5ec2c360e5 went red on ubuntu, that test alone, only after the fix
    had landed. A change that moves, renames or adds a function that
    makes a request runs internal/redirect.
+   The same day 6bde2175f6 (the session trace, 2474 lines) ran
+   internal/gateway's SessionRoute and HistoryRoute tests and said "Not
+   run: the whole Go suite". Its reader started a goroutine that
+   recovers no panic, and TestGoroutinesAreContained, a guard in the
+   same package, was red on main for 27 minutes, until 1f811e0ab3, under
+   v0.1.8159, v0.1.8160 and v0.1.8161. Saying what wasn't run is not a
+   reason to skip it: a change runs each package it touches whole, and
+   a reviewer who reads "Not run" runs those packages before passing it.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
    every package that uses what it changed: Windows CI only compiles
    the tests, so a Windows-only red shows nowhere else. On 12-11
