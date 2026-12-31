@@ -118,9 +118,11 @@ func TestReplyOfEndlessCallsIsCut(t *testing.T) {
 		{"items without a name, translated", provider.Responses, "/v1/messages", func() string {
 			return streamOfMany(items, made, `{"type":"response.output_item.added","output_index":#,"item":{"type":"function_call","id":"i#"}}`, done)
 		}, 60},
+		// cut, it held 20 to 51 MB alone and 63 on CI's macOS; uncut,
+		// 80 to 106 (#11917)
 		{"server tools, translated", provider.Anthropic, "/v1/chat/completions", func() string {
 			return streamOfMany(items, begun, `{"type":"content_block_start","index":#,"content_block":{"type":"server_tool_use","id":"i#","name":"web_search"}}`, `{"type":"message_stop"}`)
-		}, 60},
+		}, 75},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			reply := c.reply()
