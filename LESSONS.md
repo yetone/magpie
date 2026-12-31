@@ -1631,6 +1631,11 @@ cause:
     fix as dd5bc5a6e0 with no issue, minutes before. A fetch before the
     commit caught it, and #11959 was closed on it. The issue goes in
     first, with the CI output alone; the cause can be added to it later.
+  - 12-31: both filed. #11993 and #11994 (the review's) were opened 12
+    seconds apart for TestQuotaGroupsHoldOnlyTheirModels, each after a
+    search that found nothing. bd9b04d9b8 fixed it five minutes later
+    while the review's copy ran the whole provider package. A fourth
+    day, so the rule is in the code standards' red-issue row now.
 - 10-12/10-13: #1794 got four "seen again" comments before anyone took
   it (fixed in 6ae6b3402), and #1543 was seen three times with no owner
   (097479dab). A comment that a red came back is not work on it: take it
