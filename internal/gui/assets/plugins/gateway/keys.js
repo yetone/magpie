@@ -254,7 +254,6 @@ function gatewayKeyForm() {
   const own = input(gatewayOwnDraft, t("Your own key (optional)"), "password");
   own.setAttribute("aria-label", t("Gateway key value"));
   own.title = t("Leave empty and magpie makes a key. Or enter one your clients already send, from another gateway, so they keep working.");
-  own.autocomplete = "off";
   own.oninput = () => { gatewayOwnDraft = own.value; };
   const add = el("button", "text primary", t("Create"));
   const go = async (e) => {

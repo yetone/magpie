@@ -489,7 +489,7 @@ function redactWordsHidden(r) {
     for (const i of r.querySelectorAll("input.words, textarea.word-import-in")) {
       if (i.tagName === "TEXTAREA") { if (dots) i.classList.toggle("words-hidden", !redactWordsShown); continue; }
       if (dots) i.classList.toggle("words-hidden", !redactWordsShown);
-      else i.type = redactWordsShown ? "text" : "password";
+      else i.type = redactWordsShown ? "text" : "password", noFill(i);
     }
     eye.textContent = t(redactWordsShown ? "Hide" : "Show");
     eye.setAttribute("aria-pressed", String(redactWordsShown));

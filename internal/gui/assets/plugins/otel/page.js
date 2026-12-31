@@ -79,7 +79,6 @@ function renderOTel(s, keep) {
     const f = input(value, placeholder, type);
     f.className = "words";
     f.setAttribute("aria-label", t(label));
-    f.autocomplete = "off";
     f.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") f.blur(); };
     return f;
   };

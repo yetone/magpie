@@ -7539,6 +7539,13 @@ function keyEye(key, read, typed) {
   eye.onclick = () => import("./keyeye.js").then(() => keyEyeClick(key, eye, read, typed), statusErr);
   return eye;
 }
+// noFill: a password manager leaves a field alone. Browsers fill and save an
+// "off" password as a sign-in, its user name in the nearest text box (#2844);
+// a one-time code is no password to them.
+function noFill(i) {
+  i.autocomplete = i.type === "password" ? "one-time-code" : "off";
+  Object.assign(i.dataset, { "1pIgnore": "", bwignore: "", lpignore: "true" });
+}
 function input(value, placeholder, type = "text") {
   const said = tSaid, i = el("input");
   i.type = type;
@@ -7546,7 +7553,7 @@ function input(value, placeholder, type = "text") {
   i.placeholder = placeholder || "";
   if (said === placeholder) tSaid = said, tookSaid(i, said);
   i.spellcheck = false;
-  i.autocomplete = "off";
+  noFill(i);
   i.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === "Escape") {
@@ -12914,7 +12921,6 @@ function renderPluginAsk(sub) {
   // are typed unseen
   const inp = input(flow.value || "", key ? (way.placeholder || "") : (q.placeholder || ""), key || q.type === "password" ? "password" : "text");
   inp.setAttribute("aria-label", label);
-  inp.autocomplete = "off";
   inp.disabled = !!flow.busy;
   const go = el("button", "text primary", t(key ? "Sign in" : "Next"));
   go.type = "submit";
@@ -13142,7 +13148,6 @@ function renderSigning(sub) {
     const form = el("form", "callback-form");
     const url = input(flow.callbackURL || "", what, flow.pasteKey ? "password" : "text");
     url.setAttribute("aria-label", what);
-    url.autocomplete = "off";
     const busy = !!flow.callbackSubmitted || !!flow.callbackSubmitting;
     url.disabled = busy;
     const submit = el("button", "text primary", t("Finish sign-in"));

@@ -7794,6 +7794,7 @@ magpie.plugin("library", (ctx) => {
       const id = field2(d.oauth?.clientId, t("Client ID"), (v) => { a().clientId = v.trim(); signBox?.redraw(); });
       const secret = field2(d.oauth?.clientSecret, t("Client secret"), (v) => { a().clientSecret = v.trim(); signBox?.redraw(); });
       secret.type = "password";
+      noFill(secret);
       const port = field2(d.oauth?.callbackPort || "", t("Callback port"), (v) => {
         port.value = v.replace(/\D/g, "").slice(0, 5);
         a().callbackPort = Number(port.value) || 0;
@@ -16097,7 +16098,7 @@ magpie.plugin("library", (ctx) => {
     const firsts = [];
     for (const i of x.inputs || []) {
       const f = field2("", i.placeholder || (i.where === "env" ? i.key : ""), (v) => { values[i.key] = v.trim(); });
-      if (i.secret) f.type = "password";
+      if (i.secret) f.type = "password", noFill(f);
       f.classList.add("mono");
       f.dataset.key = i.key;
       firsts.push(f);

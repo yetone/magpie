@@ -144,7 +144,7 @@
 </nav>
 
 <main class="view" id="view-agents">
-  <div class="row-head ag-head" id="agHead" hidden><input class="sess-filter ag-q" id="agQ" type="search" spellcheck="false" autocomplete="off" placeholder="Search agents…" aria-label="Search agents…" data-tp hidden></div>
+  <div class="row-head ag-head" id="agHead" hidden><input class="sess-filter ag-q" id="agQ" type="search" spellcheck="false" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" placeholder="Search agents…" aria-label="Search agents…" data-tp hidden></div>
   <p class="set-none ag-none" id="agNone" role="status" hidden></p>
   <div class="list" id="agents"></div>
   <section class="profiles">
@@ -169,7 +169,7 @@
     <div class="who" role="status" aria-live="polite"><b id="providerDiscoveryCount"></b><span id="providerDiscoverySources"></span></div>
     <div class="actions"><button class="text primary" id="reviewProviderDiscovery">Review and import…</button><button class="text" id="dismissProviderDiscovery" data-t data-tt="Hide these configurations until they change">Ignore</button></div>
   </aside>
-  <div class="pv-head" id="pvHead" hidden><input class="sess-filter pv-q" id="pvQ" type="search" spellcheck="false" autocomplete="off" placeholder="Find a provider" aria-label="Find a provider" data-tp><button class="text pv-select" id="pvSelect" type="button" hidden data-tt="Pick providers to put in a group, or remove together" data-t>Select</button><button class="text rt-mask" id="pvMask" aria-pressed="false" data-tt="Mask the accounts on every page — email addresses, account names, and the names and addresses you gave providers — for a screenshot to share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg><span data-t>Hide accounts</span></button><button class="text primary pv-add" id="addProvider" type="button"><span data-t>Add provider</span></button></div>
+  <div class="pv-head" id="pvHead" hidden><input class="sess-filter pv-q" id="pvQ" type="search" spellcheck="false" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" placeholder="Find a provider" aria-label="Find a provider" data-tp><button class="text pv-select" id="pvSelect" type="button" hidden data-tt="Pick providers to put in a group, or remove together" data-t>Select</button><button class="text rt-mask" id="pvMask" aria-pressed="false" data-tt="Mask the accounts on every page — email addresses, account names, and the names and addresses you gave providers — for a screenshot to share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg><span data-t>Hide accounts</span></button><button class="text primary pv-add" id="addProvider" type="button"><span data-t>Add provider</span></button></div>
   <div class="pv-sel" id="pvSel" hidden></div>
   <p class="set-none pv-none" id="pvNone" role="status" hidden></p>
   <div class="list" id="providers"></div>
@@ -200,7 +200,7 @@
     <button type="button" role="tab" id="setTab-sync" data-set="sync" aria-controls="setPage-sync" data-t>Sync and backup</button>
     <button type="button" role="tab" id="setTab-plugins" data-set="plugins" aria-controls="setPage-plugins" data-t hidden>Plugins</button>
     <button type="button" role="tab" id="setTab-about" data-set="about" aria-controls="setPage-about" data-t>About</button>
-  </div><input class="sess-filter set-q" id="setQ" type="search" spellcheck="false" autocomplete="off" placeholder="Find a setting" aria-label="Find a setting" data-tp></div>
+  </div><input class="sess-filter set-q" id="setQ" type="search" spellcheck="false" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" placeholder="Find a setting" aria-label="Find a setting" data-tp></div>
   <p class="set-none" id="setNone" role="status" hidden></p>
   <section class="set-page" id="setPage-general" role="tabpanel" aria-labelledby="setTab-general">
     <div class="list prefs">
@@ -666,7 +666,7 @@
 <div id="pop" class="pop" hidden>
   <div class="search">
     <svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    <input id="q" type="text" spellcheck="false" autocomplete="off" placeholder="Filter…" data-tp>
+    <input id="q" type="text" spellcheck="false" autocomplete="off" data-1p-ignore data-bwignore data-lpignore="true" placeholder="Filter…" data-tp>
   </div>
   <div class="picker-body">
     <nav id="pickerRail" aria-label="Model providers"></nav>
