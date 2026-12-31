@@ -108,7 +108,7 @@ function keeper(root, parts, over, rest, bring) {
     if (n === r) { if (n === last?.node) last = null; return; }
     if (last?.waits || (n !== last?.node && (e.key === "Enter" || e.key === " "))) hold(n);
     // Tab past the last control leaves the page, with nothing told
-    if (e.key === "Tab") setTimeout(() => { if (last?.node.isConnected && document.activeElement !== last.node) last = null; });
+    if (e.key === "Tab" || e.code === "Tab") setTimeout(() => { if (last?.node.isConnected && document.activeElement !== last.node) last = null; });
   }, true);
   document.addEventListener("pointerdown", (e) => {
     if (!last?.node.matches(FIELD) || !last.node.contains(e.target)) last = null;
