@@ -891,7 +891,7 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 		ai := AgentInstructions{Agent: id, Name: t.Agent.Name, Icon: t.Agent.Icon, Path: t.Instructions,
 			On: slices.Contains(l.Instructions.Agents, id), Extra: l.extraShown(id), Profile: t.Profile, SharedBy: t.SharedBy}
 		file := instrText(t)
-		if o := own(file); o != "" {
+		if o, _ := rtkApart(own(file)); o != "" {
 			ai.Own = strings.Count(o, "\n") + 1
 		}
 		if _, have, _, ok := split(file); ok && have != l.wantedIn(t, targets) && !l.isSetFile(t.Instructions) {
@@ -1221,7 +1221,8 @@ func (l *Library) twinExtrasToDrop(c InstructionsChange) ([]string, error) {
 // file into the library: they are added to the first set on for the agent
 // (or the first set, switched on for it), taken out of the file (which is
 // kept aside first), and the agent gets that set from then on — so what
-// it reads is what it read before.
+// it reads is what it read before. What rtk wrote into the file is not the
+// user's and stays in it (rtkApart).
 func ImportInstructions(id string) (*Result, error) { return ImportInstructionsInto(id, "", "") }
 
 // ImportInstructionsInto is ImportInstructions into the set to, or into a
@@ -1249,8 +1250,11 @@ func ImportInstructionsInto(id, to, fresh string) (*Result, error) {
 			return err
 		}
 		file := strings.ReplaceAll(string(raw), "\r\n", "\n")
-		mine := own(file)
+		mine, rtk := rtkApart(own(file))
 		if mine == "" {
+			if rtk != "" {
+				return fmt.Errorf("%s has only what RTK wrote in it, which stays there", t.Instructions)
+			}
 			return fmt.Errorf("%s has nothing of its own to import", t.Instructions)
 		}
 		was := slices.Clone(l.Instructions.Agents)
@@ -1296,11 +1300,10 @@ func ImportInstructionsInto(id, to, fresh string) (*Result, error) {
 			return err
 		}
 		_, block, _, ok := split(file)
-		next := ""
-		if ok {
-			next = withBlock("", block)
+		if !ok {
+			block = ""
 		}
-		err = instrSave(t, next)
+		err = instrSave(t, withBlock(rtk, block))
 		if err != nil {
 			return err
 		}
