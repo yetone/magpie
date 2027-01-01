@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // codexAppRoute builds the Codex agent only when AppOut can be true
@@ -37,7 +38,7 @@ func TestCodexAppRouteOutAsTheAgentSays(t *testing.T) {
 	}
 	small := func(when string) {
 		t.Helper()
-		if n := testing.AllocsPerRun(20, func() { codexAppRoute() }); n > 60 {
+		if n := testenv.AllocsPerRun(20, func() { codexAppRoute() }); n > 60 {
 			t.Errorf("%s: a look allocates %v times, want at most 60 (the agent built for it)", when, n)
 		}
 	}
@@ -111,7 +112,7 @@ func TestCodexAppDeskAsTheAgentSays(t *testing.T) {
 			t.Fatalf("%s: the hook says %v, the agent %v, named %v", step, got, want, named)
 		}
 		if !named {
-			if n := testing.AllocsPerRun(20, func() { provider.CodexAppDesk() }); n > 40 {
+			if n := testenv.AllocsPerRun(20, func() { provider.CodexAppDesk() }); n > 40 {
 				t.Errorf("%s: a look allocates %.0f times, want at most 40", step, n)
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Each poll of the Agents and Providers pages marshaled the state it keeps
@@ -74,7 +75,7 @@ func TestKeptStateNotRemadeWhenTheSame(t *testing.T) {
 	keepStateSummed(s, sum)
 	before := keptMarshaled.Load()
 	if !raceOn {
-		if n := testing.AllocsPerRun(20, func() { keepStateSummed(s, sum) }); n > 0 {
+		if n := testenv.AllocsPerRun(20, func() { keepStateSummed(s, sum) }); n > 0 {
 			t.Errorf("keeping the state already kept allocates %v times, want 0", n)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/pii/guard/coreml"
 	"github.com/yetone/magpie/internal/pii/guard/levelzero"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // refFind is Find as it was, everything it works in made for the text:
@@ -176,7 +177,7 @@ func TestFindNoGarbage(t *testing.T) {
 		t.Fatalf("%d tokens are no more than two windows", n)
 	}
 	m.Find(text)
-	if a := testing.AllocsPerRun(20, func() {
+	if a := testenv.AllocsPerRun(20, func() {
 		if got := m.Find(text); len(got) != 0 {
 			t.Errorf("found %v", got)
 		}

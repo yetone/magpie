@@ -3,6 +3,8 @@ package provider
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestCodexWhoKeptByBytes says codexWho reads an auth.json once for its
@@ -30,12 +32,12 @@ func TestCodexWhoKeptByBytes(t *testing.T) {
 			t.Fatalf("a malformed auth reads %q %q", e, ws)
 		}
 	}
-	if n := testing.AllocsPerRun(50, func() { codexWho(a) }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { codexWho(a) }); n != 0 {
 		t.Errorf("a second read of the same auth allocates %v times, want 0", n)
 	}
 	// a fresh copy of the same bytes is the same account
 	c := append(json.RawMessage(nil), a...)
-	if n := testing.AllocsPerRun(50, func() { codexWho(c) }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { codexWho(c) }); n != 0 {
 		t.Errorf("the same bytes in another slice allocate %v times, want 0", n)
 	}
 }

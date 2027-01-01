@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestSlugMatchesRegex(t *testing.T) {
@@ -27,7 +29,7 @@ func TestSlugMatchesRegex(t *testing.T) {
 			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if allocs := testing.AllocsPerRun(50, func() {
+	if allocs := testenv.AllocsPerRun(50, func() {
 		if Slug("claude-sonnet-4-5") != "claude-sonnet-4-5" {
 			t.Fatal("mismatch")
 		}
@@ -85,7 +87,7 @@ func TestMatchDisabledMatchesLowercaseGlob(t *testing.T) {
 			t.Errorf("matchDisabled(%v) = (%q, %v), want (%q, %v)", names, gotPat, gotOK, wantPat, wantOK)
 		}
 	}
-	if allocs := testing.AllocsPerRun(50, func() {
+	if allocs := testenv.AllocsPerRun(50, func() {
 		_, _ = matchDisabled(list[:5], "claude-sonnet-4-5", "anthropic/claude-sonnet-4-5")
 	}); allocs != 0 {
 		t.Errorf("ASCII matchDisabled allocated %.1f times, want 0", allocs)

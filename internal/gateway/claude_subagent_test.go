@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -210,8 +211,8 @@ func TestClaudeSubagentCheapChecksFirst(t *testing.T) {
 	lead := httptest.NewRequest("POST", "/v1/messages", nil)
 	body := claudeSubagentBody(t, "explore", "fake/m1")
 	// reading the header is all it costs, as it is for subagentTurnOf
-	header := testing.AllocsPerRun(10, func() { subagentOf(lead.Header) })
-	allocs := testing.AllocsPerRun(10, func() {
+	header := testenv.AllocsPerRun(10, func() { subagentOf(lead.Header) })
+	allocs := testenv.AllocsPerRun(10, func() {
 		if p, _ := claudeSubagentPick(lead, "claude", "fake/m1", "fake/m1", body); p != nil {
 			t.Fatalf("lead pick %+v", p)
 		}

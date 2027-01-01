@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // jiangguochao666 on X asked the pickers to say which of each provider's
@@ -128,7 +129,7 @@ func TestPricerAllocatesNothingPerModel(t *testing.T) {
 	r := p.Pricer()
 	for _, model := range []string{"foo:free", "foo", "nobody-lists-this"} {
 		r.Prices(&none, model) // the catalog's memo filled
-		if n := testing.AllocsPerRun(50, func() { r.Prices(&none, model) }); n != 0 {
+		if n := testenv.AllocsPerRun(50, func() { r.Prices(&none, model) }); n != 0 {
 			t.Errorf("%s: a Pricer allocated %v times for one model, want 0", model, n)
 		}
 	}

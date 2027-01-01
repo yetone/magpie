@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // EachTOMLTable gives what TOMLTables and GetTOMLTable give, table by
@@ -41,7 +43,7 @@ func TestEachTOMLTableAgreesWithGetTOMLTable(t *testing.T) {
 		t.Fatalf("tables %v, TOMLTables lists %v", got, names)
 	}
 	seen := 0
-	if n := testing.AllocsPerRun(10, func() {
+	if n := testenv.AllocsPerRun(10, func() {
 		seen = 0
 		EachTOMLTable(path, func(tb TOMLTable) {
 			if tb.Scalar("base_url") != "" {

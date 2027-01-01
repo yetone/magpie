@@ -4,6 +4,8 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // rowsText is Text as it was: each row's runes gathered, made a string
@@ -66,7 +68,7 @@ func TestGridTextAllocatesOnce(t *testing.T) {
 	for range 40 {
 		g.Draw([]byte("│ line of the agent's screen, with 漢字 and ⠋ │\r\n"))
 	}
-	if n := testing.AllocsPerRun(50, func() { _ = g.Text() }); n > 1 {
+	if n := testenv.AllocsPerRun(50, func() { _ = g.Text() }); n > 1 {
 		t.Fatalf("a read of a 120×40 screen allocates %v times, want 1", n)
 	}
 }

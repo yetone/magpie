@@ -8,6 +8,8 @@ import (
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/srtp/v3"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // packets are n of the screen's, sealed, and what opens and seals them on
@@ -56,7 +58,7 @@ func TestCrossAllocates(t *testing.T) {
 	ps, c := packets(t, srtp.ProtectionProfileAeadAes128Gcm, 256)
 	buf := make([]byte, packet)
 	i := 0
-	if n := testing.AllocsPerRun(1000, func() { c.pass(buf[:copy(buf, ps[i%len(ps)])]); i++ }); n != 0 {
+	if n := testenv.AllocsPerRun(1000, func() { c.pass(buf[:copy(buf, ps[i%len(ps)])]); i++ }); n != 0 {
 		t.Fatalf("%v allocations a packet", n)
 	}
 	if c.bytes < 1000*1180 {

@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // What encoding/json makes of each body, as the readers did before they
@@ -127,7 +129,7 @@ func TestSentFieldsReadOnce(t *testing.T) {
 			"bodyModel": func(b []byte) { bodyModel(b) },
 			"cacheKey":  func(b []byte) { cacheKey(b) },
 		} {
-			a, b := testing.AllocsPerRun(5, func() { read(few) }), testing.AllocsPerRun(5, func() { read(many) })
+			a, b := testenv.AllocsPerRun(5, func() { read(few) }), testenv.AllocsPerRun(5, func() { read(many) })
 			if a != b || b > 4 {
 				t.Errorf("%s of %s: %.0f allocations for 2 messages, %.0f for 300", name, key, a, b)
 			}

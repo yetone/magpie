@@ -1,6 +1,10 @@
 package lazy
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 var asked int
 
@@ -51,7 +55,7 @@ func TestValueStaysOnTheStack(t *testing.T) {
 		t.Skip("the race detector's instrumentation allocates")
 	}
 	k := 7
-	if n := testing.AllocsPerRun(200, func() {
+	if n := testenv.AllocsPerRun(200, func() {
 		v := Value(func() int { return k })
 		if v()+v() != 14 || count(v, 3) != 21 {
 			t.Fatal("wrong answer")

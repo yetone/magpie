@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // fullRead is a member that has its event read in full, and that no reader
@@ -324,7 +326,7 @@ func TestPlainEventCopiesNothing(t *testing.T) {
 		ev := []byte("event: " + c.name + "\ndata: " + c.data + "\n\n")
 		w := NewWriter(discarded{http.Header{"Content-Type": {"text/event-stream"}}})
 		w.Write(ev)
-		if n := testing.AllocsPerRun(300, func() { w.Write(ev) }); n > 0 {
+		if n := testenv.AllocsPerRun(300, func() { w.Write(ev) }); n > 0 {
 			t.Errorf("%s: %v allocations a piece, want none", bytes.TrimSpace(ev), n)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestTopGetIsGjson holds topGet to gjson.GetBytes for every top-level key
@@ -59,7 +60,7 @@ func TestBlockIDsReadOnlyIDs(t *testing.T) {
 	if typ != "tool_result" || id != "" || use != "t1" {
 		t.Fatalf("blockIDs = %q %q %q", typ, id, use)
 	}
-	if n := testing.AllocsPerRun(20, func() { blockIDs(b) }); n > 2 {
+	if n := testenv.AllocsPerRun(20, func() { blockIDs(b) }); n > 2 {
 		t.Fatalf("blockIDs allocated %v times; the content was read out of its escapes", n)
 	}
 }

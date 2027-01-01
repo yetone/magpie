@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // What a kept turn or a hook reads of a reply is in its spool. The page a
@@ -129,7 +130,7 @@ func TestWithDataInOnePiece(t *testing.T) {
 	}
 	ev := []byte("event: response.output_text.delta\ndata: {\"type\":\"x\"}\n\n")
 	data := []byte(`{"type":"response.output_text.delta","delta":"hello"}`)
-	if n := testing.AllocsPerRun(100, func() { withData(ev, data) }); n > 1 && !raceOn {
+	if n := testenv.AllocsPerRun(100, func() { withData(ev, data) }); n > 1 && !raceOn {
 		t.Errorf("%v allocations an event, want 1", n)
 	}
 }

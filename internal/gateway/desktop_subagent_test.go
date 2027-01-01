@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -378,7 +379,7 @@ func TestDesktopSubagentUnsetDoesNotDecode(t *testing.T) {
 	r.Header.Set("x-claude-code-agent-id", "worker")
 	body := []byte(`{"tools":[{"name":"Bash"}]}`)
 	provider.DesktopSubagentModel() // warm the held settings
-	allocs := testing.AllocsPerRun(10, func() {
+	allocs := testenv.AllocsPerRun(10, func() {
 		if p := desktopSubagentPick(r, "claude-desktop", "fake/m1", "fake/m1", body); p != nil {
 			t.Fatalf("unset pick %+v", p)
 		}

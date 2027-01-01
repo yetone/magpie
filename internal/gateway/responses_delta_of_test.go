@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestResponsesDeltaOfAsMarshalled: a text, reasoning summary, arguments
@@ -104,13 +106,13 @@ func TestResponsesEncoderDeltasCostNothing(t *testing.T) {
 	e.event(Event{Kind: KThink, Text: "warm"})
 	e.event(Event{Kind: KThink, Text: "up"})
 	think := Event{Kind: KThink, Text: "thinking it over"}
-	if got := testing.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(think) }); got != 0 {
+	if got := testenv.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(think) }); got != 0 {
 		t.Fatalf("a reasoning piece allocates %v times, want 0", got)
 	}
 	e.event(Event{Kind: KToolStart, ID: "call_1", Name: "Read"})
 	e.event(Event{Kind: KToolArgs, Text: `{"pa`})
 	args := Event{Kind: KToolArgs, Text: `th":"/a"`}
-	if got := testing.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(args) }); got != 0 {
+	if got := testenv.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(args) }); got != 0 {
 		t.Fatalf("an arguments piece allocates %v times, want 0", got)
 	}
 	e.event(Event{Kind: KText, Text: "warm"})
@@ -119,7 +121,7 @@ func TestResponsesEncoderDeltasCostNothing(t *testing.T) {
 		t.Fatal("a message is held while its own text streams")
 	}
 	text := Event{Kind: KText, Text: "a piece of <text> \"quoted\"\n"}
-	if got := testing.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(text) }); got != 0 {
+	if got := testenv.AllocsPerRun(200, func() { rec.Body.Reset(); e.event(text) }); got != 0 {
 		t.Fatalf("a text piece allocates %v times, want 0", got)
 	}
 }

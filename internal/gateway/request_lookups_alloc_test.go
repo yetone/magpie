@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // loopGuardMessageMade is loopGuardMessage as it was, each needle made on
@@ -115,7 +117,7 @@ func TestRequestLookupsAllocateNothing(t *testing.T) {
 		"dshCompacts":      func() { dshCompacts(h) },
 		"loopGuardMessage": func() { loopGuardMessage(notice) },
 	} {
-		if n := testing.AllocsPerRun(50, f); n != 0 && !raceOn {
+		if n := testenv.AllocsPerRun(50, f); n != 0 && !raceOn {
 			t.Errorf("%s: %.0f allocations, want 0", name, n)
 		}
 	}

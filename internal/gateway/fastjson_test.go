@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The types a request body is decoded into, in the shapes they take.
@@ -288,7 +289,7 @@ func TestDecodeJSONSliceAllocatesItsArray(t *testing.T) {
 	}
 	b := []byte(`{"a":[1,2,3],"b":[{"x":1},{"x":2}]}`)
 	v := new(two)
-	n := testing.AllocsPerRun(50, func() {
+	n := testenv.AllocsPerRun(50, func() {
 		*v = two{}
 		if err := decodeJSON(b, v); err != nil {
 			t.Fatal(err)

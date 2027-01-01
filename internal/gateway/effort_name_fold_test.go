@@ -3,6 +3,8 @@ package gateway
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A request that names no output_config anywhere has none, found without
@@ -25,7 +27,7 @@ func TestOutputConfigEffortReadOnlyWhereNamed(t *testing.T) {
 		}
 	}
 	none := []byte(`{"model":"m","messages":[` + turns + `{"role":"user","content":"hi"}]}`)
-	if n := testing.AllocsPerRun(20, func() { outputConfigEffort(none) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { outputConfigEffort(none) }); n != 0 {
 		t.Errorf("a body naming no output_config was decoded: %v allocations", n)
 	}
 }

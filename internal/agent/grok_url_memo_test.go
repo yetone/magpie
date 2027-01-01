@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // bigGrokConfig is a Grok Build config with one magpie model table for
@@ -35,8 +37,8 @@ func TestGrokURLReadOnce(t *testing.T) {
 	if got := GrokURL(a); got != gw {
 		t.Fatalf("GrokURL = %q, want %q", got, gw)
 	}
-	parse := testing.AllocsPerRun(5, func() { grokURLOf([]byte(bigGrokConfig(200, gw))) })
-	again := testing.AllocsPerRun(20, func() {
+	parse := testenv.AllocsPerRun(5, func() { grokURLOf([]byte(bigGrokConfig(200, gw))) })
+	again := testenv.AllocsPerRun(20, func() {
 		if GrokURL(a) != gw {
 			t.Fatal("changed")
 		}

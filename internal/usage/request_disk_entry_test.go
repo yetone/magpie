@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // What a write compares of an entry it wrote is the size, mtime and
@@ -70,10 +71,10 @@ func TestDiskEntryAllocatesOnce(t *testing.T) {
 	}
 	chunk.codexActors.add("cli")
 	buf := diskEntry(nil, chunk)
-	if n := testing.AllocsPerRun(20, func() { buf = diskEntry(buf, chunk) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { buf = diskEntry(buf, chunk) }); n != 0 {
 		t.Errorf("an entry on the last one's bytes allocated %v times", n)
 	}
-	if n := testing.AllocsPerRun(20, func() { diskEntryArchive(buf) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { diskEntryArchive(buf) }); n != 0 {
 		t.Errorf("reading an entry's archive allocated %v times", n)
 	}
 }

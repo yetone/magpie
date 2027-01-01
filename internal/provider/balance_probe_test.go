@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agentenv"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func probeSandbox(t *testing.T) {
@@ -272,7 +273,7 @@ func TestHostnameOfKept(t *testing.T) {
 	if h := hostnameOf(raw); h != "api.example.com" {
 		t.Fatalf("hostnameOf(%q) = %q", raw, h)
 	}
-	if n := testing.AllocsPerRun(100, func() { hostnameOf(raw) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { hostnameOf(raw) }); n != 0 {
 		t.Errorf("a hostname parsed before made %v allocations, want 0", n)
 	}
 	for range 2 {
@@ -289,7 +290,7 @@ func TestHostOfKept(t *testing.T) {
 	if h := hostOf(raw); h != "api.example.com:8443" {
 		t.Fatalf("hostOf(%q) = %q", raw, h)
 	}
-	if n := testing.AllocsPerRun(100, func() { hostOf(raw) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { hostOf(raw) }); n != 0 {
 		t.Errorf("a host parsed before made %v allocations, want 0", n)
 	}
 	if h := hostOf("http://[::1"); h != "" {

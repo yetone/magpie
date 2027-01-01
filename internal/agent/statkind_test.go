@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // isDir, isFile and Taken answer as os.Stat would, and on unix make no
@@ -40,7 +42,7 @@ func TestStatKindAnswersWithoutAFileInfo(t *testing.T) {
 		return
 	}
 	// the path made a C string is all there is to it
-	if n := testing.AllocsPerRun(50, func() { isDir(d); isFile(f) }); n > 2 {
+	if n := testenv.AllocsPerRun(50, func() { isDir(d); isFile(f) }); n > 2 {
 		t.Fatalf("%v allocations for two looks", n)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestCCUsageDecodedAsJSONUnmarshal holds the in-place usage decoder to
@@ -62,7 +64,7 @@ func TestCCUsageReadInPlace(t *testing.T) {
 	if _, ok := ccUsageInPlace(b); !ok {
 		t.Fatal("Claude Code's usage was left to json.Unmarshal")
 	}
-	n := testing.AllocsPerRun(100, func() { ccDecodeUsage(b, &u) })
+	n := testenv.AllocsPerRun(100, func() { ccDecodeUsage(b, &u) })
 	// the cache_creation it points at
 	if n > 1 {
 		t.Fatalf("a usage read made %v allocations, want at most 1", n)

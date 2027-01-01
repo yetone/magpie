@@ -155,7 +155,7 @@ func TestReadRowsSumsAllocateNothing(t *testing.T) {
 		"quotas":   rowsOf([]provider.QuotaHistory{quota, quota}, (*rowSum).quotas),
 	} {
 		rows.Sum(0) // its room
-		if n := testing.AllocsPerRun(5, func() { rows.Sum(0); rows.Sum(1) }); n > 0 {
+		if n := testenv.AllocsPerRun(5, func() { rows.Sum(0); rows.Sum(1) }); n > 0 {
 			t.Errorf("%s: %v allocations for two rows' sums, want none", name, n)
 		}
 		if r := reflect.ValueOf(rows).Elem().FieldByName("sum").FieldByName("b"); r.Cap() > 16<<10 {
@@ -559,7 +559,7 @@ func TestSessionsPollMakesNoRows(t *testing.T) {
 	if most := uint64(len(l.list)*8 + 64<<10); size > most {
 		t.Fatalf("a poll of %d rows with one changed allocated %d bytes, want at most %d", len(l.list), size, most)
 	}
-	if n := testing.AllocsPerRun(5, func() { l.Sum(3); l.Sum(7) }); n > 0 {
+	if n := testenv.AllocsPerRun(5, func() { l.Sum(3); l.Sum(7) }); n > 0 {
 		t.Fatalf("two rows' sums took %v allocations", n)
 	}
 	// and each of the thousands is in its row's sum

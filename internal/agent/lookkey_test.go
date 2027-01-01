@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // joinedLookKey is lookKey as it was made before it was held.
@@ -79,7 +81,7 @@ func TestLookKeyMadeOnce(t *testing.T) {
 	a := &Agent{ID: "claude", Path: "/usr/local/bin/claude", Dir: "/Users/x/.claude", Bin: "claude"}
 	a.lookKey("detected")
 	again := &Agent{ID: "claude", Path: "/usr/local/bin/claude", Dir: "/Users/x/.claude", Bin: "claude"}
-	if n := testing.AllocsPerRun(100, func() { again.lookKey("detected") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { again.lookKey("detected") }); n != 0 {
 		t.Fatalf("lookKey of an agent looked at before: %v allocations, want none", n)
 	}
 }

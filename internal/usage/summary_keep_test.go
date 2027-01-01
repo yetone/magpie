@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // keepRecord is the i-th call of a log whose every block has much text no
@@ -120,7 +121,7 @@ func TestSummaryCountsWithoutKeysMade(t *testing.T) {
 	if len(c.sessions.own) != 1 || len(c.keys.own) != 1 || len(c.accounts.own) != 1 || len(c.models.own) != 4 {
 		t.Fatalf("%d sessions, %d keys, %d accounts, %d models", len(c.sessions.own), len(c.keys.own), len(c.accounts.own), len(c.models.own))
 	}
-	if n := testing.AllocsPerRun(20, pass); n > 4 {
+	if n := testenv.AllocsPerRun(20, pass); n > 4 {
 		t.Fatalf("%.0f allocations to count %d calls again", n, len(rows))
 	}
 }

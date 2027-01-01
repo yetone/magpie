@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestScanClaudeOuter(t *testing.T) {
@@ -77,7 +79,7 @@ func TestDateOfCacheMatchesFormat(t *testing.T) {
 	testZone.Store(time.UTC)
 	local.Store(nil)
 	_ = dateOf(ts)
-	if allocs := testing.AllocsPerRun(50, func() {
+	if allocs := testenv.AllocsPerRun(50, func() {
 		if dateOf(ts) != "2026-12-07" {
 			t.Fatal("mismatch")
 		}

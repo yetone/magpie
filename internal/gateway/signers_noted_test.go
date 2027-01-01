@@ -1,14 +1,18 @@
 package gateway
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // leastAllocs is the fewest of five AllocsPerRun measurements. Mallocs is
 // process-wide, so an allocation from a goroutine another test left running
 // can land in one round, while an allocation in f appears in every round.
 func leastAllocs(runs int, f func()) float64 {
-	least := testing.AllocsPerRun(runs, f)
+	least := testenv.AllocsPerRun(runs, f)
 	for range 4 {
-		least = min(least, testing.AllocsPerRun(runs, f))
+		least = min(least, testenv.AllocsPerRun(runs, f))
 	}
 	return least
 }

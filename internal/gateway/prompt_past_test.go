@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // pastTalk writes a conversation in one of the protocols, a message at a
@@ -281,8 +282,8 @@ func TestPromptReadsOnlyWhatIsNew(t *testing.T) {
 			before, next := c.body(t, len(c.msgs)-2), c.body(t, len(c.msgs))
 			promptPast.forget()
 			promptOf(from, before)
-			on := testing.AllocsPerRun(5, func() { promptOf(from, next) })
-			whole := testing.AllocsPerRun(5, func() { wholePromptOf(from, next) })
+			on := testenv.AllocsPerRun(5, func() { promptOf(from, next) })
+			whole := testenv.AllocsPerRun(5, func() { wholePromptOf(from, next) })
 			if on > whole/4 {
 				t.Errorf("read on from the request before with %.0f allocations, whole with %.0f", on, whole)
 			}

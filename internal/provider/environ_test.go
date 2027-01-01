@@ -3,6 +3,8 @@ package provider
 import (
 	"runtime"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // environSum, taken by every StampNow, changes with the environment and
@@ -28,7 +30,7 @@ func TestEnvironSumAllocatesNothing(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = 0
 	}
-	if n := testing.AllocsPerRun(50, func() { environSum() }); n > want {
+	if n := testenv.AllocsPerRun(50, func() { environSum() }); n > want {
 		t.Fatalf("a sum allocates %v times, want at most %v", n, want)
 	}
 }

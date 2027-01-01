@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // eventReaderEvents are events of each protocol's streams that every
@@ -70,7 +71,7 @@ func TestEventReadersAllocateNothing(t *testing.T) {
 	for _, ev := range []string{eventReaderEvents[0], eventReaderEvents[5], eventReaderEvents[10]} {
 		var tail chatTail
 		var found searchTally
-		n := testing.AllocsPerRun(50, func() {
+		n := testenv.AllocsPerRun(50, func() {
 			b := eventBytes(ev)
 			tail.see(b)
 			found.see(provider.Chat, b)

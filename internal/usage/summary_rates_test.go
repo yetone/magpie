@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // ratesRecord is the i-th of a month of timed calls, at speeds spread over
@@ -298,7 +299,7 @@ func TestSummaryWorksOutACallOnce(t *testing.T) {
 		}
 	}
 	pass()
-	if n := testing.AllocsPerRun(10, pass) / float64(len(rows)); n > 1 {
+	if n := testenv.AllocsPerRun(10, pass) / float64(len(rows)); n > 1 {
 		t.Fatalf("%.1f allocations a call", n)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func parseGoodWords(b []byte) ([]string, error) {
@@ -42,8 +43,8 @@ func TestGoodReadKeptWhenParsed(t *testing.T) {
 	if v, ok := readKeepingGood(kind, path, parseGoodWords); !ok || len(v) != 3 {
 		t.Fatalf("first read: %v %v", v, ok)
 	}
-	plain := testing.AllocsPerRun(100, func() { filememo.Read(kind, path, parseGoodWords) })
-	kept := testing.AllocsPerRun(100, func() { readKeepingGood(kind, path, parseGoodWords) })
+	plain := testenv.AllocsPerRun(100, func() { filememo.Read(kind, path, parseGoodWords) })
+	kept := testenv.AllocsPerRun(100, func() { readKeepingGood(kind, path, parseGoodWords) })
 	if kept > plain {
 		t.Fatalf("readKeepingGood %v allocations a read, filememo.Read %v", kept, plain)
 	}

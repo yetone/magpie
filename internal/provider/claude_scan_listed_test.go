@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // scanHome is a HOME of its own for a scan, the scan's state forgotten
@@ -97,7 +99,7 @@ func TestScanClaudeUnchangedMakesNothingASession(t *testing.T) {
 	seedSessions(t, projects, k, n)
 	scanClaudeLimits()
 	scanClaudeLimits()
-	allocs := testing.AllocsPerRun(5, scanClaudeLimits)
+	allocs := testenv.AllocsPerRun(5, scanClaudeLimits)
 	if allocs > 4*k+20 {
 		t.Fatalf("%.0f allocations a scan of %d unchanged sessions in %d projects, want at most %d", allocs, k*n, k, 4*k+20)
 	}

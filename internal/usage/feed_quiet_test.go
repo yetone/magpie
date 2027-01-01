@@ -3,6 +3,8 @@ package usage
 import (
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // x_iucai on X: a reader of the feed that has read every change polls with
@@ -34,7 +36,7 @@ func TestCaughtUpFeedReadsNoLedger(t *testing.T) {
 		if items != n {
 			t.Fatalf("%d rows: the feed told %d", n, items)
 		}
-		allocs[i] = testing.AllocsPerRun(5, func() {
+		allocs[i] = testenv.AllocsPerRun(5, func() {
 			if p := feedRead(t, cursor, 100); len(p.Items) != 0 || p.Next != cursor {
 				t.Fatalf("nothing changed: %d items, next %q for %q", len(p.Items), p.Next, cursor)
 			}

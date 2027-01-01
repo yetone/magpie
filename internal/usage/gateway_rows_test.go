@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestEveryGatewaySessionIsRead: the management page's rows are
@@ -59,8 +61,8 @@ func TestEveryGatewaySessionIsRead(t *testing.T) {
 		return
 	}
 	// looking at them costs nothing more than the ask
-	ask := testing.AllocsPerRun(20, func() { EveryGatewaySession() })
-	look := testing.AllocsPerRun(20, func() {
+	ask := testenv.AllocsPerRun(20, func() { EveryGatewaySession() })
+	look := testenv.AllocsPerRun(20, func() {
 		r := EveryGatewaySession()
 		for i := range r.Len() {
 			r.Find(r.At(i).Agent, "g1")

@@ -1,6 +1,10 @@
 package gateway
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // URL is asked for by every agent's wiring, dozens of times a page's list
 // of agents: the same address gives its URL without making it again, and
@@ -11,7 +15,7 @@ func TestURLKeptForItsAddress(t *testing.T) {
 		t.Fatal(u)
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(100, func() { _ = URL() }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { _ = URL() }); n != 0 {
 			t.Fatalf("URL made again for the same address: %v allocations a call", n)
 		}
 	}

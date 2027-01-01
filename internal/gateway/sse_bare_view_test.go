@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // bareMixed is a stream whose lines go on as they came, beside what
@@ -86,7 +88,7 @@ func TestBareErrorsCopyNoLine(t *testing.T) {
 	for range 50 {
 		r.Read(buf)
 	}
-	if n := testing.AllocsPerRun(200, func() { r.Read(buf) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(200, func() { r.Read(buf) }); n != 0 && !raceOn {
 		t.Errorf("%.0f allocations a read, want 0", n)
 	}
 	if br := r.(*bareErrorReader); cap(br.own) != 0 {

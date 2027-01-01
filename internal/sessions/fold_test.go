@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestFoldWord(t *testing.T) {
@@ -161,7 +163,7 @@ func TestFoldCommonHasEveryASCIIByteOnce(t *testing.T) {
 func TestFoldWordCopiesNothing(t *testing.T) {
 	line := []byte(strings.Repeat("the test server times out; ", 400))
 	w := newFoldWord("timeout")
-	if n := testing.AllocsPerRun(50, func() { w.in(line) }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { w.in(line) }); n != 0 {
 		t.Errorf("%v allocations a line", n)
 	}
 }

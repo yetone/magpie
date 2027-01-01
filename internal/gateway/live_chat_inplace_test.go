@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestLiveChatInPlaceAsUnmarshalled: a Chat chunk counts what
@@ -111,7 +112,7 @@ func TestLiveChatAllocatesNothing(t *testing.T) {
 	if n := liveContentOf(provider.Chat, ev); n != len("Hello there, how are you today?") {
 		t.Fatalf("counted %d", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { liveContentOf(provider.Chat, ev) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(100, func() { liveContentOf(provider.Chat, ev) }); n != 0 && !raceOn {
 		t.Fatalf("%.0f allocations a chunk, want 0", n)
 	}
 }

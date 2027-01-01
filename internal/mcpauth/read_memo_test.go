@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/mcpauth/mcpauthtest"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The MCP hub asks for a server's sign-in on each request it passes: while
@@ -30,7 +31,7 @@ func TestSignInAskedAgainReadsNothing(t *testing.T) {
 		}
 	}
 	ask()
-	if n := testing.AllocsPerRun(50, ask); n > 24 {
+	if n := testenv.AllocsPerRun(50, ask); n > 24 {
 		t.Fatalf("asking for a sign-in again took %.0f allocations", n)
 	}
 	// a change is seen at once

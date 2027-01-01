@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestDshFilesSumReadsNoFileWhole says a round's sum of dsh's files is
@@ -61,7 +63,7 @@ func TestDshFilesSumReadsNoFileWhole(t *testing.T) {
 	}
 
 	var total uint64
-	allocs := testing.AllocsPerRun(10, func() {
+	allocs := testenv.AllocsPerRun(10, func() {
 		m0 := memBytes()
 		dshFilesSum(dir, files)
 		total += memBytes() - m0

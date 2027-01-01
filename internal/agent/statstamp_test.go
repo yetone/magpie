@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // statStamp and statFile say what os.Stat would, for a file, a folder, a
@@ -37,7 +39,7 @@ func TestStatStampAndFileSayWhatStatSays(t *testing.T) {
 		return
 	}
 	// the path's bytes for the system call are all a look allocates
-	if n := testing.AllocsPerRun(20, func() { statStamp(file); statFile(file) }); n > 2 {
+	if n := testenv.AllocsPerRun(20, func() { statStamp(file); statFile(file) }); n > 2 {
 		t.Fatalf("%v allocations for two looks", n)
 	}
 }

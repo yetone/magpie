@@ -5,6 +5,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // toolScanSearched is toolScan as it was: each needle and each mark
@@ -169,7 +171,7 @@ func TestToolScanAsSearched(t *testing.T) {
 func TestToolScanAddAllocatesNothing(t *testing.T) {
 	ev := []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello there, how are you today?\"}}\n\n")
 	var s toolScan
-	if n := testing.AllocsPerRun(100, func() { s.add(ev) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(100, func() { s.add(ev) }); n != 0 && !raceOn {
 		t.Fatalf("%.0f allocations an event, want 0", n)
 	}
 	if s.saw || s.cut || s.ended {

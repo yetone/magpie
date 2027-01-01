@@ -16,6 +16,12 @@ func withNoHold(t *testing.T) {
 	t.Cleanup(Hold(nil))
 }
 
+// AllocsPerRun counts a call's allocations. TestMain, outside the package,
+// makes it testenv.AllocsPerRun, which waits out the stand-ins' warm-ups:
+// testenv imports netguard, so no file in the package can import it
+// (#12122).
+var AllocsPerRun = testing.AllocsPerRun
+
 func TestHold(t *testing.T) {
 	withNoHold(t)
 	if err := Held("api.openai.com:443"); err != nil {
@@ -96,7 +102,7 @@ func TestLookupHeld(t *testing.T) {
 func TestHeldAddrPort(t *testing.T) {
 	withNoHold(t)
 	at := netip.MustParseAddrPort("203.0.113.9:3478")
-	if n := testing.AllocsPerRun(100, func() {
+	if n := AllocsPerRun(100, func() {
 		if HeldAddrPort(at) != nil {
 			t.Error("held by nothing")
 		}

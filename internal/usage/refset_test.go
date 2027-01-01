@@ -2,6 +2,8 @@ package usage
 
 import (
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // refMap is s as the map of rows it stood for before it was bits.
@@ -63,7 +65,7 @@ func TestMatchKeySum(t *testing.T) {
 			t.Fatalf("%+v sums as %+v", o, k)
 		}
 	}
-	if n := testing.AllocsPerRun(100, func() { k.sum() }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { k.sum() }); n != 0 {
 		t.Fatalf("a sum allocated %v times", n)
 	}
 }

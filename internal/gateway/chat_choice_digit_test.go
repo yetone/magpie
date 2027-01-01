@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestChatChoiceIndexDigitIsTheSame: a lone digit reads as the slow path
@@ -34,7 +36,7 @@ func TestChatChoiceIndexZeroCostsNothing(t *testing.T) {
 		t.Skip("allocations counted without -race")
 	}
 	raw := json.RawMessage(`0`)
-	if n := testing.AllocsPerRun(100, func() { chatChoiceIndex(raw) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { chatChoiceIndex(raw) }); n != 0 {
 		t.Fatalf("%v allocations reading index 0", n)
 	}
 }

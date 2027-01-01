@@ -4,6 +4,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A request asks over and over what one look at the disk says: it is
@@ -73,7 +75,7 @@ func TestOnceHeldAllocatesNothing(t *testing.T) {
 	defer Hold()()
 	var o Once[string]
 	look := func() string { return "v" }
-	if n := testing.AllocsPerRun(100, func() { o.Get("k", look) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { o.Get("k", look) }); n != 0 {
 		t.Fatalf("%.0f allocations", n)
 	}
 }

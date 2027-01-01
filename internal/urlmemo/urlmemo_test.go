@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 var samples = []string{
@@ -69,7 +71,7 @@ func TestParseAgainMakesNothing(t *testing.T) {
 	}
 	for _, raw := range []string{"https://api.minimaxi.com/v1", "http://127.0.0.1:3425/v1", "::bad"} {
 		Parse(raw)
-		if n := testing.AllocsPerRun(100, func() { Parse(raw) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { Parse(raw) }); n != 0 {
 			t.Fatalf("Parse(%q) again: %v allocations, want none", raw, n)
 		}
 	}

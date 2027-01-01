@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // loopGuardFeedMade is loopGuard.feed as it was: every write copied into
@@ -173,7 +175,7 @@ func TestStreamReadersCopyNoWholeEvent(t *testing.T) {
 	var f firstToken
 	f.see(ev) // its first text, marked
 	i := 0
-	n := testing.AllocsPerRun(50, func() {
+	n := testenv.AllocsPerRun(50, func() {
 		i++
 		ev[len(ev)-20] = byte('a' + i%26) // not one unit over and over
 		g.feed(ev)

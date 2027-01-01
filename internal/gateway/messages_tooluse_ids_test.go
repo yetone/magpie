@@ -12,6 +12,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // toolsUpstream is a Responses relay in front of a Chat model (LiteLLM's
@@ -492,7 +493,7 @@ func TestClientToolUseIDsAsAMap(t *testing.T) {
 	if (*heldIDs)(nil).has("toolu_01") || clientToolUseIDs([]byte(`{"messages":[{"role":"user","content":"hi"}]}`)).has("x") {
 		t.Error("an empty set holds an id")
 	}
-	if n := testing.AllocsPerRun(20, func() { clientToolUseIDs(body) }); n > 20 && !raceOn {
+	if n := testenv.AllocsPerRun(20, func() { clientToolUseIDs(body) }); n > 20 && !raceOn {
 		t.Errorf("%.0f allocations for 61 ids, want a handful", n)
 	}
 }

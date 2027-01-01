@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Cindy's folders are asked for once for each Codex session listed: kept
@@ -39,7 +41,7 @@ func TestCindyRootsKept(t *testing.T) {
 	if !raceOn {
 		// os.UserConfigDir makes its own string, and reads the
 		// environment into more on Windows
-		if n := testing.AllocsPerRun(200, func() { cindyRoots() }); n > 4 {
+		if n := testenv.AllocsPerRun(200, func() { cindyRoots() }); n > 4 {
 			t.Errorf("kept roots allocate %v times per ask, want at most 4", n)
 		}
 	}
@@ -83,7 +85,7 @@ func TestSortSessionFiles(t *testing.T) {
 		for i := range fs {
 			fs[i] = file{path: names[i%5]}
 		}
-		if got := testing.AllocsPerRun(200, func() { sortSessionFiles(fs) }); got != 0 {
+		if got := testenv.AllocsPerRun(200, func() { sortSessionFiles(fs) }); got != 0 {
 			t.Errorf("sorting %d files allocates %v times, want 0", n, got)
 		}
 	}

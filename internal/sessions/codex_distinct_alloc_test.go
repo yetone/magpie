@@ -3,6 +3,8 @@ package sessions
 import (
 	"fmt"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // distinctCodexFiles runs on every Sessions poll over every rollout; its
@@ -20,7 +22,7 @@ func TestDistinctCodexFilesKeepsItsSet(t *testing.T) {
 		}
 	}
 	run()
-	if n := testing.AllocsPerRun(10, run); n > 4 {
+	if n := testenv.AllocsPerRun(10, run); n > 4 {
 		t.Errorf("a call over %d rollouts: %.0f allocations, want a few", len(files), n)
 	}
 }

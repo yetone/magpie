@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // runOnWordsWas is runOnWords' count of words as it was: the unit lowered
@@ -81,7 +83,7 @@ func TestRunOnWordsReadsProseInPlace(t *testing.T) {
 	if _, ok := runOnWords(bytesStr(cur)); ok {
 		t.Fatal("prose read as a loop")
 	}
-	if n := testing.AllocsPerRun(50, func() { runOnWords(bytesStr(cur)) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(50, func() { runOnWords(bytesStr(cur)) }); n != 0 && !raceOn {
 		t.Errorf("%.0f allocations a %d-byte unit of prose, want 0", n, len(cur))
 	}
 }

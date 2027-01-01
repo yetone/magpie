@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A request whose model id is put the way magpie knows it goes on with only
@@ -44,7 +45,7 @@ func TestRequestModelChangesOnlyTheModel(t *testing.T) {
 // decoded member by member and written again.
 func TestRequestModelCopiesOnce(t *testing.T) {
 	body := claudeLike()
-	allocs := testing.AllocsPerRun(5, func() {
+	allocs := testenv.AllocsPerRun(5, func() {
 		if _, _, err := requestModel(body); err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Hidden reads providers.json as parsed once until it changes, not a parse
@@ -34,9 +36,9 @@ func TestHiddenParsedOnceUntilTheFileChanges(t *testing.T) {
 	if h := Hidden(); len(h) != 1 || h[0].ID != "claude" {
 		t.Fatalf("Hidden = %+v", h)
 	}
-	parsed := testing.AllocsPerRun(5, func() { load() })
-	accounts := testing.AllocsPerRun(10, func() { Accounts() })
-	hidden := testing.AllocsPerRun(10, func() { Hidden() })
+	parsed := testenv.AllocsPerRun(5, func() { load() })
+	accounts := testenv.AllocsPerRun(10, func() { Accounts() })
+	hidden := testenv.AllocsPerRun(10, func() { Hidden() })
 	if hidden-accounts > parsed/4 {
 		t.Errorf("Hidden with the file unchanged: %.0f allocations over its accounts' %.0f, a parse %.0f", hidden-accounts, accounts, parsed)
 	}
@@ -55,11 +57,11 @@ func TestHiddenNoneMakesNoAccount(t *testing.T) {
 	claudeSignIn(t, home, time.Now().Add(24*time.Hour))
 	writeFile(t, Path(), map[string]any{"providers": []map[string]any{{"id": "claude"}}})
 	Hidden()
-	accounts := testing.AllocsPerRun(10, func() { Accounts() })
+	accounts := testenv.AllocsPerRun(10, func() { Accounts() })
 	if accounts == 0 {
 		t.Fatal("Accounts made nothing, so this test tells nothing")
 	}
-	if h := testing.AllocsPerRun(10, func() { Hidden() }); h >= accounts {
+	if h := testenv.AllocsPerRun(10, func() { Hidden() }); h >= accounts {
 		t.Errorf("Hidden with nothing removed made %.0f allocations, its accounts %.0f", h, accounts)
 	}
 	writeFile(t, Path(), map[string]any{"providers": []map[string]any{{"id": "claude", "hidden": true}}})

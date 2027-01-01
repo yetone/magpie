@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestPicksOfKeysAsSaved: a provider of keys without PickedFrom is served
@@ -42,7 +43,7 @@ func TestPicksOfKeysMadeOnce(t *testing.T) {
 		picks = append(picks, id)
 	}
 	p := Provider{ID: "relay", Models: picks}
-	if n := testing.AllocsPerRun(50, func() { _ = p.PicksOf(avail) }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { _ = p.PicksOf(avail) }); n != 0 {
 		t.Fatalf("PicksOf of a provider of keys: %v allocations, want none", n)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // encodedBoth is v encoded by an Encoder escaping HTML or not, as the
@@ -96,7 +98,7 @@ func TestProviderGroupsEncodedWithoutCopies(t *testing.T) {
 	row := providerJSON{ID: "relay", Groups: groups, TestsAs: tests}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	n := testing.AllocsPerRun(50, func() {
+	n := testenv.AllocsPerRun(50, func() {
 		buf.Reset()
 		if err := enc.Encode(&row); err != nil {
 			t.Fatal(err)

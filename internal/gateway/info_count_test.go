@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // info's count of the models is kept, and counted again once a provider
@@ -32,7 +33,7 @@ func TestInfoCountsModelsOnceAChange(t *testing.T) {
 		if m := count(); m != float64(len(provider.Catalog())) {
 			t.Fatalf("info says %v models of %d", m, len(provider.Catalog()))
 		}
-		return testing.AllocsPerRun(20, func() { count() })
+		return testenv.AllocsPerRun(20, func() { count() })
 	}
 	few, many := allocs(4), allocs(400)
 	t.Logf("allocations a GET /: %.0f with 4 models listed, %.0f with 400", few, many)

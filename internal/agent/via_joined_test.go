@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A model field's list is its own models then the catalog's: the append
@@ -32,7 +33,7 @@ func TestWithViaKeepsTheJoinedList(t *testing.T) {
 	if &again[0] != &first[0] {
 		t.Fatal("the same own models joined the catalog again")
 	}
-	if n := testing.AllocsPerRun(20, func() { withVia(own("m1"), "pi", magpieID+"/") }); n > 60 {
+	if n := testenv.AllocsPerRun(20, func() { withVia(own("m1"), "pi", magpieID+"/") }); n > 60 {
 		t.Fatalf("a list already joined took %.0f allocations", n)
 	}
 	if cap(again) != len(again) {

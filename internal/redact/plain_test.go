@@ -9,6 +9,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // plainPieces are what a random string of the tests below is made of:
@@ -111,7 +113,7 @@ func TestTagNames(t *testing.T) {
 		return
 	}
 	// the name itself, and no more
-	if n := testing.AllocsPerRun(200, func() { tag("EMAIL", "someone@example.com") }); n > 1 {
+	if n := testenv.AllocsPerRun(200, func() { tag("EMAIL", "someone@example.com") }); n > 1 {
 		t.Errorf("naming a value makes %v allocations, want 1", n)
 	}
 }

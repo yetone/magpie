@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestNamesVideoMatchesFieldsFunc(t *testing.T) {
@@ -30,7 +32,7 @@ func TestNamesVideoMatchesFieldsFunc(t *testing.T) {
 			t.Errorf("namesVideo(%q) = %v, want %v", id, got, want)
 		}
 	}
-	if allocs := testing.AllocsPerRun(50, func() {
+	if allocs := testenv.AllocsPerRun(50, func() {
 		if namesVideo("claude-sonnet-4-5-20260929") {
 			t.Fatal("unexpected true")
 		}

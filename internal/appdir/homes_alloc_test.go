@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A Sessions poll looks for the Claude and Codex folders every time, and
@@ -35,8 +37,8 @@ func TestHomesLookAllocatesLittle(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	claude := testing.AllocsPerRun(20, func() { ClaudeHomesIn(home) })
-	codex := testing.AllocsPerRun(20, func() { CodexHomesIn(home) })
+	claude := testenv.AllocsPerRun(20, func() { ClaudeHomesIn(home) })
+	codex := testenv.AllocsPerRun(20, func() { CodexHomesIn(home) })
 	t.Logf("allocations: claude %.0f, codex %.0f", claude, codex)
 	if claude > 120 || codex > 120 {
 		t.Fatalf("a look allocated %.0f (claude) and %.0f (codex) times", claude, codex)

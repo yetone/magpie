@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // acctKeys gives the key the concatenation gave, call after call, as
@@ -21,7 +23,7 @@ func TestAcctKeysAsConcat(t *testing.T) {
 		}
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(100, func() {
+		if n := testenv.AllocsPerRun(100, func() {
 			k.of("antigravity", "A@x.com")
 			k.of("antigravity", "b@x.com")
 			k.of("codex", "")

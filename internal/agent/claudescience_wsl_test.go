@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // fakeWSLScience is a distro's claude-science and its relay, as magpie
@@ -274,7 +275,7 @@ func TestClaudeScienceWSLLookReadsNothingWithoutWSL(t *testing.T) {
 	t.Cleanup(func() { wslOn, wslRun = old, oldRun })
 	wslOn = false
 	wslRun = func(time.Duration, ...string) ([]byte, error) { panic("wsl.exe run") }
-	if n := testing.AllocsPerRun(50, func() {
+	if n := testenv.AllocsPerRun(50, func() {
 		if hs := wslScienceHosts(); hs != nil {
 			t.Fatalf("hosts %v", hs)
 		}

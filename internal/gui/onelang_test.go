@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/magpie/internal/jsascii"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // wordsFiles are the files of words the page loads, i18n.js first, as
@@ -369,7 +370,7 @@ func TestWordsEndMakesNoString(t *testing.T) {
 			t.Errorf("wordsEnd(%q) = %v", l, got)
 		}
 	}
-	if n := testing.AllocsPerRun(100, func() { wordsEnd(word) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(100, func() { wordsEnd(word) }); n != 0 && !raceOn {
 		t.Errorf("a word's line allocates %v times", n)
 	}
 }

@@ -3,6 +3,8 @@ package catalog
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // sameModelAsBefore is SameModel as it was before its plain ids were
@@ -40,7 +42,7 @@ func TestSameModelPlainIDsAllocateNothing(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"claude-opus-5-5-20260801", "gpt-6-sol", "deepseek-v4-1-flash"} {
-		if n := testing.AllocsPerRun(100, func() { SameModel(id) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { SameModel(id) }); n != 0 {
 			t.Errorf("SameModel(%q) allocated %v times", id, n)
 		}
 	}
@@ -54,7 +56,7 @@ func TestSameModelRespelledCopiedOnce(t *testing.T) {
 		t.Skip("allocations are counted without -race")
 	}
 	for _, id := range []string{"gpt-5.5", "deepseek-v4p1", "deepseek-v4.1-flash-thinking-preview-max", "qwen3.5-coder-480b-a35b-instruct-turbo"} {
-		if n := testing.AllocsPerRun(100, func() { SameModel(id) }); n > 1 {
+		if n := testenv.AllocsPerRun(100, func() { SameModel(id) }); n > 1 {
 			t.Errorf("SameModel(%q) allocated %v times, want 1", id, n)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestCodexSessionAttributionRequiresRecordedIdentity(t *testing.T) {
@@ -299,7 +300,7 @@ func TestOpenCodeSessionCallIsWhatItAskedFor(t *testing.T) {
 func TestDesktopIdentityOfCLICallAllocatesNothing(t *testing.T) {
 	r := &sessionResolver{roots: []string{"/Users/u/Library/Application Support/Claude", "/Users/u/Library/Application Support/Claude-3p"}}
 	call := sessions.Call{Agent: "claude", Session: "s", File: "/Users/u/.claude/projects/-Users-u-src-app/0b9c2f6e-1d3a-4e8f-9a7b-5c6d7e8f9a0b.jsonl"}
-	if n := testing.AllocsPerRun(100, func() { r.desktopIdentity(call) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { r.desktopIdentity(call) }); n != 0 {
 		t.Fatalf("a CLI call's desktop identity allocated %v times", n)
 	}
 }

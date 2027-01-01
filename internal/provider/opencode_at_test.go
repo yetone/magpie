@@ -1,6 +1,10 @@
 package provider
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // IsOpenCode reads its host as OpenCodeURL reads a URL, with no URL
 // parsed for it: it is asked for every model of the providers' page.
@@ -16,7 +20,7 @@ func TestOpenCodeAtReadsTheHostAsAURLWould(t *testing.T) {
 			t.Errorf("%q: %v, a URL says %v", h, got, want)
 		}
 	}
-	if n := testing.AllocsPerRun(100, func() { openCodeAt("u@zen.opencode.ai:8443") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { openCodeAt("u@zen.opencode.ai:8443") }); n != 0 {
 		t.Fatalf("a look allocated %v times, want 0", n)
 	}
 }

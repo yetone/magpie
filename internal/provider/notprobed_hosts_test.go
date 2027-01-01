@@ -3,6 +3,8 @@ package provider
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestNotProbedSetMatchesThePresets: notProbed answers from a set made
@@ -28,7 +30,7 @@ func TestNotProbedSetMatchesThePresets(t *testing.T) {
 	if notProbed("relay.example.com") {
 		t.Error("a relay's host is not probed")
 	}
-	if got := testing.AllocsPerRun(100, func() { notProbed("api.deepseek.com") }); got > 0 {
+	if got := testenv.AllocsPerRun(100, func() { notProbed("api.deepseek.com") }); got > 0 {
 		t.Errorf("notProbed allocates %v times an ask, want 0", got)
 	}
 }

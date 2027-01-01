@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestSameModelHeldAsWorkedOut: an id SameModel answers from what it
@@ -58,7 +60,7 @@ func TestSameModelRespelledWithoutCopies(t *testing.T) {
 	}
 	for _, id := range []string{"gpt-5.4", "Claude-Opus-5.5", "GPT-6 Sol", "claude-sonnet-5"} {
 		want := SameModel(id)
-		if n := testing.AllocsPerRun(100, func() {
+		if n := testenv.AllocsPerRun(100, func() {
 			if SameModel(id) != want {
 				t.Fatal("answer changed")
 			}
@@ -125,7 +127,7 @@ func TestSameModelLargeWorkingSetNoThrash(t *testing.T) {
 	}
 	// and a hit allocates nothing: a miss anywhere is thousands over a round
 	if !raceOn {
-		if n := testing.AllocsPerRun(3, func() {
+		if n := testenv.AllocsPerRun(3, func() {
 			for i, id := range ids {
 				if k := SameModel(id); k != want[i] {
 					t.Fatalf("hit %q: got %q, want %q", id, k, want[i])

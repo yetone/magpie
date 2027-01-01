@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A read was asked for each model of each provider a poll lists, and each
@@ -31,12 +33,12 @@ func TestHeldReadAndLookAllocateNothing(t *testing.T) {
 			t.Fatal(m, err)
 		}
 	}
-	if n := testing.AllocsPerRun(100, func() {
+	if n := testenv.AllocsPerRun(100, func() {
 		Read("settings model ids", paths[7], parse)
 	}); n != 0 {
 		t.Fatalf("a held read of a file found unchanged allocated %v times, want 0", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { Look(paths[7]) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { Look(paths[7]) }); n != 0 {
 		t.Fatalf("Look over %d files allocated %v times, want 0", len(paths), n)
 	}
 	// and Look still has the file looked at again

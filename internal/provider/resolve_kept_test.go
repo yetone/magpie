@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A model value no entry has (an agent's bare "gpt-5.5" in its config)
@@ -43,7 +45,7 @@ func TestResolveKeptAcrossRequests(t *testing.T) {
 	}
 	for _, id := range []string{"group/g", "nope", "m-b2"} {
 		request(id)
-		if n := testing.AllocsPerRun(20, func() { request(id) }); n > 60 {
+		if n := testenv.AllocsPerRun(20, func() { request(id) }); n > 60 {
 			t.Errorf("%s resolved again with nothing changed: %.0f allocations", id, n)
 		}
 	}

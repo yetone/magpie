@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func hashedID(key string) string {
@@ -44,7 +46,7 @@ func TestKeyIDMadeOnce(t *testing.T) {
 	}
 	for _, k := range []string{"sk-short", "sk-ant-api03-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-xyzAA"} {
 		want := keyID(k)
-		if n := testing.AllocsPerRun(100, func() {
+		if n := testenv.AllocsPerRun(100, func() {
 			if keyID(k) != want {
 				t.Fatal("keyID changed")
 			}

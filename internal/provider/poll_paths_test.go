@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The files a Providers refresh reads or stats are named on every
@@ -37,7 +38,7 @@ func TestPollPathsNamedOnce(t *testing.T) {
 		if raceOn {
 			continue
 		}
-		if n := testing.AllocsPerRun(50, func() { c.got() }); n != 0 {
+		if n := testenv.AllocsPerRun(50, func() { c.got() }); n != 0 {
 			t.Errorf("%s asked again: %v allocations, want none", c.name, n)
 		}
 	}

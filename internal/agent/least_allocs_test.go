@@ -2,16 +2,17 @@ package agent
 
 import (
 	"runtime"
-	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
-// leastAllocs is testing.AllocsPerRun's fewest over five rounds: it counts
+// leastAllocs is testenv.AllocsPerRun's fewest over five rounds: it counts
 // every goroutine's allocations, and another test's left running (a
 // watcher, a poll) lands in one round now and then, never in all five.
 func leastAllocs(runs int, f func()) float64 {
-	least := testing.AllocsPerRun(runs, f)
+	least := testenv.AllocsPerRun(runs, f)
 	for range 4 {
-		least = min(least, testing.AllocsPerRun(runs, f))
+		least = min(least, testenv.AllocsPerRun(runs, f))
 	}
 	return least
 }

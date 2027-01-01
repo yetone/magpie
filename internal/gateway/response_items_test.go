@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // asMap is the item as the map buildResponses made of it.
@@ -202,7 +204,7 @@ func TestBuildResponsesAllocatesLittlePerTurn(t *testing.T) {
 	}
 	allocs := func(n int) float64 {
 		req := longResponses(n)
-		return testing.AllocsPerRun(5, func() {
+		return testenv.AllocsPerRun(5, func() {
 			buildResponses(req, "gpt-5", "", false)
 		})
 	}

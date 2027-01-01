@@ -4,6 +4,8 @@ import (
 	"net"
 	"net/url"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // onAnotherMachine's quick look at a loopback base answers as url.Parse
@@ -34,7 +36,7 @@ func TestOnAnotherMachineQuickLookAgrees(t *testing.T) {
 			t.Errorf("%q: %v, url.Parse says %v", b, got, want)
 		}
 	}
-	if n := testing.AllocsPerRun(50, func() { onAnotherMachine("http://127.0.0.1:3425/v1") }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { onAnotherMachine("http://127.0.0.1:3425/v1") }); n != 0 {
 		t.Errorf("the gateway's base: %.0f allocations, want none", n)
 	}
 }

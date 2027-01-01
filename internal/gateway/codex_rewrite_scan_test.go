@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The rewrites a Codex request goes through on its way (#1532, #2354):
@@ -88,7 +89,7 @@ func TestCodexRewritesLeaveTurnUndecoded(t *testing.T) {
 			t.Fatalf("%s changed a turn with nothing to change", r.name)
 		}
 		in = slices.Clone(body)
-		allocs := testing.AllocsPerRun(5, func() { r.now(in) })
+		allocs := testenv.AllocsPerRun(5, func() { r.now(in) })
 		if allocs > 10 {
 			t.Errorf("%s: %v allocations for a turn it leaves as it came (%d KB), want the conversation not decoded", r.name, allocs, len(body)>>10)
 		}
@@ -101,7 +102,7 @@ func TestCodexRewritesLeaveTurnUndecoded(t *testing.T) {
 	if got := forVendor(relay, plain, false); !bytes.Equal(got, plain) {
 		t.Fatal("forVendor changed a body with nothing to leave out")
 	}
-	if a := testing.AllocsPerRun(5, func() { forVendor(relay, plain, false) }); a > 10 {
+	if a := testenv.AllocsPerRun(5, func() { forVendor(relay, plain, false) }); a > 10 {
 		t.Errorf("forVendor: %v allocations for a body it leaves as it came", a)
 	}
 }
@@ -118,10 +119,10 @@ func TestMarshalRawAllocatesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, _ := rawArray(q["input"])
-	if a := testing.AllocsPerRun(5, func() { marshalPlain(items) }); a > 2 {
+	if a := testenv.AllocsPerRun(5, func() { marshalPlain(items) }); a > 2 {
 		t.Errorf("marshalPlain of %d items: %v allocations", len(items), a)
 	}
-	if a := testing.AllocsPerRun(5, func() { marshalJSON(q) }); a > 3 {
+	if a := testenv.AllocsPerRun(5, func() { marshalJSON(q) }); a > 3 {
 		t.Errorf("marshalJSON of a body's members: %v allocations", a)
 	}
 }

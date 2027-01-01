@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // geminiSigUpstream is Gemini's OpenAI-compatible API as far as thought
@@ -683,7 +684,7 @@ func TestChatCallSignaturesKeepTheRest(t *testing.T) {
 		!bytes.HasSuffix(out, []byte(`], "stream": true, "tools": [{"type":"function","function":{"name":"write","parameters":{"type":"object"}}}]}`)) {
 		t.Fatalf("the members around the messages changed: %.200s … %.200s", out, out[len(out)-200:])
 	}
-	if a := testing.AllocsPerRun(5, func() { chatCallSignatures(body, true, "google", true) }); a > 3000 {
+	if a := testenv.AllocsPerRun(5, func() { chatCallSignatures(body, true, "google", true) }); a > 3000 {
 		t.Fatalf("%v allocations", a)
 	}
 }

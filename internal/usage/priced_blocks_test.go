@@ -17,7 +17,7 @@ func appendAndQueryAllocs(t *testing.T, n int) float64 {
 	pageHome(t)
 	historyLog(t, n)
 	QueryPage(All, Filter{}, 0, 100)
-	return testing.AllocsPerRun(2, func() {
+	return testenv.AllocsPerRun(2, func() {
 		Append(Record{Agent: "codex", Provider: "relay", Model: "m", Input: 1, Status: 200})
 		QueryPage(All, Filter{}, 0, 100)
 	})

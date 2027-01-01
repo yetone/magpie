@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // callCounts answers as CountsCall does, asked again and again, for
@@ -43,7 +44,7 @@ func TestCallCountsAsCountsCall(t *testing.T) {
 		}
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(100, func() { c.of(qs, 0, 0, "antigravity", "gemini-3.8-flash", owns["antigravity"]) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { c.of(qs, 0, 0, "antigravity", "gemini-3.8-flash", owns["antigravity"]) }); n != 0 {
 			t.Fatalf("an answer asked before allocated %v times, want 0", n)
 		}
 	}

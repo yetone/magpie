@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestChunkFrameReadsWithoutJSON: a chunk frame as host.js writes it
@@ -137,7 +139,7 @@ func TestChunkFrameAllocatesItsBytesOnly(t *testing.T) {
 			freeFrameBuf(m.kept)
 		}
 		read() // the class's first buffer
-		if a := testing.AllocsPerRun(20, read); a != 0 || bad != "" {
+		if a := testenv.AllocsPerRun(20, read); a != 0 || bad != "" {
 			t.Fatalf("a %d-byte frame: %.0f allocations, %s; want none, its bytes in %d", tc.n, a, bad, tc.class)
 		}
 	}
@@ -169,7 +171,7 @@ func TestFrameDispatchAllocatesNothing(t *testing.T) {
 	}
 	// 202 frames of this size are inside the call's window: no credit is
 	// given, so the control loop the credit would wake allocates nothing
-	a := testing.AllocsPerRun(200, func() {
+	a := testenv.AllocsPerRun(200, func() {
 		f.host.dispatch(frame)
 		if _, ok := c.pop(); !ok {
 			t.Fatal("the frame was not queued")
@@ -199,7 +201,7 @@ func TestCreditLineIsWhatMarshalWrote(t *testing.T) {
 	if raceOn {
 		return
 	}
-	if a := testing.AllocsPerRun(100, func() { _ = creditLine(math.MaxInt64, math.MaxInt) }); a != 1 {
+	if a := testenv.AllocsPerRun(100, func() { _ = creditLine(math.MaxInt64, math.MaxInt) }); a != 1 {
 		t.Fatalf("creditLine: %.1f allocations, want 1", a)
 	}
 }

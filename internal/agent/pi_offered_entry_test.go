@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // piOfferedWhole is piOfferedNow as it was: the agent's whole list built,
@@ -119,8 +120,8 @@ func TestPiOfferedBuildsNoList(t *testing.T) {
 		builtModels.m = nil
 		builtModels.Unlock()
 	}
-	whole := testing.AllocsPerRun(20, func() { unkept(); piOfferedWhole("pi", ref) })
-	lean := testing.AllocsPerRun(20, func() { unkept(); piOfferedNow("pi", ref) })
+	whole := testenv.AllocsPerRun(20, func() { unkept(); piOfferedWhole("pi", ref) })
+	lean := testenv.AllocsPerRun(20, func() { unkept(); piOfferedNow("pi", ref) })
 	t.Logf("allocations per answer: whole list %.0f, entry %.0f", whole, lean)
 	if lean*3 > whole {
 		t.Errorf("from the entry %.0f allocations, from the whole list %.0f: a list built", lean, whole)

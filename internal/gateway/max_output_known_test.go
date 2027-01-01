@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // withMaxOutput on a body its request has decoded already reads the few
@@ -43,7 +44,7 @@ func TestWithMaxOutputReadsAKnownBodyOnce(t *testing.T) {
 	if capped*4 > walk {
 		t.Fatalf("withMaxOutput under the cap took %v, a walk over the body %v", capped, walk)
 	}
-	if n := testing.AllocsPerRun(20, func() { withMaxOutput(provider.Anthropic, body, 64000) }); n > 2 {
+	if n := testenv.AllocsPerRun(20, func() { withMaxOutput(provider.Anthropic, body, 64000) }); n > 2 {
 		t.Fatalf("withMaxOutput under the cap: %v allocations", n)
 	}
 }

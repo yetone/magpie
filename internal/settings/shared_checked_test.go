@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The gateway's allow list asks SharedChecked on every request: an
@@ -21,8 +23,8 @@ func TestSharedCheckedReadsOnceAndKnowsUnknown(t *testing.T) {
 	if err != nil || len(s.AllowIPs) != 2 || s.AllowIPs[0] != "10.0.0.0/8" {
 		t.Fatalf("read %v, %v", s.AllowIPs, err)
 	}
-	shared := testing.AllocsPerRun(50, func() { SharedChecked() })
-	copied := testing.AllocsPerRun(50, func() { LoadChecked() })
+	shared := testenv.AllocsPerRun(50, func() { SharedChecked() })
+	copied := testenv.AllocsPerRun(50, func() { LoadChecked() })
 	if shared > 6 || shared*4 > copied {
 		t.Errorf("an unchanged file: %.0f allocations a read (LoadChecked's copy: %.0f), want no copy", shared, copied)
 	}

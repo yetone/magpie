@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // chatDeltaChunks are Chat Completions chunks as relays send them, and
@@ -209,7 +211,7 @@ func TestChatDeltaAllocatesTheText(t *testing.T) {
 		if !ok || p.text+p.think == "" {
 			t.Fatalf("%s: not read in place", data)
 		}
-		if a := testing.AllocsPerRun(100, func() { chatDeltaInPlace(data) }); a > want && !raceOn {
+		if a := testenv.AllocsPerRun(100, func() { chatDeltaInPlace(data) }); a > want && !raceOn {
 			t.Errorf("%s: %.0f allocations, want at most %.0f", data, a, want)
 		}
 	}
@@ -219,7 +221,7 @@ func TestChatDeltaAllocatesTheText(t *testing.T) {
 	emit := func(e Event) { n += len(e.Text) }
 	d := &chatDecoder{started: true, tool: -1, choice: "0", past: true}
 	data := chatDeltaChunks[0]
-	if a := testing.AllocsPerRun(100, func() { d.decode(data, emit) }); a != 0 && !raceOn {
+	if a := testenv.AllocsPerRun(100, func() { d.decode(data, emit) }); a != 0 && !raceOn {
 		t.Errorf("decode: %.0f allocations a chunk, want 0", a)
 	}
 }

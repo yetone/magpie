@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A listing's titler asks once whether magpie recorded anything: with
@@ -16,7 +18,7 @@ func TestGatewayTitlerAsksOnce(t *testing.T) {
 		t.Fatal("a fresh config folder has recordings")
 	}
 	title := GatewayTitler()
-	if n := testing.AllocsPerRun(100, func() { _ = title("pi", "ses_1") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { _ = title("pi", "ses_1") }); n != 0 {
 		t.Fatalf("a session's title with nothing recorded made %v allocations", n)
 	}
 	if err := SetGatewayRecording(true, false); err != nil {

@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // entry is what a cache, or its file, has of one text.
@@ -327,14 +328,14 @@ func TestKnownTextMakesNothing(t *testing.T) {
 	k := sumOf("text")
 	c.put(k, fs)
 	size := fs[len(fs)-1].End
-	if n := testing.AllocsPerRun(100, func() {
+	if n := testenv.AllocsPerRun(100, func() {
 		if !c.knows(k, size) {
 			t.Fatal("not known")
 		}
 	}); n > 0 {
 		t.Errorf("asking whether a text is known makes %v objects", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { c.inside(k, size) }); n > 1 {
+	if n := testenv.AllocsPerRun(100, func() { c.inside(k, size) }); n > 1 {
 		t.Errorf("a text's %d spans are given in %v objects", len(fs), n)
 	}
 }

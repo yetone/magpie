@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // plainSentKey is a sent text's key made the plain way: HMAC-SHA-256 over
@@ -170,7 +172,7 @@ func TestTextKeysAllocateOnce(t *testing.T) {
 		o.keys.rules("step 12: look at the logs", &o)
 	}
 	one()
-	if n := testing.AllocsPerRun(200, one); n != 0 {
+	if n := testenv.AllocsPerRun(200, one); n != 0 {
 		t.Errorf("a text's three keys took %.0f allocations, want 0", n)
 	}
 }
@@ -198,7 +200,7 @@ func TestMaskJSONWritesItsHeadersOnce(t *testing.T) {
 		}
 		b.WriteString(`]}`)
 		body := []byte(b.String())
-		return testing.AllocsPerRun(5, func() { MaskJSON(body, o) })
+		return testenv.AllocsPerRun(5, func() { MaskJSON(body, o) })
 	}
 	few, many := allocs(100), allocs(400)
 	// each text is read out of the JSON, and that is about all

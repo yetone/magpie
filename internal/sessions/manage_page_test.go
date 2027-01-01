@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // pageOf is the management page of agent with the rows of from to to.
@@ -206,7 +207,7 @@ func TestManageMakesOnlyThePageWhole(t *testing.T) {
 	least := func(f func()) float64 {
 		n := math.Inf(1)
 		for range 8 {
-			n = min(n, testing.AllocsPerRun(1, f))
+			n = min(n, testenv.AllocsPerRun(1, f))
 		}
 		return n
 	}

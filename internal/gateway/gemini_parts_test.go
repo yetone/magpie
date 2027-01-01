@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 const awkward = "a<b>&\u2028\"q\"\n\t\\ 中文😀\u0001"
@@ -365,7 +367,7 @@ func TestSettledHistoryIsNotCopied(t *testing.T) {
 	if got := dropSecondAnswers(r.Messages); &got[0] != &r.Messages[0] {
 		t.Error("messages with no second answer were copied")
 	}
-	if n := testing.AllocsPerRun(10, func() { dropSecondAnswers(r.Messages) }); n > 0 && !raceOn {
+	if n := testenv.AllocsPerRun(10, func() { dropSecondAnswers(r.Messages) }); n > 0 && !raceOn {
 		t.Errorf("%v allocations to see that nothing is answered twice", n)
 	}
 	call := func(id string) geminiPart { return geminiPart{kind: gemCall, id: id, name: "ls"} }
@@ -430,7 +432,7 @@ func TestBuildGeminiAllocatesLittlePerTurn(t *testing.T) {
 	for name, build := range map[string]func(*Request, string) ([]byte, error){"Gemini": buildGemini, "Vertex AI": buildVertex} {
 		allocs := func(n int) float64 {
 			req := longResponses(n)
-			return testing.AllocsPerRun(5, func() { build(req, "gemini-3-pro") })
+			return testenv.AllocsPerRun(5, func() { build(req, "gemini-3-pro") })
 		}
 		small, big := allocs(100), allocs(1100)
 		if per := (big - small) / 1000; per > 0.5 {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // What a request or a background look asks of one provider (its proxy,
@@ -38,12 +40,12 @@ func TestStoredParsedOnceUntilTheFileChanges(t *testing.T) {
 	if p, ok := storedPicks("r7"); !ok || p.Proxy == "" {
 		t.Fatalf("r7 not read: %+v %v", p, ok)
 	}
-	parsed := testing.AllocsPerRun(5, func() { load() })
+	parsed := testenv.AllocsPerRun(5, func() { load() })
 	for name, f := range map[string]func(){
 		"storedPicks": func() { storedPicks("r29") },
 		"leftAlone":   func() { leftAlone("r29") },
 	} {
-		if n := testing.AllocsPerRun(20, f); n > 40 || n*20 > parsed {
+		if n := testenv.AllocsPerRun(20, f); n > 40 || n*20 > parsed {
 			t.Errorf("%s with the file unchanged: %.0f allocations, a parse %.0f", name, n, parsed)
 		}
 	}

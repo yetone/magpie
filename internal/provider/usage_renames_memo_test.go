@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Each profile's in-use check on a state poll asks for the renames; with
@@ -27,7 +29,7 @@ func TestUsageRenamesParsedOnceAChange(t *testing.T) {
 	if got := UsageRenames().Of("p1", time.Now()); got != "one" {
 		t.Fatalf("p1 went to %q", got)
 	}
-	if n := testing.AllocsPerRun(20, func() { UsageRenames() }); n > 10 {
+	if n := testenv.AllocsPerRun(20, func() { UsageRenames() }); n > 10 {
 		t.Errorf("renames of an unchanged file: %.0f allocations, want a few", n)
 	}
 	if err := Rename("p2", "two"); err != nil {

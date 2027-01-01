@@ -3,6 +3,8 @@ package provider
 import (
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // An X user turned "Names in agents’ lists" off on Routing, whose group
@@ -53,7 +55,7 @@ func TestNamesListedKeptInAHold(t *testing.T) {
 		t.Fatalf("names listed: %+v, want %+v", got, want)
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(20, func() { NamesListed("") }); n > 2 {
+		if n := testenv.AllocsPerRun(20, func() { NamesListed("") }); n > 2 {
 			t.Errorf("names listed again in a hold allocate %.0f times, want them kept", n)
 		}
 	}

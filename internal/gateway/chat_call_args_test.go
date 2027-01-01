@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // madeCallID is an id magpie makes for a call that came with none, new
@@ -203,10 +205,10 @@ func TestChatCallArgsAllocateNothing(t *testing.T) {
 	emit := func(e Event) { n += len(e.Text) }
 	d := &chatDecoder{started: true, tool: 0, toolID: "call_1", toolName: "Read", choice: "0"}
 	plain := strings.Replace(chatArgsChunk, `"ath\": \"/a\"}"`, `"ath plain"`, 1)
-	if a := testing.AllocsPerRun(100, func() { d.decode(plain, emit) }); a != 0 {
+	if a := testenv.AllocsPerRun(100, func() { d.decode(plain, emit) }); a != 0 {
 		t.Errorf("decode: %.0f allocations a plain arguments chunk, want 0", a)
 	}
-	if a := testing.AllocsPerRun(100, func() { d.decode(chatArgsChunk, emit) }); a > 2 {
+	if a := testenv.AllocsPerRun(100, func() { d.decode(chatArgsChunk, emit) }); a > 2 {
 		t.Errorf("decode: %.0f allocations an escaped arguments chunk, want at most 2", a)
 	}
 }

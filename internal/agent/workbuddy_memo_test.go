@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // workbuddyList is a models.json of the size a real WorkBuddy's has
@@ -46,7 +48,7 @@ func TestWorkBuddyWiredParsesAnUnchangedFileOnce(t *testing.T) {
 	if !workbuddyWired(p) {
 		t.Fatal("magpie's models not seen")
 	}
-	if n := testing.AllocsPerRun(50, func() { workbuddyWired(p) }); n > 4 {
+	if n := testenv.AllocsPerRun(50, func() { workbuddyWired(p) }); n > 4 {
 		t.Fatalf("%v allocations to look at an unchanged models.json", n)
 	}
 	if err := os.WriteFile(p, workbuddyList(t, false), 0o600); err != nil {

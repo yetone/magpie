@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func groupMembersOf(n int) []provider.Member {
@@ -59,7 +60,7 @@ func TestGroupMembersMadeOnce(t *testing.T) {
 		t.Skip("the race detector allocates")
 	}
 	ms := groupMembersOf(24)
-	n := testing.AllocsPerRun(50, func() {
+	n := testenv.AllocsPerRun(50, func() {
 		g := gwGroupJSON{Icons: []string{}, Providers: []string{}}
 		g.addMembers(ms, true)
 	})

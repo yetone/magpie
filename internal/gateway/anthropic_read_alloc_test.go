@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // readToolTurnsBody is a Messages request of n tool turns: a user message of a
@@ -61,7 +63,7 @@ func TestReadAnthropicPartsMadeOnce(t *testing.T) {
 		facts bool
 		max   float64
 	}{{false, 2800}, {true, 1400}} {
-		n := testing.AllocsPerRun(20, func() {
+		n := testenv.AllocsPerRun(20, func() {
 			if _, err := readAnthropicOpts(body, true, c.facts, false, true, true); err != nil {
 				t.Fatal(err)
 			}

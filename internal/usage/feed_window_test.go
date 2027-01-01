@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // feedWindowTest is a feed over the gateway's log and the session files
@@ -141,7 +142,7 @@ func TestFeedAfterAChangeReadsWhatChanged(t *testing.T) {
 		historyLog(t, n)
 		_, cursor := feedDrain(t, FeedStart, 500)
 		k := 0
-		allocs[i] = testing.AllocsPerRun(5, func() {
+		allocs[i] = testenv.AllocsPerRun(5, func() {
 			k++
 			Append(Record{Time: Clock().Add(-time.Duration(k) * time.Millisecond), Agent: "codex", Provider: "relay", Model: "m", Session: "s", Input: 7, Status: 200})
 			p := feedRead(t, cursor, 100)

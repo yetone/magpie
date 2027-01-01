@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A look at a patch list (the window's drift poll asks each profile's
@@ -23,7 +24,7 @@ func TestDshLookParsesAnUnchangedListOnce(t *testing.T) {
 		t.Fatalf("model %q", got)
 	}
 	defer filememo.Hold()()
-	if n := testing.AllocsPerRun(20, func() { dshLook(web) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { dshLook(web) }); n != 0 {
 		t.Fatalf("an unchanged list was parsed again: %v allocations a look", n)
 	}
 	// dsh saves another pick: the next look has it

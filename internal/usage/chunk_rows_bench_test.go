@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // benchChunks are n packed chunks of size rows each, every row with ids of
@@ -80,7 +82,7 @@ func BenchmarkChunkRowsPass(b *testing.B) {
 // it allocates is each block's strings, one copy a block.
 func TestCopiedPassKeepsItsDecodeBuffer(t *testing.T) {
 	chunks := benchChunks(t, 4, 2000)
-	allocs := testing.AllocsPerRun(5, func() {
+	allocs := testenv.AllocsPerRun(5, func() {
 		runtime.GC()
 		runtime.GC()
 		visitBlocks(chunks, time.Time{}, func(Record) {})

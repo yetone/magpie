@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // gooseLike is a Goose config.yaml of the size a real one has: the
@@ -37,7 +39,7 @@ func TestYAMLTopLookParsesAnUnchangedFileOnce(t *testing.T) {
 	if _, ok := GetYAMLTop(p, "extensions"); ok {
 		t.Fatal("a mapping read as a scalar")
 	}
-	if n := testing.AllocsPerRun(50, func() { GetYAMLTop(p, "GOOSE_MODEL") }); n > 4 {
+	if n := testenv.AllocsPerRun(50, func() { GetYAMLTop(p, "GOOSE_MODEL") }); n > 4 {
 		t.Fatalf("%v allocations to look at an unchanged config", n)
 	}
 	if err := os.WriteFile(p, []byte(gooseLike("magpie/b")), 0o600); err != nil {

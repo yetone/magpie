@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // While the host hasn't listed the providers (offline, or a plugin that
@@ -59,9 +60,9 @@ func TestCachedReadsSavedProvidersOnce(t *testing.T) {
 		t.Fatalf("a change to what Cached gave reached the next: %q", again[0].Name)
 	}
 	// 300 providers decoded is thousands; one provider given is a few
-	n := testing.AllocsPerRun(20, func() { Cached() })
+	n := testenv.AllocsPerRun(20, func() { Cached() })
 	for range 4 {
-		n = min(n, testing.AllocsPerRun(20, func() { Cached() }))
+		n = min(n, testenv.AllocsPerRun(20, func() { Cached() }))
 	}
 	if n > 100 {
 		t.Fatalf("Cached of a 300-provider saved file made %v allocations, want at most 100", n)

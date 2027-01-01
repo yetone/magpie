@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // memberNamedAtMade is memberNamedAt as it was: each path looked up in a
@@ -192,7 +194,7 @@ func TestMemberLinesAllocateOnce(t *testing.T) {
 		"body":      {func() { memberNamedAt(run[6:115], "z/glm-5", []string{"model"}) }, 1},
 		"same name": {func() { memberLines(run, "glm-5", memberPaths) }, 0},
 	} {
-		if n := testing.AllocsPerRun(50, c.f); n > c.most && !raceOn {
+		if n := testenv.AllocsPerRun(50, c.f); n > c.most && !raceOn {
 			t.Errorf("%s: %.0f allocations, want at most %.0f", name, n, c.most)
 		}
 	}

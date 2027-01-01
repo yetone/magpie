@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // oldContribution is a contribution as json.Marshal wrote it until
@@ -256,12 +258,12 @@ func TestCacheReadAndSaveMakeLittle(t *testing.T) {
 	unraised(t)
 	const n = 500
 	c, b := idIndex(t, n)
-	read := testing.AllocsPerRun(5, func() {
+	read := testenv.AllocsPerRun(5, func() {
 		if _, ok := readCacheBinary(b); !ok {
 			t.Fatal("not read")
 		}
 	}) / (2 * n)
-	save := testing.AllocsPerRun(5, func() {
+	save := testenv.AllocsPerRun(5, func() {
 		var out bytes.Buffer
 		out.Grow(2 * len(b))
 		if err := encodeCache(&out, c); err != nil {
@@ -293,7 +295,7 @@ func TestClaudeWindowCloneMakesFew(t *testing.T) {
 		r.finish(m)
 	}
 	var kept *claudeUsageState
-	if made := testing.AllocsPerRun(20, func() { kept = r.clone() }); made > 20 {
+	if made := testenv.AllocsPerRun(20, func() { kept = r.clone() }); made > 20 {
 		t.Errorf("copying a window of %d messages made %.0f things", len(kept.Messages), made)
 	}
 }

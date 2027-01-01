@@ -3,6 +3,8 @@ package gateway
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestEventTypeAsDecoded: eventType reads what decoding the event into a
@@ -36,7 +38,7 @@ func TestEventTypeAsDecoded(t *testing.T) {
 // TestEventTypeAllocatesNothing: a plain event's type is read in place.
 func TestEventTypeAllocatesNothing(t *testing.T) {
 	ev := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word and more "}}`
-	if n := testing.AllocsPerRun(100, func() {
+	if n := testenv.AllocsPerRun(100, func() {
 		if eventType(ev) != "content_block_delta" {
 			t.Fatal("wrong type")
 		}

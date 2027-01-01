@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // oldTitle is title as it was, through a regexp and runes of the whole.
@@ -44,7 +46,7 @@ func TestTitleAsBefore(t *testing.T) {
 // A pasted file as the prompt is read only as far as its title.
 func TestTitleOfALongPromptAllocatesItsTitle(t *testing.T) {
 	long := strings.Repeat("word  \n", 1<<17) // ~900 KB
-	if allocs := testing.AllocsPerRun(20, func() { title(long) }); allocs > 8 {
+	if allocs := testenv.AllocsPerRun(20, func() { title(long) }); allocs > 8 {
 		t.Fatalf("%v allocations", allocs)
 	}
 	var sink string

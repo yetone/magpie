@@ -1,6 +1,10 @@
 package settings
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // SavedAddrOf is asked for by every agent (through gateway.URL) while a
 // page lists them: the same port's address isn't made again, and another
@@ -11,7 +15,7 @@ func TestSavedAddrKeptForItsPort(t *testing.T) {
 	}
 	if !raceOn {
 		s := Settings{Port: 3511}
-		if n := testing.AllocsPerRun(100, func() { _ = SavedAddrOf(s) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { _ = SavedAddrOf(s) }); n != 0 {
 			t.Fatalf("the address made again for the same port: %v allocations a call", n)
 		}
 	}

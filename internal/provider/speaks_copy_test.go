@@ -3,6 +3,8 @@ package provider
 import (
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Speaks is what speaking yields, in its order, as the caller's own
@@ -38,10 +40,10 @@ func TestSpeaksMadeOnce(t *testing.T) {
 		t.Skip("allocations are counted without -race")
 	}
 	p := Provider{Chat: "https://relay.example/v1", Responses: "https://relay.example/v1", Anthropic: "https://relay.example", Gemini: "https://relay.example/gemini"}
-	if n := testing.AllocsPerRun(100, func() { _ = p.Speaks() }); n != 1 {
+	if n := testenv.AllocsPerRun(100, func() { _ = p.Speaks() }); n != 1 {
 		t.Errorf("Speaks of a provider of four protocols: %v allocations, want 1", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { _ = (&Provider{}).Speaks() }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { _ = (&Provider{}).Speaks() }); n != 0 {
 		t.Errorf("Speaks of a provider of none: %v allocations, want none", n)
 	}
 }

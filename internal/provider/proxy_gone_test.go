@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func proxyGoneHome(t *testing.T, s settings.Settings) {
@@ -63,8 +64,8 @@ func TestProxyGoneMakesNoLists(t *testing.T) {
 	proxyGoneHome(t, s)
 	p := Provider{ID: "relay", AccountProxies: acc}
 	ProxyGone(p)
-	base := testing.AllocsPerRun(50, func() { _ = settings.Shared() })
-	got := testing.AllocsPerRun(50, func() {
+	base := testenv.AllocsPerRun(50, func() { _ = settings.Shared() })
+	got := testenv.AllocsPerRun(50, func() {
 		if ProxyGone(p) != "" {
 			t.Fatal("a proxy is missing")
 		}

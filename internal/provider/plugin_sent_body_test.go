@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 	"testing/iotest"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func sentReq(t testing.TB, said []byte, body io.Reader, n int64) *http.Request {
@@ -86,7 +88,7 @@ func TestRequestBodyNoCopy(t *testing.T) {
 	said := bigBody()
 	r := bytes.NewReader(said)
 	req := sentReq(t, said, r, int64(len(said)))
-	allocs := testing.AllocsPerRun(20, func() {
+	allocs := testenv.AllocsPerRun(20, func() {
 		r.Reset(said)
 		req.Body = io.NopCloser(r)
 		if _, err := requestBody(req); err != nil {

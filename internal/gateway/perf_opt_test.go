@@ -14,6 +14,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestDecodeJSONMisfitMatchesStdlib(t *testing.T) {
@@ -315,7 +316,7 @@ func TestTokensAndLenJSONStringMatchesUnquote(t *testing.T) {
 		}
 	}
 	big := []byte(`"` + strings.Repeat("func foo() { return 42 }\\n", 200) + `"`)
-	if allocs := testing.AllocsPerRun(50, func() {
+	if allocs := testenv.AllocsPerRun(50, func() {
 		if _, _, ok := tokensAndLenJSONString(big); !ok {
 			t.Fatal("failed")
 		}

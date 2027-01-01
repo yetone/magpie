@@ -1,6 +1,10 @@
 package catalog
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // TestPricedOnceALoad: a model priced again at the same load is not
 // looked for again (the GUI's provider list prices every model on each
@@ -51,7 +55,7 @@ func TestPricedOnceHitAllocatesNothing(t *testing.T) {
 	find := func() (Price, bool) { return Price{Input: 1}, true }
 	memo.once('p', providers, "deepseek-v4.1-flash", find)
 	runs := pricedRuns.Load()
-	if n := testing.AllocsPerRun(100, func() { memo.once('p', providers, "deepseek-v4.1-flash", find) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { memo.once('p', providers, "deepseek-v4.1-flash", find) }); n != 0 {
 		t.Errorf("a price the memo has made %v allocations, want 0", n)
 	}
 	if n := pricedRuns.Load() - runs; n != 0 {

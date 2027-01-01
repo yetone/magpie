@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // What an RE says of a long text is what the expression says, whatever it
@@ -73,7 +75,7 @@ func TestLongTextMatchedOnce(t *testing.T) {
 		t.Errorf("two texts were matched %d times", ran)
 	}
 	r.MatchString(texts[0])
-	if n := testing.AllocsPerRun(100, func() { r.MatchString(texts[0]) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { r.MatchString(texts[0]) }); n != 0 {
 		t.Errorf("%v allocations for a text asked about before", n)
 	}
 }

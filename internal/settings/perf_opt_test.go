@@ -3,6 +3,8 @@ package settings
 import (
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func refClock(at string) (hour, min int, ok bool) {
@@ -32,7 +34,7 @@ func TestClockMatchesTimeParse(t *testing.T) {
 		}
 	}
 	for _, tc := range []string{"", "9:05", "06:00", "21:30:45", "bad"} {
-		allocs := testing.AllocsPerRun(100, func() {
+		allocs := testenv.AllocsPerRun(100, func() {
 			_, _, _ = Clock(tc)
 		})
 		if allocs != 0 {

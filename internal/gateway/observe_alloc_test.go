@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -33,7 +34,7 @@ func TestObservedAttemptCopiesReplyOnce(t *testing.T) {
 		if !strings.HasPrefix(got, reply[:callBodyLimit]) || !strings.HasSuffix(got, usage.BodyCut) {
 			t.Fatalf("passing %v: body out %d bytes, want the first %d and the cut mark", passing, len(got), callBodyLimit)
 		}
-		n := testing.AllocsPerRun(20, func() {
+		n := testenv.AllocsPerRun(20, func() {
 			o.attempt(call, Try{Model: "m1", Status: 200}, "p", "", held, capture)
 		})
 		var bytes uint64

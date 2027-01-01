@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // manyEyes is a key of a router listing n models that see, the cheapest a
@@ -59,14 +60,14 @@ func TestAutoVisionDoesNotBuildListsAgain(t *testing.T) {
 		if got := AutoVision(); got != "eyes/google/gemini-3-flash" {
 			t.Fatalf("AutoVision = %q of %d", got, n)
 		}
-		vision = testing.AllocsPerRun(20, func() { AutoVision() })
+		vision = testenv.AllocsPerRun(20, func() { AutoVision() })
 		// and the searcher's pick, built the same way
 		p, err := provider.Find("eyes")
 		if err != nil {
 			t.Fatal(err)
 		}
 		searcherModel(*p)
-		searcher = testing.AllocsPerRun(20, func() { searcherModel(*p) })
+		searcher = testenv.AllocsPerRun(20, func() { searcherModel(*p) })
 		return vision, searcher
 	}
 	few, fewS := allocs(4)

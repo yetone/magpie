@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // PublicRef reads the groups magpie holds without copying them: it is asked
@@ -28,8 +29,8 @@ func TestPublicRefCopiesNoGroups(t *testing.T) {
 	if got := PublicRef("group/auto-claude-opus-5-5:high[1m]"); got != "auto/claude-opus-5.5:high[1m]" {
 		t.Fatalf("the found group's ref: %q", got)
 	}
-	copied := testing.AllocsPerRun(5, func() { Groups() })
-	asked := testing.AllocsPerRun(20, func() { PublicRef("group/auto-claude-opus-5-5") })
+	copied := testenv.AllocsPerRun(5, func() { Groups() })
+	asked := testenv.AllocsPerRun(20, func() { PublicRef("group/auto-claude-opus-5-5") })
 	if asked*10 > copied {
 		t.Fatalf("PublicRef took %.0f allocations, a copy of the groups %.0f", asked, copied)
 	}

@@ -4,6 +4,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // fakeNet is a net with random embeddings over a small vocabulary: all
@@ -76,7 +78,7 @@ func TestCoreMLInputsNotMadePerRun(t *testing.T) {
 	nt := fakeNet()
 	ids := []int{0, 5, 9, 2}
 	windowIns.Put(windowInputs(nt, ids))
-	if a := testing.AllocsPerRun(50, func() { windowIns.Put(windowInputs(nt, ids)) }); a >= 1 {
+	if a := testenv.AllocsPerRun(50, func() { windowIns.Put(windowInputs(nt, ids)) }); a >= 1 {
 		t.Fatalf("%.2f allocations a run", a)
 	}
 }

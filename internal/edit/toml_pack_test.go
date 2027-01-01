@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The kept table names of a Codex config.toml are one buffer, not an
@@ -34,7 +36,7 @@ func TestKeptNamesArePacked(t *testing.T) {
 			t.Fatalf("name %d holds the file's text", i)
 		}
 	}
-	if n := testing.AllocsPerRun(5, func() { packStrings(names) }); n > 2 {
+	if n := testenv.AllocsPerRun(5, func() { packStrings(names) }); n > 2 {
 		t.Fatalf("packing %d names took %v allocations, want 2", len(names), n)
 	}
 	var nilNames tomlAnswers

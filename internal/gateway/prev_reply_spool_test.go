@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // prevLongReply is a Responses stream of n text deltas, one message item
@@ -137,7 +139,7 @@ func TestPrevReplyInHoldsNoWholeStream(t *testing.T) {
 	// of it is an event's (each was one string, and the reply one buffer)
 	few, _ := reading(300)
 	read, reply := reading(3000)
-	a, b := testing.AllocsPerRun(20, few), testing.AllocsPerRun(20, read)
+	a, b := testenv.AllocsPerRun(20, few), testenv.AllocsPerRun(20, read)
 	if b-a > 4 || b > 200 {
 		t.Fatalf("%.0f allocations a reply of 3,000 events, %.0f of 300: want the same, at most 200", b, a)
 	}

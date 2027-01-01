@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -25,12 +26,12 @@ func TestGroupPassesAllocateLittleACall(t *testing.T) {
 			Time: now.Add(-time.Duration(calls-i) * 13 * 24 * time.Hour / calls)})
 	}
 	sumGroupTokens(now)
-	tokens := testing.AllocsPerRun(3, func() { sumGroupTokens(now) })
+	tokens := testenv.AllocsPerRun(3, func() { sumGroupTokens(now) })
 	if len(dearNow(now)) == 0 {
 		t.Fatal("no group priced")
 	}
 	// a reading of every call of the month, nothing kept to go on from
-	savings := testing.AllocsPerRun(3, func() {
+	savings := testenv.AllocsPerRun(3, func() {
 		routingSaved.Lock()
 		routingSaved.out = nil
 		routingSaved.Unlock()

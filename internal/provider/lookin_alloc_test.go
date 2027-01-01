@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // lookIn reads the providers where they are and copies only the one it
@@ -20,10 +22,10 @@ func TestLookInCopiesOnlyTheFound(t *testing.T) {
 	if p := lookIn(all, "old59"); p == nil || p.ID != "p59" {
 		t.Fatalf("by an old id: %v", p)
 	}
-	if n := testing.AllocsPerRun(50, func() { lookIn(all, "nobody") }); n != 0 {
+	if n := testenv.AllocsPerRun(50, func() { lookIn(all, "nobody") }); n != 0 {
 		t.Fatalf("looking through %d providers for one not there allocated %v times", len(all), n)
 	}
-	if n := testing.AllocsPerRun(50, func() { lookIn(all, "old59") }); n > 1 {
+	if n := testenv.AllocsPerRun(50, func() { lookIn(all, "old59") }); n > 1 {
 		t.Fatalf("finding the last of %d providers by an old id allocated %v times", len(all), n)
 	}
 	// the one found is a copy, as before: changing it leaves the list alone

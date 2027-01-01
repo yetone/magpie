@@ -6,6 +6,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // namesOnlyBefore is namesOnly as it was, splitting the whole text into
@@ -66,7 +68,7 @@ func TestNamesOnlyAsBefore(t *testing.T) {
 // name found in it, and each time copied and split the text.
 func TestNamesOnlyAllocatesNothing(t *testing.T) {
 	text := strings.Repeat("Cicada, Mimi and Phosphor 和 Parakeet. ", 200)
-	if n := testing.AllocsPerRun(100, func() { namesOnly(text); namesOnly("Cicada and Mimi") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { namesOnly(text); namesOnly("Cicada and Mimi") }); n != 0 {
 		t.Errorf("namesOnly allocated %v times a call", n)
 	}
 }

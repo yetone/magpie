@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // remoteLookHome saves n providers with an Anthropic address, none of them
@@ -61,8 +63,8 @@ func TestRemoteMagpiesFoundAmongOthers(t *testing.T) {
 func TestRemoteMagpieLookBuildsNoOthers(t *testing.T) {
 	remoteLookHome(t, 9, false)
 	storedFile()
-	read := testing.AllocsPerRun(50, func() { storedFile() })
-	look := testing.AllocsPerRun(50, func() { HasPickedMagpie(); followedMagpies() })
+	read := testenv.AllocsPerRun(50, func() { storedFile() })
+	look := testenv.AllocsPerRun(50, func() { HasPickedMagpie(); followedMagpies() })
 	if look > 2*read {
 		t.Fatalf("a look for Remote magpies made %v allocations, reading providers.json %v: the others were built", look, read)
 	}

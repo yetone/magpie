@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // channelPrefix reads ^[a-z]{2,24}- by hand; it answers as the regexp did,
@@ -19,7 +21,7 @@ func TestChannelPrefixAsTheRegexp(t *testing.T) {
 		}
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(50, func() { channelPrefix("nyro-gpt-5.5") }); n != 0 {
+		if n := testenv.AllocsPerRun(50, func() { channelPrefix("nyro-gpt-5.5") }); n != 0 {
 			t.Errorf("channelPrefix allocated %v times", n)
 		}
 	}

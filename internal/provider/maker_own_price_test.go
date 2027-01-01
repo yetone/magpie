@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // makerOwnCatalog is models.dev's api.json as magpie had it on 2026-10-29,
@@ -121,7 +122,7 @@ func TestMakerPriceKnownAllocatesNothing(t *testing.T) {
 	}
 	for _, id := range []string{"glm-5-2", "meta/muse-spark-1.2"} {
 		makerListPrice(id)
-		if a := testing.AllocsPerRun(50, func() { catalog.MakerPriced(makerPriceCatalogs(), id) }); a != 0 {
+		if a := testenv.AllocsPerRun(50, func() { catalog.MakerPriced(makerPriceCatalogs(), id) }); a != 0 {
 			t.Errorf("MakerPriced(%q) asked again made %v allocations, want 0", id, a)
 		}
 	}

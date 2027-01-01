@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestStampLooksOnceARequest: a request holding the catalog looks at
@@ -35,7 +37,7 @@ func TestStampLooksOnceARequest(t *testing.T) {
 	}
 	if !raceOn {
 		// nor copies the environment again to sum it
-		if n := testing.AllocsPerRun(50, func() { StampNow() }); n != 0 {
+		if n := testenv.AllocsPerRun(50, func() { StampNow() }); n != 0 {
 			t.Errorf("a stamp taken again in a request allocates %v times, want 0", n)
 		}
 	}

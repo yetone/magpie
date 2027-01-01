@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // anthropicStages are a Messages relay's stages, as passthrough runs them:
@@ -141,7 +142,7 @@ func TestStagesCopyNothingUnchanged(t *testing.T) {
 			s.write(in[i : i+piece])
 		}
 		at := 8 * piece
-		n := testing.AllocsPerRun(50, func() {
+		n := testenv.AllocsPerRun(50, func() {
 			s.write(in[at : at+piece])
 			at += piece
 		})

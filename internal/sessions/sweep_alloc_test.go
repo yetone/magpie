@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // sweepFiles makes n session files' shards in the call cache's folder.
@@ -148,11 +150,11 @@ func TestListedNamesAllocations(t *testing.T) {
 		return
 	}
 	// a string a key, and their list
-	if n := testing.AllocsPerRun(200, func() { GatewayKeys(s) }); n > 7 {
+	if n := testenv.AllocsPerRun(200, func() { GatewayKeys(s) }); n > 7 {
 		t.Errorf("6 keys took %v allocations, want at most 7", n)
 	}
 	keys := 0
-	if n := testing.AllocsPerRun(200, func() {
+	if n := testenv.AllocsPerRun(200, func() {
 		EachGatewayKey(&s, func(agent, id string) bool { keys += len(agent) + len(id); return true })
 	}); n > 0 {
 		t.Errorf("6 keys read took %v allocations, want none", n)
@@ -160,10 +162,10 @@ func TestListedNamesAllocations(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return // the environment is read into strings of its own
 	}
-	if n := testing.AllocsPerRun(200, func() { callCacheDir() }); n > 0 {
+	if n := testenv.AllocsPerRun(200, func() { callCacheDir() }); n > 0 {
 		t.Errorf("the call cache's folder took %v allocations, want none", n)
 	}
-	if n := testing.AllocsPerRun(200, func() { OrcaTitleDBPath() }); n > 0 {
+	if n := testenv.AllocsPerRun(200, func() { OrcaTitleDBPath() }); n > 0 {
 		t.Errorf("Orca's store took %v allocations to name, want none", n)
 	}
 }

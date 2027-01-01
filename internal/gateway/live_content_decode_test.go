@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // liveContentUnmarshalled is liveContentOf as it was, every event decoded
@@ -202,7 +203,7 @@ func TestLiveContentAllocations(t *testing.T) {
 		if liveContentOf(c.p, b) != len("word and more ") && liveContentOf(c.p, b) != len("word\tand \"more") {
 			t.Fatalf("%v: counted %d", c.p, liveContentOf(c.p, b))
 		}
-		if n := testing.AllocsPerRun(100, func() { liveContentOf(c.p, b) }); n > c.most && !raceOn {
+		if n := testenv.AllocsPerRun(100, func() { liveContentOf(c.p, b) }); n > c.most && !raceOn {
 			t.Errorf("%v: %.0f allocations, want at most %.0f", c.p, n, c.most)
 		}
 	}

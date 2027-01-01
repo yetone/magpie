@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A plugin's icon is looked up for every plugin's row each poll of the
@@ -34,7 +36,7 @@ func TestMarketIconParsesTheCopyOnce(t *testing.T) {
 	if got := Icon(grok, "grok"); got != "xai" {
 		t.Fatalf("Icon = %q, want the copy's xai", got)
 	}
-	if n := testing.AllocsPerRun(50, func() { Icon(grok, "grok") }); n > 20 {
+	if n := testenv.AllocsPerRun(50, func() { Icon(grok, "grok") }); n > 20 {
 		t.Fatalf("an unchanged copy: %.0f allocations a look, parsed again", n)
 	}
 	write([]byte(`{"version":1,"plugins":[{"package":"opencode-x-auth","name":"X","icon":"x-two","community":true}]}`), old.Add(time.Minute))

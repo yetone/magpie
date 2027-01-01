@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Claude Code's magpie list is kept as viaMagpie is: its model and tier
@@ -33,8 +34,8 @@ func TestClaudeViaMagpieKept(t *testing.T) {
 	if got := values(); !got["oa/gpt-5.4"] {
 		t.Fatalf("oa's models not offered: %v", got)
 	}
-	built := testing.AllocsPerRun(5, func() { buildClaudeVia(false) })
-	kept := testing.AllocsPerRun(20, func() { claudeViaMagpie(false) })
+	built := testenv.AllocsPerRun(5, func() { buildClaudeVia(false) })
+	kept := testenv.AllocsPerRun(20, func() { claudeViaMagpie(false) })
 	// building no longer copies each dated id through a regexp, so it
 	// takes tens of allocations, not hundreds: kept is still a copy, half
 	// of building at most

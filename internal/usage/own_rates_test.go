@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // add counts into h what plus would, in place, and leaves o alone.
@@ -96,7 +98,7 @@ func TestRequestPageCountsSpeedsInPlace(t *testing.T) {
 	}
 	var a, b runtime.MemStats
 	runtime.ReadMemStats(&a)
-	n := testing.AllocsPerRun(3, func() {
+	n := testenv.AllocsPerRun(3, func() {
 		Append(Record{Agent: "codex", Provider: "relay", Model: "m", Input: 1, Status: 200})
 		QueryPage(All, Filter{}, 0, 50)
 	})

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // pieceStreams are Responses replies whose pieces are written in the ways
@@ -199,7 +200,7 @@ func TestPieceOfReadsPlainPieces(t *testing.T) {
 		"translated": carryReasoning(signersNoted((&responsesDecoder{}).decode, "one"), provider.Anthropic, provider.Responses, "one"),
 	} {
 		dec(data, emit)
-		if n := testing.AllocsPerRun(200, func() { dec(data, emit) }); n > 0 {
+		if n := testenv.AllocsPerRun(200, func() { dec(data, emit) }); n > 0 {
 			t.Errorf("%s, a piece of a reply's text made %.0f allocations", name, n)
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A pack's entries are kept for as long as magpie runs: their paths are
@@ -31,7 +33,7 @@ func TestPackEntriesSideBySide(t *testing.T) {
 	}
 	raw = appendPackIndexBin(nil, want)
 	if !raceOn {
-		if a := testing.AllocsPerRun(20, func() { decodePackIndexBin(raw) }); a > 4 {
+		if a := testenv.AllocsPerRun(20, func() { decodePackIndexBin(raw) }); a > 4 {
 			t.Errorf("%v allocations to read %d entries, want at most 4", a, n)
 		}
 	}

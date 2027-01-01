@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // passedWriter keeps what an encoder writes on its way to the memberWriter.
@@ -129,7 +130,7 @@ func TestEncoderNamedDeltaCopiesNothing(t *testing.T) {
 		enc.event(Event{Kind: KStart, MsgID: "m1", Model: "glm-5"})
 		enc.event(Event{Kind: KText, Text: "warm"})
 		ev := Event{Kind: KText, Text: "a piece of the reply"}
-		n := testing.AllocsPerRun(200, func() {
+		n := testenv.AllocsPerRun(200, func() {
 			rec.Body.Reset()
 			enc.event(ev)
 		})

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // plainAnthropicStream is a Messages reply of n text deltas and no call,
@@ -56,7 +58,7 @@ func TestAnthropicTextDeltaGoesAsItCame(t *testing.T) {
 		t.Fatalf("a held '<' was lost:\n%s", got)
 	}
 
-	allocs := testing.AllocsPerRun(20, func() { relayPlain(stream, 512) })
+	allocs := testenv.AllocsPerRun(20, func() { relayPlain(stream, 512) })
 	t.Logf("a %d-byte reply of 61 deltas: %.0f allocations", len(stream), allocs)
 	// 2,740 before: each delta's map decode and new encoding
 	if allocs > 650 {

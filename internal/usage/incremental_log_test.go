@@ -56,7 +56,7 @@ func TestUsageOverviewDoesNotReparseHistory(t *testing.T) {
 		if s := Summarize(Today); s.Calls != 1 {
 			t.Fatal(s.Calls)
 		}
-		allocations[i] = testing.AllocsPerRun(2, func() {
+		allocations[i] = testenv.AllocsPerRun(2, func() {
 			Append(Record{Agent: "codex", Provider: "relay", Model: "m", Input: 1, Status: 200})
 			Summarize(Today)
 			time.Sleep(logStampSettle + 20*time.Millisecond)
@@ -78,7 +78,7 @@ func TestUsageViasSkipsOldHistory(t *testing.T) {
 	if v := Vias(since); v.Len() != 1 || v.Of("codex|s")[0].Calls != 1 {
 		t.Fatal(v)
 	}
-	if n := testing.AllocsPerRun(2, func() { Vias(since) }); n > 1500 {
+	if n := testenv.AllocsPerRun(2, func() { Vias(since) }); n > 1500 {
 		t.Fatalf("recent vias reparsed history: %.0f allocations", n)
 	}
 }

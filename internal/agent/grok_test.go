@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestGrok(t *testing.T) {
@@ -309,7 +310,7 @@ func TestGrokFoldsItsOwnAccount(t *testing.T) {
 	if again := a.Field("model").Options(vals); len(again) == 0 || &again[0] != &first[0] {
 		t.Error("a look again made the list again, want the one kept")
 	}
-	if n := testing.AllocsPerRun(20, func() { a.Field("model").Options(vals) }); n > 40 {
+	if n := testenv.AllocsPerRun(20, func() { a.Field("model").Options(vals) }); n > 40 {
 		t.Errorf("a look again allocates %v times, want at most 40", n)
 	}
 	release()

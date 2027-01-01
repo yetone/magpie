@@ -1,6 +1,10 @@
 package gui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 func TestLoopbackHosts(t *testing.T) {
 	for h, want := range map[string]bool{
@@ -25,7 +29,7 @@ func TestLoopbackNameAllocatesNothing(t *testing.T) {
 		t.Skip("allocation counts differ under -race")
 	}
 	for _, h := range []string{"relay.example.com", "new-api", "api.example.com:443"} {
-		if n := testing.AllocsPerRun(100, func() { loopback(h) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { loopback(h) }); n != 0 {
 			t.Errorf("loopback(%q) made %v allocations", h, n)
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestChatDeltaChunkAsMarshalled: a text, reasoning or arguments chunk
@@ -97,7 +99,7 @@ func TestChatEncoderDeltasThroughEvent(t *testing.T) {
 		tool       int
 	}{{`{"content":`, "word and more ", -1}, {`{"reasoning_content":`, "so <", -1}, {`{"tool_calls":[{"function":{"arguments":`, `{"a":`, 0}} {
 		e.deltaChunk(c.lead, c.text, c.tool)
-		if n := testing.AllocsPerRun(50, func() { rec.Body.Reset(); e.deltaChunk(c.lead, c.text, c.tool) }); n != 0 && !raceOn {
+		if n := testenv.AllocsPerRun(50, func() { rec.Body.Reset(); e.deltaChunk(c.lead, c.text, c.tool) }); n != 0 && !raceOn {
 			t.Errorf("%s: %.0f allocations, want 0", c.lead, n)
 		}
 	}

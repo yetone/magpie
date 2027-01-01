@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // parseMemoBody is a Claude Code conversation in a folder, long enough to
@@ -364,8 +365,8 @@ func TestFactsDecodeSharesPlainStrings(t *testing.T) {
 			`],"messages":[{"role":"user","content":"fix it"},{"role":"assistant","content":"ok"},{"role":"user","content":"and this"}]}`)
 	}
 	bare, tooled := conv(0), conv(30)
-	grew := testing.AllocsPerRun(20, func() { readFacts(provider.Anthropic, tooled) }) -
-		testing.AllocsPerRun(20, func() { readFacts(provider.Anthropic, bare) })
+	grew := testenv.AllocsPerRun(20, func() { readFacts(provider.Anthropic, tooled) }) -
+		testenv.AllocsPerRun(20, func() { readFacts(provider.Anthropic, bare) })
 	if grew >= 30 {
 		t.Fatalf("30 tools cost readFacts %.0f allocations more, a copy of each one's text", grew)
 	}

@@ -95,7 +95,7 @@ func TestBalanceHistoryMoveCopiesNothingElse(t *testing.T) {
 	noteBalanceHistory([]SubscriptionQuota{balCard("Main", "¥10.00")}, t0)
 	noteBalanceHistory([]SubscriptionQuota{balCard("Main", "¥10.00")}, t0.Add(10*time.Minute))
 	s := 0
-	allocs := testing.AllocsPerRun(20, func() {
+	allocs := testenv.AllocsPerRun(20, func() {
 		s++ // within balanceHistWriteEvery of the last write
 		noteBalanceHistory([]SubscriptionQuota{balCard("Main", "¥10.00")}, t0.Add(10*time.Minute+time.Duration(s)*time.Second))
 	})

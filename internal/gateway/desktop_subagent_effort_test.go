@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -338,7 +339,7 @@ func TestDesktopSubagentEffortUnsetDoesNotDecode(t *testing.T) {
 	r.Header.Set("x-claude-code-agent-id", "worker")
 	body := []byte(`{"tools":[{"name":"Bash"}]}`)
 	provider.DesktopSubagentEffort()
-	if n := testing.AllocsPerRun(10, func() {
+	if n := testenv.AllocsPerRun(10, func() {
 		if desktopSubagentEffort(r, "claude-desktop", body, nil) != "" {
 			t.Fatal("unset effort changed the request")
 		}

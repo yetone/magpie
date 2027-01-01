@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // echoedRequest is a Claude Code session of about size bytes, as a relay
@@ -146,7 +147,7 @@ func TestUnechoedCutsOnlyTheEcho(t *testing.T) {
 	if got := provider.Unechoed(plain); &got[0] != &plain[0] || len(got) != len(plain) {
 		t.Fatal("copied a body with no echo")
 	}
-	if n := testing.AllocsPerRun(10, func() { provider.Unechoed(plain) }); n != 0 {
+	if n := testenv.AllocsPerRun(10, func() { provider.Unechoed(plain) }); n != 0 {
 		t.Fatalf("%v allocations for a body with no echo", n)
 	}
 }

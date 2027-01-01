@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestBlockIsWrittenAsItsFields: a block's JSON has the fields Messages
@@ -249,7 +251,7 @@ func TestAnthropicBodyAllocatesLittlePerTurn(t *testing.T) {
 	}
 	allocs := func(n int) float64 {
 		req := longResponses(n)
-		return testing.AllocsPerRun(5, func() {
+		return testenv.AllocsPerRun(5, func() {
 			anthropicBody(req, "claude-opus-4-1", "", false)
 		})
 	}

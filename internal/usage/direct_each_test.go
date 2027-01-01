@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // directFixture is rows across 120 days: agents, models, sessions,
@@ -307,7 +308,7 @@ func TestOwnCallsInPlace(t *testing.T) {
 			t.Fatalf("call %d left past the kept ones holds %+v", i, cs[i])
 		}
 	}
-	if a := testing.AllocsPerRun(20, func() { got = ownCallsIn(got) }); a > 0 || len(got) != len(want) {
+	if a := testenv.AllocsPerRun(20, func() { got = ownCallsIn(got) }); a > 0 || len(got) != len(want) {
 		t.Fatalf("%v allocations reading %d calls again", a, len(got))
 	}
 }

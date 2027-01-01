@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestEventHeadReads: an event's few members are found wherever they
@@ -462,7 +463,7 @@ func TestPlainDeltaCost(t *testing.T) {
 			c.write(ev)
 		}
 		i := 100
-		if n := testing.AllocsPerRun(200, func() { c.write(evs[i]); i++ }); n > 1 {
+		if n := testenv.AllocsPerRun(200, func() { c.write(evs[i]); i++ }); n > 1 {
 			t.Errorf("%s: %v allocations a delta", name, n)
 		}
 	}

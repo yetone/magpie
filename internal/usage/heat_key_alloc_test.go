@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A settled key names each chunk in the bytes it always has: the key is
@@ -41,7 +43,7 @@ func TestHeatSettledKeyAllocations(t *testing.T) {
 		}
 	}
 	key() // each digest is made and kept
-	if per := testing.AllocsPerRun(20, key) / n; per > 1 {
+	if per := testenv.AllocsPerRun(20, key) / n; per > 1 {
 		t.Fatalf("%.2f allocations a chunk, want at most 1", per)
 	}
 }

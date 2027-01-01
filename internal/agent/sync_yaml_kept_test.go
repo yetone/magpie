@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // ompBlock is the providers.magpie block of an omp models.yml, as a
@@ -48,11 +50,11 @@ func TestSyncYAMLKeptCompare(t *testing.T) {
 	}
 	// the file isn't parsed again: a round is the value's marshal, less
 	// than a parse of the file alone
-	parse := testing.AllocsPerRun(5, func() {
+	parse := testenv.AllocsPerRun(5, func() {
 		var v any
 		yaml.Unmarshal([]byte(doc), &v)
 	})
-	round := testing.AllocsPerRun(5, func() { syncYAML(place{}, path, "providers.magpie", value) })
+	round := testenv.AllocsPerRun(5, func() { syncYAML(place{}, path, "providers.magpie", value) })
 	if round > parse/2 {
 		t.Fatalf("an unchanged round allocated %.0f times, a parse of the file %.0f", round, parse)
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // A client's web search, offered to a model that can't search: the model
@@ -757,7 +758,7 @@ func TestPluginModelSaidToSearch(t *testing.T) {
 func TestSearchAskedLooksCheaply(t *testing.T) {
 	long := strings.Repeat("a long prompt with words in it ", 7000)
 	plain := []byte(`{"model":"m","input":"` + long + `"}`)
-	if n := testing.AllocsPerRun(20, func() { searchAsked(provider.Responses, plain) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { searchAsked(provider.Responses, plain) }); n != 0 {
 		t.Errorf("a %dKB body with no search in it: %v allocations, want 0", len(plain)/1024, n)
 	}
 	asks := []byte(`{"model":"gpt-5","input":"` + long + `","tools":[{"type":"web_search"}]}`)
@@ -765,7 +766,7 @@ func TestSearchAskedLooksCheaply(t *testing.T) {
 	if searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks) {
 		t.Error("Codex searches by itself, and magpie searched for it")
 	}
-	if n := testing.AllocsPerRun(20, func() { searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks) }); n > 20 {
+	if n := testenv.AllocsPerRun(20, func() { searchedForIt(context.Background(), codex, provider.Responses, "gpt-5", asks) }); n > 20 {
 		t.Errorf("a provider that searches by itself: %v allocations, the body parsed", n)
 	}
 	other := provider.Provider{ID: "x", Responses: "https://example.test/v1"}

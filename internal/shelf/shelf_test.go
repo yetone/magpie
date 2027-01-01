@@ -178,7 +178,7 @@ func TestEmptyPlacesPointAtNothing(t *testing.T) {
 func TestTakenForNothing(t *testing.T) {
 	s := Of[page]{New: func() *page { return new(page) }}
 	s.Put(s.Get())
-	if n := testing.AllocsPerRun(1000, func() { s.Put(s.Get()) }); n != 0 {
+	if n := testenv.AllocsPerRun(1000, func() { s.Put(s.Get()) }); n != 0 {
 		t.Fatalf("%v allocations", n)
 	}
 }

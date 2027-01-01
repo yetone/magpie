@@ -3,6 +3,8 @@ package gui
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // agentsHereKept is asked on every read of a session (ownSessionsOff via
@@ -28,7 +30,7 @@ func TestAgentsHereKeptAllocatesNothing(t *testing.T) {
 	if !agentsHereKept() || looks != 1 {
 		t.Fatalf("first ask: looks=%d, want 1", looks)
 	}
-	if n := testing.AllocsPerRun(200, func() { agentsHereKept() }); n != 0 {
+	if n := testenv.AllocsPerRun(200, func() { agentsHereKept() }); n != 0 {
 		t.Fatalf("a kept look allocates %v times per ask, want 0", n)
 	}
 	if looks != 1 {

@@ -7,6 +7,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Each account's row on the Providers page is named for its agent, and
@@ -28,13 +29,13 @@ func TestAccountLabelsBuildTheAgentsOnce(t *testing.T) {
 	if name, icon := accountLabel(p); name != codex.Name || icon != codex.Icon {
 		t.Fatalf("not held: %q %q, want %q %q", name, icon, codex.Name, codex.Icon)
 	}
-	all := testing.AllocsPerRun(3, func() { agent.All() })
+	all := testenv.AllocsPerRun(3, func() { agent.All() })
 
 	// as a GET /api/* is served (held)
 	defer provider.Hold()()
 	defer filememo.Hold()()
 	accountLabel(p) // the request's first row builds them
-	row := testing.AllocsPerRun(50, func() {
+	row := testenv.AllocsPerRun(50, func() {
 		if name, icon := accountLabel(p); name != codex.Name || icon != codex.Icon {
 			t.Errorf("held: %q %q, want %q %q", name, icon, codex.Name, codex.Icon)
 		}

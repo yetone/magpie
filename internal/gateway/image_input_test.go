@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func TestKnownTextOnlyModelRejectsImagesBeforeUpstream(t *testing.T) {
@@ -614,14 +615,14 @@ func TestImageWalkReadsToolResultsInPlace(t *testing.T) {
 	if hasImage(provider.Anthropic, body) {
 		t.Fatal("an image found in a text-only body")
 	}
-	if per := testing.AllocsPerRun(5, func() { hasImage(provider.Anthropic, body) }); per > 4 {
+	if per := testenv.AllocsPerRun(5, func() { hasImage(provider.Anthropic, body) }); per > 4 {
 		t.Fatalf("looking for an image in a %d-byte body of text tool results took %v allocations", len(body), per)
 	}
 	gem := []byte(`{"contents":[{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"out":"` + strings.Repeat("x", 4000) + `"}}}]}]}`)
 	if hasImage(provider.Gemini, gem) {
 		t.Fatal("an image found in a Gemini text-only function response")
 	}
-	if per := testing.AllocsPerRun(5, func() { hasImage(provider.Gemini, gem) }); per > 4 {
+	if per := testenv.AllocsPerRun(5, func() { hasImage(provider.Gemini, gem) }); per > 4 {
 		t.Fatalf("looking for an image in a Gemini function response took %v allocations", per)
 	}
 

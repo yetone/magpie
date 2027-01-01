@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The tokenizer as it was, a list for each step: the whole text normalized
@@ -468,7 +470,7 @@ func TestEncodingNoGarbage(t *testing.T) {
 	var enc encoding
 	enc.read(tk, text)
 	enc.rest()
-	if a := testing.AllocsPerRun(20, func() { enc.read(tk, text); enc.rest() }); a != 0 {
+	if a := testenv.AllocsPerRun(20, func() { enc.read(tk, text); enc.rest() }); a != 0 {
 		t.Errorf("%v allocations a text", a)
 	}
 	enc.read(tk, strings.Repeat("the ", 2*encodingRoom))

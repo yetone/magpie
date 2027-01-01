@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestQuotaHistWrittenAsJSONMarshal holds the history's own writer to
@@ -116,7 +118,7 @@ func TestQuotaHistWriteAllocations(t *testing.T) {
 	}
 	// 6000 points: a dozen accounts' and windows' names and their sorting
 	// are what is left
-	n := testing.AllocsPerRun(5, func() { marshalQuotaHist(h) })
+	n := testenv.AllocsPerRun(5, func() { marshalQuotaHist(h) })
 	if n > 100 {
 		t.Fatalf("a write of 6000 points made %v allocations, want at most 100", n)
 	}

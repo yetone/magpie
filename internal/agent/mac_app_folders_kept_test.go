@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Discovery asks for a Mac's app folders dozens of times each time the
@@ -21,7 +22,7 @@ func TestMacAppFoldersKeptForTheirHome(t *testing.T) {
 		t.Fatal(got)
 	}
 	if !raceOn {
-		if n := testing.AllocsPerRun(100, func() { _ = macAppFolders(a) }); n != 0 {
+		if n := testenv.AllocsPerRun(100, func() { _ = macAppFolders(a) }); n != 0 {
 			t.Fatalf("the folders made again for the same home: %v allocations a call", n)
 		}
 	}

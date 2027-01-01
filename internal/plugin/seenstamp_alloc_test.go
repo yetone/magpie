@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestSeenStampLooksOnce: every request a plugin serves and every list of
@@ -27,7 +29,7 @@ func TestSeenStampLooksOnce(t *testing.T) {
 	if !ok || ls != listStamp() || ps != pathsStamp() || strings.Count(ls, ";") != 4 || strings.Count(ls, " ") != 3 {
 		t.Fatalf("stamp %q", st)
 	}
-	allocs := testing.AllocsPerRun(200, func() { _ = seenStamp() })
+	allocs := testenv.AllocsPerRun(200, func() { _ = seenStamp() })
 	r := testing.Benchmark(func(b *testing.B) {
 		for b.Loop() {
 			_ = seenStamp()

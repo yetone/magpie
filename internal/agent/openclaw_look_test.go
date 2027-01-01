@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The model's Get and Check are asked on every drift poll: an unchanged
@@ -23,7 +24,7 @@ func TestOpenClawLookReadsAnUnchangedFileOnce(t *testing.T) {
 	release := filememo.Hold()
 	defer release()
 	openClawLook(path)
-	if n := testing.AllocsPerRun(20, func() { openClawLook(path) }); n > 0 {
+	if n := testenv.AllocsPerRun(20, func() { openClawLook(path) }); n > 0 {
 		t.Fatalf("%v allocations for an unchanged file", n)
 	}
 	if err := os.WriteFile(path, []byte(`{"agents":{"defaults":{"model":"kimi/k2"}}}`), 0o600); err != nil {

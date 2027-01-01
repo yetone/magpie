@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -22,7 +23,7 @@ func TestSavedProofCountsCallsInPlace(t *testing.T) {
 			Model: "model-" + fmt.Sprint(i%2), Agent: "claude", Input: i, Output: 1}
 	}
 	var pr *savedProof
-	allocs := testing.AllocsPerRun(3, func() {
+	allocs := testenv.AllocsPerRun(3, func() {
 		pr = nil
 		for _, r := range calls {
 			pr = pr.add(r, price, 1, 2)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // respTidyStream is a Responses stream of n text deltas with a reasoning
@@ -71,7 +73,7 @@ func TestResponsesTidiesCopyNoEvent(t *testing.T) {
 	}
 	run := func(n int) float64 {
 		stream := respTidyStream(n)
-		return testing.AllocsPerRun(20, func() { respTidies(stream, 4096) })
+		return testenv.AllocsPerRun(20, func() { respTidies(stream, 4096) })
 	}
 	few, many := run(300), run(3000)
 	if many-few > 60 {

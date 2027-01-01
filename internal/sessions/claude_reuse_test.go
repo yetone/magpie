@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // reuseLine is reply i of a history: its own message, block and two tools.
@@ -126,7 +128,7 @@ func TestClaudeMessageLookupAllocations(t *testing.T) {
 	id := "msg_01ABCDEFGHIJKLMNOPQRSTUVWX"
 	m := r.message(id, "req_1")
 	r.finish(m)
-	if n := testing.AllocsPerRun(100, func() { r.message(id, "req_1") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { r.message(id, "req_1") }); n != 0 {
 		t.Fatalf("a message's later line made %v allocations, want 0", n)
 	}
 	if got := r.message(id, "req_1"); got != m || m.key != "message:"+id {

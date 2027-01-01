@@ -8,6 +8,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func infoSetsHome(t *testing.T) {
@@ -73,10 +74,10 @@ func TestInfoSetsMadeOnce(t *testing.T) {
 	p := provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example/v1"}
 	avail := infoModels("m", 200)
 	l := provider.Listing{Available: avail, Exposed: avail[:150], Newest: avail[:40]}
-	fresh := testing.AllocsPerRun(20, func() { _ = providerInfoIn(p, l, nil, nil, &infoSets{}) })
+	fresh := testenv.AllocsPerRun(20, func() { _ = providerInfoIn(p, l, nil, nil, &infoSets{}) })
 	var sets infoSets
 	providerInfoIn(p, l, nil, nil, &sets)
-	shared := testing.AllocsPerRun(20, func() { _ = providerInfoIn(p, l, nil, nil, &sets) })
+	shared := testenv.AllocsPerRun(20, func() { _ = providerInfoIn(p, l, nil, nil, &sets) })
 	if shared > fresh-3 {
 		t.Fatalf("%v allocations in sets used before, %v in new ones: want at least 3 fewer", shared, fresh)
 	}

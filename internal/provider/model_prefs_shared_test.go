@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The editor's looks at what the user set on a provider's models (names,
@@ -55,7 +56,7 @@ func TestModelPrefsReadTheSharedSettings(t *testing.T) {
 		t.Fatalf("a caller's change reached the settings: %v", again)
 	}
 
-	copied := testing.AllocsPerRun(5, func() { settings.Load() })
+	copied := testenv.AllocsPerRun(5, func() { settings.Load() })
 	for name, look := range map[string]func(){
 		"ModelNames":   func() { p.ModelNames() },
 		"ModelEfforts": func() { p.ModelEfforts() },
@@ -63,7 +64,7 @@ func TestModelPrefsReadTheSharedSettings(t *testing.T) {
 		"OutputsOf":    func() { OutputsOf("p") },
 		"SavedAddr":    func() { settings.SavedAddr() },
 	} {
-		if n := testing.AllocsPerRun(10, look); n > copied/10 {
+		if n := testenv.AllocsPerRun(10, look); n > copied/10 {
 			t.Errorf("%s: %.0f allocations, against %.0f for a copy of the settings", name, n, copied)
 		}
 	}

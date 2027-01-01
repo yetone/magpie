@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestCapturedBodyGrowsToTheLimit: a long reply's capture, written in
@@ -34,7 +36,7 @@ func TestCapturedBodyGrowsToTheLimit(t *testing.T) {
 		if bound := uint64(callBodyLimit + 64<<10); n > bound && !raceOn {
 			t.Errorf("pieces of %d: %d bytes allocated, want at most %d", piece, n, bound)
 		}
-		if n := testing.AllocsPerRun(20, func() { _ = c.text() }); n != 0 && !raceOn {
+		if n := testenv.AllocsPerRun(20, func() { _ = c.text() }); n != 0 && !raceOn {
 			t.Errorf("pieces of %d: text of a full capture allocates %.0f, want 0", piece, n)
 		}
 	}
@@ -49,7 +51,7 @@ func TestCapturedTextNeverChanges(t *testing.T) {
 			var c capturedBody
 			c.add([]byte(strings.Repeat("a", first)))
 			was := c.text()
-			if n := testing.AllocsPerRun(10, func() { _ = c.text() }); n != 0 && !raceOn {
+			if n := testenv.AllocsPerRun(10, func() { _ = c.text() }); n != 0 && !raceOn {
 				t.Errorf("first %d: text again allocates %.0f, want 0", first, n)
 			}
 			more := strings.Repeat("b", 70<<10) + strings.Repeat("c", 300<<10)

@@ -3,6 +3,8 @@ package provider
 import (
 	"fmt"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 var heldKeySink string
@@ -22,7 +24,7 @@ func TestHeldKeyMadeOnce(t *testing.T) {
 	heldKey("fetched:", id)
 	// kept, as heldOf keeps a key it builds under: a key thrown away is
 	// made on the stack, and would pass made each time
-	if n := testing.AllocsPerRun(100, func() { heldKeySink = heldKey("fetched:", id) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { heldKeySink = heldKey("fetched:", id) }); n != 0 {
 		t.Fatalf("%v allocations a look, want 0", n)
 	}
 }

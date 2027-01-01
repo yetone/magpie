@@ -6,6 +6,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The GLM Coding Plan's peak hours are 14:00 to 18:00 UTC+8, Monday to
@@ -130,10 +131,10 @@ func TestCreditPeakOf(t *testing.T) {
 	// the request's holds (gui's held): zero allocs.
 	defer Hold()()
 	defer filememo.Hold()()
-	if n := testing.AllocsPerRun(100, func() { relay.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { relay.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
 		t.Fatalf("relay CreditPeakOf allocated %v times", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { wb.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { wb.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
 		t.Fatalf("workbuddy CreditPeakOf allocated %v times", n)
 	}
 }

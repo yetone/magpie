@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // writeCatalog puts a valid models.dev-shaped file where load() will find it;
@@ -463,10 +465,10 @@ func TestProviderAllocsGrowWithModels(t *testing.T) {
 	if len(Provider("openai")) != n {
 		t.Fatalf("Provider(openai) has %d models, want %d", len(Provider("openai")), n)
 	}
-	if a := testing.AllocsPerRun(5, func() { provider(load().mdev, "openai") }); a > 10*n {
+	if a := testenv.AllocsPerRun(5, func() { provider(load().mdev, "openai") }); a > 10*n {
 		t.Errorf("building openai's %d models: %.0f allocations, want at most %d", n, a, 10*n)
 	}
-	if a := testing.AllocsPerRun(5, func() { Provider("openai") }); a > 2 {
+	if a := testenv.AllocsPerRun(5, func() { Provider("openai") }); a > 2 {
 		t.Errorf("Provider(openai) asked again: %.0f allocations, want a copy (1)", a)
 	}
 	ms := Provider("openai")

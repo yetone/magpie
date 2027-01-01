@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // ompModels is a models.yml like omp's with magpie's entry: a live one
@@ -59,7 +61,7 @@ func TestHasYAMLAsGetYAMLText(t *testing.T) {
 		t.Fatal("magpie's entry not told apart")
 	}
 	text, _ := GetYAMLText(p, "providers.magpie")
-	allocs := testing.AllocsPerRun(20, func() { HasYAML(p, "providers.magpie") })
+	allocs := testenv.AllocsPerRun(20, func() { HasYAML(p, "providers.magpie") })
 	got := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

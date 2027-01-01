@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"unsafe"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func sameArray(a, b []file) bool {
@@ -25,7 +27,7 @@ func TestFilesKeptWhileTheSame(t *testing.T) {
 	if !sameArray(first, again) {
 		t.Fatal("the same files were listed in a new slice")
 	}
-	if n := testing.AllocsPerRun(20, func() { k.distinct(a, b) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { k.distinct(a, b) }); n != 0 {
 		t.Fatalf("an unchanged pass allocated %v times", n)
 	}
 

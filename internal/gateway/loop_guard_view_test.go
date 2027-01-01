@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestSseStrAsUnquoted: sseStr gives what unquoteJSON gives for every
@@ -68,7 +70,7 @@ data: {"type":"response.function_call_arguments.delta","delta":"{\"a\""}`, "", "
 		if strings.Contains(c.ev, `\"`) {
 			continue // an escaped piece is unescaped into a copy
 		}
-		if n := testing.AllocsPerRun(50, func() { eventSays(ev) }); n != 0 && !raceOn {
+		if n := testenv.AllocsPerRun(50, func() { eventSays(ev) }); n != 0 && !raceOn {
 			t.Errorf("case %d: %.0f allocations an event, want 0", i, n)
 		}
 	}

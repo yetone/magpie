@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TakesEffort is asked per model each window poll; it reads Codex's
@@ -49,7 +50,7 @@ func TestTakesEffortReadsTheCacheOnChange(t *testing.T) {
 	if got, want := TakesEffort(ms, "other"), DefaultEffort(efforts); got != want {
 		t.Errorf("not in the cache: %q, want %q", got, want)
 	}
-	if n := testing.AllocsPerRun(20, func() { TakesEffort(ms, "gpt-6.1-sol") }); n > 20 {
+	if n := testenv.AllocsPerRun(20, func() { TakesEffort(ms, "gpt-6.1-sol") }); n > 20 {
 		t.Errorf("a look at an unchanged cache: %.0f allocations, want a few", n)
 	}
 	write("xhigh", time.Now().Add(time.Minute))

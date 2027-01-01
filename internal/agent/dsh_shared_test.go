@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The drift poll looks at each dsh entry's config several times a poll; an
@@ -18,11 +20,11 @@ func TestDshLookParsesAnEntryOnce(t *testing.T) {
 	if got := dshConfig(it)["model"]; got != "m1" {
 		t.Fatalf("model: %q", got)
 	}
-	if n := testing.AllocsPerRun(20, func() { dshConfig(it); dshConfigIndex([]dshItem{it}, dshPiRow) }); n > 50 {
+	if n := testenv.AllocsPerRun(20, func() { dshConfig(it); dshConfigIndex([]dshItem{it}, dshPiRow) }); n > 50 {
 		t.Errorf("a look at an unchanged entry: %.0f allocations, want a few", n)
 	}
 	// the lookup itself: no key built from the 1200 lines
-	if n := testing.AllocsPerRun(20, func() { dshNodeShared(it) }); n != 0 {
+	if n := testenv.AllocsPerRun(20, func() { dshNodeShared(it) }); n != 0 {
 		t.Errorf("finding a parsed entry: %.0f allocations, want 0", n)
 	}
 	// the cache keeps its own copy of the lines: a caller changing its

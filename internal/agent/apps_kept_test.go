@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The Agents page asks every desktop app whether it is installed on each
@@ -53,7 +55,7 @@ func TestAppFoldersReadAgainOnlyWhenChanged(t *testing.T) {
 	if !macBundle(app) || app.version() != "1.2.3" {
 		t.Fatalf("Kept.app not found: bundle %v version %q", macBundle(app), app.version())
 	}
-	if n := testing.AllocsPerRun(20, func() { macBundle(app); app.version() }); n > 40 {
+	if n := testenv.AllocsPerRun(20, func() { macBundle(app); app.version() }); n > 40 {
 		t.Errorf("an unchanged app folder and Info.plist cost %v allocations a look; they are listed and read again", n)
 	}
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestSniffOnceReadsAsTwo: a streamed event decoded once (sniffOnce)
@@ -102,7 +103,7 @@ func TestSniffOnceReadsAsTwo(t *testing.T) {
 func TestSniffStreamAllocates(t *testing.T) {
 	stream := plainAnthropicStream(200)
 	var u Usage
-	allocs := testing.AllocsPerRun(10, func() {
+	allocs := testenv.AllocsPerRun(10, func() {
 		s := newSniffer(provider.Anthropic, "text/event-stream")
 		for at := 0; at < len(stream); at += 512 {
 			s.write(stream[at:min(at+512, len(stream))])
@@ -242,7 +243,7 @@ func TestMayStopSkipsNoStop(t *testing.T) {
 	var v stopFacts
 	for _, e := range []string{events[1], events[5], events[10], events[11]} {
 		b := []byte(e)
-		if n := testing.AllocsPerRun(20, func() { upstreamStopIn(b, &v) }); n != 0 {
+		if n := testenv.AllocsPerRun(20, func() { upstreamStopIn(b, &v) }); n != 0 {
 			t.Errorf("%s: %.0f allocations, want none", e, n)
 		}
 	}
@@ -325,7 +326,7 @@ func TestSniffStreamsAllocateNothingAnEvent(t *testing.T) {
 	}
 	for _, c := range cases {
 		var s *usageSniffer
-		allocs := testing.AllocsPerRun(10, func() {
+		allocs := testenv.AllocsPerRun(10, func() {
 			s = newSniffer(c.proto, "text/event-stream")
 			for at := 0; at < len(c.stream); at += 512 {
 				s.write(c.stream[at:min(at+512, len(c.stream))])

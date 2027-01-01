@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // anthropicOnceStreams are Anthropic streams with every kind of block the
@@ -130,8 +132,8 @@ func TestAnthropicPlainDeltaDecodedOnce(t *testing.T) {
 	d := &anthropicDecoder{server: map[int]bool{0: false}, whole: map[int]bool{0: false}}
 	data := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello there, how are you?"}}`
 	emit := func(Event) {}
-	once := testing.AllocsPerRun(100, func() { decodeAnthropic(data, emit) })
-	if n := testing.AllocsPerRun(100, func() { d.decode(data, emit) }); n != once && !raceOn {
+	once := testenv.AllocsPerRun(100, func() { decodeAnthropic(data, emit) })
+	if n := testenv.AllocsPerRun(100, func() { d.decode(data, emit) }); n != once && !raceOn {
 		t.Fatalf("decode: %.0f allocations, decodeAnthropic alone %.0f", n, once)
 	}
 }

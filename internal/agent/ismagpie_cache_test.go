@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // isMagpie answers again from what it kept while nothing the catalog is
@@ -22,7 +23,7 @@ func TestIsMagpieKeptWhileCatalogStays(t *testing.T) {
 	if isMagpie("nb/x") {
 		t.Fatal("nb/x magpie's before it is added")
 	}
-	allocs := testing.AllocsPerRun(20, func() {
+	allocs := testenv.AllocsPerRun(20, func() {
 		isMagpie("oa/gpt-5.5")
 		isMagpie("nb/x")
 	})

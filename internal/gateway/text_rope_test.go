@@ -4,6 +4,8 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestTextRopeIsWhatWasWritten: writes of every size, the text taken
@@ -67,7 +69,7 @@ func TestTextRopeAllocatesTheText(t *testing.T) {
 		r.WriteString(delta)
 	}
 	_ = r.String()
-	if n := testing.AllocsPerRun(20, func() { _ = r.String() }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(20, func() { _ = r.String() }); n != 0 && !raceOn {
 		t.Errorf("text taken again: %.0f allocations, want 0", n)
 	}
 	n = allocBytes(func() {

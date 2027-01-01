@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func madeChatItem(r *rand.Rand) chatItem {
@@ -257,7 +259,7 @@ func TestBuildChatAllocatesLittlePerTurn(t *testing.T) {
 	for _, host := range []string{"", "api.deepseek.com"} {
 		allocs := func(n int) float64 {
 			req := longResponses(n)
-			return testing.AllocsPerRun(5, func() {
+			return testenv.AllocsPerRun(5, func() {
 				buildChat(req, "deepseek-reasoner", host, false)
 			})
 		}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Codex's subagent and compaction model fields offer every model magpie
@@ -56,7 +57,7 @@ func TestCodexSubOptionsKept(t *testing.T) {
 		t.Fatalf("codex/gpt-a opens: subagent %v, compaction %v; want true, false", s["codex/gpt-a"].Opens, c["codex/gpt-a"].Opens)
 	}
 	for _, f := range []*Field{sub, compact} {
-		if n := testing.AllocsPerRun(20, func() { f.Options(nil) }); n > 20 {
+		if n := testenv.AllocsPerRun(20, func() { f.Options(nil) }); n > 20 {
 			t.Errorf("%s's options read again with nothing changed allocate %.0f times, want them kept", f.Key, n)
 		}
 	}

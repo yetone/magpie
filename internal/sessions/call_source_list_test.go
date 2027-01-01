@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/dirent"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // sortedCallSources is CallSources as ListCallSources gives them.
@@ -152,7 +153,7 @@ func TestCallSourceListSharesTheRest(t *testing.T) {
 	if raceOn {
 		return
 	}
-	if n := testing.AllocsPerRun(20, func() { l.next(fs, nil, nil) }); n > 0 {
+	if n := testenv.AllocsPerRun(20, func() { l.next(fs, nil, nil) }); n > 0 {
 		t.Errorf("%v allocations to find nothing changed", n)
 	}
 }

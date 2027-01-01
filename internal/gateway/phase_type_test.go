@@ -3,6 +3,8 @@ package gateway
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestPhaseTidyDeltaAllocatesNothing: a delta relayed through phaseTidy,
@@ -14,7 +16,7 @@ func TestPhaseTidyDeltaAllocatesNothing(t *testing.T) {
 	}
 	p := &phaseTidy{sse: true}
 	ev := []byte(`data: {"type":"response.output_text.delta","item_id":"m1","output_index":0,"content_index":0,"delta":"word <b>"}` + "\n\n")
-	if a := testing.AllocsPerRun(200, func() { p.event(ev) }); a != 0 {
+	if a := testenv.AllocsPerRun(200, func() { p.event(ev) }); a != 0 {
 		t.Fatalf("%.0f allocations a delta, want 0", a)
 	}
 }

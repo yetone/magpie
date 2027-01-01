@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // endpointRelay answers OpenAI's Responses and chat completions and
@@ -181,7 +183,7 @@ func TestEndpointBaseKeptAsIs(t *testing.T) {
 		}
 	}
 	p := Provider{Chat: "https://api.example.com/v1", Responses: "https://api.example.com/v1", Anthropic: "https://api.example.com"}
-	if n := testing.AllocsPerRun(100, func() { p.Base(Chat); p.Base(Responses); p.Base(Anthropic) }); n != 0 {
+	if n := testenv.AllocsPerRun(100, func() { p.Base(Chat); p.Base(Responses); p.Base(Anthropic) }); n != 0 {
 		t.Fatalf("Base allocates %v", n)
 	}
 }

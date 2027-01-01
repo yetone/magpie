@@ -3,6 +3,8 @@ package gateway
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // wholeChatTail is chatTail.see as it read a chunk before its choices
@@ -87,7 +89,7 @@ func TestChatTailReadsChoicesAsWhole(t *testing.T) {
 	var tail chatTail
 	for _, c := range []string{chunks[5], chunks[1], `{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-x","choices":[{"index":0,"delta":{"content":"word "},"finish_reason":null}]}`} {
 		b := []byte(c)
-		if n := testing.AllocsPerRun(50, func() { tail.see(b) }); n != 0 {
+		if n := testenv.AllocsPerRun(50, func() { tail.see(b) }); n != 0 {
 			t.Errorf("%s: %.0f allocations, want none", c, n)
 		}
 	}

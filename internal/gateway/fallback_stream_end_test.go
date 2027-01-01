@@ -4,6 +4,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // holdSeenSearched is holdWriter.see as it was: each of streamEnds
@@ -94,7 +96,7 @@ func TestHoldSeeAsSearched(t *testing.T) {
 func TestHoldSeeAllocatesNothing(t *testing.T) {
 	ev := []byte("data: {\"id\":\"c1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello there, how are you today?\"}}]}\n\n")
 	h := &holdWriter{}
-	if n := testing.AllocsPerRun(100, func() { h.see(ev) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(100, func() { h.see(ev) }); n != 0 && !raceOn {
 		t.Fatalf("%.0f allocations a write, want 0", n)
 	}
 	if h.ended {

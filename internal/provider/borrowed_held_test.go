@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // The Providers page lists every relay's models, and the relays a user
@@ -56,7 +57,7 @@ func TestBorrowedEffortsWorkedOutOncePerHold(t *testing.T) {
 	}
 	if !raceOn {
 		// the copy alone: worked out again, the lookups allocate more
-		if n := testing.AllocsPerRun(50, func() { borrowedEfforts(id) }); n > 1 {
+		if n := testenv.AllocsPerRun(50, func() { borrowedEfforts(id) }); n > 1 {
 			t.Errorf("an id asked again in a hold allocates %v times, want the copy alone", n)
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // poolCard is an Antigravity account's card as the plugin reads it: each
@@ -128,7 +130,7 @@ func TestCountsInAllocatesNothing(t *testing.T) {
 	}
 	card := poolCard()
 	pools := []QuotaWindow{card[7], card[9]}
-	n := testing.AllocsPerRun(200, func() {
+	n := testenv.AllocsPerRun(200, func() {
 		for _, w := range pools {
 			w.CountsIn(card, "gemini-3.8-flash-medium")
 			w.CountsIn(card, "claude-opus-4-6-thinking")

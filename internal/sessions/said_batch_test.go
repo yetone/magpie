@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // saidRunsWas and saidWordsWas are how the index took a text's words before
@@ -105,7 +107,7 @@ func TestSaidWordsMakeNothing(t *testing.T) {
 	}
 	text := strings.Repeat("Fix the OAuth-login, 修复登录问题 déjà vu ", 100)
 	words := 0
-	if n := testing.AllocsPerRun(20, func() { saidWords(text, func(w []byte, _ saidKind) { words += len(w) }) }); n > 1 {
+	if n := testenv.AllocsPerRun(20, func() { saidWords(text, func(w []byte, _ saidKind) { words += len(w) }) }); n > 1 {
 		t.Errorf("%.0f objects made for the words of a text", n)
 	}
 	if words == 0 {
@@ -213,7 +215,7 @@ func TestSaidUnescapedOnce(t *testing.T) {
 		t.Skip("the race detector allocates of its own")
 	}
 	for text, want := range map[string]float64{strings.Repeat("a%2Fb%E4%BD%A0", 2000): 1, strings.Repeat("50% off, %C3 ", 2000): 0} {
-		if n := testing.AllocsPerRun(20, func() { urlUnescaped(text) }); n != want {
+		if n := testenv.AllocsPerRun(20, func() { urlUnescaped(text) }); n != want {
 			t.Errorf("%.20q…: %.0f objects made, want %.0f", text, n, want)
 		}
 	}

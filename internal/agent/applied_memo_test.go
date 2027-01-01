@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // appliedOf is asked for every agent on every drift poll: an unchanged
@@ -26,7 +27,7 @@ func TestAppliedOfParsesAnUnchangedFileOnce(t *testing.T) {
 	release := filememo.Hold()
 	defer release()
 	appliedOf("codex")
-	if n := testing.AllocsPerRun(20, func() { appliedOf("codex") }); n > 2 {
+	if n := testenv.AllocsPerRun(20, func() { appliedOf("codex") }); n > 2 {
 		t.Fatalf("%v allocations for an unchanged file", n)
 	}
 	record("codex", "model", "magpie/b")

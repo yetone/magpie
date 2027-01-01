@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 func dshRouteHome(t *testing.T) (home, dir, web string) {
@@ -857,7 +858,7 @@ func TestDshCheckSaysWhenNoCatalogAndAProfilesStartIsMagpies(t *testing.T) {
 func TestDshRoundWithoutDshBuildsNoCatalog(t *testing.T) {
 	_, dir, _ := dshRouteHome(t)
 	os.RemoveAll(dir)
-	if n := testing.AllocsPerRun(5, func() { dshWiredOnce() }); n > 50 {
+	if n := testenv.AllocsPerRun(5, func() { dshWiredOnce() }); n > 50 {
 		t.Fatalf("a round without dsh made %.0f allocations", n)
 	}
 }

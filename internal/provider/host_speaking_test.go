@@ -1,6 +1,10 @@
 package provider
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
+)
 
 // Host is the host of the first protocol the provider speaks, as it was
 // when it read Speaks' list; it builds no list now: one for each look was
@@ -30,7 +34,7 @@ func TestHostBuildsNoList(t *testing.T) {
 		if got := p.Host(); got != want {
 			t.Errorf("%s: Host = %q, want %q", p.ID, got, want)
 		}
-		if n := testing.AllocsPerRun(20, func() { p.Host() }); n != 0 {
+		if n := testenv.AllocsPerRun(20, func() { p.Host() }); n != 0 {
 			t.Errorf("%s: Host allocated %.0f times a look", p.ID, n)
 		}
 	}

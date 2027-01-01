@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Whether a request's tools need their roots folded is read from the
@@ -81,7 +82,7 @@ func TestToolsFoldAsFoldTools(t *testing.T) {
 		}
 		// read in place: a description with escapes isn't decoded
 		long := []byte(` [` + strings.Join(all[:1], ",") + `] `)
-		if n := testing.AllocsPerRun(10, func() { toolsFold(proto, long) }); n != 0 {
+		if n := testenv.AllocsPerRun(10, func() { toolsFold(proto, long) }); n != 0 {
 			t.Errorf("%s: %v allocations to read tools", proto, n)
 		}
 		for _, notArray := range []string{`{"a":1}`, `"x"`, `null`, ``, ` `} {
@@ -103,7 +104,7 @@ func TestObjectRootsBodyLeavesDeepUnionsUndecoded(t *testing.T) {
 	if changed || &out[0] != &body[0] {
 		t.Fatal("tools with object roots were written again")
 	}
-	allocs := testing.AllocsPerRun(5, func() { objectRootsBody(provider.Anthropic, body) })
+	allocs := testenv.AllocsPerRun(5, func() { objectRootsBody(provider.Anthropic, body) })
 	if allocs > 20 {
 		t.Errorf("%v allocations to find nothing to fold in %d bytes of tools", allocs, len(tools))
 	}

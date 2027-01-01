@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestGatewayBesideIsWhatNoNativeHolds: the gateway's sessions a list shows
@@ -94,8 +95,8 @@ func TestGatewayBesideIsWhatNoNativeHolds(t *testing.T) {
 	for i := range many {
 		many[i] = sessions.Session{Agent: "opencode", ID: fmt.Sprint("n", i), Subs: []string{"a", "b"}}
 	}
-	few := testing.AllocsPerRun(20, func() { GatewayBeside(native, sessions.All) })
-	if n := testing.AllocsPerRun(20, func() { GatewayBeside(many, sessions.All) }); n > few+20 {
+	few := testenv.AllocsPerRun(20, func() { GatewayBeside(native, sessions.All) })
+	if n := testenv.AllocsPerRun(20, func() { GatewayBeside(many, sessions.All) }); n > few+20 {
 		t.Fatalf("beside 3,000 sessions: %v allocations, beside %d: %v", n, len(native), few)
 	}
 }
@@ -142,7 +143,7 @@ func TestSeenOfIsOfSessions(t *testing.T) {
 		}
 	}
 	x := Vias(time.Time{})
-	if n := testing.AllocsPerRun(100, func() {
+	if n := testenv.AllocsPerRun(100, func() {
 		for i := range rows {
 			x.SeenOf(&rows[i])
 		}

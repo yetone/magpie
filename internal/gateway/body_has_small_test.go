@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // streamNeedles are what each event of a streamed reply is looked for,
@@ -82,7 +84,7 @@ func TestSmallBodyIndexIsIndex(t *testing.T) {
 // allocates nothing.
 func TestSmallBodyIndexAllocatesNothing(t *testing.T) {
 	ev := streamEvents[0]
-	if n := testing.AllocsPerRun(100, func() {
+	if n := testenv.AllocsPerRun(100, func() {
 		for _, s := range streamNeedles {
 			bodyIndex(ev, s)
 		}

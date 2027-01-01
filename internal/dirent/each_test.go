@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Each gives every entry of a folder as os.Lstat has it, stops when told,
@@ -47,7 +49,7 @@ func TestEachIsLstatWithNothingMade(t *testing.T) {
 		t.Fatalf("told to stop at the third, gave %d", n)
 	}
 	var mods int64
-	allocs := testing.AllocsPerRun(20, func() {
+	allocs := testenv.AllocsPerRun(20, func() {
 		Each(dir, func(name string, s Stat) bool { mods += s.Mod + int64(len(name)); return true })
 	})
 	if allocs > 4 {

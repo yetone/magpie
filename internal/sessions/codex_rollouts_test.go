@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // rolloutAt writes an empty rollout of thread id in dir.
@@ -56,7 +58,7 @@ func TestCodexParentLookListsNoFolderAgain(t *testing.T) {
 		if got := codexRolloutOf(child, c.id); got != c.want {
 			t.Fatalf("%s is found at %q, want %q", c.what, got, c.want)
 		}
-		if n := testing.AllocsPerRun(20, func() { codexRolloutOf(child, c.id) }); n > 200 {
+		if n := testenv.AllocsPerRun(20, func() { codexRolloutOf(child, c.id) }); n > 200 {
 			t.Errorf("looking again for %s made %.0f allocations beside 1201 rollouts: its folders were listed again", c.what, n)
 		}
 	}

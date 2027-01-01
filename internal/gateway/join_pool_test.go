@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // joinPoolPrefix is text deltas past the stack's 1 KiB, so a write
@@ -50,10 +52,10 @@ func TestJoinedWritesAllocateNothing(t *testing.T) {
 	h := &holdWriter{}
 	s.add(w)
 	h.see(w)
-	if n := testing.AllocsPerRun(50, func() { s.add(w) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(50, func() { s.add(w) }); n != 0 && !raceOn {
 		t.Errorf("toolScan: %.0f allocations a %d-byte write, want 0", n, len(w))
 	}
-	if n := testing.AllocsPerRun(50, func() { h.see(w) }); n != 0 && !raceOn {
+	if n := testenv.AllocsPerRun(50, func() { h.see(w) }); n != 0 && !raceOn {
 		t.Errorf("holdWriter: %.0f allocations a %d-byte write, want 0", n, len(w))
 	}
 }

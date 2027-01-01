@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // TestJoinerKeepsWhatItGave: every string a joiner gives stays as it was
@@ -43,7 +45,7 @@ func TestModelRefsShareOneBuffer(t *testing.T) {
 		ids[i] = fmt.Sprintf("vendor/model-%d", i)
 	}
 	refs := make([]string, 0, len(ids))
-	n := testing.AllocsPerRun(50, func() {
+	n := testenv.AllocsPerRun(50, func() {
 		refs = refs[:0]
 		j := sized(len(ids) * len("relay/vendor/model-00"))
 		for _, id := range ids {
