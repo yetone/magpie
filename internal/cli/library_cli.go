@@ -33,6 +33,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library instructions extra <agent> [--json]   what that agent gets besides them
   magpie library instructions extra <agent> <text…>|--file <f>|-|none   set it ("" or none takes it out; a text
                                      with a word starting with - goes after --); agents reading one file share it
+  magpie library instructions take-edits [on|off]   whether what an agent changes in its own file goes into the library by itself
   magpie library instructions memory [on|off]   whether memory's summary goes into the instructions too
   magpie library instructions memory why [on|off]   whether that summary gives each memory's why
   magpie library mcp add <name> <url | command args…> [agents=a,b…] [header=K=V…] [env=K=V…] [timeout=SECS] [call-timeout=SECS] [idle=SECS|never] [--local]
@@ -134,6 +135,8 @@ func libraryCmd(args []string) error {
 			return instrExtraCmd(rest[1:])
 		case "memory":
 			return instrMemoryCmd(rest[1:])
+		case "take-edits":
+			return instrTakeEditsCmd(rest[1:])
 		}
 		switch {
 		case rest[0] == "set" && len(rest) == 2:
@@ -1370,6 +1373,31 @@ func listInstrExtra(v *library.InstructionsView, asJSON bool) error {
 		fmt.Println(" ", strings.ReplaceAll(r.Extra, "\n", "\n  "))
 	}
 	return nil
+}
+
+// instrTakeEditsCmd is magpie library instructions take-edits …: whether
+// what an agent changes in its own file goes into the library by itself, as
+// the switch under the Instructions page's Advanced.
+func instrTakeEditsCmd(args []string) error {
+	if len(args) > 1 || len(args) == 1 && args[0] != "on" && args[0] != "off" {
+		return libraryUsageErr()
+	}
+	const what = "agents' own edits taken into the library automatically:"
+	if len(args) == 0 {
+		on, err := library.TakesInstrEdits()
+		if err != nil {
+			return err
+		}
+		fmt.Println(what, onOff(on))
+		return nil
+	}
+	on := args[0] == "on"
+	res, err := library.SetTakeInstrEdits(on)
+	if err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), what, onOff(on))
+	return printInstrResult(res)
 }
 
 // instrMemoryCmd is magpie library instructions memory …: whether

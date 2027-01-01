@@ -332,3 +332,55 @@ func TestLibraryInstructionsTakeAndRewrite(t *testing.T) {
 		}
 	}
 }
+
+// take-edits turns on that an agent's edit of its file goes into the
+// library by itself (AXmake110 on X), says which it is, and takes nothing
+// but on and off.
+func TestLibraryInstructionsTakeEditsCmd(t *testing.T) {
+	projectSandbox(t)
+	text := "Use tabs."
+	if _, err := library.SaveInstructions(library.InstructionsChange{Agents: []string{"claude", "codex"}, Shared: &text}); err != nil {
+		t.Fatal(err)
+	}
+	p := instrRowOf(t, "claude").Path
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(strings.Replace(string(b), "Use tabs.", "Use tabs.\nRun the tests.", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	codex := func() string {
+		b, err := os.ReadFile(instrRowOf(t, "codex").Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	is := func(on bool, args ...string) {
+		t.Helper()
+		out, err := instrOut(t, append([]string{"take-edits"}, args...)...)
+		if want := "automatically: " + onOff(on); err != nil || !strings.Contains(out, want) {
+			t.Errorf("take-edits %v: %q %v, want %q", args, out, err, want)
+		}
+		if got, err := library.TakesInstrEdits(); err != nil || got != on {
+			t.Errorf("after take-edits %v: %v %v", args, got, err)
+		}
+	}
+	is(false)
+	for _, args := range [][]string{{"--help"}, {"yes"}, {"on", "off"}} {
+		if out, err := instrOut(t, append([]string{"take-edits"}, args...)...); err == nil {
+			t.Errorf("take-edits %v: no error: %s", args, out)
+		}
+	}
+	is(false)
+	if strings.Contains(codex(), "Run the tests.") {
+		t.Error("Codex got an edit no one took")
+	}
+	is(true, "on")
+	if !strings.Contains(codex(), "Use tabs.\nRun the tests.") {
+		t.Errorf("Codex's file: %q", codex())
+	}
+	is(true)
+	is(false, "off")
+}

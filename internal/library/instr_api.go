@@ -77,6 +77,9 @@ func (l *Library) apiTakes(c InstructionsChange) error {
 	if c.Create != nil && c.Create.File != "" {
 		return errors.New("a set is linked to a file in magpie, not through the management API: add one with a text of its own")
 	}
+	if c.TakeEdits != nil {
+		return errors.New("whether the agents' own edits are taken into the library by themselves is set in magpie, not through the management API")
+	}
 	refuse := func(id string) error {
 		if !l.managed(id) {
 			return nil

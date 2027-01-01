@@ -143,6 +143,7 @@ func Collect() (*Bundle, error) {
 	b := &Bundle{Instructions: l.Instructions, Texts: map[string]string{}, Extra: extras(), MCP: []*Server{}, Skills: []*CarriedSkill{}, Icons: l.Icons}
 	b.Instructions.Agents = orNone(b.Instructions.Agents)
 	b.Instructions.Active = l.firstOn()
+	b.Instructions.TakeEdits = false // each computer's own choice
 	// a set's own file is this computer's: its text goes, where it is
 	// doesn't
 	b.Instructions.Sets = slices.Clone(b.Instructions.Sets)
@@ -921,7 +922,7 @@ func Put(b *Bundle) (*Result, error) {
 		}
 		l.Instructions = Instructions{Agents: slices.Sorted(slices.Values(orNone(b.Instructions.Agents))),
 			Sets: slices.Clone(b.Instructions.Sets), Active: b.Instructions.Active, Each: b.Instructions.Each,
-			NoMemory: b.Instructions.NoMemory}
+			NoMemory: b.Instructions.NoMemory, TakeEdits: l.Instructions.TakeEdits}
 		for i := range l.Instructions.Sets {
 			l.Instructions.Sets[i].Agents = slices.Clone(l.Instructions.Sets[i].Agents)
 			l.Instructions.Sets[i].Subs = slices.Clone(l.Instructions.Sets[i].Subs)

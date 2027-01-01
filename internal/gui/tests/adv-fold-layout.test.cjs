@@ -95,6 +95,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await check("library › billion-context", "#view-library");
           await libTab("memory", "#view-library .lib-memmore");
           await check("library › memory", "#view-library");
+          await libTab("instructions", "#view-library .lib-instrmore");
+          await check("library › instructions", "#view-library");
           for (const [id, row, ed] of [["subagents", ".lib-subagent", ".lib-subagentedit"], ["rules", ".lib-rule", ".lib-ruleedit"]]) {
             await libTab(id, `#view-library ${row}`);
             await page.locator(`#view-library ${row}`).first().click();

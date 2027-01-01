@@ -234,6 +234,10 @@ type Instructions struct {
 	// NoMemory leaves memory's digest (memory.Digest) out of what the
 	// agents are written; by default it follows the shared text
 	NoMemory bool `json:"noMemory,omitempty"`
+	// TakeEdits takes what an agent changes in magpie's part of its file
+	// into the texts by itself (instr_take.go); by default it waits there
+	// for the page's Take into the library
+	TakeEdits bool `json:"takeEdits,omitempty"`
 }
 
 // InstrSet is one set of shared instructions: its text is in its own file.

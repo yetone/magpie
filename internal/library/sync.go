@@ -233,7 +233,8 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 		l.markDangling()
 		l.dropRemovedByCLI()
 		l.followSubagentFiles()
-		l.takeInstrEdits(all, b, res) // one in a sub-rule's file (instr_edits.go)
+		l.putMainEdits(l.readMainEdits(all), b, res) // one in an agent's own instructions (instr_take.go)
+		l.takeInstrEdits(all, b, res)                // one in a sub-rule's file (instr_edits.go)
 	}}
 	for _, t := range all {
 		steps = append(steps, func(l *Library) {

@@ -713,6 +713,8 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
   .lib-list .row { flex-wrap: wrap; }
   /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
   .lib-list > .row.lib-found:not(.lib-samename) { flex-wrap: nowrap; }
+  /* so does the switch for taking agents' edits */
+  .lib-list > .row.lib-instrtake { flex-wrap: nowrap; }
   /* a project's own row wraps its two worded buttons under its name, which
      they left ten pixels of in Japanese; out of view it is held as tall as
      that makes it */
@@ -1467,6 +1469,9 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 /* the Advanced fold between the card and the search bar keeps the card's
    space to the bar (12-20: open, its list sat on the search field) */
 .lib-memmore { margin-bottom: 12px; }
+/* as Instructions' own fold, whose switch says its whole name when narrow */
+.lib-instrmore { margin-bottom: 12px; }
+.lib-instrtake .name { white-space: normal; text-overflow: clip; text-wrap: pretty; }
 .lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
 .lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
 .lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }

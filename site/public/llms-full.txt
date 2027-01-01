@@ -10639,6 +10639,8 @@ Instructions are text every session of an agent starts with, such as house rules
 
 Everything outside the markers is yours and is never changed. You can keep several named sets and give each set to different agents, and a set can live in a file of your own.
 
+When an agent changes magpie’s part of its own file, magpie leaves the change there and the agent’s row offers Take into the library. To have it done for you, open Advanced on the Instructions tab and turn on Take agents’ edits into the library automatically, or run `magpie library instructions take-edits on`. It is off until you turn it on. An edit goes in about 20 seconds after the last change to the file, and from there to the other agents that have the same text. What magpie can’t place safely, such as two different changes to one line or a text left empty, still waits for you in the row.
+
 Instructions market, at the top of the Instructions tab, lists sets others shared on [usemagpie.ai/instructions](https://usemagpie.ai/instructions); Rules market, on the Rules tab, lists rules from [usemagpie.ai/rules](https://usemagpie.ai/rules). Search them, sort by most used or newest, open one to read it whole, and Import it into your library as an editable copy. To share your own, open it and choose Share…: you see exactly what will go and give it a title and description. Sharing again updates the same link, and Stop sharing takes it down. A rule or set that holds a secret is not shared. [What is sent](https://usemagpie.ai/docs/privacy#library).
 
 | Agent | File |
