@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,61 @@ func TestSendReachesBatchFileAgents(t *testing.T) {
 				t.Errorf("%s read %q, not the whole comment", c.agent, said)
 			}
 		})
+	}
+}
+
+// A Claude Code a comment goes to may use the artifact tools by the name
+// its session has them under: the router's tools/list names them
+// <server>__<tool>, behind the entry magpie. Before, the run was allowed
+// mcp__magpie__publish_artifact, a name no tool has, so with the MCP
+// router on it edited the page and could never publish it: "Claude
+// requested permissions to use mcp__magpie__magpie-artifacts__publish_artifact,
+// but you haven't granted it yet." (czr on Discord).
+func TestSendClaudeMayPublishBehindTheRouter(t *testing.T) {
+	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
+	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
+	SendStart = nil
+	dir, at := t.TempDir(), time.Now()
+	sendLook = func(string) string { return filepath.Join(dir, "bin", "claude") }
+	sendSessions = func() []sessions.Session { return stdinSessions(t, "claude", dir, at) }
+	var allowed []string
+	sendRun = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) ([]byte, []byte, error) {
+		if i := slices.Index(args, "--allowedTools"); i >= 0 && i+1 < len(args) {
+			allowed = strings.Split(args[i+1], ",")
+		}
+		return []byte(`{"type":"result","result":"Done.","is_error":false}`), nil, nil
+	}
+	if _, err := sendAgent(context.Background(), stdinArtifact("claude-cli/2.1.0", dir, at), stdinThread, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	// every tool the artifacts server lists, as the router names it
+	var ts []HubTool
+	for _, v := range artifactsMCPTools() {
+		name, _ := v.(map[string]any)["name"].(string)
+		ts = append(ts, HubTool{Server: artifactsServerName, Tool: name})
+	}
+	routed := map[string]string{}
+	for _, h := range hubNamed(ts) {
+		routed["mcp__magpie__"+h.name] = h.Tool
+	}
+	may := []string{"publish_artifact", "read_artifact", "list_artifacts", "artifact_guide", "artifact_data"}
+	for name, tool := range routed {
+		if want := slices.Contains(may, tool); slices.Contains(allowed, name) != want {
+			t.Errorf("%s allowed = %v, want %v: %q", name, !want, want, allowed)
+		}
+	}
+	if len(routed) < len(may) {
+		t.Fatalf("the artifacts server lists only %d tools", len(routed))
+	}
+	// its own entry, and no name that is none of the router's tools; the
+	// router as a whole, or its call_tool and run_code, would allow every
+	// server's tools
+	if !slices.Contains(allowed, "mcp__magpie-artifacts") {
+		t.Errorf("the artifacts server's own entry isn't allowed: %q", allowed)
+	}
+	for _, name := range allowed {
+		if strings.HasPrefix(name, "mcp__magpie__") && routed[name] == "" || name == "mcp__magpie" || name == "mcp__magpie__*" {
+			t.Errorf("%s is allowed, and is none of the router's artifact tools", name)
+		}
 	}
 }

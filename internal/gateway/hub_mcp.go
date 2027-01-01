@@ -709,6 +709,10 @@ type hubTool struct {
 	unlisted bool
 }
 
+// HubEntry is the name of the one entry the hub is given to an agent by:
+// Claude Code has a hub tool as mcp__<HubEntry>__<HubToolName>.
+const HubEntry = "magpie"
+
 // hubSep is between a server's name and its tool's in the hub's names.
 const hubSep = "__"
 

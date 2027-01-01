@@ -650,13 +650,23 @@ func fileNames(p, id string) bool {
 	}
 }
 
+// sendArtifactTools are the artifact tools a sent agent may use without
+// asking. Deleting and sharing a page are not among them.
+var sendArtifactTools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactGuideTool, artifactDataTool}
+
 // sendTools are the tools a resumed Claude Code may use without asking:
 // the artifacts server's, under its own name and behind the router, and
-// reading and editing in its folder.
-var sendTools = []string{
-	"mcp__magpie-artifacts", "mcp__magpie__publish_artifact", "mcp__magpie__read_artifact", "mcp__magpie__list_artifacts",
-	"mcp__magpie__artifact_guide", "mcp__magpie__artifact_data", "Read", "Glob", "Grep", "Edit", "Write",
-}
+// reading and editing in its folder. The router's are named by
+// HubToolName, as its tools/list names them: a run without a window is
+// turned down for a name that isn't here (czr on Discord). The router's
+// call_tool and run_code reach every server's tools, so they stay out.
+var sendTools = func() []string {
+	out := []string{"mcp__" + artifactsServerName}
+	for _, t := range sendArtifactTools {
+		out = append(out, "mcp__"+HubEntry+"__"+HubToolName(artifactsServerName, t))
+	}
+	return append(out, "Read", "Glob", "Grep", "Edit", "Write")
+}()
 
 // sendAgent runs agent on thread t, and is what it said at the end.
 func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, agent string, ask ...artifact.Comment) (string, error) {
@@ -781,7 +791,7 @@ func sendDsh(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 // *, no other pattern.
 var agySendAllow = func() []string {
 	out := []string{"write_file(*)", "mcp(" + artifactsServerName + "/*)"}
-	for _, t := range []string{"publish_artifact", "read_artifact", "list_artifacts", "artifact_guide", "artifact_data"} {
+	for _, t := range sendArtifactTools {
 		out = append(out, "mcp(magpie/"+t+")", "mcp(magpie/"+artifactsServerName+hubSep+t+")")
 	}
 	return out

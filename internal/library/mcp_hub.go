@@ -60,7 +60,7 @@ import (
 func init() { gateway.MCPHub = theHub{} }
 
 // HubEntry is the name of the one entry the hub is given to an agent by.
-const HubEntry = "magpie"
+const HubEntry = gateway.HubEntry
 
 // hubIdle is how long a server the hub started is kept with no call.
 var hubIdle = 10 * time.Minute

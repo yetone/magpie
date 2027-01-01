@@ -865,7 +865,8 @@ Sending to the agent:
 - The publisher's session is found among the agent's sessions, in its
   folder, active when it published, with the artifact's id in its file,
   and resumed without a window: `claude -p --resume` (acceptEdits, the
-  artifacts tools and Read/Glob/Grep/Edit/Write only), `codex exec
+  artifacts tools, under the server's own entry and as the MCP router
+  names them (`sendTools`), and Read/Glob/Grep/Edit/Write only), `codex exec
   resume` (workspace-write), `opencode run --session`, `pi -p
   --session`, `dsh --profile headless --session-id`, `agy
   --conversation`. None found: a new session, in the publisher's folder
