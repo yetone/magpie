@@ -165,17 +165,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const keys = await p.locator("#ledChart [data-k]").evaluateAll((rs) => rs.map((r) => r.dataset.k));
           assert(keys.includes("\0other"), "the chart's grey Other: " + JSON.stringify(keys));
 
-          // one past the colours: hovered, the chart's grey stands out
+          // one past the colours: hovered, what it had of the chart's grey
+          // stands out, not all of the grey, which is eleven others' too
+          // (shangyuan0818 on Discord)
           const kid = rows.filter({ hasText: "Relay K" });
           await reach(p, kid);
           const at = await kid.boundingBox();
           await p.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-          const lit = () => p.locator("#ledChart [data-k]").evaluateAll((rs) => rs.map((r) => [r.dataset.k, r.style.opacity]));
-          for (const [k, o] of await lit()) assert.equal(o === "" ? 1 : +o, k === "\0other" ? 1 : 0.22, `${JSON.stringify(k)} as Relay K is hovered`);
+          const lit = () => p.locator("#ledChart [data-k]").evaluateAll((rs) => rs.filter((r) => r.style.opacity === "").map((r) => [r.dataset.k, +r.getAttribute("y"), +r.getAttribute("height")]));
+          const grey = await p.locator("#ledChart [data-k]").evaluateAll((rs) => rs.filter((r) => r.dataset.k === "\0other").map((r) => [+r.getAttribute("y"), +r.getAttribute("height")])[0]);
+          const own = await lit();
+          assert.deepEqual(own.map(([k]) => k), ["p10"], "what stands out as Relay K is hovered");
+          // as tall as its share of the grey (10 parts of 90), at its foot
+          assert(Math.abs(own[0][2] / grey[1] - 10 / 90) < 0.01, `Relay K's part: ${own[0][2]} of ${grey[1]}`);
+          assert(Math.abs(own[0][1] + own[0][2] - grey[0] - grey[1]) < 0.01, "it stands on the grey's foot");
+          // the next one takes its place, and the pointer gone leaves nothing
+          await reach(p, rows.filter({ hasText: "Relay L" }));
+          await rows.filter({ hasText: "Relay L" }).hover();
+          assert.deepEqual((await lit()).map(([k]) => k), ["p11"], "what stands out as Relay L is hovered");
+          await p.mouse.move(1, 1);
+          assert.deepEqual(await p.locator("#ledChart [data-k]").evaluateAll((rs) => rs.map((r) => r.dataset.k).filter((k) => /^p1[01]$/.test(k))), [], "the pointer gone");
+          // the same over the lines, one after another
+          await reader.click(p, p.locator('#ledStyle .opt[data-style="line"]'));
+          await p.locator("#ledChart g.ln").first().waitFor({ state: "attached" });
+          for (const [name, id] of [["Relay K", "p10"], ["Relay L", "p11"], ["Relay K", "p10"]]) {
+            await reach(p, rows.filter({ hasText: name }));
+            await rows.filter({ hasText: name }).hover();
+            assert.deepEqual(await p.locator("#ledChart g.ln").evaluateAll((gs) => gs.filter((g) => g.style.opacity === "").map((g) => g.dataset.k)), [id], `the line that stands out as ${name} is hovered`);
+          }
+          await p.mouse.move(1, 1);
+          assert.equal(await p.locator("#ledChart g.ln").count(), 8, "the seven and Other, the pointer gone");
+          await reader.click(p, p.locator("#ledStyle .opt").first());
+          await p.locator("#ledChart rect.col").first().waitFor();
           assert.match(await kid.locator(".rk-b").textContent(), /100/, "its own figures: " + await kid.locator(".rk-b").textContent());
 
           // its click lists only its requests, and every one stays listed
           const scrolled = () => p.locator("#view-usage").evaluate((v) => v.scrollTop);
+          await reach(p, kid);
           const before = await scrolled();
           await press(p, kid);
           await p.waitForFunction(() => document.querySelector("#ledRank .rk.on .rk-nm")?.textContent === "Relay K");

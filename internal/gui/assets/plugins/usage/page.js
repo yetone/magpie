@@ -4243,6 +4243,10 @@ function ledLines(g, Y, x0, slot, segs) {
   for (const [key, color, vs] of parts) {
     if (vs.some((v) => v > 0)) series(key, color, vs, under);
   }
+  // one folded into Other, while the ranking has it stand out. The one drawn
+  // before it is gone, so it goes under the last of the chart's own
+  const last = head;
+  return (k) => { head = last; series(k, "var(--faint)", pts.map((p) => ledPart(metric, p.by?.[split]?.[k] || {})), under); };
 }
 
 function drawLedTrend() {

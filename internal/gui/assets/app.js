@@ -18802,7 +18802,7 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
   if (selectable && selected >= 0) g.append(sv("rect", { class: "hot", x: M.l + slot * selected, y: M.t, height: ph, rx: 3, width: slot }));
   // each column: what the top of the ranking had of it, from the bottom up,
   // and what is left of its total as "Other"
-  const segs = [];
+  const segs = [], lone = [];
   pts.forEach((p, i) => {
     const x = M.l + slot * (i + 0.5) - bw / 2;
     let y0 = 0;
@@ -18831,12 +18831,13 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
       }
       return;
     }
-    let stacked = 0;
-    for (const c of top) { const v = ledPart(metric, by[c.id] || {}); stacked += v; draw(c.id, c.color, v); }
-    draw("\0other", "var(--faint)", Math.max(0, totals[i] - stacked));
+    for (const c of top) draw(c.id, c.color, ledPart(metric, by[c.id] || {}));
+    const own = y0;
+    draw("\0other", "var(--faint)", totals[i] - own);
+    lone.push((k) => { y0 = own; draw(k, "var(--faint)", ledPart(metric, by[k] || {})); });
   });
   // the Usage page's lines take the columns' place (ledLines)
-  box.drawn?.(g, Y, M.l + slot / 2, slot, segs);
+  const line = box.drawn?.(g, Y, M.l + slot / 2, slot, segs), drawn = segs.length;
   if (selectable) pts.forEach((p, i) => {
     const day = p.time.slice(0, 10);
     const hit = sv("rect", { class: "led-day", x: M.l + slot * i, y: M.t, width: slot, height: ph, fill: "transparent", role: "button", tabindex: 0, "aria-label": ledWhen(p, l.bucket), "aria-pressed": day === l.day, "data-day": day });
@@ -18900,14 +18901,16 @@ function drawLedColumns(box, l, split, metric, compact, chooseDay, focusDay) {
   g.onpointerleave = () => { hot.style.display = "none"; tip.hidden = true; };
   // the ranking asks for one thing to stand out
   box.emphasize = (key) => {
-    // one folded into Other has no colour of its own: Other stands out
-    if (key != null && !segs.some((r) => r.dataset.k === key)) key = "\0other";
+    // one folded into Other has no colour of its own: what it had of Other
+    // is drawn over it while it stands out, not all of Other, which is the
+    // others' too (shangyuan0818 on Discord)
+    for (const r of segs.splice(drawn)) r.remove();
+    if (key != null && !segs.some((r) => r.dataset.k === key)) for (const f of line ? [line] : lone) f(key);
     for (const r of segs) {
       const dimDay = l.day && r.dataset.day !== l.day;
-      const color = dimDay ? "var(--faint)" : r.dataset.color;
       r.style.opacity = dimDay || key != null && r.dataset.k !== key ? ".22" : "";
       // a leader line or a line chart's series is stroked, not filled
-      r.style[r.tagName == "rect" ? "fill" : "stroke"] = color;
+      r.style[r.tagName == "rect" ? "fill" : "stroke"] = dimDay ? "var(--faint)" : r.dataset.color;
     }
   };
   box.emphasize(null);

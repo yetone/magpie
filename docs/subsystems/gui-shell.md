@@ -562,7 +562,10 @@ the same median (`ledHistMedian`), and the Usage tab's folded Other row adds
 the histograms up (`ledRatesPlus`). The Requests ranking has no Other row:
 every provider, model or agent is a row of its own, and those past the
 chart's 7 colours (`LED_SHOWN`) keep the chart's grey Other as their swatch
-(`drawLedRank`, connor_yang on Discord; `usage-rank-flat.test.cjs`). The
+(`drawLedRank`, connor_yang on Discord; `usage-rank-flat.test.cjs`). Hovered,
+such a row draws its own share over the grey, in the columns and the lines
+alike, and the rest of Other fades with the others (`emphasize` in
+`drawLedColumns`, `ledLines`; shangyuan0818 on Discord). The
 sums (`DecodeOut` over `DecodeMs`) stay for a
 magpie before rates. `TestGroupSpeedIsTheMedianOfItsReplies` has the
 reporter's shape. The Routing page's session "Avg. speed" stays summed
