@@ -166,7 +166,8 @@ func fetchHost(tb testing.TB, h *host, pw *io.PipeWriter, in *wireIn, byFrame bo
 					ID int64 `json:"id"`
 				}
 				line := in.lastLine()
-				if line == nil || json.Unmarshal(bytes.TrimSuffix(line, []byte("\n")), &m) != nil {
+				head, _, _ := bytes.Cut(line, []byte("\n"))
+				if json.Unmarshal(head, &m) != nil {
 					continue
 				}
 				id = m.ID
@@ -221,25 +222,24 @@ func fetchOnce(t *testing.T, r FetchRequest) []byte {
 	return line
 }
 
-// expectedFetchParams is the params struct Fetch builds: the body as the
-// base64 string encoding/json writes for a []byte, and the credit window the
-// flow control added.
-func expectedFetchParams(r FetchRequest) any {
-	return struct {
-		FetchRequest
-		Body   string `json:"body,omitempty"`
-		Window int    `json:"window"`
-	}{r, base64.StdEncoding.EncodeToString(r.Body), streamWindow}
-}
-
-// expectedFrame is the frame Fetch writes for r, id and all.
+// expectedFrame is the frame Fetch writes for r, id and all: its line, with
+// the credit window the flow control added and the body's length, and the
+// body after it as it is.
 func expectedFrame(t *testing.T, id int64, r FetchRequest) []byte {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"id": id, "method": "fetch", "params": expectedFetchParams(r)})
+	b, err := json.Marshal(map[string]any{"id": id, "method": "fetch", "params": struct {
+		FetchRequest
+		Window int `json:"window"`
+		Bytes  int `json:"bytes,omitempty"`
+	}{r, streamWindow, len(r.Body)}})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	return append(b, '\n')
+	b = append(b, '\n')
+	if len(r.Body) > 0 {
+		b = append(append(b, r.Body...), '\n')
+	}
+	return b
 }
 
 // frameOf is a written frame, taken apart.
@@ -327,7 +327,8 @@ func TestFetchStreamsHeadChunksFinal(t *testing.T) {
 		var m struct {
 			ID int64 `json:"id"`
 		}
-		if json.Unmarshal(bytes.TrimSuffix(in.lastLine(), []byte("\n")), &m) != nil || m.ID == 0 {
+		head, _, _ := bytes.Cut(in.lastLine(), []byte("\n"))
+		if json.Unmarshal(head, &m) != nil || m.ID == 0 {
 			return
 		}
 		write := func(v any) {
@@ -360,7 +361,7 @@ func TestFetchStreamsHeadChunksFinal(t *testing.T) {
 	res.Body.Close()
 }
 
-func TestFetchBodyWireIsUnchanged(t *testing.T) {
+func TestFetchWire(t *testing.T) {
 	htmlUnicode := "a<b>&\"c\" — 你好 <script>"
 	for _, tc := range []struct {
 		name string
@@ -368,9 +369,8 @@ func TestFetchBodyWireIsUnchanged(t *testing.T) {
 	}{
 		{"json text", []byte(`{"model":"fake-1","messages":[{"role":"user","content":"héllo — 你好 <b>&amp;</b>"}]}`)},
 		{"binary", []byte{0x00, 0x01, 0xfb, 0xff, 0x80, 0x7f}},
-		{"one byte", []byte("a")},      // base64 "=" padding
-		{"two bytes", []byte("ab")},    // "=="
-		{"three bytes", []byte("abc")}, // no padding
+		{"one byte", []byte("a")},
+		{"lines", []byte("a\n\n{}\n")},
 		{"nil body", nil},
 		{"empty body", []byte{}},
 		{"1MiB", bytes.Repeat([]byte("0123456789abcdef"), 1<<16)},
@@ -385,42 +385,27 @@ func TestFetchBodyWireIsUnchanged(t *testing.T) {
 			}
 			line := fetchOnce(t, r)
 
-			// one frame, newline-terminated, nothing raw inside it
-			if !bytes.HasSuffix(line, []byte("\n")) || bytes.Count(line, []byte("\n")) != 1 {
+			// one line of JSON, then the body's own bytes and a newline
+			head, body, ok := bytes.Cut(line, []byte("\n"))
+			if !ok {
 				t.Fatalf("framing: %q", clip(line))
 			}
-			got := parseFrame(t, line)
+			got := parseFrame(t, head)
 			if got.Method != "fetch" || got.ID == 0 {
 				t.Fatalf("frame = %+v", got)
 			}
-
-			// the params Fetch builds give the same frame, byte for byte (the
-			// metadata above is there to keep escaping and ordering pinned)
-			want := expectedFrame(t, got.ID, r)
-			if !bytes.Equal(line, want) {
+			if want := expectedFrame(t, got.ID, r); !bytes.Equal(line, want) {
 				t.Fatalf("the wire changed:\n got %s\nwant %s", clip(line), clip(want))
 			}
-
-			// the body's field presence and its bytes, off the wire itself
-			wantParams := parseFrame(t, want).Params
-			raw, present := got.Params["body"]
-			_, wantPresent := wantParams["body"]
-			if present != wantPresent {
-				t.Fatalf("the body field is there %v, the older frame has it %v", present, wantPresent)
+			if _, in := got.Params["body"]; in {
+				t.Error("the body is in the line too")
 			}
-			if !present {
-				return
+			size, said := got.Params["bytes"]
+			if said != (len(tc.body) > 0) || said && string(size) != strconv.Itoa(len(tc.body)) {
+				t.Fatalf("the line says %s bytes, want %d", size, len(tc.body))
 			}
-			var b64 string
-			if err := json.Unmarshal(raw, &b64); err != nil {
-				t.Fatalf("the body field is not a base64 string: %v", err)
-			}
-			back, err := base64.StdEncoding.DecodeString(b64)
-			if err != nil {
-				t.Fatalf("the body does not decode: %v", err)
-			}
-			if !bytes.Equal(back, tc.body) {
-				t.Fatalf("the body came back %d bytes, want %d", len(back), len(tc.body))
+			if said && !bytes.Equal(body, append(bytes.Clone(tc.body), '\n')) || !said && len(body) > 0 {
+				t.Fatalf("%d bytes came after the line, want the body's %d", len(body), len(tc.body))
 			}
 		})
 	}

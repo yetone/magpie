@@ -24,7 +24,7 @@ func TestHostJSCancellation(t *testing.T) {
 	if err != nil {
 		t.Skip("no node on PATH")
 	}
-	for _, name := range []string{"stopped-gate", "split-chunk", "terminal", "blocked-head", "blocked-head-cancel-error", "ready-wait", "ready-success", "ready-error", "local-error", "local-error-cancel", "normal-reply", "held-window"} {
+	for _, name := range []string{"stopped-gate", "raw-bodies", "split-chunk", "terminal", "blocked-head", "blocked-head-cancel-error", "ready-wait", "ready-success", "ready-error", "local-error", "local-error-cancel", "normal-reply", "held-window"} {
 		t.Run(name, func(t *testing.T) {
 			out, err := runHostJSCase(t, node, name)
 			if err != nil {
@@ -78,11 +78,10 @@ stdout.write = line => {
   lines.push(msg)
   return blockOn !== 'all' && !(blockOn === 'chunk' && msg.event === 'chunk')
 }
-const rl = new EventEmitter()
+const stdin = new EventEmitter()
 const context = vm.createContext({
   Buffer, Headers, AbortController, DOMException, ReadableStream, URL,
-  process: { stdout, stdin: {}, exit: () => { throw Error('unexpected exit') } },
-  readline: { createInterface: () => rl },
+  process: { stdout, stdin, exit: () => { throw Error('unexpected exit') } },
   options: async () => ({ fetch: async () => context.reply }),
   infoOf: async () => ({ models: {} }),
   sdkHeaders: () => ({}), bodyOf: () => undefined,
@@ -96,7 +95,7 @@ run(section('function hostOf(', 'function loopback('))
 run(section('// The codes Bun gives a fetch whose connection closed', '// The reads of a reply'))
 run(section('async function doFetch(', '// ---- the loop'))
 run(section('// Everything waits for init;'))
-const message = value => rl.emit('line', JSON.stringify(value))
+const message = value => stdin.emit('data', Buffer.from(JSON.stringify(value) + '\n'))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const until = async (check, label) => {
   for (let iteration = 0; iteration < 30; iteration++) {
@@ -123,6 +122,53 @@ async function main() {
     assert.equal(await run('gate.take(64)'), 64)
     run('gate.stop(); gate.add(1)')
     assert.equal(await run('gate.take(64)'), -1, 'stopped gate refuses remaining credit')
+  } else if (name === 'raw-bodies') {
+    // a fetch's body comes after its line as its own bytes, and every message
+    // and body is read whole wherever the pipe's pieces end
+    context.TextDecoder = TextDecoder
+    run(section('function bodyOf(', 'async function doFetch('))
+    const bodies = [
+      '{"x":"plain"}',
+      'lines\n\n{"method":"abort","params":{"id":1}}\n',
+      '\ufeff\u4f60\u597d \u{1f426}',
+      Buffer.from([0xff, 0x0a, 0x00, 0x80]),
+      undefined,
+      '\n',
+      'long \u4f60'.repeat(9000),
+      '{}',
+    ]
+    const wire = []
+    bodies.forEach((body, id) => {
+      const b = body === undefined ? undefined : Buffer.from(body)
+      const params = { window: 512 << 10, provider: 'test', model: 'test', url: id + ' \u4f60' }
+      if (b) params.bytes = b.length
+      wire.push(Buffer.from(JSON.stringify({ id, method: 'fetch', params }) + (id % 2 ? '\r\n' : '\n')))
+      if (b) wire.push(b, Buffer.from('\n'))
+      if (id === 3) wire.push(Buffer.from('\n  \nnot a message\n'))
+    })
+    const all = Buffer.concat(wire)
+    for (const size of [1, 2, 3, 7, 64, 1000, 65536, all.length]) {
+      const got = []
+      context.options = async () => ({ fetch: async (url, init) => {
+        const id = parseInt(url)
+        assert.equal(url, id + ' \u4f60')
+        assert.equal(run('inflight.get(' + id + ').sent'), undefined, 'the bytes are let go once sent')
+        got[id] = init.body
+        return context.reply
+      } })
+      for (let at = 0; at < all.length; at += size) stdin.emit('data', Buffer.from(all.subarray(at, at + size)))
+      await until(idle, 'every fetch ends, in pieces of ' + size)
+      assert.equal(got.length, bodies.length, 'every fetch is sent, in pieces of ' + size)
+      bodies.forEach((body, id) => assert.deepEqual(got[id], body, 'body ' + id + ' in pieces of ' + size))
+    }
+    // a host whose magpie went away in the middle of a body leaves
+    const exits = []
+    context.leave = code => exits.push(code)
+    stdin.emit('data', all.subarray(0, all.length - 2))
+    await until(idle, 'the whole ones end')
+    stdin.emit('end')
+    await until(() => exits.length, 'the host leaves')
+    assert.equal(exits[0], 0)
   } else if (name === 'chunk-frames') {
     const parts = [new Uint8Array([0, 1, 2, 250, 251, 252]), Buffer.from('data: {"a":"\\u00e9 \\"q\\""}\n\n'), new Uint8Array(70 << 10).fill(65)]
     context.reply.body = (async function* () { for (const p of parts) yield p })()
@@ -194,7 +240,7 @@ async function main() {
     initialize(unresolved)
     run('send({id: 99, result: null})')
     const counts = emitter => Object.fromEntries(emitter.eventNames().map(event => [event, emitter.listenerCount(event)]))
-    const listeners = () => ({ stdin: counts(rl), stdout: counts(stdout) })
+    const listeners = () => ({ stdin: counts(stdin), stdout: counts(stdout) })
     const sharedListeners = listeners()
     // A cancelled wait lets its request, controller, signal and credit gate
     // go. watch() reads them itself, so none stays in a variable of main,

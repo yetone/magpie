@@ -34,7 +34,6 @@ import http2 from "node:http2"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import readline from "node:readline"
 import { Duplex } from "node:stream"
 import tls from "node:tls"
 import { pathToFileURL } from "node:url"
@@ -5190,10 +5189,12 @@ function sdkHeaders(npm, key) {
 
 // bodyOf is the body as OpenCode hands it to a plugin's fetch: the string
 // the AI SDK built, as the plugins reshape only a string body. One that
-// isn't UTF-8 text stays bytes.
-function bodyOf(b64) {
-  if (!b64) return undefined
-  const b = Buffer.from(b64, "base64")
+// isn't UTF-8 text stays bytes. The record lets its bytes go here: kept on
+// it, they were there beside the text until the reply's end.
+function bodyOf(record) {
+  const b = record.sent
+  if (!b) return undefined
+  record.sent = undefined
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b)
   } catch {
@@ -5258,7 +5259,7 @@ function callerOf(headers) {
 
 async function fetchAs(id, record, key, params) {
   const { controller: ctl, gate } = record
-  const { provider, model, npm, url, method, headers, body, session, bare } = params
+  const { provider, model, npm, url, method, headers, session, bare } = params
   // the sign-in as the request found it, before its loader or magpie
   // renewed it: a 401 is judged against it (staleAccess)
   const before = key ? readAuth()[key] : undefined
@@ -5314,7 +5315,7 @@ async function fetchAs(id, record, key, params) {
     const res = await f(url, {
       method: method ?? "POST",
       headers: h,
-      body: bodyOf(body),
+      body: bodyOf(record),
       signal: ctl.signal,
     })
     // A fetch hook can send to another host than the provider declared
@@ -5572,15 +5573,50 @@ const gatewayInflight = new Map() // RPC id -> AbortController
 const signInSteps = new Set(["authorize", "callback", "apiKey", "importFiles"])
 const signInInflight = new Map() // RPC id -> AbortController
 const rpcInflight = new Map() // an ordinary RPC's id -> its AbortController (#4678)
-const rl = readline.createInterface({ input: process.stdin, terminal: false })
-rl.on("line", (line) => {
-  if (!line.trim()) return
-  let msg
-  try {
-    msg = JSON.parse(line)
-  } catch {
-    return
+// magpie's messages come one a line. A fetch's body comes after its line as
+// the bytes it is, params.bytes of them (fetchLine in host.go): in the line,
+// in base64, a body was held as the line, the string parsed out of it and
+// the bytes of that, all before it was the text a plugin's fetch is given.
+let parts = [] // what has come of a line that hasn't ended
+let coming // the fetch whose body is being read: its msg, body and how much is here
+process.stdin.on("data", (chunk) => {
+  for (let at = 0; at < chunk.length; ) {
+    if (coming) {
+      const n = chunk.copy(coming.body, coming.n, at)
+      at += n
+      coming.n += n
+      if (coming.n < coming.body.length) return
+      const { msg, body } = coming
+      coming = undefined
+      take(msg, body)
+      continue
+    }
+    const end = chunk.indexOf(10, at)
+    if (end < 0) {
+      parts.push(at ? chunk.subarray(at) : chunk)
+      return
+    }
+    let line = chunk.subarray(at, end)
+    at = end + 1
+    if (parts.length) {
+      parts.push(line)
+      line = Buffer.concat(parts)
+      parts = []
+    }
+    let msg
+    try {
+      msg = JSON.parse(line.toString())
+    } catch {
+      continue // the newline after a body reads as an empty line
+    }
+    const n = msg.method === "fetch" ? msg.params?.bytes : 0
+    // of its own, not Buffer's pool, which would hold it past its use
+    if (n > 0) coming = { msg, body: Buffer.allocUnsafeSlow(n), n: 0 }
+    else take(msg)
   }
+})
+// take is one message of magpie's, a fetch's with its body.
+function take(msg, body) {
   if (msg.method === "abort") {
     const id = msg.params?.id
     const record = inflight.get(id)
@@ -5646,6 +5682,7 @@ rl.on("line", (line) => {
       state: "setup", controller: new AbortController(),
       gate: makeGate(msg.params?.window > 0 ? msg.params.window : 512 << 10),
       pendingSend: null, readyCleanup: null, unconsumedBody: undefined,
+      sent: body,
     }
     inflight.set(id, record)
     // waiting for the host to be ready is the host's own await: an abort must
@@ -5713,8 +5750,8 @@ rl.on("line", (line) => {
       rpcInflight.delete(msg.id)
       done()
     })
-})
-rl.on("close", () => {
+}
+process.stdin.on("end", () => {
   closed = true
   if (pending === 0) leave(0)
 })

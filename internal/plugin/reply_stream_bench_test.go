@@ -30,7 +30,8 @@ func (c *creditWire) Write(p []byte) (int, error) {
 		} `json:"params"`
 	}
 	if bytes.Contains(p[:min(len(p), 64)], []byte(`"method":"fetch"`)) || bytes.Contains(p[:min(len(p), 64)], []byte(`"method":"credit"`)) {
-		if json.Unmarshal(bytes.TrimSuffix(p, []byte("\n")), &m) == nil {
+		line, _, _ := bytes.Cut(p, []byte("\n")) // a fetch's body follows its line
+		if json.Unmarshal(line, &m) == nil {
 			switch m.Method {
 			case "fetch":
 				c.fetch <- m.ID
