@@ -130,10 +130,11 @@ func mcpServes(w http.ResponseWriter, r *http.Request, what, server string) bool
 // servers (what names it in a refusal, server in the request log) with
 // call, a body up to limit bytes long: guarded as a gateway route, and a
 // web page turned away. Each tools/call is a row of the request log
-// (callMCPTool).
+// (callMCPTool). A run a comment on a page started is given few of them
+// (sentOpen).
 func serveMCP(w http.ResponseWriter, r *http.Request, what, server string, limit int64, call func(*http.Request, mcpMessage) (any, map[string]any)) {
 	if mcpServes(w, r, what, server) {
-		answerMCP(w, r, server, limit, call)
+		answerMCP(w, r, server, limit, closedToSent(server, call))
 	}
 }
 

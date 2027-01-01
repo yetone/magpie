@@ -50,6 +50,10 @@ import (
 // RunPath is where the gateway serves a server magpie runs for Codex.
 const RunPath = "/mcp/run/"
 
+// sentRun is the run a comment started that a request is of; a var for
+// tests.
+var sentRun = gateway.SentRun
+
 // runIdle is how long a session's server is kept with nothing asked of it.
 var runIdle = 15 * time.Minute
 
@@ -858,6 +862,34 @@ type rpcIn struct {
 	Error  json.RawMessage `json:"error"`
 }
 
+// sentCall is the call m as the run a comment started, with the run named in
+// its _meta as the router names it. It is written anew: a name the caller
+// gave itself, in any case JSON's readers take for the same, isn't in it.
+func sentCall(m rpcIn, run string) ([]byte, error) {
+	params, meta := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if err := json.Unmarshal(m.Params, &params); err != nil || params == nil {
+		return nil, errors.New("the params aren't an object")
+	}
+	if json.Unmarshal(params["_meta"], &meta) != nil || meta == nil {
+		meta = map[string]json.RawMessage{}
+	}
+	maps.DeleteFunc(params, func(k string, _ json.RawMessage) bool { return strings.EqualFold(k, "_meta") })
+	maps.DeleteFunc(meta, func(k string, _ json.RawMessage) bool { return strings.EqualFold(k, gateway.HubSentMeta) })
+	key, err := json.Marshal(run)
+	if err != nil {
+		return nil, err
+	}
+	meta[gateway.HubSentMeta] = key
+	if params["_meta"], err = json.Marshal(meta); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"jsonrpc": "2.0", "method": m.Method, "params": params}
+	if len(m.ID) > 0 {
+		out["id"] = m.ID
+	}
+	return json.Marshal(out)
+}
+
 // ServeRun is the gateway's RunPath<name>: the server called name, run by
 // magpie, over streamable HTTP. The gateway lets only this machine's
 // agents here.
@@ -921,6 +953,29 @@ func ServeRun(w http.ResponseWriter, r *http.Request, name string) {
 			}
 			runReply(w, rpcError(m.ID, -32602, why))
 			return
+		}
+	}
+	// so is a call of a run that a comment on a page started: its server
+	// is magpie's process, which the gateway can't tell it by (#12171)
+	if run := sentRun(r); run != "" && m.Method == "tools/call" {
+		own := &Server{Command: spec.Command, Args: spec.Args}
+		if !openToSent(own) {
+			if len(m.ID) == 0 {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			b, _ := json.Marshal(map[string]any{"content": []map[string]string{{"type": "text", "text": gateway.SentClosed}}, "isError": true})
+			runReply(w, rpcResult(m.ID, b))
+			return
+		}
+		if serverKey(own) == artifactsKey {
+			b, err := sentCall(m, run)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			line.Reset()
+			line.Write(b)
 		}
 	}
 	if m.Method == "initialize" {

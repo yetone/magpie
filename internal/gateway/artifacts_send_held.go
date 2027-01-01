@@ -187,6 +187,41 @@ func sentRunOf(r *http.Request, agent, named string) *heldRun {
 // sentAsk is what a refused run is told to do about it.
 const sentAsk = "Say in your answer what you would have done, so the user can ask for it in a window of their own."
 
+// sentOpen are the MCP servers of magpie's own a run a comment started may
+// call: the artifact tools, which hold it to its page (held), web search,
+// and the router, which judges each tool by its server. The others know
+// the user (memory, past sessions, settings, mail, the browser they are
+// signed in with) or open files anywhere on the disk for the caller, and
+// what a run reads goes into a page, whose scripts may send it anywhere
+// (#12171).
+var sentOpen = []string{artifactsServerName, searchMCPServer, "magpie"}
+
+// SentClosed is what a run a comment started is told at any other of them.
+const SentClosed = "This isn't open to a run a comment started. " + sentAsk
+
+// SentRun names the run a comment started that r comes from, "" for any
+// other caller: for the calls the Library's own processes pass on.
+func SentRun(r *http.Request) string {
+	if s := sentRunOf(r, callerOf(r).agent, ""); s != nil {
+		return s.key
+	}
+	return ""
+}
+
+// closedToSent is call, with the tools of server refused to a run a
+// comment started unless they are open to it.
+func closedToSent(server string, call func(*http.Request, mcpMessage) (any, map[string]any)) func(*http.Request, mcpMessage) (any, map[string]any) {
+	if slices.Contains(sentOpen, server) {
+		return call
+	}
+	return func(r *http.Request, m mcpMessage) (any, map[string]any) {
+		if m.Method == "tools/call" && SentRun(r) != "" {
+			return toolResult(SentClosed, true), nil
+		}
+		return call(r, m)
+	}
+}
+
 // held is why a run a comment started may not make this call, nil for any
 // other caller.
 func (c *artifactCaller) held(tool string, a artifactArgs) error {

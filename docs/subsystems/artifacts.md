@@ -884,7 +884,7 @@ Sending to the agent:
   page, sharing it and its endpoints, secrets and scripts
   are never allowed unasked, since the page's own words reach the agent and
   may be someone else's), `codex exec
-  resume` (workspace-write), `opencode run --session`, `pi -p
+  resume` (a permission profile, below), `opencode run --session`, `pi -p
   --session`, `dsh --profile headless --session-id`, `agy
   --conversation`. None found: a new session, in the publisher's folder
   or one of the artifact's own under `.runs`. dsh won't take up a
@@ -929,8 +929,26 @@ Sending to the agent:
   commands (a pattern such as `cat .ss?/id` passes its Read rules) and agy
   writes nothing. A folder the home is in (`/`, which an app starts its
   servers in) is no project's: the run is in the artifact's own, in a new
-  session. What Codex, OpenCode, Pi and dsh may read and write is their
-  own rules'.
+  session.
+- Codex's own sandbox keeps its commands from writing outside the folder
+  and lets them read the whole disk, so the run has a permission profile of
+  its own (`codexProfile`, [artifacts_send_codex.go](../../internal/gateway/artifacts_send_codex.go)):
+  the folder (only read in the home, as above), a temp folder of the run's
+  and the system's own files. What can't be held to it runs no command at
+  all: Codex before 0.138, and Codex on Windows without its elevated
+  sandbox, which refuses to start under the profile and is started again
+  without it. Its `view_image` still opens any image there. What OpenCode,
+  Pi and dsh may read and write is their own rules'
+  ([#12173](https://github.com/yetone/magpie/issues/12173)).
+- Of magpie's own MCP servers the run may call the artifact tools and web
+  search (`sentOpen`): memory, past sessions, settings, mail, the browser,
+  image generation and image recognition answer `SentClosed`, at their own
+  addresses (`closedToSent`), through the router (`hubMCPRun`, and the
+  Library's `openToSent` for a server run by a command) and where magpie
+  runs the server for Codex (`ServeRun`). There the server is magpie's own
+  process, so `ServeRun` asks whose call it is and names the run in
+  `_meta`, in place of any name the caller gave. An MCP server the user
+  added is the agent's own rules'.
 - The run signs in on its own. Claude Desktop marks the whole tree it
   starts as signed in by the host (`CLAUDE_CODE_HOST_AUTH_ENV_VAR`,
   `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`) and hands the credential only

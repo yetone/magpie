@@ -59,6 +59,8 @@ func TestFakeRunServer(t *testing.T) {
 		case m.Method == "tools/call" && m.Params.Name == "change":
 			say(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 			say(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []any{}}})
+		case m.Method == "tools/call" && m.Params.Name == "said": // the call as it came
+			say(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": sc.Text()}}}})
 		case m.Method == "tools/call":
 			say(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []any{map[string]any{"type": "text", "text": fmt.Sprint(os.Getpid())}}}})
 		case m.Method == "" && string(m.ID) == "77":

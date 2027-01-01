@@ -26,6 +26,9 @@ import (
 const fakeMode = "MAGPIE_FAKE_MCP"
 
 func TestFakeMCPServer(t *testing.T) {
+	if os.Getenv("MAGPIE_FAKE_RUN") != "" { // magpie's own, run for Codex (mcp_sent_test.go)
+		TestFakeRunServer(t)
+	}
 	mode := os.Getenv(fakeMode)
 	if mode == "" {
 		t.Skip("run by the checker's tests")

@@ -536,6 +536,25 @@ func isMemory(s *Server) bool {
 	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "memory"
 }
 
+// openToSent is whether a run a comment on a page started may call s: of
+// magpie's own servers the artifacts and web search alone, as at the
+// gateway's own routes (gateway.SentClosed), run by a command or reached by
+// a URL, and no other magpie's router, which has them all. A server the
+// user added is the agent's own rules'.
+func openToSent(s *Server) bool {
+	if s.Remote() {
+		u, err := url.Parse(s.URL)
+		return s.Bridge == "" && (err != nil || !strings.HasPrefix(u.Path, ownMCPPaths) || u.Path == gateway.SearchMCPPath)
+	}
+	if !ownServer(s) && !strings.HasPrefix(serverKey(s), "magpie mcp ") {
+		return true
+	}
+	return len(s.Args) > 1 && (s.Args[1] == "artifacts" || s.Args[1] == "search")
+}
+
+// ownMCPPaths begins every route of magpie's own MCP servers.
+const ownMCPPaths = "/mcp/magpie/"
+
 // ownRoute is the gateway's own route that serves what s, one of magpie's
 // own servers that passes each call on to it, does (HubServer's Own): ""
 // for any other server. It is known by its arguments, as isSelf knows it.
@@ -677,6 +696,9 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 	}
 	if slices.Contains(s.DisabledTools, tool) {
 		return nil, errors.New("the tool is turned off in magpie's Library")
+	}
+	if gateway.HubCallerOf(ctx).Sent != "" && !openToSent(s) {
+		return nil, errors.New(gateway.SentClosed)
 	}
 	// the router asks the gateway for it as this computer's own, so who
 	// asked is judged here, where every way to the router's tools passes

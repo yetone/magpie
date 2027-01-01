@@ -751,23 +751,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 		}
 		return res.Result, nil
 	case "codex":
-		last, err := appdir.CreateTemp("", "magpie-send-*.txt")
-		if err != nil {
-			return "", err
-		}
-		last.Close()
-		defer os.Remove(last.Name())
-		args = []string{"exec"}
-		if sid != "" {
-			args = append(args, "resume", sid)
-		}
-		args = append(args, "--skip-git-repo-check", "-c", `sandbox_mode="workspace-write"`, "-o", last.Name(), "-")
-		out, errb, err := sendRun(ctx, dir, prompt, nil, bin, args...)
-		said, _ := os.ReadFile(last.Name())
-		if len(bytes.TrimSpace(said)) == 0 {
-			return "", runError(err, errb, out)
-		}
-		return string(said), nil
+		return sendCodex(ctx, dir, prompt, bin, sid, home)
 	case "opencode":
 		args = []string{"run", "--format", "json"}
 		if sid != "" {
