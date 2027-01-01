@@ -191,7 +191,9 @@ func TestEndWithChildrenEndsThemAllPastASlowRead(t *testing.T) {
 		return args
 	}
 	var said []string
-	endWithChildren(cmd, func(args []string) { said = args }, 300*time.Millisecond, slow)
+	// the time covers listing the processes too, which alone took over
+	// 300 ms on a busy Mac
+	endWithChildren(cmd, func(args []string) { said = args }, 5*time.Second, slow)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +225,7 @@ func TestEndWithChildrenEndsThemAllPastASlowRead(t *testing.T) {
 	})
 	stop()
 	_ = cmd.Wait()
+	_ = r.SetReadDeadline(time.Now().Add(30 * time.Second))
 	if len(said) != 1 || said[0] != "/bin/sleep 61 1" {
 		t.Errorf("ended %q, want the one command line read in time", said)
 	}
