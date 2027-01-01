@@ -77,6 +77,12 @@ type rText struct {
 	Text string `json:"text"`
 }
 
+// nestedName is the function a tool_choice names in Chat's shape, which a
+// client declaring its tools so uses there too (#12015).
+type nestedName struct {
+	Name string `json:"name"`
+}
+
 type rTool struct {
 	Type        string          `json:"type"`
 	Name        string          `json:"name"`
@@ -666,13 +672,15 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 		r.ToolChoice = tc
 	} else {
 		var o struct {
-			Type  string `json:"type"`
-			Name  string `json:"name"`
-			Mode  string `json:"mode"`
-			Tools []struct {
-				Type      string `json:"type"`
-				Name      string `json:"name"`
-				Namespace string `json:"namespace"`
+			Type     string     `json:"type"`
+			Name     string     `json:"name"`
+			Function nestedName `json:"function"`
+			Mode     string     `json:"mode"`
+			Tools    []struct {
+				Type      string     `json:"type"`
+				Name      string     `json:"name"`
+				Function  nestedName `json:"function"`
+				Namespace string     `json:"namespace"`
 			} `json:"tools"`
 		}
 		if decodeJSON(q.ToolChoice, &o) == nil {
@@ -685,6 +693,9 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 				allowed := make(map[string]bool, len(o.Tools))
 				webSearch := false
 				for _, tool := range o.Tools {
+					if tool.Type == "function" && tool.Name == "" {
+						tool.Name = tool.Function.Name
+					}
 					switch {
 					case (tool.Type == "function" || tool.Type == "custom") && tool.Name != "":
 						if tool.Namespace != "" {
@@ -710,6 +721,9 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 					}
 				}
 			case "function":
+				if o.Name == "" {
+					o.Name = o.Function.Name
+				}
 				if o.Name != "" {
 					r.ToolChoice = "name:" + o.Name
 				}

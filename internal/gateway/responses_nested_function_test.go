@@ -50,3 +50,29 @@ func TestResponsesNestedFunctionAtChatRelay(t *testing.T) {
 		t.Fatalf("sent %v to %v", bodies, paths)
 	}
 }
+
+// A client that declares its tools in Chat's shape names the one it wants
+// called in that shape too; the choice isn't dropped (#12015).
+func TestResponsesNestedToolChoiceToChat(t *testing.T) {
+	const tools = `"tools":[{"type":"function","function":{"name":"a"}},{"type":"function","function":{"name":"b"}}]`
+	for name, c := range map[string]struct{ choice, want, tools string }{
+		"flat":           {`{"type":"function","name":"b"}`, "b", `["a","b"]`},
+		"nested":         {`{"type":"function","function":{"name":"b"}}`, "b", `["a","b"]`},
+		"both":           {`{"type":"function","name":"b","function":{"name":"a"}}`, "b", `["a","b"]`},
+		"allowed nested": {`{"type":"allowed_tools","mode":"auto","tools":[{"type":"function","function":{"name":"b"}}]}`, "", `["b"]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, err := parseResponses([]byte(`{"model":"m","input":"hi",` + tools + `,"tool_choice":` + c.choice + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			chat := buildChat(req, "m", "relay.example", false)
+			if got := gjson.GetBytes(chat, "tool_choice.function.name").String(); got != c.want {
+				t.Errorf("tool_choice names %q, want %q: %s", got, c.want, gjson.GetBytes(chat, "tool_choice").Raw)
+			}
+			if got := gjson.GetBytes(chat, "tools.#.function.name").Raw; got != c.tools {
+				t.Errorf("tools = %s, want %s", got, c.tools)
+			}
+		})
+	}
+}
