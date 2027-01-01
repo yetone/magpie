@@ -865,8 +865,11 @@ Sending to the agent:
 - The publisher's session is found among the agent's sessions, in its
   folder, active when it published, with the artifact's id in its file,
   and resumed without a window: `claude -p --resume` (acceptEdits, the
-  artifacts tools, under the server's own entry and as the MCP router
-  names them (`sendTools`), and Read/Glob/Grep/Edit/Write only), `codex exec
+  artifact tools of `sendArtifactTools`, under the server's own entry and
+  as the MCP router names them (`sendTools`), and Read/Glob/Grep/Edit/Write
+  only; deleting a page, sharing it and its endpoints, secrets and scripts
+  are never allowed unasked, since the page's own words reach the agent and
+  may be someone else's), `codex exec
   resume` (workspace-write), `opencode run --session`, `pi -p
   --session`, `dsh --profile headless --session-id`, `agy
   --conversation`. None found: a new session, in the publisher's folder
@@ -881,7 +884,7 @@ Sending to the agent:
   starts it (`SendStart`, set by internal/agent: the gateway's
   variables and `--model`). Its permission rules come from a settings
   file of the run's: magpie-settings.json, settings.json's allow rules
-  and `agySendAllow` (write_file and the artifact tools, on
+  and `agySendAllow` (write_file and the same artifact tools, on
   magpie-artifacts and through the hub; never a command), since a second
   `--settings` would replace the first and its allow rules take the
   place of settings.json's; settings.json's deny rules still hold. What

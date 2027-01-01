@@ -151,14 +151,19 @@ func TestSendAgyOnMagpie(t *testing.T) {
 	for _, r := range perm["allow"].([]any) {
 		allow = append(allow, r.(string))
 	}
-	for _, want := range []string{"command(git status)", "read_file(*)", "write_file(*)", "mcp(magpie-artifacts/*)", "mcp(magpie/magpie-artifacts__publish_artifact)", "mcp(magpie/magpie-artifacts__read_artifact)"} {
+	for _, want := range []string{"command(git status)", "read_file(*)", "write_file(*)", "mcp(magpie-artifacts/publish_artifact)", "mcp(magpie/magpie-artifacts__publish_artifact)", "mcp(magpie/magpie-artifacts__read_artifact)"} {
 		if !slices.Contains(allow, want) {
 			t.Errorf("the run's allow rules %q have no %q", allow, want)
 		}
 	}
 	for _, r := range allow {
-		if r == "command(*)" || strings.HasPrefix(r, "run_command") || r == "mcp(*)" || r == "mcp(magpie/*)" {
+		if r == "command(*)" || strings.HasPrefix(r, "run_command") || strings.HasPrefix(r, "mcp(") && strings.Contains(r, "*") {
 			t.Errorf("the run may %s without asking", r)
+		}
+		for _, never := range []string{"delete_artifact", "share_artifact", "artifact_endpoints"} {
+			if strings.Contains(r, never) {
+				t.Errorf("the run may %s without asking", r)
+			}
 		}
 	}
 	if d, _ := perm["deny"].([]any); len(d) != 1 || d[0] != "write_file(.env)" {

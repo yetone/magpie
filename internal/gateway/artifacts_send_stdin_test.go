@@ -196,28 +196,27 @@ func TestSendClaudeMayPublishBehindTheRouter(t *testing.T) {
 		name, _ := v.(map[string]any)["name"].(string)
 		ts = append(ts, HubTool{Server: artifactsServerName, Tool: name})
 	}
-	routed := map[string]string{}
+	all := map[string]string{} // by each name a session may have it under
 	for _, h := range hubNamed(ts) {
-		routed["mcp__magpie__"+h.name] = h.Tool
+		all["mcp__magpie__"+h.name] = h.Tool
+		all["mcp__magpie-artifacts__"+h.Tool] = h.Tool
 	}
-	may := []string{"publish_artifact", "read_artifact", "list_artifacts", "artifact_guide", "artifact_data"}
-	for name, tool := range routed {
+	may := []string{"publish_artifact", "read_artifact", "list_artifacts", "artifact_guide", "artifact_data", "artifact_check"}
+	for name, tool := range all {
 		if want := slices.Contains(may, tool); slices.Contains(allowed, name) != want {
 			t.Errorf("%s allowed = %v, want %v: %q", name, !want, want, allowed)
 		}
 	}
-	if len(routed) < len(may) {
-		t.Fatalf("the artifacts server lists only %d tools", len(routed))
+	if len(ts) < len(may) {
+		t.Fatalf("the artifacts server lists only %d tools", len(ts))
 	}
-	// its own entry, and no name that is none of the router's tools; the
-	// router as a whole, or its call_tool and run_code, would allow every
+	// and no MCP name that is none of these tools: the artifacts server as
+	// a whole would allow deleting a page and sharing it at a public link,
+	// and the router as a whole, or its call_tool and run_code, every
 	// server's tools
-	if !slices.Contains(allowed, "mcp__magpie-artifacts") {
-		t.Errorf("the artifacts server's own entry isn't allowed: %q", allowed)
-	}
 	for _, name := range allowed {
-		if strings.HasPrefix(name, "mcp__magpie__") && routed[name] == "" || name == "mcp__magpie" || name == "mcp__magpie__*" {
-			t.Errorf("%s is allowed, and is none of the router's artifact tools", name)
+		if strings.HasPrefix(name, "mcp__") && all[name] == "" {
+			t.Errorf("%s is allowed, and is none of the artifact tools", name)
 		}
 	}
 }

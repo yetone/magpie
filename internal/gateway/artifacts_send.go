@@ -651,8 +651,11 @@ func fileNames(p, id string) bool {
 }
 
 // sendArtifactTools are the artifact tools a sent agent may use without
-// asking. Deleting and sharing a page are not among them.
-var sendArtifactTools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactGuideTool, artifactDataTool}
+// asking, whichever entry it has them under. The agent reads the page's
+// own words, which may be someone else's (an imported page's), so what
+// can't be taken back or leaves this computer is not among them: deleting
+// and sharing a page, its secrets and its scripts (artifactEndpointsTool).
+var sendArtifactTools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactGuideTool, artifactDataTool, artifactCheckTool}
 
 // sendTools are the tools a resumed Claude Code may use without asking:
 // the artifacts server's, under its own name and behind the router, and
@@ -661,9 +664,9 @@ var sendArtifactTools = []string{artifactPublishTool, artifactReadTool, artifact
 // turned down for a name that isn't here (czr on Discord). The router's
 // call_tool and run_code reach every server's tools, so they stay out.
 var sendTools = func() []string {
-	out := []string{"mcp__" + artifactsServerName}
+	var out []string
 	for _, t := range sendArtifactTools {
-		out = append(out, "mcp__"+HubEntry+"__"+HubToolName(artifactsServerName, t))
+		out = append(out, "mcp__"+artifactsServerName+"__"+t, "mcp__"+HubEntry+"__"+HubToolName(artifactsServerName, t))
 	}
 	return append(out, "Read", "Glob", "Grep", "Edit", "Write")
 }()
@@ -790,9 +793,9 @@ func sendDsh(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 // turns down what it would ask for. Its rules take a whole tool name or
 // *, no other pattern.
 var agySendAllow = func() []string {
-	out := []string{"write_file(*)", "mcp(" + artifactsServerName + "/*)"}
+	out := []string{"write_file(*)"}
 	for _, t := range sendArtifactTools {
-		out = append(out, "mcp(magpie/"+t+")", "mcp(magpie/"+artifactsServerName+hubSep+t+")")
+		out = append(out, "mcp("+artifactsServerName+"/"+t+")", "mcp(magpie/"+t+")", "mcp(magpie/"+artifactsServerName+hubSep+t+")")
 	}
 	return out
 }()
