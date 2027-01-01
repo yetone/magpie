@@ -292,7 +292,7 @@ for (const [engine, launch] of engines) {
     assert.match(first.say[0], /^Frontier · .*rate limited$/);
     assert.deepEqual(first.why, ["Architecture, difficulty 2.8: asks for a Frontier model.", "Best score, 0.78 to 0.74 for gpt-6.3-astra: ahead on response speed."]);
     assert.deepEqual(await cardOf(page, two), { say: ["Frontier · xhigh"], why: ["Took over from claude-opus-5-6: rate limited."] });
-    assert.deepEqual((await cardOf(page, two + 1)).why, ["Stays for the rest of the turn."], "not the reason the one before it was picked for");
+    assert.deepEqual((await cardOf(page, two + 1)).why, ["Stays for the rest of the turn.", "Took over from claude-opus-5-6: rate limited."], "not the reason the one before it was picked for");
     assert.deepEqual(errors, []);
   });
 

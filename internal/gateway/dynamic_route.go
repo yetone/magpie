@@ -100,7 +100,8 @@ type dynamicUnit struct {
 	label      string // display label: "group/<subID>" or provider/model
 	providerID string
 	head       candidate
-	idxs       []int // indexes into cands & pl.order, in their planned order
+	idxs       []int       // indexes into cands & pl.order, in their planned order
+	served     [][2]string // each of those's provider and model
 	profile    dynamicProfile
 	awake      bool
 	free       bool
@@ -142,6 +143,7 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 		if idx, ok := pos[key]; ok {
 			u := &units[idx]
 			u.idxs = append(u.idxs, i)
+			u.served = append(u.served, [2]string{c.p.ID, c.model})
 			if !u.awake {
 				if c.takesNow() {
 					u.awake, u.head = true, c
@@ -161,6 +163,7 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 			providerID: c.p.ID,
 			head:       c,
 			idxs:       []int{i},
+			served:     [][2]string{{c.p.ID, c.model}},
 			profile:    prof,
 			awake:      c.takesNow(),
 			free:       prof.Free,
@@ -188,12 +191,13 @@ func groupDynamicUnits(g provider.Group, cs []candidate, order []Weighed, entrie
 			key, lbl := unitKeyOf(c, w)
 			if idx, ok := pos[key]; ok {
 				units[idx].idxs = append(units[idx].idxs, i)
+				units[idx].served = append(units[idx].served, [2]string{c.p.ID, c.model})
 				continue
 			}
 			prof := profileModel(&c.p, c.model, nil, set, now)
 			pos[key] = len(units)
 			units = append(units, dynamicUnit{
-				key: key, label: lbl, providerID: c.p.ID, head: c, idxs: []int{i},
+				key: key, label: lbl, providerID: c.p.ID, head: c, idxs: []int{i}, served: [][2]string{{c.p.ID, c.model}},
 				profile: prof, awake: c.takesNow(), free: prof.Free, outPrice: prof.MakerOut,
 			})
 		}
@@ -627,11 +631,20 @@ func (s *Server) planDynamic(
 	res.sessionKey = sKey
 
 	// 2. Within-turn lock: keep the model & effort chosen at turn start unless
-	//    it was removed by roomy (outgrown context) or unavailable.
+	//    it was removed by roomy (outgrown context) or rests while another
+	//    doesn't.
 	if within && hadPrev && prev.unitKey != "" {
 		if ui := slices.IndexFunc(units, func(u dynamicUnit) bool { return u.key == prev.unitKey }); ui >= 0 {
 			// Put locked unit first, remaining by current score for failover.
 			orderIdx, scored := rankDynamicUnits(units, maxTier(prev.tier, floor), floor, goal, prev.task, prev.difficulty, prev.unitKey, 50000, true, "", now)
+			kept := true
+			if !units[ui].awake {
+				if si := turnStandIn(units, orderIdx, prev); si >= 0 {
+					kept = units[si].answered(prev)
+					ui = si
+					relockDynamicSession(sKey, prev, units[ui])
+				}
+			}
 			orderIdx = moveToFront(orderIdx, ui)
 			res.cands, res.pl = reorderByUnits(units, orderIdx, cands, pl)
 			if req != nil && !req.ThinkOff && (req.Thinking || req.Effort != "") {
@@ -648,7 +661,7 @@ func (s *Server) planDynamic(
 				PickedTier:   units[ui].profile.Tier,
 				PickedModel:  units[ui].label,
 				PickedEffort: res.effort,
-				CacheKept:    true,
+				CacheKept:    kept,
 				Top:          topDynamicCandidates(scored, 3),
 			}
 			return res
@@ -947,6 +960,44 @@ func saveDynamicSession(key string, s dynamicSession) {
 		}
 	}
 	dynSessions.m[key] = s
+}
+
+// answered says u is the model that served the session last, and did answer.
+func (u dynamicUnit) answered(s dynamicSession) bool {
+	return s.lastOutcome == "ok" && s.byModel != "" && slices.ContainsFunc(u.served, func(m [2]string) bool { return m == [2]string{s.byProvider, s.byModel} })
+}
+
+// turnStandIn is the unit that has the rest of a turn whose own model rests (out
+// of credit, rate limited): the one that answered in its place, which has the
+// turn's cache, else the first of order that takes requests. Kept first, the
+// resting one was asked, and refused, again on every step of the turn: an
+// AiHubMix account out of credit three times in fourteen seconds. -1 when
+// every unit rests.
+func turnStandIn(units []dynamicUnit, order []int, s dynamicSession) int {
+	first := -1
+	for _, i := range order {
+		switch {
+		case !units[i].awake:
+		case units[i].answered(s):
+			return i
+		case first < 0:
+			first = i
+		}
+	}
+	return first
+}
+
+// relockDynamicSession gives the rest of the turn was is in to u, so that it
+// doesn't go back and forth as the rest of was's model ends. The tier, effort
+// and task the turn was judged to need stay its own. A turn begun since was
+// was read has its own pick, which is left alone.
+func relockDynamicSession(key string, was dynamicSession, u dynamicUnit) {
+	dynSessions.Lock()
+	defer dynSessions.Unlock()
+	if s, ok := dynSessions.m[key]; ok && s.turn == was.turn && s.unitKey == was.unitKey {
+		s.unitKey, s.modelLabel, s.probed = u.key, u.label, false
+		dynSessions.m[key] = s
+	}
 }
 
 // noteDynamicSessionOutcome records whether a Dynamic turn completed cleanly,

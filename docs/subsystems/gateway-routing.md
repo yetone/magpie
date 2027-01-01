@@ -8279,7 +8279,11 @@ The runtime engine lives in `internal/gateway`:
   `Server.planDynamic` runs after hard capability/security filters and before
   `burstSpread` (preserving single-model spreading). It handles Strict affinity,
   zero-classifier side/compaction offloading, within-turn model locking with
-  context-outgrown promotion, auto-escalation, Floor guardrails, prompt-cache
+  context-outgrown promotion (a turn whose model rests, out of credit or
+  rate limited, goes on with the one that answered in its place, and stays
+  there when the rest ends: `turnStandIn`, `relockDynamicSession`,
+  `TestDynamicTurnLeavesARestingModel`; kept first, the resting one was
+  asked and refused on each step), auto-escalation, Floor guardrails, prompt-cache
   hysteresis (5m `cacheCold` and 1h `hourCache`), cache-safe effort updates,
   and cross-provider failover diversity. Nested groups (`group/<id>`) are
   scored as single logical units preserving their internal failover order.
@@ -8309,8 +8313,9 @@ conversation cached there; its speed to be measured). "Best score" is only
 said when no other model scored higher, as a probe or the order among
 providers can put one first that didn't. A turn that escalated, or a
 conversation that outgrew its model, says that instead. The turn's other
-requests say they stay on it, and why it was picked; a try after a failed
-one says which it took over from and why; a subagent's or a title's says it
+requests say they stay on it, and why it was picked, or which it took the
+turn over from; a try after a failed one says which it took over from and
+why; a subagent's or a title's says it
 is side work. A request no classifier placed (a rule, a strict group) has
 the page's own sentence, for which its whole route is read once
 (`readWhole`) if the pointer rests on it. The tier named is the asked

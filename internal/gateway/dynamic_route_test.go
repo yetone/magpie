@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -502,6 +503,99 @@ func TestDynamicCacheHysteresisEscalationAndOffload(t *testing.T) {
 	}
 	if classifyCalls.Load() != beforeCalls {
 		t.Fatal("offloaded compaction should not call classifier")
+	}
+}
+
+// A turn whose model rests goes on with the one that answered in its place,
+// and stays there: an AiHubMix key out of credit was asked first again, and
+// refused, on each step of a turn.
+func TestDynamicTurnLeavesARestingModel(t *testing.T) {
+	env := setupDynamicTestEnv(t, provider.Group{
+		Dynamic: &provider.DynamicConfig{Goal: provider.DynamicGoalBalanced},
+	})
+	env.server.askDynamic = func(_ time.Duration, _ bool, _ access.Identity, _ string, _ dynamicPrevContext, _ string) (dynamicVerdict, error) {
+		return dynamicVerdict{Difficulty: 1.3, Task: dynTaskCoding, Via: classifySystemOne}, nil
+	}
+	env.status["work-mid"] = 402
+	msgs := []map[string]any{{"role": "user", "content": "implement parser"}}
+	step := func() (Route, []string) {
+		t.Helper()
+		env.mu.Lock()
+		env.hits = nil
+		env.mu.Unlock()
+		w, rt := env.sendChat(t, "s-rest", msgs, "medium", nil)
+		if w.Code != 200 || rt.Dynamic == nil {
+			t.Fatalf("code=%d dyn=%+v", w.Code, rt.Dynamic)
+		}
+		id := fmt.Sprint("t", len(msgs))
+		msgs = append(msgs,
+			map[string]any{"role": "assistant", "content": "", "tool_calls": []map[string]any{{"id": id, "type": "function", "function": map[string]any{"name": "read", "arguments": fmt.Sprintf(`{"n":%q}`, id)}}}},
+			map[string]any{"role": "tool", "tool_call_id": id, "content": "contents of " + id})
+		env.mu.Lock()
+		defer env.mu.Unlock()
+		return rt, slices.Clone(env.hits)
+	}
+	rt, hits := step()
+	if rt.Dynamic.PickedModel != "pwork/work-mid" || len(hits) != 2 || hits[0] != "work-mid" {
+		t.Fatalf("turn's start: picked %s, asked %v", rt.Dynamic.PickedModel, hits)
+	}
+	took := hits[1]
+	for i := range 3 {
+		if i == 2 {
+			// topped up: the turn stays where its cache is now
+			env.mu.Lock()
+			env.status["work-mid"] = 0
+			env.mu.Unlock()
+			noRests()
+		}
+		rt, hits = step()
+		if d := rt.Dynamic; d.Phase != "within_turn" || !strings.HasSuffix(d.PickedModel, "/"+took) || !d.CacheKept || d.TargetTier != provider.DynamicTierWorkhorse {
+			t.Errorf("step %d: %+v; want the turn on %s", i, d, took)
+		}
+		if !slices.Equal(hits, []string{took}) {
+			t.Errorf("step %d asked %v; want %s alone", i, hits, took)
+		}
+	}
+}
+
+func TestTurnStandIn(t *testing.T) {
+	unit := func(model string, awake bool) dynamicUnit {
+		return dynamicUnit{key: "p/" + model, awake: awake, served: [][2]string{{"p", model}}}
+	}
+	units := []dynamicUnit{unit("a", false), unit("b", true), unit("c", true)}
+	for _, tc := range []struct {
+		name, by, outcome string
+		units             []dynamicUnit
+		want              int
+	}{
+		{"the one that answered", "b", "ok", units, 1},
+		{"it was asked and failed: the best", "b", "error", units, 2},
+		{"it rests too: the best that doesn't", "a", "ok", units, 2},
+		{"none answered yet", "", "", units, 2},
+		{"all rest", "b", "ok", []dynamicUnit{unit("a", false), unit("b", false), unit("c", false)}, -1},
+	} {
+		if got := turnStandIn(tc.units, []int{0, 2, 1}, dynamicSession{byProvider: "p", byModel: tc.by, lastOutcome: tc.outcome}); got != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A turn begun while a step of the one before it was being placed keeps its
+// own pick.
+func TestRelockLeavesALaterTurn(t *testing.T) {
+	resetDynamicTestState(t)
+	was := dynamicSession{turn: 1, unitKey: "p/a", tier: provider.DynamicTierWorkhorse}
+	later := was
+	later.turn = 2
+	for _, tc := range []struct {
+		now  dynamicSession
+		want string
+	}{{was, "p/b"}, {later, "p/a"}} {
+		saveDynamicSession("k", tc.now)
+		relockDynamicSession("k", was, dynamicUnit{key: "p/b", label: "p/b"})
+		if s, _ := dynamicSessionOf("k"); s.unitKey != tc.want || s.turn != tc.now.turn || s.tier != was.tier {
+			t.Errorf("turn %d: %+v, want it on %s", tc.now.turn, s, tc.want)
+		}
 	}
 }
 

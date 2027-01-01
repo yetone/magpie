@@ -901,9 +901,12 @@
       }
       if (d.phase.startsWith("offload_")) return [t("Side work: a fast model is enough.")];
       if (d.phase !== "within_turn" || d.escalated) return pickWhy(d);
-      // the turn's own pick, when this is still that model
+      // the turn's own pick, when this is still that model; else what it took
+      // the turn over from, the pick having failed
       const rs = s.turn.rs, own = rs.slice(0, rs.indexOf(s.r)).findLast((r) => !aside(r) && r.dynamic && (r.dynamic.phase !== "within_turn" || r.dynamic.escalated))?.dynamic;
-      return [t("Stays for the rest of the turn."), ...own?.pickedModel === d.pickedModel ? pickWhy(own) : []];
+      if (own?.pickedModel === d.pickedModel) return [t("Stays for the rest of the turn."), ...pickWhy(own)];
+      const took = st.m.spans.findLast((o) => o.i && !o.side && o.lane === s.lane && rs.includes(o.r) && rs.indexOf(o.r) < rs.indexOf(s.r));
+      return [t("Stays for the rest of the turn."), ...took ? whyOf(took) : []];
     }
     function pickWhy(d) {
       if (d.phase === "outgrown" || d.escalateWhy === "outgrown") return [t("The conversation outgrew the model before.")];
