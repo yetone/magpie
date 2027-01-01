@@ -2042,6 +2042,15 @@ cause:
     full suite greps the tests for the behaviour it changes (here
     "one-off") and reads its own commit's run, or the first finished
     run after it, to the end.
+  - 01-02: 86e51285c3 (the send guard, #12173) began reading
+    OPENCODE_CONFIG_CONTENT in internal/gateway and ran its own tests,
+    not the whole suite. internal/agent's TestFolderVarsAreListed
+    checks that every variable those packages read is in agentenv.Vars,
+    and it went red. 86e51285c3's own run was cancelled while it waited
+    behind a 48-minute race job, so the red first showed on
+    7e8ebbec2f's run; fixed in bfdb2c1b0e (#12188). A commit that reads
+    a new environment variable adds it to agentenv.Vars, or says why
+    not, whatever package it is in.
   - 11-15: main's colour is the Test workflow's. The review loop read
     the Docker workflow's green runs and called main green while Test
     was red at 923cc8747 (macOS step cap at 75m, nothing printed after
