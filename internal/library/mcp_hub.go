@@ -697,6 +697,14 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 		}
 		meta[gateway.HubBaseMeta] = c.Base
 	}
+	if c := gateway.HubCallerOf(ctx); c.Sent != "" && serverKey(s) == artifactsKey {
+		// the call comes to the gateway again from magpie's own process:
+		// that it is a run's that a comment started goes with it (#12166)
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta[gateway.HubSentMeta] = c.Sent
+	}
 	if c := gateway.HubCallerOf(ctx); c.Session != "" && keepsSession(s) {
 		if meta == nil {
 			meta = map[string]any{}

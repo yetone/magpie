@@ -56,6 +56,9 @@ func mayRun(caps Capabilities, name string) bool {
 	return serverCode(caps, name) || slices.ContainsFunc(serverNames["endpoints"], func(n string) bool { return strings.EqualFold(n, name) })
 }
 
+// MayRun is mayRun, for a publisher that may not change such a file.
+func MayRun(caps Capabilities, name string) bool { return mayRun(caps, name) }
+
 // nameLeft has each capability of a shared copy, as SharedRuntime made them,
 // name the file it ran, one of left, so that a copy without the file still
 // says there was one.

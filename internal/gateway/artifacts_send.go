@@ -80,7 +80,11 @@ var sendRun = func(ctx context.Context, dir string, stdin string, env []string, 
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		startedAs(ctx, cmd.Process.Pid, dir)
+		err = cmd.Wait()
+	}
 	return out.Bytes(), errb.Bytes(), err
 }
 
@@ -424,7 +428,9 @@ func (s *Server) sendOne(ctx context.Context, id string, job sendJob, before hea
 	artifact.SetRun(id, tid, run)
 	was := a.Latest().N
 	looked := endWhenGone(ctx, cancel, askedGone(id, tid, ask))
-	answer, err := sendAgent(ctx, a, t, ag, ask...)
+	held, over := startSentRun(ag, a)
+	answer, err := sendAgent(context.WithValue(ctx, sentRunKey{}, held), a, t, ag, ask...)
+	over()
 	after := was
 	if b, gerr := artifact.Get(id); gerr == nil {
 		after = b.Latest().N

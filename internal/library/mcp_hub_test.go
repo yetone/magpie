@@ -886,6 +886,20 @@ func TestHubTellsMagpieArtifactsWhereAnAgentAwayIs(t *testing.T) {
 	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/base":"http://magpie:3425"}`) {
 		t.Errorf("artifacts away called as %q", got)
 	}
+	// a run a comment on a page started: the gateway holds it to its page
+	sent := gateway.WithHubCaller(ctx, gateway.HubCaller{Sent: "run"})
+	if res, err = hub.Call(sent, "claude", ArtifactsServerName, "a", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/sent":"run"}`) {
+		t.Errorf("artifacts called for a comment's run as %q", got)
+	}
+	if res, err = hub.Call(sent, "claude", other.Name, "a", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); strings.Contains(got, "magpie/sent") {
+		t.Errorf("another server was told of the run: %q", got)
+	}
 	for _, c := range []struct {
 		ctx    context.Context
 		server string

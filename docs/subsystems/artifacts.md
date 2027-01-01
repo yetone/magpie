@@ -893,6 +893,22 @@ Sending to the agent:
   "<id>" …`, and a new session in the same folder takes the comment;
   so does a new agy conversation when agy says `conversation "<id>" not
   found`.
+- Whatever the agent, the gateway holds such a run to its page
+  (`artifacts_send_held.go`, #12166): the tools of `sendArtifactTools`
+  only; no page but the comment's and those the run published itself, by
+  id, address, `from_id` or a file's `artifact`, and no other in
+  `list_artifacts`; no capability the page didn't declare or with another
+  value, but an empty `db`, `assets` or `downloads` (`reads` and `files`
+  reach the user's other things, and a page can send what it has
+  anywhere); no change to the code magpie runs for the page, which is given
+  its secrets; and no local file from outside the run's folder. A call is
+  the run's when its connection is held by the run's process or one that
+  process started (`sentRunOf`); the MCP router asks the same and passes
+  the answer on as `_meta["magpie/sent"]`. When the system can't say who
+  holds the connection, a call by the run's agent's name counts as the
+  run's. The user's own window of the same agent isn't held. An agent
+  whose command only hands the work to a service already running isn't
+  told apart from that service's other work.
 - agy runs with `--input-format stream-json --output-format
   stream-json` (`-p` reads no stdin), started as `magpie agy run`
   starts it (`SendStart`, set by internal/agent: the gateway's
