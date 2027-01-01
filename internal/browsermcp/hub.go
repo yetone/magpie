@@ -18,6 +18,10 @@ package browsermcp
 // agent; and, once initialized, holding the router's own event stream
 // (GET), whose notifications/tools/list_changed tells the agent to list
 // its tools again when the Library changes.
+//
+// `magpie mcp hub` alone is the router for any other app
+// (gateway.HubMCPAll), one that starts its MCP servers as commands and
+// takes no http address: every server in the Library.
 
 import (
 	"context"
@@ -36,13 +40,16 @@ import (
 )
 
 // HubUsage is how `magpie mcp hub` is run.
-const HubUsage = "usage: magpie mcp hub <agent>\n\nServes magpie's MCP router for <agent> (as at " + gateway.HubMCPPath + "<agent>) over stdio, for an agent that starts its MCP servers as commands."
+const HubUsage = "usage: magpie mcp hub [agent]\n\nServes magpie's MCP router over stdio, for an app that starts its MCP servers as commands: every server in the Library (as at " + gateway.HubMCPAll + "), or with an agent's id the ones ticked for it (as at " + gateway.HubMCPPath + "<agent>). The router is turned on in Library → MCP."
 
 // RunHub serves stdin and stdout until stdin ends.
 func RunHub(args []string) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Println(HubUsage)
 		return nil
+	}
+	if len(args) == 0 {
+		return serveHub(os.Stdin, os.Stdout, gatewayBase(), "")
 	}
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "-") {
 		return fmt.Errorf("%s", HubUsage)
@@ -63,6 +70,15 @@ func direct() *http.Transport {
 	return t
 }
 
+// hubPath is the router's address for the agent id, or for any other app
+// when it names none.
+func hubPath(id string) string {
+	if id == "" {
+		return gateway.HubMCPAll
+	}
+	return gateway.HubMCPPath + url.PathEscape(id)
+}
+
 func serveHub(in io.Reader, out io.Writer, base, id string) error {
 	ctx, stop := context.WithCancel(context.Background())
 	// the router's stream ends with stdin: nothing outlives the command
@@ -72,7 +88,7 @@ func serveHub(in io.Reader, out io.Writer, base, id string) error {
 	// no timeout of the bridge's own: the router ends a call at its
 	// server's call timeout, and holds one while the user is asked
 	c := &http.Client{Transport: direct()}
-	b := &mcprelay.Bridge{Base: base, Path: gateway.HubMCPPath + url.PathEscape(id), Title: "magpie's MCP router", Stream: true,
+	b := &mcprelay.Bridge{Base: base, Path: hubPath(id), Title: "magpie's MCP router", Stream: true,
 		Key: agent.ClientKeyAt, Ask: askWith(c), Out: out, Most: 96 << 20, KeepSession: true}
 	var once sync.Once
 	b.Initialized = func(sid string) {

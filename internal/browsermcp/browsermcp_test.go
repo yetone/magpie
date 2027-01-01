@@ -1055,12 +1055,84 @@ func TestHubBridgePassesListChanged(t *testing.T) {
 	}
 }
 
-// `magpie mcp hub` takes one agent, and says how it is run otherwise.
+// `magpie mcp hub` takes one agent or none, and says how it is run
+// otherwise.
 func TestRunHubArgs(t *testing.T) {
-	for _, args := range [][]string{nil, {""}, {"--x"}, {"codex", "claude"}} {
+	for _, args := range [][]string{{""}, {"--x"}, {"codex", "claude"}} {
 		if err := RunHub(args); err == nil || !strings.Contains(err.Error(), "usage: magpie mcp hub") {
 			t.Errorf("RunHub(%q) = %v", args, err)
 		}
+	}
+}
+
+// Without an agent, `magpie mcp hub` is the router any other app is given
+// (Gemini's desktop app takes MCP servers as commands only, lei on
+// Discord): its messages and its event stream are both asked of
+// gateway.HubMCPAll.
+func TestRunHubForAnyApp(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	streamed := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			select {
+			case streamed <- struct{}{}:
+			default:
+			}
+			return
+		}
+		var m struct {
+			ID json.RawMessage `json:"id"`
+		}
+		json.NewDecoder(r.Body).Decode(&m)
+		w.Header().Set("Mcp-Session-Id", "s3")
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+	}))
+	defer srv.Close()
+	t.Setenv("MAGPIE_GATEWAY", srv.URL)
+	stdin, in, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, stdout, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasIn, wasOut := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = stdin, stdout
+	done := make(chan error, 1)
+	go func() { done <- RunHub(nil) }()
+	line := make(chan string, 1)
+	go func() {
+		l, _ := bufio.NewReader(out).ReadString('\n')
+		line <- l
+	}()
+	io.WriteString(in, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n")
+	var ran error
+	ended := false
+	select {
+	case <-streamed:
+	case ran = <-done:
+		ended = true
+	case <-time.After(10 * time.Second):
+	}
+	in.Close()
+	if !ended {
+		ran = <-done
+	}
+	os.Stdin, os.Stdout = wasIn, wasOut
+	stdout.Close()
+	if l := <-line; ran != nil || !strings.Contains(l, `"id":1`) {
+		t.Fatalf("RunHub(nil) = %v, stdout %q", ran, l)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"POST " + gateway.HubMCPAll, "GET " + gateway.HubMCPAll}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
 	}
 }
 
