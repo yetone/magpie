@@ -156,10 +156,20 @@ type idleBody struct {
 	io.ReadCloser
 	controller *http.ResponseController
 	idle       time.Duration
+	sent       int64 // how long the body says it is, on the wire
+	read       int64 // how much of that has been read
+	given      int64 // how much was decoded from it, and given on
+	// at and made are read and given when more was last asked of the wire:
+	// what a decoder holds and hasn't given is then nothing
+	at, made int64
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
+	if b.given != b.made {
+		b.at, b.made = b.read, b.given
+	}
 	n, err := b.ReadCloser.Read(p)
+	b.read += int64(n)
 	if n > 0 {
 		if e := b.controller.SetReadDeadline(time.Now().Add(b.idle)); e != nil && !errors.Is(e, http.ErrNotSupported) {
 			return n, e
@@ -286,7 +296,8 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 		declared = -1
 	}
 	original := r.Body
-	r.Body = &idleBody{original, controller, limits.readTimeout}
+	wire := &idleBody{ReadCloser: original, controller: controller, idle: limits.readTimeout, sent: r.ContentLength}
+	r.Body = wire
 	defer func() { r.Body = original }()
 	rd, err := decodedBody(r)
 	if errors.Is(err, errBodyEncoding) {
@@ -300,6 +311,8 @@ func readBoundedRequestBody(w http.ResponseWriter, r *http.Request, limits reque
 	var body []byte
 	if b, ok := original.(socketPostBody); ok && declared >= 0 {
 		body = b.Next(b.Len())
+	} else if declared < 0 && r.ContentLength > 0 {
+		body, err = readDecoded(io.LimitReader(rd, limits.body+1), wire, limits.body+1)
 	} else {
 		body, err = readSized(io.LimitReader(rd, limits.body+1), declared)
 	}
@@ -345,11 +358,45 @@ var bodyChunks = shelf.Of[[]byte]{New: func() *[]byte {
 // tells those refills from the body's copies by it (#9746).
 var bodyChunksMade atomic.Uint64
 
+// readDecoded reads to its end what is decoded from wire, and comes to most
+// bytes at most. A compressed body says its length on the wire only, and how
+// far it has shrunk so far tells the rest within a few percent: agents'
+// conversations are alike from end to end. It is given that room as a body
+// that says its own length is (readChunked), and copied into less when the
+// room was an eighth too much.
+func readDecoded(r io.Reader, wire *idleBody, most int64) ([]byte, error) {
+	b, err := readChunked(r, func(came int64) int64 {
+		wire.given = came
+		return min(wire.whole(), most)
+	})
+	if cap(b)-len(b) > len(b)/8 {
+		b = append(make([]byte, 0, len(b)), b...)
+	}
+	return b, err
+}
+
+// whole is how long the body is likely to be once it is all decoded, and a
+// little more, for a guess too small costs a copy. It is 0 until a
+// sizedReadShare-th of the wire's bytes have come, so it is never more than
+// about that many times what was decoded, and for a body of sizedReadFirst or
+// less, which goes through the chunks to its end.
+func (b *idleBody) whole() int64 {
+	if b.at*sizedReadShare < b.sent || b.at >= b.sent {
+		return 0
+	}
+	n := float64(b.made) * float64(b.sent) / float64(b.at)
+	if n <= sizedReadFirst {
+		return 0
+	}
+	return int64(n + n/64)
+}
+
 // readChunked reads r to its end into pooled chunks, then copies them once
-// into a slice of what came. Once a sizedReadShare-th of a declared length
-// has come, the rest is read where it stays: a 4 MB body held in chunks to
-// its end was held twice, and the chunks stay in the pool after it.
-func readChunked(r io.Reader, declared int64) ([]byte, error) {
+// into a slice of what came. whole says how long the body is once came bytes
+// of it have been read, 0 when that isn't known yet: the rest is then read
+// where it stays. A 4 MB body held in chunks to its end was held twice, and
+// the chunks stay in the pool after it.
+func readChunked(r io.Reader, whole func(came int64) int64) ([]byte, error) {
 	var room [32]*[]byte
 	chunks := room[:0]
 	n := 0 // bytes in the last chunk
@@ -362,8 +409,11 @@ func readChunked(r io.Reader, declared int64) ([]byte, error) {
 			k, err = r.Read((*c)[n:])
 			n += k
 		}
-		if came := len(chunks) * bodyChunkSize; err == nil && int64(came) < declared && int64(came)*sizedReadShare >= declared {
-			return readRest(r, joinChunks(make([]byte, declared), chunks)[:came])
+		if err == nil {
+			came := len(chunks) * bodyChunkSize
+			if n := whole(int64(came)); n > int64(came) {
+				return readRest(r, joinChunks(make([]byte, n), chunks)[:came])
+			}
 		}
 	}
 	out := joinChunks(make([]byte, (len(chunks)-1)*bodyChunkSize+n), chunks)
@@ -390,9 +440,9 @@ func joinChunks(out []byte, chunks []*[]byte) []byte {
 // agent sends its whole conversation, ~1 MB or more, on every turn
 // (yg6888 on X: ~1 GB). A body declared at sizedReadFirst or less is read
 // into a slice the size it declared. Any other (larger, or with no length
-// it can be held to: Codex sends its turns zstd-encoded) is read into
-// pooled chunks, which go back to the pool, and copied once into a slice
-// of what came, or of the declared length once a quarter of it has come:
+// it can be held to) is read into pooled chunks, which go back to the pool,
+// and copied once into a slice of what came, or of the declared length once
+// a quarter of it has come (readDecoded does so for a compressed one):
 // io.ReadAll grew one slice and copied it at each step, ~3 times a 2 MB
 // body allocated, and a doubling up to a large declared length 1.5 to 2.6
 // times. Content-Length is not trusted for the allocation: a body shorter
@@ -401,7 +451,12 @@ func joinChunks(out []byte, chunks []*[]byte) []byte {
 // nil at io.EOF.
 func readSized(r io.Reader, declared int64) ([]byte, error) {
 	if declared <= 0 || declared > sizedReadFirst {
-		return readChunked(r, declared)
+		return readChunked(r, func(came int64) int64 {
+			if came*sizedReadShare < declared {
+				return 0
+			}
+			return declared
+		})
 	}
 	return readRest(r, make([]byte, 0, declared))
 }
