@@ -3,6 +3,7 @@ package gitdir
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -87,5 +88,43 @@ func TestRemoteKeyNamesNoFile(t *testing.T) {
 		if got := RemoteKey(u); got != want {
 			t.Errorf("%s is %q, want %q", u, got, want)
 		}
+	}
+}
+
+// A HEAD that is a link into refs/ (core.preferSymlinkRefs) is taken on
+// every system. Windows keeps such a link's target with its own separator
+// ("refs\heads\main"), and Git for Windows takes it (#4446); elsewhere a
+// link whose name holds a "\" isn't one into refs/, as git says.
+func TestLinkedHeadIsTakenOnEachSystem(t *testing.T) {
+	repo := func(name, to string) string {
+		dir := filepath.Join(t.TempDir(), name)
+		for _, d := range []string{"objects", "refs/heads"} {
+			if err := os.MkdirAll(filepath.Join(dir, ".git", d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(to, filepath.Join(dir, ".git", "HEAD")); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("no symlink here: %v", err)
+			}
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, ".git")
+	}
+	at := repo("linked", "refs/heads/main")
+	if runtime.GOOS == "windows" {
+		if to, err := os.Readlink(filepath.Join(at, "HEAD")); err != nil || !strings.Contains(to, `\`) {
+			t.Fatalf("the link reads %q, %v: not Windows' separator, so this tests nothing", to, err)
+		}
+	}
+	if git, common, err := At(at); err != nil || git != "yes" || common != at {
+		t.Errorf("a HEAD linked to refs/heads/main: %q at %q, %v; want yes at %q", git, common, err, at)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	at = repo("backslash", `refs\heads\main`)
+	if git, common, err := At(at); err != nil || git != "" {
+		t.Errorf(`a HEAD linked to refs\heads\main off Windows: %q at %q, %v; want ""`, git, common, err)
 	}
 }

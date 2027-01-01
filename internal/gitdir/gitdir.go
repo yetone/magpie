@@ -278,7 +278,11 @@ func gitDir(dir string) (string, error) {
 
 // gitHead is whether the HEAD at path is one git takes
 // (validate_headref): a link into refs/, or a file that starts with
-// "ref: refs/" or with a commit's id.
+// "ref: refs/" or with a commit's id. A link's target is read with
+// Windows' separator as "/": Windows keeps "refs\heads\main" for a link
+// made to "refs/heads/main" (Go's os.Symlink writes it so), and Git for
+// Windows takes it (#4446). Elsewhere a "\" is a name's own letter, and
+// git doesn't take such a link, so neither is it taken here.
 func gitHead(path string) (bool, error) {
 	fi, err := os.Lstat(path)
 	if absent(err) {
@@ -289,7 +293,7 @@ func gitHead(path string) (bool, error) {
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
 		to, err := os.Readlink(path)
-		return strings.HasPrefix(to, "refs/"), err
+		return strings.HasPrefix(filepath.ToSlash(to), "refs/"), err
 	}
 	if !fi.Mode().IsRegular() {
 		return false, nil
