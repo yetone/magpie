@@ -167,6 +167,27 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 	if own, mcp := run(context.Background(), provider.Anthropic, "/v1/messages", true, false, hostedBody); own != "WebSearch" || !strings.Contains(mcp, `"name":"web_fetch"`) {
 		t.Fatalf("hosted web_fetch_20250910: --tools=%q tools.json=%s", own, mcp)
 	}
+
+	// 9. The client holds its search, or its hosted web_fetch, to some sites:
+	// web_fetch reads any address, so it isn't offered. Empty lists hold nothing.
+	for _, c := range []struct {
+		name    string
+		from    provider.Protocol
+		path    string
+		body    string
+		offered bool
+	}{
+		{"search allowed_domains", provider.Anthropic, "/v1/messages", `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search","allowed_domains":["go.dev"]}],"messages":[{"role":"user","content":"latest go?"}]}`, false},
+		{"search blocked_domains", provider.Anthropic, "/v1/messages", `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search","blocked_domains":["example.com"]}],"messages":[{"role":"user","content":"latest go?"}]}`, false},
+		{"search filters", provider.Responses, "/v1/responses", `{"model":"claude-sonnet-5","stream":false,"tools":[{"type":"web_search","filters":{"allowed_domains":["go.dev"]}}],"input":"latest go?"}`, false},
+		{"fetch allowed_domains", provider.Anthropic, "/v1/messages", `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search"},{"type":"web_fetch_20250910","name":"web_fetch","allowed_domains":["go.dev"]}],"messages":[{"role":"user","content":"latest go?"}]}`, false},
+		{"fetch blocked_domains", provider.Anthropic, "/v1/messages", `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search"},{"type":"web_fetch_20250910","name":"web_fetch","blocked_domains":["example.com"]}],"messages":[{"role":"user","content":"latest go?"}]}`, false},
+		{"empty lists", provider.Anthropic, "/v1/messages", `{"model":"claude-sonnet-5","max_tokens":100,"stream":false,"tools":[{"type":"web_search_20250305","name":"web_search","allowed_domains":[]},{"type":"web_fetch_20250910","name":"web_fetch","allowed_domains":[],"blocked_domains":null}],"messages":[{"role":"user","content":"latest go?"}]}`, true},
+	} {
+		if _, mcp := run(context.Background(), c.from, c.path, true, false, c.body); strings.Contains(mcp, `"name":"web_fetch"`) != c.offered {
+			t.Errorf("%s: web_fetch offered = %v, want %v: %s", c.name, !c.offered, c.offered, mcp)
+		}
+	}
 }
 
 func startFakeClaudeBridge(t *testing.T, script string) (*Server, *httptest.Server, string) {

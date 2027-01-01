@@ -9649,9 +9649,10 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	}
 	// When Settings turns on SearchFetch, give a Claude Code search turn
 	// magpie's guarded web_fetch (answered in the gateway) unless this is
-	// magpie's own searcher sub-request or the client offers a fetch tool.
+	// magpie's own searcher sub-request, the client offers a fetch tool, or
+	// it held its web tools to some sites.
 	var fetch Tool
-	if name == "Claude Code" && askedWebSearch && !searching(r.Context()) && settings.Ref().SearchFetch && !clientOffersFetch(req, from, body) {
+	if name == "Claude Code" && askedWebSearch && !searching(r.Context()) && settings.Ref().SearchFetch && !clientOffersFetch(req, from, body) && !clientHoldsFetch(scoped, from, body) {
 		fetch = bridgeFetchTool(req.Tools)
 		req.Tools = append(slices.Clone(req.Tools), fetch)
 	}

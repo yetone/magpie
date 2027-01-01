@@ -283,10 +283,10 @@ func (s *Server) deepseekFetches(ctx context.Context, p provider.Provider, from,
 	if magpieSearch || !req.WebSearch || !p.NativeFetch || searching(ctx) || !deepseekWebToolsModel(p, to, upstream) {
 		return false
 	}
-	if req.WebSearchScoped || (req.ToolChoice != "" && req.ToolChoice != "auto") {
+	if req.ToolChoice != "" && req.ToolChoice != "auto" {
 		return false
 	}
-	if clientOffersFetch(req, from, body) {
+	if clientHoldsFetch(req, from, body) || clientOffersFetch(req, from, body) {
 		return false
 	}
 	hasClientTools := len(req.Tools) > 0 || req.Advisor != ""

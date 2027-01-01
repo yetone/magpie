@@ -109,6 +109,32 @@ func clientOffersFetch(req *Request, from provider.Protocol, body []byte) bool {
 	return false
 }
 
+// clientHoldsFetch reports whether the client held the web to some sites:
+// its web search (WebSearchScoped), or a hosted page reader of its own
+// (Anthropic's web_fetch_*, OpenRouter's). magpie's web_fetch reads whatever
+// address the model writes, so it isn't offered then.
+func clientHoldsFetch(req *Request, from provider.Protocol, body []byte) bool {
+	if req.WebSearchScoped {
+		return true
+	}
+	if !bodyHas(body, "web_fetch") {
+		return false
+	}
+	if from == provider.Anthropic && hasDeferredTools(body) {
+		body = withoutDeferredTools(body)
+	}
+	for _, t := range gjson.GetBytes(body, "tools").Array() {
+		if !strings.Contains(t.Get("type").String(), "web_fetch") {
+			continue
+		}
+		var held Request
+		if held.holdSearchRaw(t); held.WebSearchScoped {
+			return true
+		}
+	}
+	return false
+}
+
 // runWebFetch reads the page a web_fetch call names, held to who's gateway key
 // limit (budget.Reserve) and attributed to callFor when a PageReader plugin is
 // configured. Neither readPage nor the chat page's read_url is altered.

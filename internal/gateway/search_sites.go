@@ -51,7 +51,7 @@ const (
 // and by the model's family for a relay of it. DeepSeek's, Zhipu's, Z.ai's
 // and Ark's web_search document none, nor does Google's googleSearch, and
 // what Copilot or a plugin does with them isn't known: sitesUntold. Kiro's
-// plugin and agy's read Anthropic's fields themselves.
+// plugin reads Anthropic's fields itself.
 func siteShapeOf(p provider.Provider, proto provider.Protocol, model string) siteShape {
 	if p.IsRemoteMagpie() {
 		switch proto {
