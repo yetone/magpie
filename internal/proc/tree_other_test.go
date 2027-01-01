@@ -152,7 +152,7 @@ func TestEndWithChildrenNeedsNoPS(t *testing.T) {
 	}
 	// till the shell's child is sleep, not the shell's own copy yet
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		if k := startedUnder(cmd.Process.Pid); len(k) == 1 && strings.HasPrefix(k[0].Args, "/bin/sleep") {
+		if k := startedUnder(cmd.Process.Pid, startedLongest, commandLine); len(k) == 1 && strings.HasPrefix(k[0].Args, "/bin/sleep") {
 			break
 		}
 	}
@@ -163,5 +163,70 @@ func TestEndWithChildrenNeedsNoPS(t *testing.T) {
 	}
 	if _, err := io.ReadAll(out); err != nil {
 		t.Errorf("the child is running still: %v", err)
+	}
+}
+
+// A command line that takes long to read holds no child back: what was
+// found once the time is up is ended, with the command lines read by then.
+// On a busy Mac reading them took over the 10 s, nothing was ended, and
+// git lived on with its half clone (#11581, #11622).
+func TestEndWithChildrenEndsThemAllPastASlowRead(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	// both children hold the pipe until they end
+	cmd := CommandContext(ctx, "/bin/sh", "-c", "/bin/sleep 61 1 & /bin/sleep 62 2 & echo started; wait")
+	cmd.Stdout = w
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	slow := func(pid int) string {
+		args := commandLine(pid)
+		if args == "/bin/sleep 62 2" {
+			<-held
+		}
+		return args
+	}
+	var said []string
+	endWithChildren(cmd, func(args []string) { said = args }, 300*time.Millisecond, slow)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	_ = r.SetReadDeadline(time.Now().Add(30 * time.Second))
+	out := bufio.NewReader(r)
+	if line, err := out.ReadString('\n'); err != nil {
+		t.Fatalf("the command said %q: %v", line, err)
+	}
+	// till both of the shell's children are sleep, not its own copies yet
+	var sleeps []Kin
+	for end := time.Now().Add(20 * time.Second); len(sleeps) < 2 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		sleeps = sleeps[:0]
+		for _, k := range startedUnder(cmd.Process.Pid, startedLongest, commandLine) {
+			if strings.HasPrefix(k.Args, "/bin/sleep 6") {
+				sleeps = append(sleeps, k)
+			}
+		}
+	}
+	if len(sleeps) < 2 {
+		t.Fatalf("the children are %v, want both sleeps", sleeps)
+	}
+	t.Cleanup(func() {
+		for _, k := range sleeps {
+			if commandLine(k.PID) == k.Args {
+				_ = syscall.Kill(k.PID, syscall.SIGKILL)
+			}
+		}
+	})
+	stop()
+	_ = cmd.Wait()
+	if len(said) != 1 || said[0] != "/bin/sleep 61 1" {
+		t.Errorf("ended %q, want the one command line read in time", said)
+	}
+	if _, err := io.ReadAll(out); err != nil {
+		t.Errorf("a child is running still: %v", err)
 	}
 }

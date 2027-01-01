@@ -14,19 +14,13 @@ import (
 // that of every process on the machine, and on a Mac with a stale NFS
 // mount it hung in the kernel past its kill (mayne_wong on X).
 func osResidents(root int) ([]resident, error) {
-	all, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	kin, err := osParents(root)
 	if err != nil {
 		return nil, err
 	}
-	kin := make([]Kin, 0, len(all))
-	parent := make(map[int]int, len(all))
-	for _, p := range all {
-		pid, ppid := int(p.Proc.P_pid), int(p.Eproc.Ppid)
-		kin = append(kin, Kin{PID: pid, PPID: ppid})
-		parent[pid] = ppid
-	}
-	if _, ok := parent[root]; !ok {
-		return nil, errors.New("no such process")
+	parent := make(map[int]int, len(kin))
+	for _, k := range kin {
+		parent[k.PID] = k.PPID
 	}
 	var rows []resident
 	for _, pid := range append([]int{root}, under(kin, root)...) {
@@ -40,4 +34,25 @@ func osResidents(root int) ([]resident, error) {
 		rows = append(rows, resident{pid, parent[pid], held})
 	}
 	return rows, nil
+}
+
+// osParents lists every process with its parent, from the one
+// kern.proc.all sysctl: nothing is read of each process, which is all that
+// ending root's tree needs. An error when root isn't among them.
+func osParents(root int) ([]Kin, error) {
+	all, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return nil, err
+	}
+	kin := make([]Kin, 0, len(all))
+	found := false
+	for _, p := range all {
+		pid := int(p.Proc.P_pid)
+		kin = append(kin, Kin{PID: pid, PPID: int(p.Eproc.Ppid)})
+		found = found || pid == root
+	}
+	if !found {
+		return nil, errors.New("no such process")
+	}
+	return kin, nil
 }

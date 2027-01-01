@@ -25,3 +25,17 @@ func osResidents(int) ([]resident, error) {
 	}
 	return parseResidents(string(out)), nil
 }
+
+// osParents lists every process this user can see with its parent, as
+// osResidents does.
+func osParents(root int) ([]Kin, error) {
+	rows, err := osResidents(root)
+	if err != nil {
+		return nil, err
+	}
+	kin := make([]Kin, len(rows))
+	for i, r := range rows {
+		kin[i] = Kin{PID: r.pid, PPID: r.ppid}
+	}
+	return kin, nil
+}
