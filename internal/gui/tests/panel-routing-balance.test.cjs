@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(async () => {
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
-          for (const [name, p] of pages) await p.locator(name.startsWith("panel") ? ".pr-stage" : ".rt-stage").first().screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${name}.png`) }).catch(() => {});
+          for (const [name, p] of pages) if (!p.isClosed()) await p.locator(name.startsWith("panel") ? ".pr-stage" : ".rt-stage").first().screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${name}.png`) }).catch(() => {});
         }
         await browser.close();
       });
