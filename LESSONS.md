@@ -861,6 +861,18 @@ so on the issue. Meanwhile TestCCListingKeepsItsNames went from 12159
 allocations to 21221 when 50d88f17ce (11-14) asked a per-file check
 whose os.Getenv allocates on Windows only; a test already red could not
 go red for it. ed2d6c23ef took both costs out on 01-01.
+On 01-01 three Windows reds that had their fix on hand were read to
+their last comment and taken the same day. #5341 had skygunner's patch
+since 11-08, and #9781 and #9756 had Bella-rab's since 12-11:
+`passing` knew only Unix's words for a lost connection, the class the
+code standards already name for a refused one (#805), and it missed
+Unix's own "software caused connection abort" and "no route to host"
+as well (99a2941b9c, 8c1f91bc7e, 7a66a4da02). #4446 (10-30) was one
+ToSlash on a link's target (01e2c0786e). The same day 98648377f4
+(#5338) gave a new test its own home through HOME alone, and seven of
+its eight cases were red on Windows, where the home is USERPROFILE's;
+the two tests above it in the file set both (1931eaad44). A test that
+moves HOME moves USERPROFILE with it.
 
 **What telemetry sends is an allow-list, and a change to what is sent
 re-derives every place that discloses it.**
@@ -1294,6 +1306,23 @@ too.**
   already match it. Found by logging the cache's reads in the failing
   run, not by rerunning.
 - Seen 2× (2026-12-04, 2026-12-13).
+
+**A fake vendor answers when a vendor would, not when magpie's client has
+heard back.**
+- #8220: TestSearchQueueKeepsCodexAlive/silent's fake queue waited for
+  its client's `Do` to return before it spoke. While a vendor is silent,
+  magpie writes its headers only on a watch tick, so the fake waited on
+  the tick and the tick on the fake. On a loaded runner the first tick
+  came after silent's 40ms bar, the try ended before the fake had said
+  anything, and the test went red with pings=0; on time it passed only
+  on magpie's own 504 framing. A faster tick and a wider bar didn't help
+  (L0NE-6 on the issue). fab885c744 lets the fake answer at once; it
+  was red 5 of 5 with a 100ms tick injected before and green 8 of 8
+  after.
+- A fake gated on what the code under test sends back can deadlock with
+  it. Gate it on the test's own steps, and break the timing by hand
+  (a slower tick) to see which side waits.
+- Seen 1× (2027-01-01).
 
 **A fake or child process a test starts ends when the test does**, and
 **a timing test leaves room on both sides**, are in the code standards
@@ -2684,6 +2713,14 @@ each one.
   ARTIFACT_DIR, so nothing showed the 46 files left. When a fix is a
   line repeated across files, grep for the line and search the issues
   for it before committing, then fix every copy or name what is left.
+  On 12-31 ac3863be26 (#12015, gaudimla) read a tool written in Chat's
+  nested shape on /v1/responses. A client that writes its tools that way
+  writes its tool_choice that way too, and the translation still read
+  only the flat name, so the choice was dropped without a word and the
+  model picked freely; a nested name in allowed_tools left the list
+  empty. 70065bb8a1 read both the next day. When a fix reads a new shape
+  of one field, look for every field the same client writes in that
+  shape.
 - **A change re-derives everything built on what it changes** (10-05,
   10-06, 10-07). On 10-07: click-scroll red since 5d871723, four GUI tests
   left red by page-only test runs, and ee2588c2's test race (3e38bd76).
