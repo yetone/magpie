@@ -1748,6 +1748,8 @@ func ruleSpans(s string, o Options) []span {
 		if o.Secrets {
 			found = append(found, vendorKeySpans(s)...)           // vendorkeys.go
 			found = append(found, keyFormSpans(s)...)             // keyforms.go
+			found = append(found, proxyLinkSpans(s)...)           // proxylinks.go
+			found = append(found, nodeIDSpans(s)...)              // the same
 			found = append(found, harSpans(s)...)                 // har.go
 			found = append(found, markedSpans(s, words.lower)...) // marked.go
 			found = append(found, boldSpans(s)...)                // boldlabel.go
