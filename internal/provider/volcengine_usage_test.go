@@ -504,7 +504,10 @@ func TestVolcSeatInfoRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// its own, so that no case is shown what another one read
 			id := "volc-" + strings.ReplaceAll(c.name, " ", "-")
-			t.Setenv("HOME", t.TempDir())
+			// Windows' home is USERPROFILE's
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
 			t.Setenv("XDG_CONFIG_HOME", "")
 			var usage atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
