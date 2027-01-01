@@ -18,11 +18,11 @@ const { watchSettingsReads, settingsDrawn, openPart, recordNavigationErrors } = 
 const assets = path.resolve(__dirname, "../assets");
 
 const words = {
-  en: { newest: "Up to date on Stable · 0.1.410 is out on Every version", stable: "Up to date on Stable", every: "Up to date", go: "Switch to Every version" },
-  zh: { newest: "稳定版已是最新 · 尝鲜版已有 0.1.410", stable: "稳定版已是最新", every: "已是最新", go: "改用尝鲜版" },
-  "zh-TW": { newest: "穩定版已是最新 · 搶先版已有 0.1.410", stable: "穩定版已是最新", every: "已是最新", go: "改用搶先版" },
-  ja: { newest: "安定版では最新です · 先行版では 0.1.410 が出ています", stable: "安定版では最新です", every: "最新です", go: "先行版に切り替える" },
-  de: { newest: "Aktuell auf Stabil · Unter Jede Version ist 0.1.410 erschienen", stable: "Aktuell auf Stabil", every: "Aktuell", go: "Zu Jede Version wechseln" },
+  en: { newest: "Up to date on Stable · 0.1.410 is out on Every version", stable: "Up to date on Stable", every: "Up to date", go: "Switch to Every version", check: "Check" },
+  zh: { newest: "稳定版已是最新 · 尝鲜版已有 0.1.410", stable: "稳定版已是最新", every: "已是最新", go: "改用尝鲜版", check: "检查" },
+  "zh-TW": { newest: "穩定版已是最新 · 搶先版已有 0.1.410", stable: "穩定版已是最新", every: "已是最新", go: "改用搶先版", check: "檢查" },
+  ja: { newest: "安定版では最新です · 先行版では 0.1.410 が出ています", stable: "安定版では最新です", every: "最新です", go: "先行版に切り替える", check: "確認" },
+  de: { newest: "Aktuell auf Stabil · Unter Jede Version ist 0.1.410 erschienen", stable: "Aktuell auf Stabil", every: "Aktuell", go: "Zu Jede Version wechseln", check: "Prüfen" },
 };
 
 // Daily's (fishmagic80 on X): the same, under its own name
@@ -78,7 +78,7 @@ function server(lang, ctl) {
       }
       return json(settingsPayload(lang, ctl));
     }
-    if (url.pathname === "/api/update") {
+    if (url.pathname === "/api/update" || url.pathname === "/api/update/check") {
       if (ctl.channel !== "stable" && ctl.channel !== "daily") return json({ state: "latest", current: "0.1.400", latest: "0.1.410" });
       return json({ state: "latest", current: "0.1.400", latest: "0.1.390", channel: ctl.channel, ...(ctl.newest ? { newest: ctl.newest } : {}), ...(ctl.ahead ? { ahead: true } : {}) });
     }
@@ -170,6 +170,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await openPart(page, "about");
           await page.waitForFunction((s) => document.querySelector("#about .row.pref .sub.say")?.textContent === s, dailyWords[lang].daily);
           assert.equal(await row.locator("button", { hasText: w.go }).count(), 0);
+
+          // Check finds the newest: the pointer is still on Check, and the switch
+          // comes up in front of the version, not under the pointer
+          await showRow(page, row);
+          const box = await row.locator("button", { hasText: w.check }).boundingBox();
+          const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          ctl.newest = "0.1.410";
+          await page.mouse.click(at.x, at.y);
+          await row.locator("button", { hasText: w.go }).waitFor();
+          const now = await row.evaluate((r, [at, go, check]) => {
+            const named = (s) => [...r.querySelectorAll("button")].find((b) => b.textContent.includes(s));
+            const hit = document.elementFromPoint(at.x, at.y), b = named(go), q = b.getBoundingClientRect(), v = r.querySelector("code").getBoundingClientRect();
+            return { under: b.contains(hit), on: named(check).contains(hit), before: q.right <= v.left || q.bottom <= v.top, left: q.left, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+          }, [at, w.go, w.check]);
+          assert.equal(now.under, false, "the switch is under the pointer that clicked Check");
+          if (width > 420) assert.equal(now.on, true, "the pointer that clicked Check is no longer on it"); // at 420 the longer line wraps and the row grows
+          assert.ok(now.before && now.left >= 0 && now.wide <= 0, JSON.stringify(now));
 
           // ahead of Daily, the newest out: said, the switch offered, and
           // the row fits at 420 without a sideways scroll

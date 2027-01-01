@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { page, errors } = await open(browser, lang, ctl, width);
           const row = versionRow(page, lang);
           await row.locator(".sub", { hasText: w.latest }).waitFor();
-          assert.deepEqual(await buttons(row), [w.check, w.restart]);
+          assert.deepEqual(await buttons(row), [w.restart, w.check]);
           const tops = await row.locator(".val button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
           assert.equal(new Set(tops).size, 1, `the buttons wrap: tops ${tops}`);
           const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -159,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { page, errors } = await open(browser, lang, ctl, width);
           const row = versionRow(page, lang);
           await row.locator(".sub", { hasText: w.off }).waitFor();
-          assert.deepEqual(await buttons(row), [w.check, w.restart]);
+          assert.deepEqual(await buttons(row), [w.restart, w.check]);
           const tops = await row.locator(".val button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
           assert.equal(new Set(tops).size, 1, `the buttons wrap: tops ${tops}`);
           const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

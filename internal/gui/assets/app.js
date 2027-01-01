@@ -21310,7 +21310,9 @@ async function renderUpdate(r, u) {
       sub.textContent = t(u.ahead ? "Newer than {c}'s {d}; it updates once {c} passes it" : u.channel == "daily" ? "Up to date on Daily" : u.channel ? "Up to date on Stable" : "Up to date", { c: t(u.channel == "daily" ? "Daily" : "Stable"), d: u.latest }) + (u.newest ? " · " + t("{v} is out on Every version", { v: u.newest }) : "");
       if (u.held) sub.textContent = heldBack(u.held);
       if (u.ahead || u.held) sub.classList.add("wraps");
-      if (u.newest) btn(t("Switch to Every version"), () => savePrefs({}, { updateChannel: "" }));
+      // in front of the version: it came up under the pointer that had just
+      // clicked Check (tw2k on X)
+      if (u.newest) val.prepend(btn(t("Switch to Every version"), () => savePrefs({}, { updateChannel: "" })));
       btn(t("Check"), check);
       break;
     case "error":
@@ -21346,8 +21348,9 @@ async function renderUpdate(r, u) {
   // not beside an update on offer, whose own path restarts, nor past a
   // narrow row's room. Named for what it does: a bare Restart beside
   // Check read as installing an update (realfxw on X restarted again and
-  // again on a version newer than Daily's)
-  if (!/^(ready|downloading|found|available|blocked)$/.test(u.state) && !u.newest && !(u.state === "error" && u.latest)) btn(t("Restart only"), () => import("./versionrow.js").then(() => restartSelf(r, u)), u.state === "checking");
+  // again on a version newer than Daily's). In front of Check, which so
+  // stays at the row's end under the pointer that clicked it
+  if (!/^(ready|downloading|found|available|blocked)$/.test(u.state) && !u.newest && !(u.state === "error" && u.latest)) val.insertBefore(btn(t("Restart only"), () => import("./versionrow.js").then(() => restartSelf(r, u)), u.state === "checking"), val.querySelector("button"));
   if (kept && !pageShown) kept.remove();
 }
 
