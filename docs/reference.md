@@ -4500,12 +4500,13 @@ account's Usage card) turns it off for that account: once magpie's latest
 reading of its windows, refreshed about every minute, shows one used up,
 the gateway holds it as used up till the window renews, and requests go to
 the other accounts, groups and fallbacks; with none left, the request gets a
-429 saying why, unless the account spends its resets by itself and its week
-is used up, when a reset is spent first. `magpie quota credits <account>
-last` (or *Only after everything else* under *Use credits*) keeps the
-credits but spends them last: once a window is used up, the account is
-tried after every other account, key and fallback that isn't on its
-credits, so the order goes subscription, then API key, then the credits.
+429 saying why, and that the account still has credits when it does, unless
+the account spends its resets by itself and its week is used up, when a
+reset is spent first. `magpie quota credits <account> last` (or *Only after
+everything else* under *Use credits*) keeps the credits but spends them
+last: once a window is used up, the account is tried after every other
+account, key and fallback that isn't on its credits, so the order goes
+subscription, then API key, then the credits.
 `magpie quota credits <account> first` (or *Before moving to another
 account* under *Use credits*, on the Usage card or under the account's ⋯
 in its provider's editor) spends them before moving on: by default magpie

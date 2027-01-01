@@ -193,6 +193,10 @@ type capHold struct {
 	noCredits     bool
 	extra         bool
 	wallet        bool
+	// credits: beside noCredits, the account's last reading says it still
+	// holds credits, so only the switch keeps them from being spent
+	// (sunlin1234 on X)
+	credits bool
 	// unread: held by a careful provider as its usage can't be told, why
 	// (carefulDoubt), cap then the account's own
 	unread string
@@ -217,12 +221,13 @@ type capHold struct {
 }
 
 // capHoldOf is the hold h of the account a, its caps caps, puts on it:
-// the window and the cap there, and what a cap the user set keeps it from
-// spending past its vendor's 100%.
-func capHoldOf(h *provider.CapHold, a *provider.Account, caps provider.WindowCaps) *capHold {
+// the window and the cap there, what a cap the user set keeps it from
+// spending past its vendor's 100%, and whether its readings al say it
+// holds the credits it is set not to spend.
+func capHoldOf(h *provider.CapHold, a *provider.Account, al provider.Allowance, caps provider.WindowCaps) *capHold {
 	id, plugin := strings.CutPrefix(a.UsageAgent(), "plugin:")
 	wallet := plugin && provider.WalletPastPlan(id)
-	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", wallet: h.Credits && wallet, amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own, pace: h.Pace}
+	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, credits: h.Credits && a.Agent == "codex" && al.OnCredits(), extra: h.Credits && a.Agent == "claude", wallet: h.Credits && wallet, amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own, pace: h.Pace}
 	if !h.Credits && !h.Pace && !caps.Credits {
 		switch {
 		case a.Agent == "codex":
@@ -1449,15 +1454,16 @@ func capHeld(p, acct *provider.Provider, model string, now time.Time) *capHold {
 		}
 		return nil
 	}
-	return capHoldOf(h, a, caps)
+	return capHoldOf(h, a, al, caps)
 }
 
 // toldTo is ws as a request is told why they are held: one that came with a
 // gateway key (keyed), whose holder may be someone else on the network,
 // that the usage log can't be read and not where it is, which magpie's log
-// and the Routing record keep.
+// and the Routing record keep, and that an account is set not to spend its
+// credits and not whether it holds any.
 func toldTo(keyed bool, ws []Weighed) []Weighed {
-	if !keyed || !slices.ContainsFunc(ws, func(w Weighed) bool { return w.SpendUnread != "" }) {
+	if !keyed || !slices.ContainsFunc(ws, func(w Weighed) bool { return w.SpendUnread != "" || w.CreditsLeft }) {
 		return ws
 	}
 	ws = slices.Clone(ws)
@@ -1465,6 +1471,7 @@ func toldTo(keyed bool, ws []Weighed) []Weighed {
 		if ws[i].SpendUnread != "" {
 			ws[i].SpendUnread = usage.LogUnreadable
 		}
+		ws[i].CreditsLeft = false
 	}
 	return ws
 }
@@ -1619,6 +1626,9 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 		}
 		if w.NoCredits {
 			s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend its credits", w.Name, w.shown())
+			if w.CreditsLeft {
+				s = fmt.Sprintf("%s (%s) has used up a usage window and still has credits, but Use credits is off for it in magpie", w.Name, w.shown())
+			}
 			if w.ExtraUsage {
 				s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend extra usage", w.Name, w.shown())
 			}
@@ -1761,7 +1771,10 @@ func heldAdvice(ws []Weighed) string {
 	if wallet {
 		let = append(let, "let the account spend its wallet balance past the plan (Usage → the account's Use wallet balance)")
 	}
-	if credits {
+	switch {
+	case credits && slices.ContainsFunc(ws, func(w Weighed) bool { return w.Capped > 0 && w.CreditsLeft }):
+		let = append(let, "turn on Use credits for an account that still has credits (Usage → the account's Use credits, or magpie quota credits <account> on)")
+	case credits:
 		let = append(let, "if an account holds credits, let it spend them (Usage → the account's Use credits, or magpie quota credits <account> on)")
 	}
 	if extra {
@@ -1930,6 +1943,7 @@ func barredOf(cs []candidate, q *provider.Provider, fallback bool, from provider
 		if h := c.capped; h != nil {
 			w.Capped, w.CapShare = traceCap(h.cap)
 			w.Used, w.NoCredits, w.ExtraUsage, w.Wallet, w.Unread, w.CapTurn, w.CapAhead = h.used, h.noCredits, h.extra, h.wallet, h.unread, h.turn, h.ahead
+			w.CreditsLeft = h.credits
 			w.CapAmount, w.CapCount, w.CapUnit = h.amount, h.count, h.unit
 			w.CapWindow, w.CapOwn, w.CapSpends, w.CapPace = h.window, h.own, h.spends, h.pace
 			if sp := h.spend; sp != nil {

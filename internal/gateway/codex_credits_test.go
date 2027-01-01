@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -96,6 +98,117 @@ func TestCodexNoCreditsEveryAccount(t *testing.T) {
 	}
 	if c := srv.Recent()[0]; c.Status != 429 || c.Error != "every account held: at its usage cap or set not to spend its credits" {
 		t.Errorf("recorded %d %q", c.Status, c.Error)
+	}
+}
+
+// An account set not to spend its credits whose last reading says it still
+// holds some is told so, in the words Codex shows too: what stops it is the
+// one setting, not the credits run out (sunlin1234 on X, every parallel
+// task failed beside credits that then expired unspent). One without any
+// keeps the words that don't claim them.
+func TestCodexHeldCreditsSaid(t *testing.T) {
+	codexSignedIn(t, "spare@example.com")
+	b := newResetBackend(t)
+	used := map[string]float64{"me@example.com": 100, "spare@example.com": 100}
+	for u := range used {
+		if err := provider.SetCodexCredits(u, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		left   = " has used up a usage window and still has credits, but Use credits is off for it in magpie"
+		none   = " has used up a usage window and is set not to spend its credits"
+		turnOn = "turn on Use credits for an account that still has credits"
+		may    = "if an account holds credits, let it spend them"
+	)
+	for _, c := range []struct {
+		name    string
+		credits []string
+		want    []string
+		not     []string
+	}{
+		{"one holds credits", []string{"me@example.com"}, []string{"(me@example.com)" + left, "(spare@example.com)" + none, turnOn}, []string{"(spare@example.com)" + left, may}},
+		{"both hold credits", []string{"me@example.com", "spare@example.com"}, []string{"(me@example.com)" + left, "(spare@example.com)" + left, turnOn}, []string{none, may}},
+		{"none told", nil, []string{"(me@example.com)" + none, "(spare@example.com)" + none, may}, []string{left, turnOn}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			creditsUsage(t, used, c.credits...)
+			srv := New()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"ping"}`))
+			req.Header.Set("Authorization", "Bearer chatgpt-token")
+			req.Header.Set("chatgpt-account-id", "acct-1")
+			srv.Handler().ServeHTTP(rec, req)
+			body := rec.Body.String()
+			if tried, spent := b.seen(); rec.Code != 429 || tried != "" || spent != "" {
+				t.Fatalf("%d tried %q spent %q: %s", rec.Code, tried, spent, body)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("no %q in %s", want, body)
+				}
+			}
+			for _, not := range c.not {
+				if strings.Contains(body, not) {
+					t.Errorf("%q in %s", not, body)
+				}
+			}
+			// what Codex shows is the head of it, cut to promoMost
+			if p := rec.Header().Get("X-Codex-Promo-Message"); !strings.Contains(p, c.want[0]) {
+				t.Errorf("Codex isn't shown %q: %q", c.want[0], p)
+			}
+			// the accounts as they are weighed tell the two apart
+			now := time.Now()
+			var ws []Weighed
+			for _, u := range []string{"me@example.com", "spare@example.com"} {
+				p := provider.Provider{ID: "codex", Name: "Codex", Account: &provider.Account{Agent: "codex", User: u}}
+				h := capHeld(&p, &p, "gpt-5.5", now)
+				if h == nil {
+					t.Fatalf("%s isn't held", u)
+				}
+				ws = append(ws, barredOf([]candidate{{p: p, model: "gpt-5.5", rest: "codex#" + u, capped: h}}, &p, false, provider.Responses, nil)...)
+			}
+			if len(ws) != 2 {
+				t.Fatalf("%d accounts weighed, want 2", len(ws))
+			}
+			for _, w := range ws {
+				if has := slices.Contains(c.credits, w.Who); !w.NoCredits || w.CreditsLeft != has {
+					t.Errorf("%s weighed with no credits to spend %v, credits left %v, want %v", w.Who, w.NoCredits, w.CreditsLeft, has)
+				}
+			}
+			// a gateway key's holder is told no more of the account than
+			// before, by the answer or by the record it can read
+			if said, _ := cappedError("gpt-5.5", toldTo(true, ws), now); strings.Contains(said, left) || strings.Contains(said, turnOn) || !strings.Contains(said, none) {
+				t.Errorf("a request with a key is told %q", said)
+			}
+			if b, err := json.Marshal(ws); err != nil || strings.Contains(strings.ToLower(string(b)), "creditsleft") {
+				t.Errorf("the record says it (%v): %s", err, b)
+			}
+		})
+	}
+}
+
+// sunlin1234's own case: Codex's one account, nobody else to take the
+// request. The refusal says the credits are there and what spends them.
+func TestCodexHeldCreditsSaidForOneAccount(t *testing.T) {
+	codexSignedIn(t)
+	b := newResetBackend(t)
+	if err := provider.SetCodexCredits("me@example.com", false); err != nil {
+		t.Fatal(err)
+	}
+	creditsUsage(t, map[string]float64{"me@example.com": 100}, "me@example.com")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"ping"}`))
+	req.Header.Set("Authorization", "Bearer chatgpt-token")
+	req.Header.Set("chatgpt-account-id", "acct-1")
+	New().Handler().ServeHTTP(rec, req)
+	if tried, spent := b.seen(); rec.Code != 429 || tried != "" || spent != "" {
+		t.Fatalf("%d tried %q spent %q: %s", rec.Code, tried, spent, rec.Body)
+	}
+	for _, want := range []string{"still has credits, but Use credits is off for it in magpie", "turn on Use credits for an account that still has credits"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("no %q in %s", want, rec.Body)
+		}
 	}
 }
 

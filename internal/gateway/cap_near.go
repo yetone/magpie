@@ -366,7 +366,7 @@ func (s *Server) nearCapHeld(c *candidate, now time.Time) *capHold {
 	if h == nil {
 		return nil
 	}
-	held := capHoldOf(h, c.p.Account, caps)
+	held := capHoldOf(h, c.p.Account, al, caps)
 	held.turn, held.ahead = turn+ahead, ahead
 	return held
 }

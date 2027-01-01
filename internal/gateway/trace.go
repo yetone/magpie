@@ -519,6 +519,11 @@ type Weighed struct {
 	// NoCredits: held at 100% (Capped), a Codex account the user set not
 	// to spend its credits once its allowance is used up
 	NoCredits bool `json:"noCredits,omitempty"`
+	// CreditsLeft: beside NoCredits, its last reading says it still holds
+	// credits, which only that setting keeps from being spent. For the
+	// answer on this computer only: the record isn't written it, as a
+	// gateway key's holder can read that
+	CreditsLeft bool `json:"-"`
 	// ExtraUsage: beside NoCredits, a Claude account held so as it is set
 	// not to spend extra usage, or its extra usage is at the cap set on
 	// its Usage credits (provider.ClaudeExtraUsage)
