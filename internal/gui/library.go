@@ -291,6 +291,7 @@ func revealable(v *library.View) []string {
 func libraryRoutes(mux *http.ServeMux, w Windows) {
 	libShareRoutes(mux)
 	libraryUnusedRoutes(mux)
+	librarySkillUseRoutes(mux)
 	browserRoutes(mux, w)
 	memoryRoutes(mux)
 	memoryDistillRoutes(mux)

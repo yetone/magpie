@@ -710,6 +710,7 @@ var notYet = map[string]string{
 	"GET /api/sessions/work":                     U,  // sessions_manage.go
 	"GET /api/sessions/markdown":                 U,  // sessions.go
 	"GET /api/sessions/one":                      U,  // sessions.go
+	"GET /api/sessions/library-skills":           U,  // library_skill_use.go
 	"GET /api/sessions/overview":                 U,  // sessions.go
 	"GET /api/sessions/progress":                 U,  // sessions.go
 	"GET /api/sessions/stats":                    U,  // sessions.go

@@ -1123,6 +1123,10 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
    above it) is room the list counts too (library.js, HERE_H) */
 .lib-vl > .row.lib-skill:is(.offhere, .calls) { min-height: 74px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
+/* when the skill was last used (client.js, paintSkillUse), before its
+   description; in use now has a dot */
+.lib-skill .sub[data-used]::before { content: attr(data-used); color: var(--fg-2); margin-right: 9px; }
+.lib-skill .sub.lib-usenow::before { color: var(--green); padding-left: 10px; background: radial-gradient(circle at 2.5px 50%, currentColor 2.5px, transparent 3px) no-repeat; }
 /* what is taller than the 36px a row has inside, its two lines of text by
    a pixel or two and a narrow window's 44px buttons, reaches into its
    padding */
