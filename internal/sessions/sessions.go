@@ -932,14 +932,25 @@ func stat(f *file) bool {
 // is read in one listing where the system has one (dirent.Stats), and the
 // rest are stat()ed on a few goroutines.
 func statFiles(files []file, follow bool) []file {
-	dirs := map[string]dirent.Listing{}
+	// each file's folder, by its place in order: a file in the folder of
+	// the one before it, as a listing gives them, is told so without
+	// filepath.Dir, which allocates on Windows (#6071)
+	at := map[string]int32{}
 	var order []string
-	for _, f := range files {
-		d := filepath.Dir(f.path)
-		if _, seen := dirs[d]; !seen {
-			dirs[d] = nil
-			order = append(order, d)
+	folderOf := make([]int32, len(files))
+	last := int32(-1)
+	for i, f := range files {
+		if last < 0 || !directlyIn(f.path, order[last]) {
+			d := filepath.Dir(f.path)
+			n, seen := at[d]
+			if !seen {
+				n = int32(len(order))
+				at[d] = n
+				order = append(order, d)
+			}
+			last = n
 		}
+		folderOf[i] = last
 	}
 	listed := make([]dirent.Listing, len(order))
 	parallel(len(order), 8, func(i int) {
@@ -947,13 +958,10 @@ func statFiles(files []file, follow bool) []file {
 			listed[i] = s
 		}
 	})
-	for i, d := range order {
-		dirs[d] = listed[i]
-	}
 	ok := make([]bool, len(files))
 	parallel(len(files), 256, func(i int) {
 		f := &files[i]
-		if in := dirs[filepath.Dir(f.path)]; in != nil {
+		if in := listed[folderOf[i]]; in != nil {
 			s, there := in.Get(filepath.Base(f.path))
 			if !there || s.Mode != 0 && (s.Mode != fs.ModeSymlink || !follow) {
 				return
@@ -993,6 +1001,26 @@ func statFiles(files []file, follow bool) []file {
 		}
 	}
 	return kept
+}
+
+// directlyIn says path is a name in dir, a folder filepath.Dir gave:
+// filepath.Dir(path) == dir, without making the string.
+func directlyIn(path, dir string) bool {
+	if len(path) <= len(dir)+1 || path[:len(dir)] != dir || !os.IsPathSeparator(path[len(dir)]) {
+		return false
+	}
+	// a share's root (\\host\share) is a name's folder with its
+	// separator, \\host\share\; and under a root that ends in one (\),
+	// a second one starts another volume on Windows: \\x's folder is \\x
+	if len(filepath.VolumeName(dir)) == len(dir) || os.IsPathSeparator(dir[len(dir)-1]) {
+		return false
+	}
+	for i := len(dir) + 1; i < len(path); i++ {
+		if os.IsPathSeparator(path[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // statGood is a file's size and time as statFiles last read them; statMemo
@@ -1132,6 +1160,15 @@ func joinedIs(s, a, b string, sep ...byte) bool {
 // It is the id alone that tells, so it holds wherever the run saved it: an
 // account's folder or the user's own, a caller's project or magpie's, WSL.
 func bridged(agent, id string) bool { return agent == "claude" && bridgesid.Is(id) }
+
+// bridgedIn is bridged for agent, its key looked up once for a walk of
+// one project folder (#6071).
+func bridgedIn(agent string) func(id string) bool {
+	if agent != "claude" {
+		return func(string) bool { return false }
+	}
+	return bridgesid.Check()
+}
 
 func listCCFiles(agent, dir string) []file {
 	projects := filepath.Join(dir, "projects")

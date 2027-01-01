@@ -36,20 +36,20 @@ func everySession(string) bool { return true }
 // the user's own one of itself. Tool results, of which a long session has
 // hundreds, are never read.
 func eachCCFile(agent, root string, subs func(sid string) bool, fn func(dir, name, sid string, main bool)) {
-	ccWalk(agent, root, 0, subs, fn)
+	ccWalk(bridgedIn(agent), root, 0, subs, fn)
 }
 
-func ccWalk(agent, dir string, depth int, subs func(string) bool, fn func(dir, name, sid string, main bool)) {
+func ccWalk(bridged func(id string) bool, dir string, depth int, subs func(string) bool, fn func(dir, name, sid string, main bool)) {
 	entries := readDirectory(dir)
 	for _, e := range entries {
 		name := e.Name()
 		if !e.IsDir() && strings.HasSuffix(name, ".jsonl") {
-			if sid := strings.TrimSuffix(name, ".jsonl"); !bridged(agent, sid) {
+			if sid := strings.TrimSuffix(name, ".jsonl"); !bridged(sid) {
 				fn(dir, name, sid, true)
 			}
 			continue
 		}
-		if name == "tool-results" || bridged(agent, name) || !dirent.IsFolder(dir, e) {
+		if name == "tool-results" || bridged(name) || !dirent.IsFolder(dir, e) {
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -65,7 +65,7 @@ func ccWalk(agent, dir string, depth int, subs func(string) bool, fn func(dir, n
 				ccSubagents(filepath.Join(path, "subagents"), name, 0, fn)
 			}
 		case depth < ccMaxDepth:
-			ccWalk(agent, path, depth+1, subs, fn)
+			ccWalk(bridged, path, depth+1, subs, fn)
 		}
 	}
 }

@@ -147,10 +147,30 @@ func New() string {
 
 // Is says id is a session New made on this computer.
 func Is(id string) bool {
-	if len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' {
-		return false
+	b, ok := parse(id)
+	return ok && marked(keyFor(appdir.Config(), false), b)
+}
+
+// Check is Is with the key looked up once, for a listing that asks after
+// every Claude Code session file it finds. Finding magpie's config folder
+// reads the environment, and on Windows os.Getenv allocates each time:
+// three allocations an id (#6071).
+func Check() func(id string) bool {
+	k := keyFor(appdir.Config(), false)
+	if k == nil {
+		return func(string) bool { return false }
 	}
-	var b [16]byte
+	return func(id string) bool {
+		b, ok := parse(id)
+		return ok && marked(k, b)
+	}
+}
+
+// parse is id's 16 bytes, when it is a UUID.
+func parse(id string) (b [16]byte, ok bool) {
+	if len(id) != 36 || id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-' {
+		return b, false
+	}
 	n := 0
 	for i := 0; i < len(id); i++ {
 		if i == 8 || i == 13 || i == 18 || i == 23 {
@@ -158,12 +178,17 @@ func Is(id string) bool {
 		}
 		v, ok := unhex(id[i])
 		if !ok {
-			return false
+			return b, false
 		}
 		b[n/2] |= v << (4 * (1 - n%2))
 		n++
 	}
-	k := keyFor(appdir.Config(), false)
+	return b, true
+}
+
+// marked says b's last six bytes are key k's mark of its first ten; never
+// with no key.
+func marked(k []byte, b [16]byte) bool {
 	if k == nil {
 		return false
 	}
