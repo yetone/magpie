@@ -216,11 +216,31 @@ func TestExecUnderPreemption(t *testing.T) {
 	}
 }
 
+// execApart are the files with one call of Go's own exec that Exec can't
+// take, each with why that call can't hang. One with no such call any more
+// is an error too.
+var execApart = map[string]string{
+	// #12118
+	"internal/mcpearly/turn_unix.go": "it turns into the helper program in its init, which imports helperexe alone " +
+		"(TestTurnsBeforeMagpieIsSetUp): proc would be set up first. No dispatch queue has called into Go yet, " +
+		"and Go's own wait is what keeps the new program from golang/go#41702's SIGILL",
+	"internal/ownmcp/ownmcp.go": "it runs in the helper program alone, built with CGO_ENABLED=0 (Makefile's HELPER), " +
+		"where Exec is this same call (exec_unix.go), and which links no proc (TestSmallProgramLinksNoApp)",
+}
+
 // Nothing in magpie but Exec takes Go's own exec, which can hang a Mac's
 // process for good.
 func TestNoExecBypassesExec(t *testing.T) {
 	root, _ := filepath.Abs(filepath.Join("..", ".."))
 	bare := regexp.MustCompile(`\b(syscall|unix)\.Exec\b`)
+	seen := map[string]int{}
+	defer func() {
+		for f := range execApart {
+			if seen[f] != 1 {
+				t.Errorf("%s has %d calls of Go's own exec, not the one execApart names", f, seen[f])
+			}
+		}
+	}()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -241,6 +261,10 @@ func TestNoExecBypassesExec(t *testing.T) {
 		for i, line := range strings.Split(string(b), "\n") {
 			if bare.MatchString(line) && !strings.HasPrefix(strings.TrimSpace(line), "//") {
 				rel, _ := filepath.Rel(root, path)
+				if rel = filepath.ToSlash(rel); execApart[rel] != "" {
+					seen[rel]++
+					continue
+				}
 				t.Errorf("%s:%d: use proc.Exec: %s", rel, i+1, strings.TrimSpace(line))
 			}
 		}
