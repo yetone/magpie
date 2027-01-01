@@ -7,10 +7,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // A request with a value of a kind the user set to block goes nowhere,
@@ -52,6 +54,34 @@ func TestBlockedKindHoldsTheRequestBack(t *testing.T) {
 	}
 	if n := hit.Load(); n != 0 {
 		t.Fatalf("the vendor was sent %d requests", n)
+	}
+	// each turn is on Routing and in Usage with why, and the key in
+	// neither, nor in the log (#12185)
+	rs := routesOf(s, "fake/m1")
+	if len(rs) != 3 {
+		t.Errorf("%d routes, want the 3 turns: %+v", len(rs), rs)
+	}
+	for _, rt := range rs {
+		if !rt.Done || rt.Status != 400 || !strings.Contains(rt.Error, "blocks API_KEY") || strings.Contains(rt.Error, key[3:]) {
+			t.Errorf("route: done %v, status %d %q", rt.Done, rt.Status, rt.Error)
+		}
+	}
+	rows := 0
+	for _, u := range usage.Load(time.Time{}) {
+		if u.Requested == "fake/m1" && u.Status == 400 && u.Rejected {
+			rows++
+		}
+		if strings.Contains(u.Error, key[3:]) {
+			t.Errorf("a usage row has the key: %q", u.Error)
+		}
+	}
+	if rows != 3 {
+		t.Errorf("%d usage rows of the 3 turns held back", rows)
+	}
+	for _, c := range s.Recent() {
+		if strings.Contains(c.RequestBody, key[3:]) {
+			t.Errorf("the log has the key: %s", c.RequestBody)
+		}
 	}
 }
 

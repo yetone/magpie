@@ -4446,6 +4446,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				log.Printf("gateway: %v", err)
 				call.Status, call.Error = maskStatus(err), err.Error()
 				writeError(w, from, call.Status, err.Error())
+				if r.Context().Err() != nil {
+					// its agent gave up while its images were read
+					call.Status, call.Error = canceled(r.Context())
+				}
+				// on Routing and in Usage with why, its words in neither:
+				// they aren't masked, and masking them again is the wait
+				// that just failed
+				maskDone = true
+				turnedAway()
 				return
 			}
 			if to := maskRouteFor(r, hits); to != "" {

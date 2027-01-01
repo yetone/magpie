@@ -158,7 +158,7 @@ func decidesOnly(asked string) (string, bool) {
 //go:noinline
 func logTurnedAway(r *http.Request, call *Call, start time.Time, from provider.Protocol) {
 	rec := usage.Record{RouteID: call.Route, Time: start, Agent: call.Agent, Via: call.Via, Provider: call.Provider, Model: call.Model, Requested: call.Model,
-		Millis: call.Millis, Status: call.Status, Rejected: true, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header), Kind: call.Kind, Endpoint: endpointOf(r, from, "", provider.Provider{}, ""), Archive: call.archiveName()}
+		Millis: call.Millis, Masking: maskingMs(r.Context(), 0), Status: call.Status, Rejected: true, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header), Kind: call.Kind, Endpoint: endpointOf(r, from, "", provider.Provider{}, ""), Archive: call.archiveName()}
 	failedWith(&rec, call.Status, call.Error, call.Usage.ErrType)
 	withBodies(&rec, call)
 	appendUsageWith(r, rec, rowExtra(r, rec))

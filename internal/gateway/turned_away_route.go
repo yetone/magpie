@@ -3,6 +3,8 @@ package gateway
 import (
 	"net/http"
 	"time"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // turnedAwayRoute puts on the Routing page a request serve answered
@@ -31,6 +33,25 @@ func (s *Server) turnedAwayRoute(r *http.Request, call *Call, start time.Time) {
 	ms := time.Since(start).Milliseconds()
 	s.trace.update(rt, func(t *Route) {
 		t.Done, t.Status, t.Error, t.Millis, t.CapHeld = true, call.Status, call.Error, ms, call.CapHeld
+		t.Masking = maskingMs(r.Context(), 0)
 	})
 	call.Route = rt.ID
+}
+
+// codexUnmasked is serve's turnedAway for a turn on Codex's own sign-in
+// that masking failed for, or that its agent gave up while it was masked:
+// it goes nowhere, and had no route and no usage row to say so. Its body
+// isn't masked, so no log has it.
+func (s *Server) codexUnmasked(r *http.Request, base string, on *provider.Provider, model string, start time.Time, err error) {
+	served, _ := codexServed(base, r.Header, on)
+	call := Call{Time: start, From: provider.Responses, To: provider.Responses, Model: model, Provider: served,
+		Agent: callerOf(r).agent, Kind: callKind(r.Header), Status: maskStatus(err), Error: err.Error(), headers: headerLogOf(r.Context())}
+	if r.Context().Err() != nil {
+		call.Status, call.Error = canceled(r.Context())
+	}
+	s.turnedAwayRoute(r, &call, start)
+	call.Millis = time.Since(start).Milliseconds()
+	call.refused = true
+	s.record(call)
+	logTurnedAway(r, &call, start, provider.Responses)
 }

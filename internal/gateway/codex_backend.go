@@ -1298,6 +1298,9 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		defer unmask()
 		if err != nil {
 			writeError(w, provider.Responses, maskStatus(err), err.Error())
+			if rest == "/responses" || rest == "/responses/compact" {
+				s.codexUnmasked(r, base, on, modelOf(body0), start, err)
+			}
 			return
 		}
 	}
