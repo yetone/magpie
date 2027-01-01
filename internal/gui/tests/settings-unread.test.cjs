@@ -74,6 +74,59 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
   }
 
+  // AXmake110 on X: after a restart the page under the header stayed empty
+  test(`${engine}: a slow read of the settings turns a ring until it is in, a failed one its line alone`, async (t) => {
+    const { browser, page, errors, reads } = await open(engine, "en", false);
+    t.after(() => browser.close());
+    let let_;
+    const held = new Promise((r) => { let_ = r; });
+    await page.route((u) => u.pathname === "/api/settings", async (r) => { await held; await r.fallback(); });
+    await page.goto("http://magpie.test/?view=settings");
+    const ring = () => page.evaluate(() => { const c = getComputedStyle(document.querySelector("#view-settings"), "::after"); return c.content === "none" ? "none" : c.opacity; });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("#view-settings"), "::after").opacity === "1" && getComputedStyle(document.querySelector("#view-settings"), "::after").content !== "none");
+    assert.equal(await aboutRows(page), 0, "the settings are still out");
+    const at = await page.evaluate(() => {
+      const v = document.querySelector("#view-settings"), c = getComputedStyle(v, "::after"), h = v.querySelector(".set-head").getBoundingClientRect(), r = v.getBoundingClientRect();
+      return { under: r.top + parseFloat(c.top) > h.bottom, within: r.top + parseFloat(c.top) + parseFloat(c.height) < r.bottom, turns: c.animationName.includes("spin") };
+    });
+    assert.deepEqual(at, { under: true, within: true, turns: true });
+    let_();
+    await page.waitForFunction(() => document.querySelectorAll("#about .row").length > 0 && !document.querySelector("#view-settings.set-wait"));
+    assert.equal(await ring(), "none");
+    reads.failing = true;
+    await page.reload();
+    await page.locator("#view-settings #setUnread").waitFor({ state: "visible" });
+    assert.equal(await ring(), "none", "the line that says it failed has no ring under it");
+    assert.deepEqual(errors, []);
+  });
+
+  // About opened first waited 1.5 s for its Version's buttons when the
+  // update feed was slow: its rows now show 0.4 s after the settings at most.
+  // The best of three loads, for a machine at work.
+  test(`${engine}: About shows while the update feed has not answered`, async (t) => {
+    const { browser, page, errors } = await open(engine, "en", false);
+    t.after(() => browser.close());
+    await page.route((u) => u.pathname === "/api/update" || u.pathname === "/api/ram", () => {}); // never answered
+    await page.addInitScript(() => {
+      let read = 0;
+      const tick = () => {
+        const v = document.querySelector("#view-settings");
+        if (!read && typeof prefs !== "undefined" && prefs) read = performance.now();
+        if (read && v && !v.hidden && !v.classList.contains("set-wait") && v.querySelector("#about .row")) return void (window.__shown = performance.now() - read);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const took = [];
+    for (let i = 0; i < 3 && !took.some((ms) => ms < 1100); i++) {
+      await page.goto("http://magpie.test/?view=settings");
+      await page.waitForFunction(() => window.__shown !== undefined);
+      took.push(await page.evaluate(() => Math.round(window.__shown)));
+    }
+    assert.ok(took.some((ms) => ms < 1100), `About shown ${took} ms after the settings`);
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: a view shown out of sight is not left transparent`, async (t) => {
     const { browser, page, errors } = await open(engine, "en", false);
     t.after(() => browser.close());

@@ -19672,7 +19672,8 @@ function modDraw(name, load, f, e = () => {}) {
 // import map, moduleMap in api.go), which a reload has at hand, and asked
 // for beside the first read; the pages, kept in the layout, are shown once
 // their first draw's modules and the open tab's reads (setHold) are in, or
-// after 1.5s at most; the head shows at once.
+// after 0.4s at most, as About waited 1.5s for a slow update feed
+// (AXmake110 on X); the head shows at once.
 let setHolds = null;
 const setHold = (p) => (setHolds && $("#view-settings.set-wait") && setHolds.push(p), p);
 function setPreload() {
@@ -19684,7 +19685,7 @@ function setPreload() {
     document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", fetchPriority: "low", href: new URL(map[`./${n}.js`] || `./${n}.js`, location.href).href }));
 }
 async function setShow() {
-  const v = $("#view-settings"), end = Date.now() + 1500;
+  const v = $("#view-settings"), end = Date.now() + 400;
   if (setShow.on || !v.classList.contains("set-wait")) return;
   setShow.on = 1;
   for (let m, n; (m !== modDrawing || n !== setHolds.length) && Date.now() < end; ) {

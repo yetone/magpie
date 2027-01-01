@@ -5643,6 +5643,13 @@ body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
 .set-page[hidden] { display: none; }
 /* until the first draw is in (setShow in app.js): kept in the layout, unseen */
 .set-wait .set-page { visibility: hidden; }
+/* and a wait long enough to see turns a ring under the head, where a start
+   with a slow read left the page empty (AXmake110 on X); a read that failed
+   has its own line there (settingsunread.js) */
+#view-settings.set-wait { position: relative; }
+#view-settings.set-wait::after { content: ""; position: absolute; top: 88px; left: calc(50% - 9px); width: 18px; height: 18px; border-radius: 50%; border: 1.75px solid var(--line); border-top-color: var(--muted); opacity: 0; pointer-events: none; animation: spin .8s linear infinite, set-wait-in .15s var(--ease) .5s forwards; }
+@keyframes set-wait-in { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #view-settings.set-wait::after { animation: set-wait-in .15s var(--ease) .5s forwards; } }
 /* Settings' search: the box at the end of the tabs, on a line of its own
    when they fill it; while it holds words, each part's rows that say them
    under the part's name, and the tabs set aside */
