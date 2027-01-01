@@ -108,7 +108,12 @@ func init() {
 			if a != 1 {
 				fail("the window was left at alpha %v", a)
 			}
-			application.InvokeSync(func() { cover.Close(); h.main.Show() })
+			// through openMain, as the tray's ShowMain(""): it makes magpie
+			// the active app, so the window comes over whatever else is
+			// on the screen (#11663). A bare Show from an app that isn't
+			// active leaves it behind the active app's windows, and one
+			// that covers the spot never lets it be in view
+			application.InvokeSync(func() { cover.Close(); h.openMain("") })
 			if !waitFor("the window is in view once brought up", func() bool { return h.main.IsVisible() }) {
 				fail("the window isn't drawn")
 			}
