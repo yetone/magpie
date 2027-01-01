@@ -81,9 +81,13 @@ func ResumeNow(s Session) string {
 		return s.Resume
 	}
 	if codexProviderKnown(home, was) {
-		run := "codex resume " + s.ID
-		if i := strings.LastIndex(s.Resume, run); i >= 0 {
-			return s.Resume[:i] + "codex resume -c model_provider=" + was + " " + s.ID + s.Resume[i+len(run):]
+		// after "resume" whichever codex it is, the desktop app's with its
+		// --no-daemon too (codexResumeLine)
+		for _, run := range []string{" resume ", " resume --no-daemon "} {
+			if i := strings.LastIndex(s.Resume, run+s.ID); i >= 0 {
+				i += len(run)
+				return s.Resume[:i] + "-c model_provider=" + was + " " + s.Resume[i:]
+			}
 		}
 		return s.Resume
 	}

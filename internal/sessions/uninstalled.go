@@ -33,10 +33,11 @@ var cliOf = map[string]string{
 var cliGone = func(agent string) bool { return !testing.Testing() && cliMissing(agent) }
 
 // cliMissing is cliGone as this computer answers it: the command is found
-// nowhere a terminal or the Agents page would find it (lookOK).
+// nowhere a terminal or the Agents page would find it (lookOK). Codex's is
+// here with its desktop app alone too, which carries one (codexApp).
 func cliMissing(agent string) bool {
 	bin := cliOf[agent]
-	return bin != "" && !lookOK(bin)
+	return bin != "" && !lookOK(bin) && (agent != "codex" || codexApp() == "")
 }
 
 // Forgettable says whether magpie can stop listing an agent's sessions: its

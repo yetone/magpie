@@ -3385,6 +3385,14 @@ session of another Codex home (`~/.codex-work`, `CodexDirs`) is listed as
 while magpie runs with no `CODEX_HOME`, as a Claude Code session names its
 config folder ([`claude_folder.go`](../../internal/sessions/claude_folder.go),
 `TestCodexSessionResumedInItsHome`); `ResumeNow` keeps that prefix.
+With the Codex desktop app and no `codex` command, the line starts the
+app's own, `<the app's codex> resume --no-daemon <id>`
+([`codex_app.go`](../../internal/sessions/codex_app.go)): on Windows the
+newest `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, on macOS
+`codex-cli/bin/codex` in the app's bundle, on Linux `resources/codex` of its
+package (`codexAppCLI`, [`codex_app_cli.go`](../../internal/agent/codex_app_cli.go)).
+The app puts it nowhere a terminal looks, and without `--no-daemon` it stops
+at "no complete local package" (#11950). `TestCodexResumesWithTheAppsOwn`.
 
 The Sessions page draws only main sessions on top. A session's subagents are
 folded under its row ("2 subagents"); unfolded, each is a row of its task and

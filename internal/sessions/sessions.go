@@ -3533,9 +3533,9 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 		}
 	case "codex":
 		run = "codex resume " + id
-		if dir := codexResumeFolder(path); dir != "" && distro == "" {
+		if distro == "" {
 			home, _ := os.UserHomeDir()
-			run = folderLine("CODEX_HOME", dir, "codex", home, runtime.GOOS) + " resume " + id
+			run = codexHere(id, path, home)
 		}
 	case "opencode":
 		run = "opencode --session " + id
