@@ -284,13 +284,33 @@ func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
 		cost float64
 	}
 	var rs []ranked
-	for _, p := range provider.All() {
+	sees := func(p provider.Provider) []smallCand {
 		if !p.On() || p.DecideOnly() {
-			continue
+			return nil
 		}
 		cs := keptSmallCands(p, "sees", seesAt(p.ID))
 		if skip != nil {
 			cs = slices.DeleteFunc(slices.Clone(cs), func(c smallCand) bool { return skip(p.ID + "/" + c.id) })
+		}
+		return cs
+	}
+	all := provider.All()
+	if provider.Waits() {
+		var ask []string // each is asked below, one after another
+		for _, p := range all {
+			if p.Account == nil {
+				continue
+			}
+			if a := p.Account.UsageAgent(); !slices.Contains(ask, a) && provider.FirstAskWaits(a) && len(sees(p)) > 0 {
+				ask = append(ask, a)
+			}
+		}
+		askAgents(ask)
+	}
+	for _, p := range all {
+		cs := sees(p)
+		if len(cs) == 0 {
+			continue
 		}
 		c, ready := smallReadyOf(p, cs, provider.Chat)
 		if c.id == "" {

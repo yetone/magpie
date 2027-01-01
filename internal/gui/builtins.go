@@ -122,7 +122,9 @@ func searchesNow() []string {
 	for _, a := range provider.SearchAPIs() {
 		apis = append(apis, a.Name())
 	}
+	release := provider.Unwaited() // shown, not asked: no wait for an account never read (#12168)
 	by := gateway.Searcher()
+	release()
 	switch {
 	case by == "":
 		return apis

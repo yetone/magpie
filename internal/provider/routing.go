@@ -489,7 +489,9 @@ func ForgetAllowances() {
 
 // firstWait is how long a request waits for an agent's allowances the
 // first time they are asked for, so the first requests after magpie
-// starts are routed by them too; later ones never wait.
+// starts are routed by them too; later ones never wait. It is counted from
+// the first who waited, for all who ask before the reading is in
+// (usagePass.waitLeft).
 var firstWait = 3 * time.Second
 
 // unwaited counts the callers under Unwaited.
@@ -1476,9 +1478,11 @@ func readAllowances(agent string) map[string]Allowance {
 	c.Unlock()
 	if !known && done != nil && unwaited.Load() == 0 {
 		pass.hurry() // begun by one that didn't wait
-		select {
-		case <-done:
-		case <-time.After(firstWait):
+		if left := pass.waitLeft(); left > 0 {
+			select {
+			case <-done:
+			case <-time.After(left):
+			}
 		}
 	}
 	c.Lock()
@@ -1489,6 +1493,30 @@ func readAllowances(agent string) map[string]Allowance {
 		return lastAllowances(agent)
 	}
 	return m
+}
+
+// Waits says whether who asks for an allowance waits for its first
+// reading now: not while it is for display (Unwaited).
+func Waits() bool { return unwaited.Load() == 0 }
+
+// FirstAskWaits says whether an ask of agent's allowances now would wait
+// for their first reading, for one about to ask several agents' to ask
+// them all at once: each waits for its own, so one after another they add
+// up (#6227).
+func FirstAskWaits(agent string) bool {
+	if !Waits() {
+		return false
+	}
+	c := &usedCache
+	c.Lock()
+	defer c.Unlock()
+	if _, known := c.m[agent]; known {
+		return false
+	}
+	if c.loading[agent] == nil {
+		return time.Since(c.at[agent]) > time.Minute
+	}
+	return c.passes[agent].waitLeft() > 0
 }
 
 // landing is how readings of an agent's accounts are taken into the

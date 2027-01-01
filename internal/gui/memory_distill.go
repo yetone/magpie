@@ -49,7 +49,10 @@ func readDistill() (*distillView, error) {
 		return nil, err
 	}
 	st.Done, st.Cursors, st.DreamCut = nil, nil, nil // the marks and cursors are the run's, not the page's
-	v := &distillView{State: st, Auto: distillAuto(), Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
+	release := provider.Unwaited()                   // shown, not asked: no wait for an account never read (#12168)
+	auto := distillAuto()
+	release()
+	v := &distillView{State: st, Auto: auto, Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
 	// a magpie that doesn't serve the gateway can't read or tidy: its
 	// page says which one does instead of offering buttons that fail (#8204)
 	v.CanRunHere = served.Load() != nil

@@ -56,6 +56,8 @@ type usagePass struct {
 
 	mu   sync.Mutex
 	rush chan struct{} // closed: someone is waiting for all of it (hurry)
+	// waited is when the first who waited for it did (hurry)
+	waited time.Time
 }
 
 // usageTurn is when a pass reads an account.
@@ -141,8 +143,27 @@ func (p *usagePass) hurry() {
 	select {
 	case <-c:
 	default:
+		p.waited = time.Now()
 		close(c)
 	}
+}
+
+// waitLeft is how long one who asks now still waits for the pass: what is
+// left of firstWait since the first who waited for it did. Each ask once
+// waited all of it, so a page or a request that asked an account's
+// allowance once a model waited 3 s again each time: 13 to 19 s for the
+// Settings page (AXmake110 on X, #12168), and a request held past half a
+// minute (#6227).
+func (p *usagePass) waitLeft() time.Duration {
+	if p == nil {
+		return firstWait
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.waited.IsZero() {
+		return firstWait
+	}
+	return firstWait - time.Since(p.waited)
 }
 
 // late is whether l is read after the accounts in use.

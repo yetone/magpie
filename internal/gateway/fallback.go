@@ -795,6 +795,7 @@ func (s *Server) planFor(p provider.Provider, model string, from provider.Protoc
 		}
 		return cs
 	}
+	askChain(&p, model, paused)
 	out := add(&p, model, false)
 	if p.CapStop && len(out) == 0 && len(pl.capped)+len(pl.held) > 0 {
 		// every account held at its cap: the user set the provider to end
@@ -926,6 +927,7 @@ func planFallbackGroup(g provider.Group, ms []provider.Member, from provider.Pro
 	at, leftAt, unlistedAt := len(pl.order), len(pl.left), len(pl.unlistedW)
 	var asides []candidate
 	var wAsides []Weighed
+	askTogether(ms)
 	out := planLevel(g, g, ms, 0, from, pl, &asides, &wAsides, []provider.Group{g})
 	if peaks(g.Routing) {
 		var order []Weighed
@@ -991,6 +993,7 @@ func planGroupFor(g provider.Group, ms []provider.Member, from provider.Protocol
 	if pl.dry && len(g.Accounts) > 0 {
 		hold = []provider.Group{g}
 	}
+	askTogether(ms)
 	out := planLevel(g, g, ms, 0, from, &pl, &asides, &wAsides, hold)
 	// a member never another's stand-in goes only where the group's
 	// first, or those before it, are so set too

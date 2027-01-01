@@ -1094,6 +1094,9 @@ func searchState(s *settingsJSON) {
 		}
 		s.SearchVendors = append(s.SearchVendors, j)
 	}
+	// which ones are picked, shown: no request goes to them, so an
+	// account whose allowance was never read isn't waited for (#12168)
+	release := provider.Unwaited()
 	s.SearchProvider = gateway.Searcher()
 	s.SearchAuto, s.SearchUnused = gateway.AutoSearcher(), gateway.SearcherUnused()
 	s.SearchEfforts, s.SearchEffortNow = gateway.SearchEfforts(), gateway.SearchEffortNow()
@@ -1101,7 +1104,9 @@ func searchState(s *settingsJSON) {
 		s.SearchFailed = &searchFailedJSON{Searcher: f.Searcher, Why: f.Why, NothingFound: f.NothingFound, NotSearched: f.NotSearched, Instead: f.Instead, At: f.At}
 	}
 	s.SearchChoices = []searchChoiceJSON{}
-	for _, c := range gateway.Searchers() {
+	choices := gateway.Searchers()
+	release()
+	for _, c := range choices {
 		p := c.Provider
 		j := searchChoiceJSON{ID: p.ID, Name: p.Shown(), Icon: p.Icon, Small: c.Small, SmallName: names[p.ID+"/"+c.Small], Models: []modelRef{}, Service: c.Service, Own: c.Own, Search: c.Search}
 		for _, m := range c.Models {
@@ -1277,8 +1282,10 @@ func settingsState() settingsJSON {
 	s.CheckinPlugins = provider.PluginCheckins()
 	s.CheckinRelays = provider.RelayCheckins()
 	s.CheckinAccounts = provider.CheckinAccounts()
+	release := provider.Unwaited() // as the searcher above
 	s.VisionAuto, s.VisionModels, s.VisionMissing = gateway.AutoVision(), []modelRef{}, gateway.VisionMissing()
 	s.VisionEfforts, s.VisionEffortNow = gateway.VisionEfforts(), gateway.VisionEffortNow()
+	release()
 	// the pickers below offer each provider's models the newest first
 	// (elis_pina on X)
 	newest := provider.NewestFirst(provider.Served())

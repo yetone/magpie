@@ -76,6 +76,15 @@ func TestCodexOwnModelsStayWithGroupOn(t *testing.T) {
 // the models its backend lists, and returns their ids.
 func codexSignedInSandbox(t *testing.T) []string {
 	t.Helper()
+	return codexSignedInAs(t, "a@x.y")
+}
+
+// codexSignedInAs is codexSignedInSandbox for the account of an e-mail
+// address. What an account's usage reading said is kept for a minute by
+// that address, whatever the sandbox, so a test that counts on the reading
+// being asked for signs in to one nobody has read.
+func codexSignedInAs(t *testing.T, email string) []string {
+	t.Helper()
 	home := sandboxHome(t)
 	codexHome := filepath.Join(home, ".codex")
 	t.Setenv("CODEX_HOME", codexHome)
@@ -85,7 +94,7 @@ func codexSignedInSandbox(t *testing.T) []string {
 		return "e30." + base64.RawURLEncoding.EncodeToString(b) + ".sig"
 	}
 	auth, _ := json.Marshal(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
-		"id_token":     jwt(map[string]any{"email": "a@x.y", "https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": "plus", "chatgpt_account_id": "acc"}}),
+		"id_token":     jwt(map[string]any{"email": email, "https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": "plus", "chatgpt_account_id": "acc"}}),
 		"access_token": jwt(map[string]any{"exp": time.Now().Add(24 * time.Hour).Unix()}), "refresh_token": "r", "account_id": "acc"}})
 	os.WriteFile(filepath.Join(codexHome, "auth.json"), auth, 0o600)
 	os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model = \"gpt-5.5\"\n"), 0o600)
