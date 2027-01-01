@@ -161,6 +161,13 @@ func TestSessionRouteLeavesThePoolOut(t *testing.T) {
 	if r.Millis != 4200 || r.TTFT != 900 || r.Dynamic == nil || r.Dynamic.PickedModel != "a/m-7" || r.Prompt.Turns != 2 || r.Group.Name != "Autopilot" {
 		t.Fatalf("lost what the trace draws: %+v", r)
 	}
+	if len(r.Dynamic.Top) != 3 {
+		t.Fatalf("%d candidates, want the 3 the turn's pick is told by", len(r.Dynamic.Top))
+	}
+	full.Dynamic.Phase = "within_turn"
+	if d := sessionRoute(full).Dynamic; d.Top != nil || len(full.Dynamic.Top) != 374 {
+		t.Fatalf("a request within the turn brings %d candidates, its own route keeps %d", len(d.Top), len(full.Dynamic.Top))
+	}
 	if n := len([]rune(r.Tries[0].Error)); n != sessionErrMax+1 {
 		t.Fatalf("the error is %d characters", n)
 	}

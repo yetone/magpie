@@ -771,8 +771,10 @@ the models a Dynamic group gave it to (`flow.js`; the session is
 `flow-session.cjs`'s, invented). Its model first, without a browser: which
 lane, turn and part each request has, the waits folded and back again,
 4000 requests laid out in time. Then the sheet: a task and the session,
-the tooltip and the details, zoom, drag and the overview, a request under
-way growing and the next joining it, another session, one that can't be
+the tooltip and the details, why each model was chosen (a turn's pick, its
+other requests, side work, an escalation, a try that took over, a probe, a
+cached conversation, a group's floor, a rule's), zoom, drag and the
+overview, a request under way growing and the next joining it, another session, one that can't be
 read and one nothing is kept of, the page left as it was, and nothing cut
 off or left in English at 1280 and 380px. Chromium and WebKit, in English,
 Chinese, Traditional Chinese, Japanese, German and Korean; `BROWSER` and

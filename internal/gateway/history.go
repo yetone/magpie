@@ -1050,7 +1050,7 @@ func sessionRoutesIn(files []dayFile, q SessionAsk, live []Route, most int) (rou
 // answered it, each try with its times, and why it went there in a word.
 // A group of hundreds of models lists every one of them in each route's
 // order; of those only the ones tried are kept, and nothing of the prompt
-// but its size.
+// but its size. Of the scores, a turn's own pick keeps its three best.
 func sessionRoute(r Route) Route {
 	out := Route{
 		Seq: r.Seq, ID: r.ID, Time: r.Time, Agent: r.Agent, AgentHost: r.AgentHost,
@@ -1069,7 +1069,12 @@ func sessionRoute(r Route) Route {
 	}
 	if d := r.Dynamic; d != nil {
 		short := *d
-		short.Top = nil
+		// what a turn's pick won against is its reason; the requests after
+		// it in the turn stay on it, whatever they would score
+		if d.Phase != "main" {
+			short.Top = nil
+		}
+		short.Top = topDynamicCandidates(short.Top, 3)
 		out.Dynamic = &short
 	}
 	if p := r.Prompt; p != nil {

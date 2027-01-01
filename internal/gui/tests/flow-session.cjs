@@ -15,6 +15,10 @@ const MODELS = {
 const GROUP = { id: "auto", ref: "group/autopilot", name: "Autopilot", routing: "dynamic", members: [] };
 const seat = (k) => ({ id: MODELS[k].provider, provider: MODELS[k].provider, name: MODELS[k].name, icon: MODELS[k].icon, who: "dev@example.com", kind: "account", model: MODELS[k].model });
 
+// what a turn's pick won against, as its decision keeps it: the model and its
+// scores, best first
+const cand = (k, total, quality, speed, cost, health = .9, cache = 0) => ({ model: MODELS[k].provider + "/" + MODELS[k].model, tier: MODELS[k].tier, total, quality, speed, cost, health, cache });
+
 // session makes its requests, the last of them begun seconds ago
 function session(now, { turns = 5, live = true, id = "s-1", first = 1, title = "Fix the flaky upload queue" } = {}) {
   const out = [];
@@ -39,7 +43,7 @@ function session(now, { turns = 5, live = true, id = "s-1", first = 1, title = "
       cost: open ? 0 : ms * (m.tier === "frontier" ? .000012 : m.tier === "workhorse" ? .000004 : .0000008), priced: !open, unpriced: 0,
       order: [seat(k), ...(o.fail ? [seat(o.fail.on)] : [])], tries,
       affinity: { mode: "turn", turn: "t" + turn, within: !o.begins },
-      dynamic: { goal: "balanced", floor: "fast", phase: o.phase || (o.begins ? "main" : "within_turn"), task: o.task || "", difficulty: o.difficulty || 0, targetTier: m.tier, pickedTier: m.tier, pickedModel: m.provider + "/" + m.model, pickedEffort: o.effort || "", escalated: !!o.up, escalateWhy: o.up || "", classifierBy: o.begins ? "google/gemini-3.5-flash" : "", classifierMs: o.begins ? 180 : 0, top: [] },
+      dynamic: { goal: "balanced", floor: "fast", phase: o.phase || (o.begins ? "main" : "within_turn"), task: o.task || "", difficulty: o.difficulty || 0, targetTier: m.tier, pickedTier: m.tier, pickedModel: m.provider + "/" + m.model, pickedEffort: o.effort || "", escalated: !!o.up, escalateWhy: o.up || "", classifierBy: o.begins ? "google/gemini-3.5-flash" : "", classifierMs: o.begins ? 180 : 0, top: o.top || [], ...o.says },
     };
     if (!side) r.moved = was && was !== k ? { to: m.provider, why: "dynamic" } : undefined;
     if (!side) was = k;
@@ -50,10 +54,10 @@ function session(now, { turns = 5, live = true, id = "s-1", first = 1, title = "
   };
   const begin = () => turn++;
   const TASKS = [
-    () => { begin(); put("flash", 3200, { begins: true, task: "qa", difficulty: .4 }); at += 84e3; },
+    () => { begin(); put("flash", 3200, { begins: true, task: "qa", difficulty: .4, top: [cand("flash", .88, .9, .95, .9), cand("kimi", .79, .88, .7, .6), cand("opus", .61, .7, .5, .1)] }); at += 84e3; },
     () => {
       begin();
-      put("sonnet", 9200, { begins: true, task: "debug", difficulty: 1.6, effort: "medium", think: 2600 });
+      put("sonnet", 9200, { begins: true, task: "debug", difficulty: 1.6, effort: "medium", think: 2600, top: [cand("sonnet", .81, .95, .6, .5), cand("kimi", .8, .9, .6, .7)] });
       put("sonnet", 6400, { think: 900 });
       put("flash", 5200, { phase: "offload_subagent", sub: "explore-1" });
       put("flash", 7400, { phase: "offload_subagent", sub: "explore-2" });
@@ -66,7 +70,7 @@ function session(now, { turns = 5, live = true, id = "s-1", first = 1, title = "
     },
     () => {
       begin();
-      put("kimi", 8200, { begins: true, task: "coding", difficulty: 1.3, think: 1200 });
+      put("kimi", 8200, { begins: true, task: "coding", difficulty: 1.3, think: 1200, top: [cand("kimi", .84, .9, .6, .7), cand("sonnet", .84, .91, .61, .69)] });
       put("kimi", 11600, { think: 2200 });
       put("kimi", 7900);
       put("flash", 9800, { phase: "offload_compact", kind: "compaction" });
@@ -75,7 +79,7 @@ function session(now, { turns = 5, live = true, id = "s-1", first = 1, title = "
     },
     () => {
       begin();
-      put("gpt", 26000, { begins: true, task: "architecture", difficulty: 2.8, effort: "xhigh", think: 12600, fail: { on: "opus", ms: 1900 } });
+      put("gpt", 26000, { begins: true, task: "architecture", difficulty: 2.8, effort: "xhigh", think: 12600, fail: { on: "opus", ms: 1900 }, top: [cand("opus", .78, .97, .5, .1), cand("gpt", .74, .95, .4, .2)], says: { pickedModel: "claude/claude-opus-5-6" } });
       put("gpt", 14800, { effort: "xhigh", think: 5200 });
       put("gpt", 9100, { effort: "xhigh" });
       at += 2.4 * 3600e3;
@@ -144,4 +148,4 @@ function serve({ lang = "en", theme = "light", live, whole, now, asked = [], fee
   };
 }
 
-module.exports = { MODELS, GROUP, session, beside, serve };
+module.exports = { MODELS, GROUP, cand, session, beside, serve };

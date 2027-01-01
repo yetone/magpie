@@ -2143,6 +2143,8 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-flow-tip div { display: flex; align-items: center; gap: 6px; line-height: 1.6; color: var(--muted); }
 .rt-flow-tip div em { margin-left: auto; padding-left: 14px; font-style: normal; color: var(--fg); font-variant-numeric: tabular-nums; }
 .rt-flow-tip p { margin: 4px 0 0; color: var(--muted); }
+.rt-flow-tip section { margin-top: 7px; padding-top: 3px; border-top: 1px solid var(--line-2); }
+.rt-flow-tip section p { color: var(--fg); line-height: 1.45; text-wrap: pretty; overflow-wrap: anywhere; }
 .rt-flow-tip p.bad, .rt-flow-detail .bad { color: var(--red); }
 /* the inks of a request's parts, as the bars draw them */
 .rt-flow i.wait, .rt-flow i.think, .rt-flow i.say { flex: none; width: 8px; height: 8px; border-radius: 2.5px; background: var(--fg); }

@@ -8300,13 +8300,30 @@ title or a compaction runs thinner beside them. One turn (Task) or all of
 them (Session) are shown; waits between turns are folded, their true
 length written on the fold.
 
+The card of a bar under the pointer says why its model was chosen
+(`whyOf` in `flow.js`): what the classifier read and the tier that asks
+for, then what settled it among the models (`pickWhy`: the best score, with
+the next one's and up to two parts it is ahead on by .03 or more; the
+conversation cached there; its speed to be measured). "Best score" is only
+said when no other model scored higher, as a probe or the order among
+providers can put one first that didn't. A turn that escalated, or a
+conversation that outgrew its model, says that instead. The turn's other
+requests say they stay on it, and why it was picked; a try after a failed
+one says which it took over from and why; a subagent's or a title's says it
+is side work. A request no classifier placed (a rule, a strict group) has
+the page's own sentence, for which its whole route is read once
+(`readWhole`) if the pointer rests on it. The tier named is the asked
+model's, which isn't the picked one's once another took over (`tierOf`).
+
 `GET /api/gateway/session-trace?agent=&session=&conv=` gives it the
 requests: `gateway.SessionRoutes`
 ([`history.go`](../../internal/gateway/history.go)) reads every day of the
 history kept, and the trace for those not written yet, oldest first. It
 takes no lock of the history's, reads four days at a time, and parses only
 lines that hold the id. `sessionRoute` leaves out what the drawing doesn't
-use: a group's members, the candidates' scores, the accounts not tried.
+use: a group's members, the accounts not tried, and the candidates' scores
+but for the three best of a turn's own pick (phase `main`), which the card
+compares.
 `cut` says some are missing: over `SessionMax` (4000, the latest kept), or
 in a day that couldn't be read whole. A request belongs to a session by
 its id or its parent's; for dsh and Dim, which send none (`convAgents`),

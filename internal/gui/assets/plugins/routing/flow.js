@@ -130,6 +130,7 @@
       if (!aside(r)) turn.lead ||= r;
       for (const x of own) {
         x.turn = turn;
+        x.own = own;
         x.lane.spans.push(x);
         spans.push(x);
         turn.s = Math.min(turn.s, x.s);
@@ -221,7 +222,7 @@
       full: new Map(),
     };
     const self = { ed, merge, close };
-    let labels = new Map(), ink = null, ro = null, themeEye = null, tick = 0;
+    let labels = new Map(), hand = null, ink = null, ro = null, themeEye = null, tick = 0;
     const dark = matchMedia("(prefers-color-scheme: dark)"), recolor = () => { ink = null; dirty(); };
 
     // ---------- what it reads ----------
@@ -509,16 +510,23 @@
       l3.textContent = why || "";
       l3.title = why || "";
       detail.replaceChildren(line, l2, l3);
-      if (!said && r.done && !st.full.has(r.id)) {
-        await new Promise((ok) => setTimeout(ok, 120)); // stepping past it with the arrows
-        if (st.sel !== r.id || shown !== self || st.full.has(r.id)) return;
-        st.full.set(r.id, null);
-        try {
-          const res = await fetch(`api/gateway/route?id=${r.id}&day=${encodeURIComponent(r.time.slice(0, 10))}`);
-          if (res.ok) st.full.set(r.id, x.whole(await res.json()));
-        } catch {}
-        if (st.sel === r.id && shown === self) paintDetail();
-      }
+      if (!said) readWhole(r, () => st.sel === r.id);
+    }
+    // readWhole reads the whole route of a request no classifier picked for,
+    // once it has been looked at (still) for a moment, not stepped past; the
+    // detail and the card then say why it went there
+    async function readWhole(r, still) {
+      if (!r.done || st.full.has(r.id)) return;
+      await new Promise((ok) => setTimeout(ok, 120));
+      if (!still() || shown !== self || st.full.has(r.id)) return;
+      st.full.set(r.id, null);
+      try {
+        const res = await fetch(`api/gateway/route?id=${r.id}&day=${encodeURIComponent(r.time.slice(0, 10))}`);
+        if (res.ok) st.full.set(r.id, x.whole(await res.json()));
+      } catch {}
+      if (shown !== self) return;
+      if (st.sel === r.id) paintDetail();
+      if (st.hot?.r.id === r.id && hand) hover(hand);
     }
     // the parts of a request's time, each with its ink
     function phases(s) {
@@ -878,19 +886,70 @@
       }
       return best;
     };
-    function hush() { tip.hidden = true; if (st.hot) { st.hot = null; dirty(); } }
+    // whyOf is why this model has the request, short enough for the card: what
+    // the turn was judged to need and what the pick won on, or what moved it
+    function whyOf(s) {
+      const d = s.r.dynamic, was = s.i && s.own[s.i - 1];
+      if (was?.tr) {
+        const w = was.lane === s.lane && x.tried(s.r, was.tr);
+        return [t("Took over from {model}: {why}.", { model: w ? x.who(w) : was.lane.model, why: x.failWord(was.tr.fail, was.tr.rest) })];
+      }
+      if (!d || d.phase === "strict") {
+        const r = st.full.get(s.r.id);
+        if (!r) readWhole(s.r, () => st.hot?.r.id === s.r.id);
+        return [r && x.why(r)];
+      }
+      if (d.phase.startsWith("offload_")) return [t("Side work: a fast model is enough.")];
+      if (d.phase !== "within_turn" || d.escalated) return pickWhy(d);
+      // the turn's own pick, when this is still that model
+      const rs = s.turn.rs, own = rs.slice(0, rs.indexOf(s.r)).findLast((r) => !aside(r) && r.dynamic && (r.dynamic.phase !== "within_turn" || r.dynamic.escalated))?.dynamic;
+      return [t("Stays for the rest of the turn."), ...own?.pickedModel === d.pickedModel ? pickWhy(own) : []];
+    }
+    function pickWhy(d) {
+      if (d.phase === "outgrown" || d.escalateWhy === "outgrown") return [t("The conversation outgrew the model before.")];
+      const out = [], n = (d.difficulty || 0).toFixed(1), word = x.taskWord(d.task || "general"), task = word[0].toUpperCase() + word.slice(1), tier = x.tierWord(d.targetTier);
+      if (!d.targetTier) out.push(`${task} · ${t("difficulty {n}", { n })}`);
+      else if (d.escalated) out.push(t({ loop: "The last turn got stuck: asks for a {tier} model.", retry: "Stopped and asked again: asks for a {tier} model." }[d.escalateWhy] || "The last answer fell short: asks for a {tier} model.", { tier }));
+      // a group's own floor asks for its tier whatever the turn needs
+      else if (d.floor === d.targetTier && d.floor !== "fast") out.push(t("{task}, difficulty {n}: the group asks for {tier} or stronger.", { task, n, tier }));
+      else out.push(t("{task}, difficulty {n}: asks for a {tier} model.", { task, n, tier }));
+      if (d.probe) return [...out, t("Its speed wasn't measured lately, so it takes this turn to be timed.")];
+      // what it won on, against the best of the others: only what is so, as
+      // the order isn't always the scores' (a second provider put next)
+      const own = d.top?.find((c) => c.model === d.pickedModel), next = d.top?.filter((c) => c !== own).sort((a, b) => b.total - a.total)[0];
+      const won = own && next && own.total >= next.total, bare = (c) => c.total - (c.cache || 0);
+      if (d.cacheKept && !(won && bare(own) >= bare(next))) out.push(t("It has this conversation cached."));
+      else if (won) {
+        const on = [["quality", "task fit"], ["speed", "response speed"], ["cost", "cost"], ["health", "stability"]].map(([k, w]) => [own[k] - next[k], w]).filter(([by]) => by >= .03).sort((a, b) => b[0] - a[0]).slice(0, 2).map(([, w]) => t(w));
+        const v = { a: own.total.toFixed(2), b: next.total.toFixed(2), model: next.model.slice(next.model.indexOf("/") + 1) };
+        out.push(on.length ? t("Best score, {a} to {b} for {model}: ahead on {what}.", { ...v, what: listNames(on) }) : t("Best score, {a} to {b} for {model}.", v));
+      }
+      return out;
+    }
+    // tierOf is the tier of the model this try asked, which isn't the picked
+    // one's when that failed and another took over
+    function tierOf(s) {
+      const d = s.r.dynamic;
+      if (!d || s.side) return "";
+      if (s.lane === s.own[0].lane) return d.pickedTier;
+      return d.top?.find((c) => c.model === s.lane.provider + "/" + s.lane.model)?.tier || s.lane.tier;
+    }
+    function hush() { tip.hidden = true; hand = null; if (st.hot) { st.hot = null; dirty(); } }
     function hover(e) {
       const h = hit(e), b = cv.getBoundingClientRect();
       st.pointer = e.clientX - b.left - BLEED;
+      hand = e;
       dirty();
       if (h?.s !== st.hot) st.hot = h?.s || null;
-      cv.style.cursor = h ? "pointer" : st.fit ? "default" : "grab";
+      cv.style.cursor = h ? "pointer" : st.fit ? "default" : "var(--grab)";
       if (!h) { tip.hidden = true; return; }
-      const { s } = h, d = s.r.dynamic;
+      const { s } = h;
       const row = (a, v, cls) => { const n = el("div", cls || ""); n.append(el("span", "", a), el("em", "", v)); return n; };
       tip.replaceChildren(el("b", "", s.lane.model), ...phases(s).map(([k, word, ms]) => { const n = row(t(word), x.took(Math.round(ms))); n.prepend(el("i", k)); return n; }));
-      const say = [x.kindOf(s.r), !s.side && d?.pickedTier ? x.tierWord(d.pickedTier) : "", s.tr?.effort || "", s.bad && s.tr ? x.failWord(s.tr.fail, s.tr.rest) : ""].filter(Boolean).join(" · ");
+      const tier = tierOf(s), why = whyOf(s).filter(Boolean);
+      const say = [x.kindOf(s.r), tier ? x.tierWord(tier) : "", s.tr?.effort || "", s.bad && s.tr ? x.failWord(s.tr.fail, s.tr.rest) : ""].filter(Boolean).join(" · ");
       if (say) tip.append(el("p", s.bad ? "bad" : "", say));
+      if (why.length) { const box = el("section"); box.append(...why.map((w) => el("p", "", w))); tip.append(box); }
       tip.hidden = false;
       const m = main.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
       const left = Math.max(8, Math.min(m.width - tw - 8, e.clientX - m.left + 14));
@@ -919,7 +978,7 @@
         far = true;
         hush();
         st.pointer = null;
-        cv.style.cursor = "grabbing";
+        cv.style.cursor = "var(--grabbing)";
         body.scrollTop = up - (ev.clientY - y0);
         const by = dx / width() * (b - a);
         to(a - by, b - by);
@@ -977,7 +1036,7 @@
       const what = Math.abs(e.clientX - a) <= near ? "a" : Math.abs(e.clientX - z) <= near ? "b" : e.clientX > a && e.clientX < z && !(st.fit && st.scope === "session") ? "in" : "new";
       return { v, what, per: st.m.axis.end / w };
     };
-    const CURSOR = { a: "ew-resize", b: "ew-resize", in: "grab", new: "crosshair" };
+    const CURSOR = { a: "ew-resize", b: "ew-resize", in: "var(--grab)", new: "crosshair" };
     over.onpointermove = (e) => { if (st.m && !e.buttons) over.style.cursor = CURSOR[grabAt(e).what]; };
     over.onpointerdown = (e) => {
       if (e.button || !st.m) return;
@@ -987,7 +1046,7 @@
         const by = (ev.clientX - x0) * per;
         if (!far && Math.abs(ev.clientX - x0) < 3) return;
         far = true;
-        if (what === "in") over.style.cursor = "grabbing";
+        if (what === "in") over.style.cursor = "var(--grabbing)";
         if (what === "a") to(Math.min(a + by, b), Math.max(a + by, b), "session");
         else if (what === "b") to(Math.min(a, b + by), Math.max(a, b + by), "session");
         else if (what === "in") to(a + by, b + by, "session");
