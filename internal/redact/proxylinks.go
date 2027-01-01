@@ -15,17 +15,28 @@ import (
 // same account in a client's config is a UUID under uuid or id, and a
 // provider's subscription URL has its token in the path.
 
-// nodeSchemes are the links of one node whose user is its credential.
-var nodeSchemes = map[string]bool{
-	"vless": true, "vmess": true, "trojan": true, "trojan-go": true, "hysteria": true, "hysteria2": true, "hy2": true,
-	"tuic": true, "anytls": true, "juicity": true, "snell": true, "mieru": true, "mierus": true,
-	"wireguard": true, "wg": true, "warp": true,
+// nodeScheme reports whether scheme is the link of one node whose user is its
+// credential. A switch, as clientScheme is: a map would be made at every start.
+func nodeScheme(scheme string) bool {
+	switch scheme {
+	case "vless", "vmess", "trojan", "trojan-go", "hysteria", "hysteria2", "hy2",
+		"tuic", "anytls", "juicity", "snell", "mieru", "mierus", "wireguard", "wg",
+		"warp":
+		return true
+	}
+	return false
 }
 
-// clientSchemes are the links that give a client a subscription, url=.
-var clientSchemes = map[string]bool{
-	"clash": true, "clashmeta": true, "clash-verge": true, "mihomo": true, "sing-box": true, "surge": true, "stash": true,
-	"loon": true, "hiddify": true, "shadowrocket": true, "quantumult-x": true, "karing": true, "flclash": true,
+// clientScheme reports whether scheme is a link that gives a client a
+// subscription, url=.
+func clientScheme(scheme string) bool {
+	switch scheme {
+	case "clash", "clashmeta", "clash-verge", "mihomo", "sing-box", "surge",
+		"stash", "loon", "hiddify", "shadowrocket", "quantumult-x", "karing",
+		"flclash":
+		return true
+	}
+	return false
 }
 
 // clientWords are what a subscription's query names the client by.
@@ -65,19 +76,19 @@ func proxyLinkSpans(s string) (found []span) {
 			if y := wholeInBase64(link); y > 0 {
 				take(at, at+y, "TOKEN")
 			}
-		case clientSchemes[scheme]:
+		case clientScheme(scheme):
 			if x, y := queryValue(link, "url"); y > x && nodeUser(link[x:y]) {
 				if u, err := url.PathUnescape(link[x:y]); err == nil && len(strings.Trim(pathOf(u), "/")) >= 12 {
 					take(at+x, at+y, "TOKEN")
 				}
 			}
-		case nodeSchemes[scheme] || scheme == "ss" || scheme == "ssr" || scheme == "socks" || scheme == "socks5":
+		case nodeScheme(scheme) || scheme == "ss" || scheme == "ssr" || scheme == "socks" || scheme == "socks5":
 			if x, y := nodeCredential(scheme, link); y > x {
 				take(at+x, at+y, "PASSWORD")
 			} else if y := wholeInBase64(link); y > 0 {
 				take(at, at+y, "PASSWORD")
 			}
-			if nodeSchemes[scheme] {
+			if nodeScheme(scheme) {
 				for _, name := range []string{"auth", "auth_str", "password", "obfs-password", "obfsParam"} {
 					if x, y := queryValue(link, name); y-x >= 4 && nodeUser(link[x:y]) {
 						take(at+x, at+y, "PASSWORD")
@@ -105,7 +116,7 @@ func nodeCredential(scheme, link string) (int, int) {
 	if !ok {
 		return 0, 0
 	}
-	if nodeSchemes[scheme] {
+	if nodeScheme(scheme) {
 		if len(user) < 6 || strings.ContainsAny(user, "/?#") || !nodeUser(user) {
 			return 0, 0
 		}

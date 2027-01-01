@@ -306,11 +306,15 @@ func serialOK(v string) bool {
 
 // notNames are what a doc or a container writes for a user's name, and the
 // folders under /Users that are no one's.
-var notNames = map[string]bool{
-	"shared": true, "public": true, "guest": true, "default": true, "default user": true, "all users": true,
-	"user": true, "username": true, "user_name": true, "yourname": true, "your-name": true, "your_name": true, "yourusername": true,
-	"you": true, "me": true, "name": true, "example": true, "foo": true, "bar": true, "someone": true, "john": true, "jdoe": true,
-	"runner": true, "node": true, "vscode": true, "codespace": true, "linuxbrew": true, "...": true,
+func notNames(w string) bool {
+	switch w {
+	case "shared", "public", "guest", "default", "default user", "all users",
+		"user", "username", "user_name", "yourname", "your-name", "your_name", "yourusername",
+		"you", "me", "name", "example", "foo", "bar", "someone", "john", "jdoe",
+		"runner", "node", "vscode", "codespace", "linuxbrew", "...":
+		return true
+	}
+	return false
 }
 
 // homeAt is the user name in a home folder at s[a:b], without the full
@@ -319,7 +323,7 @@ func homeAt(s string, a, b int) (int, int, bool) {
 	for b > a && s[b-1] == '.' {
 		b--
 	}
-	if b == a || s[a] == '.' || notNames[strings.ToLower(s[a:b])] {
+	if b == a || s[a] == '.' || notNames(strings.ToLower(s[a:b])) {
 		return 0, 0, false
 	}
 	return a, b, true
@@ -327,26 +331,34 @@ func homeAt(s string, a, b int) (int, int, bool) {
 
 // notUsers are the users of a service or a cloud image, which say nothing
 // of who the user is, and the words a "User:" line in a chat has.
-var notUsers = map[string]bool{
-	"git": true, "root": true, "ec2-user": true, "ubuntu": true, "admin": true, "postgres": true, "www-data": true, "nobody": true,
-	"centos": true, "debian": true, "fedora": true, "azureuser": true, "opc": true, "core": true, "vagrant": true, "docker": true,
-	"str": true, "string": true, "int": true, "bool": true, "any": true, "none": true, "null": true, "nil": true, "true": true, "false": true,
-	"undefined": true, "hi": true, "hello": true, "hey": true, "yes": true, "no": true, "ok": true, "okay": true, "thanks": true,
-	"continue": true, "go": true, "stop": true, "help": true, "test": true, "y": true, "n": true,
+func notUsers(w string) bool {
+	switch w {
+	case "git", "root", "ec2-user", "ubuntu", "admin", "postgres", "www-data", "nobody",
+		"centos", "debian", "fedora", "azureuser", "opc", "core", "vagrant", "docker",
+		"str", "string", "int", "bool", "any", "none", "null", "nil", "true", "false",
+		"undefined", "hi", "hello", "hey", "yes", "no", "ok", "okay", "thanks",
+		"continue", "go", "stop", "help", "test", "y", "n":
+		return true
+	}
+	return false
 }
 
 func userOK(v string) bool {
 	l := strings.ToLower(v)
-	return len(v) >= 2 && !notUsers[l] && !notNames[l]
+	return len(v) >= 2 && !notUsers(l) && !notNames(l)
 }
 
 // codeObjects are what a value in code is read from: user = request.user,
 // hostname = socket.gethostname.
-var codeObjects = map[string]bool{
-	"self": true, "this": true, "os": true, "process": true, "request": true, "req": true, "ctx": true, "context": true,
-	"config": true, "cfg": true, "conf": true, "settings": true, "env": true, "args": true, "opts": true, "options": true,
-	"props": true, "params": true, "session": true, "socket": true, "platform": true, "window": true, "location": true, "url": true,
-	"u": true, "r": true, "c": true, "s": true, "m": true, "p": true, "x": true, "data": true, "info": true, "user": true,
+func codeObjects(w string) bool {
+	switch w {
+	case "self", "this", "os", "process", "request", "req", "ctx", "context",
+		"config", "cfg", "conf", "settings", "env", "args", "opts", "options",
+		"props", "params", "session", "socket", "platform", "window", "location", "url",
+		"u", "r", "c", "s", "m", "p", "x", "data", "info", "user":
+		return true
+	}
+	return false
 }
 
 // inCode says a dotted value on a "User:" or "hostname:" line is read from
@@ -357,7 +369,7 @@ func inCode(v string) bool {
 		return false
 	}
 	last := strings.ToLower(v[strings.LastIndexByte(v, '.')+1:])
-	return codeObjects[first] || notUsers[last] || notNames[last] || publicHosts[last] || last == "login" || last == "username"
+	return codeObjects(first) || notUsers(last) || notNames(last) || publicHosts[last] || last == "login" || last == "username"
 }
 
 // notPackagePin says the user or the host of user@host at s[a:b] is not
