@@ -123,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             layer: getComputedStyle(document.querySelector(".rt-flows")).willChange,
           };
         }), { hidden: 2, animated: 0, layer: "transform" });
-        // the copies' dashes move, from a timer 15 times a second and not
+        // the copies' dashes move, from a timer 14 times a second and not
         // a CSS animation, which Chromium drew on the main thread every
         // frame: with five requests in flight that was a quarter of a core
         // in WebView2 (chenxiang, #5467). The dot held at the account fades
@@ -146,6 +146,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const fade = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
         const fadeWas = await fade();
         await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, fadeWas);
+        // both go round in the same few steps, not by the clock, whose every
+        // tick is a phase there was no picture of yet
+        const steps = await page.evaluate(() => new Promise((res) => {
+          const flows = document.querySelector(".rt-flows"), held = document.querySelector(".rt-sky .pkt.held").closest("g"), dash = [], fade = [];
+          const o = new MutationObserver(() => { dash.push(flows.style.getPropertyValue("--rt-dash")); fade.push(held.style.opacity); });
+          o.observe(flows, { attributes: true, attributeFilter: ["style"] });
+          const end = () => { if (dash.length < 40) return setTimeout(end, 50); o.disconnect(); res({ dash, fade }); };
+          end();
+        }));
+        assert.equal(new Set(steps.dash).size, 10, `the dashes' steps: ${steps.dash}`);
+        assert.equal(steps.dash[30], steps.dash[10], "a round of ten");
+        assert(steps.dash.every((d, i) => !i || d !== steps.dash[i - 1]), "each tick moves them");
+        assert(new Set(steps.fade).size <= 9, `the fade's steps: ${steps.fade}`);
         assert.match((await fold.locator(":scope > .pick").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
         // opened, the key with the request is the one that flows

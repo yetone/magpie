@@ -4326,8 +4326,10 @@ at once the page stuttered and flickered under the wheel
 The stage asks for frames only while something on it moves (`moving`:
 a flight, rows sliding); a caption waiting its turn is woken by a
 timer when it is due (`capLater`), not by a frame every vsync. The
-dashes of a wire in flight move by one 15-a-second timer (`slowTick`),
-which also fades the dot held at the account answering. With motion
+dashes of a wire in flight move by one 14-a-second timer (`slowTick`),
+which also fades the dot held at the account answering. It counts its
+steps, ten to the dashes' 8px and seventeen to a fade and back, so the
+same few pictures come round and can be kept. With motion
 reduced (Settings' Reduce motion or the system's) that timer doesn't
 run: the wire stands dashed in its agent's colour and the dot stays
 whole, and only a magpie's one fade in and out plays. The loading
