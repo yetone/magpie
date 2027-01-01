@@ -49,7 +49,10 @@ var errorPatterns = []struct {
 	words []string
 }{
 	{"oom", sevCritical, []string{"out of memory", "memoryerror", "cannot allocate memory"}},
-	{"connection_refused", sevHard, []string{"connection refused", "connectionrefusederror", "econnrefused"}},
+	// "actively refused" is Windows' refusal as a Go or .NET program says
+	// it there ("No connection could be made because the target machine
+	// actively refused it", WSAECONNREFUSED); Python and Node name theirs
+	{"connection_refused", sevHard, []string{"connection refused", "connectionrefusederror", "econnrefused", "actively refused"}},
 	{"traceback", sevHard, []string{"traceback (most recent call last)"}},
 	{"import_error", sevHard, []string{"modulenotfounderror:", "importerror:", "no module named "}},
 	{"cmd_not_found", sevHard, []string{"command not found", "/usr/bin/env: "}},

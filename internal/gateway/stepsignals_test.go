@@ -23,6 +23,9 @@ func TestClassifyToolText(t *testing.T) {
 		{"Traceback (most recent call last):\n  ValueError", sevHard, "traceback"},
 		{"Out of memory: kill process 1234", sevCritical, "oom"},
 		{"Connection refused on port 8000", sevHard, "connection_refused"},
+		// the same refusal on Windows, from a Go and a .NET program
+		{"dial tcp 127.0.0.1:8000: connectex: No connection could be made because the target machine actively refused it.", sevHard, "connection_refused"},
+		{"System.Net.Sockets.SocketException (10061): No connection could be made because the target machine actively refused it.", sevHard, "connection_refused"},
 		{"exit code 1\nTraceback (most recent call last):", sevHard, "traceback"},
 		// Codex's clean result
 		{"Chunk ID: abc\nProcess exited with code 0\nOutput:\nok", 0, ""},

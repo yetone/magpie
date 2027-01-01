@@ -40,6 +40,11 @@ func TestStreamErrorSaysItPasses(t *testing.T) {
 		{503, "The service is temporarily unavailable. Please retry later."},
 		{429, "Too many pending requests, please retry later"},
 		{408, "the request took too long"},
+		// Windows' words for a lost connection are in no list Pi has, so
+		// the status is said for them, as it is for any other (#5341):
+		// passingSaid holds Pi's words, not every system's
+		{502, "dial tcp 127.0.0.1:1: connectex: No connection could be made because the target machine actively refused it."},
+		{502, "read tcp 127.0.0.1:63000->127.0.0.1:1: wsarecv: An existing connection was forcibly closed by the remote host."},
 	} {
 		if got := saysPassing(c.status, c.msg); !piRetries(got) || !strings.HasPrefix(got, c.msg) {
 			t.Errorf("%d %q is told %q", c.status, c.msg, got)
