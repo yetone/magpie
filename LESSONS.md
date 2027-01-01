@@ -726,7 +726,12 @@ fail on before it lands.**
   the class in testenv.Program.
 - A fake that records its runs logs its args and parent when it goes
   red; that found the caller in one run.
-- Seen 1× (2026-12-02).
+- 7dd0c8d91b (01-01) added TestStartDoesNotWaitForTheSystemsRecord,
+  two starts racing for one marker, and ran internal/applog once on
+  mote and once natively on Windows. It was red 2810 of 3000 on mica,
+  red on macOS CI (run 53124495302) and red on Windows' next whole run
+  (#12148). A race test passing once says one order happened.
+- Seen 2× (2026-12-02, 2027-01-01).
 
 **An alloc budget's rounds each start from the state the bug needs.**
 - f80fd4585a measured one HasYAML call's TotalAlloc. The code standards
@@ -1612,6 +1617,21 @@ action calls.**
   app's windows on the screen. For a GUI red on a shared Mac, list
   what is on screen before calling it load.
   CGWindowListCopyWindowInfo needs no permission.
+- Seen 1× (2027-01-01).
+
+**Of two processes racing for one file, the winner is the one that made
+a file with O_EXCL, not one whose remove or rename succeeded.**
+- 7dd0c8d91b (01-01) had the start whose os.Remove of a gone run's
+  marker succeeded write its line in app.log. Two removes of one file
+  at once both succeed on APFS (14012 of 20000 pairs) and on NTFS (875
+  of 3000), so both starts wrote it (#12148). The first fix renamed
+  the marker to a name of each start's own: one winner every time on
+  APFS, but on NTFS both renames succeeded 2995 of 3000 times. An
+  O_EXCL create had one winner every time on both. 1491fa2735 makes
+  `app.<pid>.run.said` with O_EXCL, as plugin/move.go's takeOver makes
+  its `.take`, and clears one left a minute.
+- Before resting a claim on a call's result, race it in pairs on each
+  OS: a few thousand pairs of goroutines on one fresh file each.
 - Seen 1× (2027-01-01).
 
 **A new lookup of what this computer has installed is stubbed in every
