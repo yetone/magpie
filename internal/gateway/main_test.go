@@ -56,6 +56,8 @@ func TestMain(m *testing.M) {
 	// every other one knows of its conversations (promptPast, bodyPasts,
 	// factsPast), under a test that counts what is kept
 	idleRelease = time.Hour
+	// nor has the heap collected under a test that counts what it holds
+	settleAfter = time.Hour
 	code, err := isolatedTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

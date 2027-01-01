@@ -132,6 +132,7 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 		writeError(w, from, http.StatusServiceUnavailable, err.Error())
 		return nil, false
 	}
+	s.longRead(len(body))
 	holdBody(r.Context(), body)
 	// one model, and one of every other field, whoever reads it
 	// (body_names.go)

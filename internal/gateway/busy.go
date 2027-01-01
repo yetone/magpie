@@ -262,6 +262,8 @@ type busyCounters struct {
 	codexDone atomic.Int64 // unix ns
 	// handing back what requests left once it rests (idle_memory.go)
 	idle idleMemory
+	// and what long requests left once they are read (settled_memory.go)
+	settled settledMemory
 	// each session's output speed, for the Sessions page (session_speed.go)
 	curves curveMeter
 }
