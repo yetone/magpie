@@ -48,6 +48,10 @@ func Fingerprint(st settings.Settings) string {
 		// were masked sends them, so a magpie that covers their text
 		// never takes such a one's masking for its own
 		Images string `json:"images,omitempty"`
+		// ModelStrict: nothing goes the local model hasn't read in full,
+		// its being absent included, so what a magpie without it masked
+		// is masked again
+		ModelStrict bool `json:"modelStrict,omitempty"`
 	}{
 		Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords,
 		AnyCase: st.RedactWordsAnyCase, Whole: st.RedactWordsWhole, Rules: st.RedactRules,
@@ -57,6 +61,7 @@ func Fingerprint(st settings.Settings) string {
 	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
 		// the model optionsCtx asks, without picked's download: one not
 		// on disk masks nothing yet, so it isn't part of it
+		f.ModelStrict = st.RedactModelStrict
 		if m := chosen(st); installed(m) {
 			f.Model = &modelPart{ID: m.ID(), Score: pii.Threshold(st.RedactModelScore, m), Generation: m.Generation()}
 		}

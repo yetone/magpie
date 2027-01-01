@@ -25,10 +25,18 @@ func TestFingerprint(t *testing.T) {
 		"a value let by": {Redact: true, RedactWords: []string{"acme"}, RedactAllow: []string{"x@example.com"}},
 		"images as sent": {Redact: true, RedactWords: []string{"acme"}, RedactImagesOff: true},
 		"images strict":  {Redact: true, RedactWords: []string{"acme"}, RedactImagesStrict: true},
+		"model strict":   {Redact: true, RedactWords: []string{"acme"}, RedactModelStrict: true},
 	} {
 		if Fingerprint(st) == fp {
 			t.Errorf("%s: the same fingerprint as the settings it differs from", name)
 		}
+	}
+	// with no model to wait for, holding back for it changes nothing
+	off := settings.Settings{Redact: true, RedactModelOff: true}
+	strict := off
+	strict.RedactModelStrict = true
+	if Fingerprint(strict) != Fingerprint(off) {
+		t.Error("with the model off, holding back for it is another fingerprint")
 	}
 	if len(fp) != 32 {
 		t.Errorf("fingerprint %q, want 32 hex", fp)

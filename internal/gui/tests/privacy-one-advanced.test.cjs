@@ -20,12 +20,12 @@ const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const words = {
-  en: { adv: "Advanced", folder: "Models folder", ocr: "Read images with a local model", strict: "Hold back requests with unread images" },
-  zh: { adv: "高级", folder: "模型文件夹", ocr: "用本地模型识别图片", strict: "图片无法识别时拦截请求" },
-  "zh-TW": { adv: "進階", folder: "模型資料夾", ocr: "用本機模型辨識圖片", strict: "圖片無法辨識時攔截請求" },
-  ja: { adv: "詳細設定", folder: "モデルのフォルダー", ocr: "ローカルモデルで画像を読み取る", strict: "読み取れない画像を含むリクエストを止める" },
-  de: { adv: "Erweitert", folder: "Modellordner", ocr: "Bilder mit lokalem Modell lesen", strict: "Anfragen mit ungelesenen Bildern zurückhalten" },
-  ko: { adv: "고급", folder: "모델 폴더", ocr: "로컬 모델로 이미지 읽기", strict: "읽지 못한 이미지가 있는 Request 차단" },
+  en: { adv: "Advanced", folder: "Models folder", hold: "Hold back requests the local model hasn't read in full", ocr: "Read images with a local model", strict: "Hold back requests with unread images" },
+  zh: { adv: "高级", folder: "模型文件夹", hold: "本地模型没读完时拦截请求", ocr: "用本地模型识别图片", strict: "图片无法识别时拦截请求" },
+  "zh-TW": { adv: "進階", folder: "模型資料夾", hold: "本機模型沒讀完時攔截請求", ocr: "用本機模型辨識圖片", strict: "圖片無法辨識時攔截請求" },
+  ja: { adv: "詳細設定", folder: "モデルのフォルダー", hold: "ローカルモデルが読み終えていないリクエストを止める", ocr: "ローカルモデルで画像を読み取る", strict: "読み取れない画像を含むリクエストを止める" },
+  de: { adv: "Erweitert", folder: "Modellordner", hold: "Anfragen zurückhalten, die das lokale Modell nicht ganz gelesen hat", ocr: "Bilder mit lokalem Modell lesen", strict: "Anfragen mit ungelesenen Bildern zurückhalten" },
+  ko: { adv: "고급", folder: "모델 폴더", hold: "로컬 모델이 다 읽지 못한 Request 차단", ocr: "로컬 모델로 이미지 읽기", strict: "읽지 못한 이미지가 있는 Request 차단" },
 };
 const model = { model: "astrlink-guard", name: "AstrLink Guard", supported: true, installed: true, on: true, running: true, size: 39e6, defaultScore: 0.8, minScore: 0.8, managedWeights: true, folder: "/root/.cache/magpie/pii" };
 
@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const [f] = m.folds;
           assert.equal(f.label, w.adv);
           assert(f.last, "Advanced is the page's last line");
-          assert.deepEqual(f.rows, [w.folder, w.ocr, w.strict, ...keep], "the local model's, the local image reader's, the images' own, the new groups', the gateway's, then the skill check's");
+          assert.deepEqual(f.rows, [w.folder, w.hold, w.ocr, w.strict, ...keep], "the local model's two, the local image reader's, the images' own, the new groups', the gateway's, then the skill check's");
           assert.equal(f.open, !system, system ? "folded where the system reads images" : "open where nothing reads images");
           if (system) {
             const sum = page.locator("#privacyMore > summary");

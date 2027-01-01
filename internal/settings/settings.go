@@ -446,6 +446,12 @@ type Settings struct {
 	// such an image goes as written and the request's record says so.
 	RedactImagesOff    bool `json:"redactImagesOff,omitempty"`
 	RedactImagesStrict bool `json:"redactImagesStrict,omitempty"`
+	// RedactModelStrict holds a request back until the local model has
+	// read all of it (#12019). Off, the default, a model that runs out of
+	// its time (masking's strictWait) leaves the rest to the rules, the
+	// request goes and its record says so; a model not on this computer
+	// yet leaves it all to them. This computer's, as the model is.
+	RedactModelStrict bool `json:"redactModelStrict,omitempty"`
 	// RedactNewGroups makes a routing group start as Always masked
 	// (provider.RedactOn) instead of following its providers (bxgz233 on
 	// X, who makes groups often). It is read as a group is made
@@ -2887,6 +2893,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.PanelShortcut = cur.PanelShortcut
 	s.RedactModel, s.RedactModelName, s.RedactModelScore = cur.RedactModel, cur.RedactModelName, cur.RedactModelScore
 	s.RedactModelOff, s.RedactModelAuto = cur.RedactModelOff, cur.RedactModelAuto
+	s.RedactModelStrict = cur.RedactModelStrict
 	s.RedactModelDir = cur.RedactModelDir       // a folder of this computer's
 	s.RedactModelDevice = cur.RedactModelDevice // a GPU of this computer's
 	s.ImageReaderSystem = cur.ImageReaderSystem // as PP-OCR's download is

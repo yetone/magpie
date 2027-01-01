@@ -57,6 +57,7 @@ func titleSettings(st settings.Settings) settings.Settings {
 	off := !Wanted(st)
 	st.MaskingOff = false
 	st.Redact, st.RedactPersonal, st.RedactShape = true, true, false
+	st.RedactModelStrict = false // a title always waits for the model (titleOptions)
 	if off && !st.RedactModel && !chosen(st).Installed() {
 		// masking is off, so its model was never asked for: the rules mask,
 		// and none is downloaded for the titles
@@ -86,7 +87,7 @@ func titleOptions(ctx context.Context) (redact.Options, error) {
 	o := optionsOf(ctx, st)
 	if m != nil {
 		least := o.MinScore
-		o.Model = wholeModel(ctx, m, "the local model", func() float64 { return least })
+		o.Model = wholeModel(ctx, m, "the local model", "", func() float64 { return least })
 	}
 	return o, nil
 }

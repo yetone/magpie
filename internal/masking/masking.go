@@ -132,15 +132,27 @@ func optionsOf(ctx context.Context, st settings.Settings) redact.Options {
 		// until the model is on disk the rules mask alone, and nothing is
 		// held back for a download (it is started here); a plugin's model
 		// whose plugin is off or whose files are gone is the same, with
-		// nothing to download (Settings → Privacy & Security says so)
+		// nothing to download (Settings → Privacy & Security says so).
+		// With RedactModelStrict a request is held back in each of these
+		// instead: until the model is there, and until it has read it all
 		m := picked(st)
 		if installed(m) {
-			o.MinScore = pii.Threshold(st.RedactModelScore, m)
-			o.Model = model(ctx, m, o.MinScore, st.RedactModel)
+			least := pii.Threshold(st.RedactModelScore, m)
+			o.MinScore = least
+			if st.RedactModelStrict {
+				o.Model = wholeModel(ctx, m, "the local model", holdsBack, func() float64 { return least })
+			} else {
+				o.Model = model(ctx, m, least, st.RedactModel)
+			}
 			gens = append(gens, m.Generation())
 			o.NamesByModel = m.ID() == pii.AstrLinkGuard
-		} else if m.ManagesWeights() {
-			fetch(m, st.RedactModel)
+		} else {
+			if m.ManagesWeights() {
+				fetch(m, st.RedactModel)
+			}
+			if st.RedactModelStrict {
+				o.Model = absentModel
+			}
 		}
 	}
 	// every pack names its kinds, even while personal data or the pack is
@@ -321,7 +333,8 @@ func waitFor(strict bool) time.Duration {
 
 // model is the local model m (internal/pii) as redact's Model, keeping
 // what it is at least min sure of, waited for until ctx ends or the wait
-// runs out: defaultWait for the model on by default, strictWait for one
+// runs out (with settings.RedactModelStrict, wholeModel is asked instead):
+// defaultWait for the model on by default, strictWait for one
 // the user turned on (strict) unless it is behind (waitFor), from the
 // call. A wait that runs out, or a ctx that ends, keeps what the model
 // had read of the texts by then (a pii.Partial), and the rules mask the
@@ -379,12 +392,13 @@ func model(ctx context.Context, m pii.Model, min float64, strict bool) redact.Mo
 // alone. Unlike the local model, being behind does not shorten its wait
 // or let a partial answer through.
 func ruleModel(ctx context.Context, m pii.Model) redact.Model {
-	return wholeModel(ctx, m, "the rule pack", m.MinScore)
+	return wholeModel(ctx, m, "the rule pack", "", m.MinScore)
 }
 
 // wholeModel is m, called name in what it panics with, asked for all of
-// the texts or nothing: see ruleModel.
-func wholeModel(ctx context.Context, m pii.Model, name string, min func() float64) redact.Model {
+// the texts or nothing: see ruleModel. hint ends what it says of a text
+// the model had no time for.
+func wholeModel(ctx context.Context, m pii.Model, name, hint string, min func() float64) redact.Model {
 	return func(texts []string) [][]redact.Found {
 		wait := strictWait
 		call, cancel := context.WithTimeout(pii.Full(ctx), wait)
@@ -393,7 +407,7 @@ func wholeModel(ctx context.Context, m pii.Model, name string, min func() float6
 		if err != nil {
 			var p *pii.Partial
 			if errors.As(err, &p) {
-				panic(fmt.Errorf("%s didn't finish reading %d of %d texts in %s: %w", name, p.Missing, p.Of, wait, p.Err))
+				panic(fmt.Errorf("%s didn't finish reading %d of %d texts in %s: %w%s", name, p.Missing, p.Of, wait, p.Err, hint))
 			}
 			panic(err)
 		}
@@ -402,6 +416,19 @@ func wholeModel(ctx context.Context, m pii.Model, name string, min func() float6
 		}
 		return modelFound(got, min())
 	}
+}
+
+// holdsBack is what a request held back for a text the local model had no
+// time for is told (settings.RedactModelStrict): what the model read is
+// kept, so the same request again waits for less.
+const holdsBack = ". What it has read is kept, so send the request again, or turn off holding it back in Settings › Privacy & Security › Advanced"
+
+// absentModel is the local model where it isn't on this computer (not
+// downloaded yet, or its plugin is off) and the user holds back what it
+// hasn't read (settings.RedactModelStrict): any text to read holds the
+// request back.
+func absentModel(texts []string) [][]redact.Found {
+	panic(errors.New("the local model isn't ready on this computer, and Settings › Privacy & Security › Advanced holds a request back until it has read it"))
 }
 
 func modelFound(got [][]redact.Found, min float64) [][]redact.Found {

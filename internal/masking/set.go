@@ -62,6 +62,9 @@ type SetModel struct {
 	On     bool               `json:"on"`
 	Name   string             `json:"name"`
 	Scores map[string]float64 `json:"scores"`
+	// Strict holds back what the model hasn't read (RedactModelStrict);
+	// not in a set from before there was this, which has it off
+	Strict bool `json:"strict,omitempty"`
 }
 
 // Export is st's masking settings as a Set. The model is the one masking
@@ -74,7 +77,7 @@ func Export(st settings.Settings) Set {
 		Kinds: orEmpty(st.RedactKinds), Words: slices.Clone(st.RedactWords),
 		AnyCase: st.RedactWordsAnyCase, Whole: st.RedactWordsWhole,
 		Rules: slices.Clone(st.RedactRules), Actions: orEmpty(st.RedactActions), Allow: slices.Clone(st.RedactAllow),
-		Model:  SetModel{On: ModelWanted(st), Name: st.RedactModelName, Scores: orEmpty(st.RedactModelScore)},
+		Model:  SetModel{On: ModelWanted(st), Name: st.RedactModelName, Scores: orEmpty(st.RedactModelScore), Strict: st.RedactModelStrict},
 		Images: &SetImages{On: !st.RedactImagesOff, Strict: st.RedactImagesStrict},
 	}
 	if s.Model.On {
@@ -143,7 +146,11 @@ func ParseSet(b []byte) (Set, error) {
 		}
 	}
 	var m map[string]json.RawMessage
-	if json.Unmarshal(keys["model"], &m) != nil || len(m) != 3 || m["on"] == nil || m["name"] == nil || m["scores"] == nil {
+	if json.Unmarshal(keys["model"], &m) != nil {
+		return Set{}, ErrNotASet
+	}
+	delete(m, "strict") // there only where it is on
+	if len(m) != 3 || m["on"] == nil || m["name"] == nil || m["scores"] == nil {
 		return Set{}, ErrNotASet
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -193,6 +200,7 @@ func (s Set) Apply(st *settings.Settings) {
 	st.RedactModel, st.RedactModelOff, st.RedactModelAuto = s.Model.On, !s.Model.On, false
 	st.RedactModelName = s.Model.Name
 	st.RedactModelScore = nilIfEmpty(s.Model.Scores)
+	st.RedactModelStrict = s.Model.Strict
 	st.RedactImagesOff, st.RedactImagesStrict = false, false
 	if s.Images != nil {
 		st.RedactImagesOff, st.RedactImagesStrict = !s.Images.On, s.Images.Strict

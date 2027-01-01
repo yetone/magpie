@@ -152,6 +152,22 @@ func TestTitlesPrintFollowsTheSettings(t *testing.T) {
 	}
 }
 
+// Titles always wait for the whole model, so holding requests back for it
+// changes none of them, and none is made again.
+func TestTitlesPrintSameWithRequestsHeldBack(t *testing.T) {
+	titlesHome(t, settings.Settings{Redact: true, RedactModel: true}, fake{installed: true})
+	a, err := TitlesPrint()
+	if err != nil || a == "" {
+		t.Fatal(a, err)
+	}
+	if err := settings.Save(settings.Settings{Redact: true, RedactModel: true, RedactModelStrict: true}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := TitlesPrint(); err != nil || b != a {
+		t.Fatalf("another print: %q, was %q, %v", b, a, err)
+	}
+}
+
 // What a title was cut short in goes too: the start of a key or an address
 // is not known for what it is.
 func TestTitlesLeaveOutTheCutWord(t *testing.T) {

@@ -13,7 +13,8 @@
 window.pmFolder = function (row, score, m, act) {
   // a draw the page has since replaced leaves the new one's fold alone
   if (!row.isConnected) return;
-  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void privacyFold("pm", []);
+  const hold = pmStrict(m), held = !!prefs.redactModelStrict;
+  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void privacyFold("pm", [hold].filter(Boolean), held);
   const r = el("div", "row pref pm-folder");
   const who = el("div", "who"), val = el("div", "val");
   const say = m.moving ? t("Moving the models: {done} of {total}", { done: fmtBytes(m.moveDone || 0), total: fmtBytes(m.moveTotal || 0) }) : m.folder;
@@ -24,8 +25,21 @@ window.pmFolder = function (row, score, m, act) {
   val.append(btn(t("Move…"), () => act("folder", "", 0, "")));
   if (m.folderSet) val.append(btn(t("Move back"), () => act("folder", "", 0, "default")));
   r.append(who, val);
-  privacyFold("pm", [pmDevice(m, act), r].filter(Boolean), !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
+  privacyFold("pm", [pmDevice(m, act), r, hold].filter(Boolean), held || !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
 };
+// pmStrict holds a request back until the local model has read all of it
+// (redactModelStrict, #12019), for a model that is on; off, the default,
+// what it had no time for is left to the rules.
+function pmStrict(m) {
+  if (!m?.on && !prefs.redactModelStrict) return null;
+  const r = el("div", "row pref");
+  r.id = "redactModelStrictRow";
+  const who = el("div", "who"), val = el("div", "val");
+  who.append(el("div", "name", t("Hold back requests the local model hasn't read in full")));
+  val.append(segsOO(!!prefs.redactModelStrict, (redactModelStrict) => savePrefs({ ...prefsKeep(prefs), redactModelStrict })));
+  r.append(who, val);
+  return r;
+}
 // pmDevice is where Privacy Filter runs (privacy-model's runOn), for it on
 // disk with a GPU to pick, or a pick made: "" is pf-serve's own pick, the
 // discrete GPU with the most memory.

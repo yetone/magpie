@@ -674,3 +674,16 @@ func TestImageReaderSystemKept(t *testing.T) {
 		t.Fatalf("cleared: %v", err)
 	}
 }
+
+// Holding back what the local model hasn't read is this computer's choice,
+// as the model is: another's sync neither starts it where there may be no
+// model to wait for, nor ends it.
+func TestRedactModelStrictKept(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		from := Settings{RedactModelStrict: !own}
+		from.KeepOwn(Settings{RedactModelStrict: own})
+		if from.RedactModelStrict != own {
+			t.Errorf("here %v, a sync made it %v", own, from.RedactModelStrict)
+		}
+	}
+}
