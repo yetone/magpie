@@ -510,6 +510,28 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, qs)
 	})
+	// The Skydive allowance of the ChatGPT accounts drawn now (?user=, one
+	// each), apart from the cards above (#11412): [] with Skydive off, and
+	// to a page opened from another computer. The page asks after Codex's
+	// is in, so this waits 3s at most and has it ask again
+	// (X-Magpie-Reading) for the rest. ?kept=1 reads only after a Codex
+	// read that the user asked for.
+	mux.HandleFunc("GET /api/usage/skydive", func(rw http.ResponseWriter, r *http.Request) {
+		out := []provider.SkydiveUsage{}
+		if !isWeb(w) || gateway.FromThisComputer(r) {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if r.URL.Query().Get("kept") != "" {
+				ctx = provider.LeftUnread(ctx)
+			}
+			left, reading := provider.SkydiveLeft(ctx, r.URL.Query()["user"])
+			if reading {
+				rw.Header().Set("X-Magpie-Reading", "1")
+			}
+			out = append(out, left...)
+		}
+		writeJSON(rw, out)
+	})
 	// The spend caps set on API keys and the providers' budgets, what
 	// magpie counted spent of each and when it renews, for the tray
 	// panel's Allowances tab and Settings' menu bar picks (Goodwu on

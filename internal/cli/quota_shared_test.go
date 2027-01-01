@@ -32,7 +32,7 @@ func TestQuotaTableTellsAnAccountsBalanceOnce(t *testing.T) {
 	os.Stdout = w
 	done := make(chan []byte)
 	go func() { b, _ := io.ReadAll(r); done <- b }()
-	printQuotas(qs)
+	printQuotas(qs, nil)
 	w.Close()
 	os.Stdout = old
 	lines := strings.Split(strings.TrimSpace(string(<-done)), "\n")

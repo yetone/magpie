@@ -866,14 +866,28 @@ function balanceRepeated(q, ws = q.windows) {
 // hide menu (cardHideKind)
 const withoutRepeat = (q, ws) => balanceRepeated(q, ws)
   ? { ...q, windows: q.windows || [], balance: "", balanceSplit: null, balanceTrend: null, repeats: q.balance } : q;
+// skydiveLine: the Skydive allowance of the ChatGPT account user, whose
+// Codex reading q is, a line of its own while Skydive is on (#11412)
+function skydiveLine(q, user, brief) {
+  if (!user || !state?.settings?.skydive) return [];
+  const at = new Comment();
+  let line = at;
+  modDraw("skydiveLeft", () => import(new URL("skydiveleft.js", document.baseURI).href), () => {
+    line = skydiveLeft(user, q.readAt, brief);
+    at.replaceWith(line);
+  });
+  return [line];
+}
 // aqBalance: the Agents page's account line's balance (accountQuota),
-// none when one of its windows tells it as its left
+// none when one of its windows tells it as its left; and with it a Codex
+// account's Skydive allowance, which goes under its windows
 function aqBalance(q) {
-  if (!q.balance || balanceRepeated(q)) return [];
+  const sky = skydiveLine(q, Object.entries(loginUsage.codex?.data || {}).find((e) => e[1] === q)?.[0]);
+  if (!q.balance || balanceRepeated(q)) return sky;
   const balance = el("span", "aq-w aq-balance");
   balance.title = t("What is left on the account besides its windows");
   balance.append(el("span", "aq-n", t("Balance")), el("b", "", q.balance));
-  return [balance];
+  return [balance, ...sky];
 }
 // keyCards (renderQuotas, the panel's and the table's) puts a key's balance on its plan's card (#1658); a failed one
 // keeps its own. balanceCard is its id, for the menu bar.

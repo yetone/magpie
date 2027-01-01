@@ -34,6 +34,9 @@ const quotaUsage = `usage: magpie quota [<provider>…] [--json]
   last answered through the gateway, and last: true on the latest; the gateway answers the same at
   GET http://127.0.0.1:3425/v1/magpie/quotas (on the port in Settings' Gateway address), and to another machine only while magpie is
   shared on the local network, with its key as the API key (Authorization: Bearer or x-api-key)
+  With Skydive switched on in the app, a ChatGPT account's line has its Skydive allowance
+  too, apart from its Codex windows, and --json has it under skydive: used is null, and
+  the line says unknown, for what ChatGPT didn't tell. The gateway's answer leaves it out.
   A plugin's card that holds resets of its own (MiniMax's reset cards) says how many
   too; quota reset minimax-code[/<account>] uses the one that runs out first, asking
   first in the plugin's words (named or not when Codex isn't signed in).
@@ -172,25 +175,95 @@ func quotaCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if asJSON {
-		b, _ := json.MarshalIndent(qs, "", "  ")
-		fmt.Println(string(b))
-		return nil
-	}
-	if len(qs) == 0 {
+	if len(qs) == 0 && !asJSON {
 		if len(only) > 0 {
 			return fmt.Errorf("no subscription, plan or key balance of %s", strings.Join(only, ", "))
 		}
 		fmt.Println(muted.Render("nothing to tell ·"), "a signed-in subscription, a coding plan or a key whose vendor tells its balance shows up here")
 		return nil
 	}
-	printQuotas(qs)
+	return tellQuotas(qs, asJSON)
+}
+
+// quotaCard is a card as magpie quota tells it: what the gateway answers
+// at /v1/magpie/quotas, and of a ChatGPT account signed in here its Skydive
+// allowance, a key of its own while Skydive is on (#11412).
+type quotaCard struct {
+	provider.Quota
+	Skydive *provider.SkydiveUsage `json:"skydive,omitempty"`
+}
+
+// tellQuotas prints qs, the ChatGPT accounts' Skydive allowance read
+// beside them: after Codex's, which the cards hold.
+func tellQuotas(qs []provider.Quota, asJSON bool) error {
+	ctx, cancel := context.WithTimeout(provider.Together(provider.Asked(context.Background())), 10*time.Second)
+	defer cancel()
+	sky := skydiveOf(ctx, qs)
+	if !asJSON {
+		printQuotas(qs, sky)
+		return nil
+	}
+	cards := make([]quotaCard, len(qs))
+	for i, q := range qs {
+		cards[i] = quotaCard{q, sky[skydiveUser(q)]}
+	}
+	b, _ := json.MarshalIndent(cards, "", "  ")
+	fmt.Println(string(b))
 	return nil
+}
+
+// skydiveUser is the ChatGPT account signed in on this computer whose card
+// q is, "" for any other card.
+func skydiveUser(q provider.Quota) string {
+	if q.Provider != "codex" || q.From != "" {
+		return ""
+	}
+	return strings.ToLower(q.User)
+}
+
+func skydiveOf(ctx context.Context, qs []provider.Quota) map[string]*provider.SkydiveUsage {
+	var users []string
+	for _, q := range qs {
+		if u := skydiveUser(q); u != "" {
+			users = append(users, u)
+		}
+	}
+	left, _ := provider.SkydiveLeft(ctx, users)
+	m := map[string]*provider.SkydiveUsage{}
+	for i, u := range left {
+		m[strings.ToLower(u.User)] = &left[i]
+	}
+	return m
+}
+
+// skydiveCell is an account's Skydive allowance in its line, after its
+// Codex windows: "Skydive 7d 38% ↻3d4h Jan 5 14:13".
+func skydiveCell(u *provider.SkydiveUsage, now time.Time) string {
+	cell := muted.Render("Skydive")
+	if len(u.Windows) == 0 {
+		return cell + " unknown"
+	}
+	for i, w := range u.Windows {
+		if i > 0 {
+			cell += " "
+		}
+		span := quotaSpan{Name: w.Name, ResetsAt: w.ResetsAt}
+		if w.Used != nil {
+			span.Used = *w.Used
+		} else {
+			span.Text, span.Display = true, "unknown"
+		}
+		cell += " " + quotaCell(span, now)
+		if w.Trial {
+			cell += muted.Render(" trial")
+		}
+	}
+	return cell
 }
 
 // printQuotas is magpie quota's table: a line for each card, the keys found
 // to read one account's balance on one, "+2 keys" beside the first's name.
-func printQuotas(qs []provider.Quota) {
+func printQuotas(qs []provider.Quota, sky map[string]*provider.SkydiveUsage) {
 	qs, more := provider.FoldSharedReport(qs)
 	titles := make([]string, len(qs))
 	width := 0
@@ -210,6 +283,9 @@ func printQuotas(qs []provider.Quota) {
 		line := fmt.Sprintf("%-*s  %s", width, titles[i], muted.Render(fmt.Sprintf("%-12s", q.Kind)))
 		for _, w := range q.Windows {
 			line += "  " + quotaCell(w, now)
+		}
+		if u := sky[skydiveUser(q)]; u != nil {
+			line += "  " + skydiveCell(u, now)
 		}
 		if q.Balance != "" {
 			line += "  " + balanceCell(q.Balance, q.Provider, q.User)

@@ -1722,6 +1722,7 @@ func codexSubscriptionUsage(ctx context.Context, dir, user string) SubscriptionQ
 	q.Plan, q.Windows, q.Resets, q.Balance, left, q.Held, err = codexWindowsLeftRenewing(ctx, token, accountID, renew)
 	if err == nil {
 		noteWeekCredits(user, q.Windows, q.Resets, left, time.Now())
+		noteCodexRead(ctx, user, q.Windows)
 	}
 	if b, _, rerr := readCodexLogin(dir, false); rerr == nil {
 		q.Until = codexUntil(b, time.Now())

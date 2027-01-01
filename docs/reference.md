@@ -4513,6 +4513,21 @@ asks nobody and prints what was read, saying so on stderr, so a status line
 can run it in a loop. `--json` prints the card as `magpie quota --json` does,
 with `readAt` (when it was read) and `error` (why it couldn't be).
 
+With Skydive switched on in the app, `magpie quota` shows each ChatGPT
+account's Skydive allowance after its Codex windows ("Skydive 7d 38%"), and
+`--json` gives it as `skydive` on the account's card, apart from `windows`:
+
+```
+"skydive": {"user":"a@example.com","readAt":"2027-01-01T09:00:00Z","windows":[
+  {"name":"7 days","used":38,"resetsAt":"2027-01-04T09:00:00Z","trial":true},
+  {"name":"14 days","used":null}]}
+```
+
+`used` is null for a share ChatGPT didn't tell, and `unknown: true` with no
+windows says that nothing is known. It is shown and nothing else: no
+account rests, is passed over or is switched from for it.
+`GET /v1/magpie/quotas` leaves it out.
+
 `magpie quota wait <provider|account>` blocks until that subscription (any
 of its accounts magpie has on) or that one account has allowance again — no
 window that stops it used up — then exits 0, so a long task stopped by its

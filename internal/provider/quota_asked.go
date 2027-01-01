@@ -138,5 +138,14 @@ func holding(ctx context.Context) bool {
 // unheld is ctx for a read that goes out though not asked for: an
 // account the vendor turned away for its quota (StaleAllowance).
 func unheld(ctx context.Context) context.Context {
-	return netproxy.Hold(Asked(ctx), nil)
+	return netproxy.Hold(Asked(context.WithValue(ctx, turnedAwayKey{}, true)), nil)
+}
+
+type turnedAwayKey struct{}
+
+// readUnasked is whether ctx is a read let out though nobody asked for it
+// (unheld).
+func readUnasked(ctx context.Context) bool {
+	b, _ := ctx.Value(turnedAwayKey{}).(bool)
+	return b
 }

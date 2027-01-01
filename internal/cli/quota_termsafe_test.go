@@ -32,7 +32,7 @@ func TestQuotaTableDropsControlCharacters(t *testing.T) {
 	os.Stdout = w
 	done := make(chan []byte)
 	go func() { b, _ := io.ReadAll(r); done <- b }()
-	printQuotas(qs)
+	printQuotas(qs, nil)
 	w.Close()
 	os.Stdout = old
 	out := string(<-done)

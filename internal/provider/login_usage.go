@@ -792,6 +792,9 @@ func loginQuota(ctx context.Context, l Login) SubscriptionQuota {
 			}
 			if err == nil {
 				noteWeekCredits(l.User, q.Windows, q.Resets, left, time.Now())
+				if renew != nil { // not a sign-in left to Codex
+					noteCodexRead(ctx, l.User, q.Windows)
+				}
 			}
 			q.Until = codexUntil(codexLoginAuth(l), time.Now())
 		}

@@ -403,6 +403,12 @@ login id), which the client sends as `X-Magpie-Account` (`offer`,
 chosen (`TestSkydiveAccountChosen`). When the one chosen can't be used, no
 other is asked, and the window says to choose another.
 
+What each account has left for Skydive shows under its Codex windows on the
+Usage page, in Providers and in `magpie quota`
+([An account's Skydive allowance](providers-accounts.md#skydive-allowance)).
+No session is chosen or paused by it: `usagePause` below goes by the account's
+Codex windows, and so does the gateway's choice.
+
 ## The user comes first
 
 - Text is typed a character an event (`keystrokes`, `TestTypedACharacterAnEvent`):
@@ -481,7 +487,7 @@ other is asked, and the window says to choose another.
   (`TestDeniedWhereCmdMovesTheLetters`).
 - The session ends when the Mac is locked, sleeps or goes to another user
   (`Away`).
-- At half of the account's fuller window it is paused until the user says to
+- At half of the account's fuller Codex window it is paused until the user says to
   go on (`usagePause`). What they do before the pause shows doesn't call it
   off: words wait, and the voice is paused again (`Client.pausing`,
   `TestClientPauseOnItsWay`).

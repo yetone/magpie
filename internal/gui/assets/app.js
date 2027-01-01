@@ -16038,10 +16038,10 @@ function renderQuotas(lazy) {
         modDraw("keyLimitLine", () => import("./keyline.js"), () => at.replaceWith(keyLimitLine(sub) || ""));
       }
       // how many of the period's requests to it magpie made itself
-      // (#1839), in its place: ownline.js
-      if (!brief && !history) {
+      // (#1839), and its Skydive allowance (#11412), in place: ownline.js
+      if (!history) {
         const at = box.appendChild(new Comment());
-        modDraw("ownLine", () => import("./ownline.js"), () => at.replaceWith(ownLine(sub) || ""));
+        modDraw("ownLine", () => import("./ownline.js"), () => at.replaceWith(ownLine(sub, brief)));
       }
       // WorkBuddy's, Trae CN's or MiniMax Code's daily check-in, how this account's went,
       // and the switch for it, on the card rather than only in Settings

@@ -82,13 +82,7 @@ func quotaRefreshCmd(args []string) error {
 		}
 		return fmt.Errorf("no subscription, plan or key balance of %s · magpie quota lists them", id)
 	}
-	if asJSON {
-		b, _ := json.MarshalIndent(qs, "", "  ")
-		fmt.Println(string(b))
-		return nil
-	}
-	printQuotas(qs)
-	return nil
+	return tellQuotas(qs, asJSON)
 }
 
 // refreshedCard is whether q is the card magpie quota refresh asked for:

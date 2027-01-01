@@ -1652,6 +1652,12 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .led .who .own-badge { margin-left: 0; }
 .quota-own { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quota-own .own-badge { margin-left: 0; }
+/* a ChatGPT account's Skydive allowance, apart from its Codex windows (#11412); empty where there is none to tell */
+.quota-sky { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quota-sky .sky-w { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; }
+.quota-sky b { color: var(--fg-2); font-weight: calc(600 + var(--ui-shift, 0)); }
+.quota-sky:empty { position: absolute; }
+.acc .aq > .quota-sky { flex-basis: 100%; order: 1; margin-top: 0; }
 .reset-ask .reset-idle { color: var(--amber); }
 /* which of an account's resets is used, the soonest unless another is picked */
 .reset-ask .reset-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; font-size: 12px; color: var(--muted); }
