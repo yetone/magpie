@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const later = new Date(Date.now() + 3 * 864e5).toISOString();
@@ -139,6 +140,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const sel = row + " .use-credits";
         const b = page.locator(sel);
         const spot = () => b.evaluate((e) => [e.getBoundingClientRect().top, document.scrollingElement.scrollTop, ...[...document.querySelectorAll(".view")].map((v) => v.scrollTop)]);
+        // wholly in sight first, by the reader's wheel: cut off at the
+        // view's foot (German), the click's own scroll moved the page (#8152)
+        await reach(page, b);
         const was = await spot();
         const n = posts.length;
         await b.click();
