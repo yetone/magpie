@@ -2499,6 +2499,13 @@ standards since 10-18, widened to a worktree and its logs. See
   every-agent loops in the package's tests panicked on CI until
   768ac7b437. It fixed the non-test readers of that field and not the
   tests that read it the same way.
+  On 01-01 fbca660cf2 (#12153) had the gateway's TestMain unset
+  MAGPIE_ADDR and ran the package's isolation and serving tests.
+  TestReadingBesideServeAsksItsRestAgain starts the test binary again
+  and tells it its gateway's address in MAGPIE_ADDR, which the second
+  TestMain now cleared: red 40 of 40, on ubuntu and macOS CI at
+  5269ac9555, until 4b3428cdcf an hour later. TestMain is the start of
+  every test in its package, so a change to it runs the package whole.
 - **A test that counts days holds every clock it reads** (10-15,
   12-03, 12-12). On 12-12 TestGLM54UsageRowPriced stamped its calls a
   minute before the real now and summed Today; CI reached it at 00:01
