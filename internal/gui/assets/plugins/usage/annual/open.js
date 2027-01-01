@@ -3,7 +3,7 @@
 import "../../../pageshare.js";
 import { hasActivity } from "./report.js";
 import { marks } from "./marks.js";
-import { activeDaysText, fmt, prepareDialog } from "./common.js";
+import { activeDaysText, fmt, gaps, prepareDialog, soon } from "./common.js";
 
 let typeface;
 function font() {
@@ -65,8 +65,7 @@ export async function open(picked, signal, onRead) {
     const section = document.createElement("section");
     section.className = "year-read";
     if (retry === undefined) {
-      // Twelve leaves gather while the ledger is being read. The
-      // sources do not report progress as they read.
+      // Twelve leaves gather while the year is being read.
       const folio = document.createElement("span");
       folio.className = "year-folio";
       folio.setAttribute("aria-hidden", "true");
@@ -96,9 +95,38 @@ export async function open(picked, signal, onRead) {
       if (year < current) choice(year + 1 + " ›", () => show(year + 1));
     }
     choice(t("Close"), close);
-    section.append(title, description, choices);
+    // How far the reading has got: seen, not read out each second.
+    const progress = document.createElement("small");
+    progress.setAttribute("aria-hidden", "true");
+    section.append(title, description, ...(retry === undefined ? [progress] : []), choices);
     sheet.replaceChildren(section);
     choices.lastElementChild.focus({ preventScroll: true });
+    return { description, progress };
+  }
+
+  // The first read of a long history takes minutes. Say how far it has
+  // got, and after a minute that this can happen.
+  async function watch(line, signal) {
+    const since = Date.now();
+    while (!signal.aborted) {
+      await new Promise((done) => setTimeout(done, 1000));
+      if (signal.aborted) return;
+      const p = await api("sessions/progress", undefined, undefined, signal).catch(() => null);
+      if (signal.aborted) return;
+      const long = Date.now() - since;
+      if (long > 2000)
+        line.progress.textContent =
+          p?.indexing && p.bytes > 0
+            ? t("{done} of {files} files · {read} of {bytes}", {
+                done: fmt(p.done),
+                files: fmt(p.files),
+                read: fmtBytes(p.read),
+                bytes: fmtBytes(p.bytes),
+              })
+            : "";
+      const slow = t("Reading a long history for the first time can take several minutes.");
+      if (long > 60000 && line.description.textContent !== slow) line.description.textContent = slow;
+    }
   }
 
   const read = (year, signal) => api("usage/recap?year=" + year + "&story=1" + usageZoneQ(), undefined, undefined, signal);
@@ -108,23 +136,24 @@ export async function open(picked, signal, onRead) {
     const active = run.signal;
     dialog.scrollTop = 0;
     dialog.setAttribute("aria-label", t("{year} in review", { year }));
-    message(year, t("Reading the year’s records…"));
+    const line = message(year, t("Reading the year’s records…"));
+    const reading = new AbortController();
+    active.addEventListener("abort", () => reading.abort(), { once: true });
+    watch(line, reading.signal);
     try {
-      let [raw, player] = await Promise.all([read(year, active), import("./player.js"), font()]);
+      let [raw, player] = await Promise.all([read(year, active), import("./player.js"), soon(font())]);
       if (active.aborted) return;
       current = raw.current;
       if (initial && !hasActivity(raw) && raw.year < current) {
         raw = await read(current, active);
         if (active.aborted) return;
       }
+      reading.abort();
       dialog.setAttribute("aria-label", t("{year} in review", { year: raw.year }));
       onRead(raw.year, entrySummary(raw));
       if (!hasActivity(raw)) {
-        message(
-          raw.year,
-          raw.partial || raw.memoryUnread ? t("Some records could not be read") : t("No activity recorded in {year}", { year: raw.year }),
-          !!(raw.partial || raw.memoryUnread)
-        );
+        const missing = gaps(raw);
+        message(raw.year, missing.join(" ") || t("No activity recorded in {year}", { year: raw.year }), !!missing.length);
         return;
       }
       const icons = await marks(raw, active);

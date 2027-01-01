@@ -833,6 +833,7 @@ summary{font-size:14px;cursor:pointer}
 }
 .year-read h1 {font-size:clamp(24px,6vw,48px); letter-spacing:-.04em}
 .year-read p { color:var(--muted) }
+.year-read small { min-height:1.4em; color:var(--muted); font-size:13px; line-height:1.4; font-variant-numeric:tabular-nums }
 .year-read div { display:flex; flex-wrap:wrap; justify-content:center; gap:12px }
 .year-read button,#languages button {min-height:40px; padding:0 14px; background:var(--panel); border:1px solid var(--hair);border-radius:9px}
 #languages .sheet {display:grid; gap:8px}

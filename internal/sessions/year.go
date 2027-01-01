@@ -54,6 +54,12 @@ func ActivityThrough(ctx context.Context, through time.Time) (YearActivity, erro
 	return activityOf(stats, days, from), ctx.Err()
 }
 
+// NoActivity is the year through a day with none of its sessions read: every
+// list has its days, all of them empty.
+func NoActivity(through time.Time) YearActivity {
+	return activityOf(Stats{}, through.YearDay(), &statsFrom{})
+}
+
 func activityOf(stats Stats, days int, from *statsFrom) YearActivity {
 	out := YearActivity{
 		Categories: map[string]int{},

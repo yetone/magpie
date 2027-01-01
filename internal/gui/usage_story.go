@@ -1,9 +1,13 @@
 package gui
 
 import (
+	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -31,7 +35,10 @@ type usageStory struct {
 	Activity     sessions.YearActivity  `json:"activity"`
 	Memory       []memory.StatDay       `json:"memory"`
 	MemoryUnread bool                   `json:"memoryUnread,omitempty"`
-	Partial      bool                   `json:"partial,omitempty"`
+	// ActivityPending: the sessions are still being read, and Activity is
+	// empty until a later request.
+	ActivityPending bool `json:"activityPending,omitempty"`
+	Partial         bool `json:"partial,omitempty"`
 }
 
 // Only days with a routing comparison need an entry. Neither the group
@@ -97,6 +104,68 @@ func storyProvider(id string) string {
 	return catalog.ProviderName(id)
 }
 
+// storyActivityMost is how long the recap waits for the year's sessions. The
+// first read of a long history can take many minutes; past this the recap
+// opens with what the ledger says, and the read goes on behind it.
+var storyActivityMost = time.Minute
+
+// storySlow is when a recap still being read says in the log which step it is
+// at, so a report of one that never opens shows where it stood.
+var storySlow = time.Minute
+
+// storyActivity reads the year's sessions. A test holds it back.
+var storyActivity = sessions.ActivityThrough
+
+// storyReads are the reads going on, by their last day: a page opened again
+// waits for the one already running.
+var storyReads = struct {
+	sync.Mutex
+	by map[string]*storyRead
+}{by: map[string]*storyRead{}}
+
+type storyRead struct {
+	done chan struct{}
+	out  sessions.YearActivity
+	err  error
+}
+
+// readStoryActivity joins or starts the read of the year through a day. It
+// outlives the request that asked: what it reads is kept, so the next one is
+// quick.
+func readStoryActivity(ctx context.Context, through time.Time) *storyRead {
+	day := through.Format(time.DateOnly)
+	storyReads.Lock()
+	defer storyReads.Unlock()
+	if r := storyReads.by[day]; r != nil {
+		return r
+	}
+	r := &storyRead{done: make(chan struct{})}
+	storyReads.by[day] = r
+	ctx, read := context.WithoutCancel(ctx), storyActivity
+	go func() {
+		defer sessions.OneListing()()
+		r.out, r.err = read(ctx, through)
+		storyReads.Lock()
+		delete(storyReads.by, day)
+		storyReads.Unlock()
+		close(r.done)
+	}()
+	return r
+}
+
+// storyWatch logs the step a slow recap is at: a count of files and bytes,
+// never a name.
+func storyWatch(year int) (at func(step string), stop func() bool) {
+	var step atomic.Value
+	step.Store("")
+	t := time.AfterFunc(storySlow, func() {
+		p := sessions.Indexing()
+		log.Printf("year in review %d: still reading %s after %s (session files being read: %d of %d, %d of %d bytes)",
+			year, step.Load(), storySlow, p.Done, p.Files, p.Read, p.Bytes)
+	})
+	return func(s string) { step.Store(s) }, t.Stop
+}
+
 func serveUsageStory(rw http.ResponseWriter, r *http.Request, year int) {
 	ctx := r.Context()
 	zone := usageapi.ZoneOf(r)
@@ -110,6 +179,9 @@ func serveUsageStory(rw http.ResponseWriter, r *http.Request, year int) {
 	}
 	defer sessions.OneListing()()
 	out := usageStory{Year: year, Current: now.Year(), To: through.Format(time.DateOnly)}
+	at, stop := storyWatch(year)
+	defer stop()
+	at("the usage records")
 	ledger, err := usage.YearThrough(ctx, through, out.compareRoutes(now))
 	if err != nil {
 		if errors.Is(err, usage.ErrQueryBusy) {
@@ -134,13 +206,23 @@ func serveUsageStory(rw http.ResponseWriter, r *http.Request, year int) {
 		base, _, _ := strings.Cut(id, "#")
 		return agents[base]
 	})
-	out.Activity, err = sessions.ActivityThrough(ctx, through)
-	if err != nil {
-		if ctx.Err() == nil {
+	at("the sessions")
+	activity := readStoryActivity(ctx, through)
+	most := time.NewTimer(storyActivityMost)
+	defer most.Stop()
+	select {
+	case <-activity.done:
+		if activity.err != nil {
 			http.Error(rw, "session activity unavailable", http.StatusServiceUnavailable)
+			return
 		}
+		out.Activity = activity.out
+	case <-most.C:
+		out.Activity, out.ActivityPending = sessions.NoActivity(through), true
+	case <-ctx.Done():
 		return
 	}
+	at("the memories")
 	out.Memory, err = memory.ActivityBetween(out.To[:4]+"-01-01", out.To)
 	out.MemoryUnread = err != nil
 	rw.Header().Set("Cache-Control", "no-store")

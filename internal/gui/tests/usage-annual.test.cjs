@@ -661,6 +661,77 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       assert.deepEqual(errors, []);
       await p.close();
     });
+    await t.test("a long first read says how far it has got", async () => {
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      const intercept = async (route) => {
+        await held;
+        return route.fallback();
+      };
+      const { p, box, errors, shot } = await open("full", "en", 420, 720, intercept);
+      let asked = 0;
+      await p.route("**/api/sessions/progress", (route) => {
+        asked++;
+        return route.fulfill({ json: { indexing: true, files: 1200, done: 345, bytes: 2000000000, read: 500000000 } });
+      });
+      const far = box.locator(".year-read small");
+      await far.getByText("345 of 1,200 files", { exact: false }).waitFor();
+      assert.equal(await far.getAttribute("aria-hidden"), "true");
+      assert.equal(await box.locator(".year-read p").textContent(), "Reading the year’s records…");
+      await shot("progress");
+      release();
+      await box.locator("#begin").waitFor();
+      const through = asked;
+      await p.waitForTimeout(1600);
+      assert.equal(asked, through, "the progress is asked for after the year is in");
+      await p.keyboard.press("Escape");
+      await box.waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
+    await t.test("sessions still being read are said, never counted as none", async () => {
+      const told = "Sessions are still being read. Open this again later to see them.";
+      const pending = (route) => {
+        const raw = story(Y, "full");
+        const none = (xs) => xs.map(() => 0);
+        const a = raw.activity;
+        Object.assign(a, { sessions: 0, toolSessions: 0, toolKinds: 0, skillKinds: 0, categories: {} });
+        for (const k of ["tool", "skill", "messages", "sessionDays"]) a[k] = none(a[k]);
+        a.hours = a.hours.map(none);
+        return route.fulfill({ json: { ...raw, activityPending: true } });
+      };
+      const { p, box, errors, shot } = await open("full", "en", 960, 745, pending);
+      await box.locator("#begin").waitFor();
+      await box.getByText(told, { exact: false }).first().waitFor();
+      await shot("pending");
+      await box.locator("#manual").click();
+      await box.locator('#review[data-page="ledger"]').waitFor();
+      await box.locator("#settings").click();
+      assert.match(await box.locator("#periodNote").textContent(), /Sessions are still being read/);
+      assert.match(await box.locator("#exact").textContent(), /Model calls/);
+      assert.doesNotMatch(await box.locator("#exact").textContent(), /Local sessions/);
+      await shot("pending-info");
+      await box.locator("#closeInfo").click();
+      await p.keyboard.press("Escape");
+      await box.waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+      await p.close();
+    });
+    await t.test("a font and an icon that never load don't hold the year back", async () => {
+      const stuck = [];
+      const { p, box } = await open("full", "en", 940, 700);
+      await p.route(/\/(inter[^/]*\.woff2|icons\/[^/]+\.svg)$/, (route) => stuck.push(route.request().url()));
+      await p.keyboard.press("Escape");
+      await box.waitFor({ state: "detached" });
+      await p.goto("http://magpie.test/");
+      await p.locator('[data-view="usage"]').first().click();
+      await p.locator("#usageStory").click();
+      await box.locator("#begin").waitFor({ timeout: 20000 });
+      assert.ok(stuck.length, "nothing was held back");
+      await p.close();
+    });
     await t.test("no records, close without a poster", async () => {
       const { p, box, errors } = await open("empty", "en", 420, 720);
       await box.getByText("No activity recorded", { exact: false }).waitFor();

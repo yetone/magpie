@@ -1,4 +1,4 @@
-import { callsText, compact, escaped, fmt, fraction, icon, number, pad, portion, sum, unpricedText } from "./common.js";
+import { callsText, compact, escaped, fmt, fraction, gaps, icon, number, pad, portion, sum, unpricedText } from "./common.js";
 import { categories } from "./report.js";
 import { dollars, savedPercent } from "./routing.js";
 
@@ -86,7 +86,9 @@ export function pages(player) {
       case "cover": {
         const earlier = year > 1 ? '<button data-year="' + (year - 1) + '">‹ ' + (year - 1) + "</button>" : "";
         const later = year < raw.current ? '<button data-year="' + (year + 1) + '">' + (year + 1) + " ›</button>" : "";
-        const warning = raw.partial || raw.memoryUnread ? "<small data-warning>" + t("Some records could not be read") + "</small>" : "";
+        const warning = gaps(raw)
+          .map((text) => "<small data-warning>" + text + "</small>")
+          .join("");
         return (
           '<h1 class="year">' +
           year +

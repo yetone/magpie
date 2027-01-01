@@ -1,3 +1,5 @@
+import { soon } from "./common.js";
+
 // Use the monochrome outlines from the same, bundled marks the window
 // shows. Never fetch an icon URL from an account or a session.
 const glyph = (d, box = [0, 0, 24, 24]) => ({ d, box, path: new Path2D(d) });
@@ -25,7 +27,7 @@ export async function marks(raw, signal) {
       "M11 1h2v4h6a2 2 0 0 1 2 2v4h2v5h-2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3H1v-5h2V7a2 2 0 0 1 2-2h6zM5 7v12h14V7zM8 10h2v4H8zm6 0h2v4h-2z"
     ),
   };
-  await Promise.all(
+  const drawn = Promise.all(
     ["agent", "model", "provider"].map(async (key) => {
       const id = asset(raw[key + "s"].favorite?.name);
       if (!id) return;
@@ -39,5 +41,6 @@ export async function marks(raw, signal) {
       } catch {} // Leave the category glyph when a mark isn't available.
     })
   );
+  await soon(drawn);
   return shapes;
 }

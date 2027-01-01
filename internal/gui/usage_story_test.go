@@ -1,14 +1,21 @@
 package gui
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
@@ -165,4 +172,116 @@ func TestYearStoryUnread(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &page); err != nil || got.Code != http.StatusOK || page.Partial || len(page.Daily) != now.YearDay() || page.Daily[now.YearDay()-1].Input != 750 {
 		t.Fatalf("ledger after retry: HTTP %d, partial %t, %d days, %v", got.Code, page.Partial, len(page.Daily), err)
 	}
+}
+
+// A first read of a long history outlasts anybody's patience. The recap opens
+// without the sessions and says so; the read goes on, one for every page that
+// asks, and a later request has them.
+func TestYearStoryOpensBeforeSlowSessions(t *testing.T) {
+	sandboxHome(t)
+	now := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	old, most, slow, real := usage.Clock, storyActivityMost, storySlow, storyActivity
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock, storyActivityMost, storySlow, storyActivity = old, most, slow, real })
+	usage.Append(usage.Record{Time: now, Agent: "codex", Provider: "openai", Model: "gpt-5.5", Input: 750, Status: 200})
+	var said lockedText
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	let, reads, stopped := make(chan struct{}), atomic.Int32{}, atomic.Bool{}
+	storyActivity = func(ctx context.Context, through time.Time) (sessions.YearActivity, error) {
+		reads.Add(1)
+		<-let
+		if ctx.Err() != nil {
+			stopped.Store(true)
+		}
+		a := sessions.NoActivity(through)
+		a.Sessions, a.Messages[now.YearDay()-1] = 3, 40
+		return a, ctx.Err()
+	}
+	storyActivityMost, storySlow = 50*time.Millisecond, 10*time.Millisecond
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	read := func(ctx context.Context) (int, usageStory) {
+		ctx, end := context.WithCancel(ctx)
+		defer end() // as a server ends a request it has answered
+		rw := httptest.NewRecorder()
+		mux.ServeHTTP(rw, httptest.NewRequest("GET", "/api/usage/recap?year=2024&story=1&tz=UTC", nil).WithContext(ctx))
+		var page usageStory
+		if rw.Body.Len() != 0 {
+			if err := json.Unmarshal(rw.Body.Bytes(), &page); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rw.Code, page
+	}
+	days := now.YearDay()
+	for range 2 {
+		code, page := read(t.Context())
+		if code != http.StatusOK || !page.ActivityPending || page.Partial || page.Daily[days-1].Input != 750 {
+			t.Fatalf("while the sessions are read: HTTP %d, pending %t, partial %t, %d days", code, page.ActivityPending, page.Partial, len(page.Daily))
+		}
+		if a := page.Activity; a.Sessions != 0 || len(a.Messages) != days || len(a.Tool) != days || len(a.Skill) != days || len(a.SessionDays) != days || a.Categories == nil {
+			t.Fatalf("the sessions not read yet: %+v", a)
+		}
+	}
+	if got := said.String(); !strings.Contains(got, "year in review 2024: still reading the sessions after 10ms") {
+		t.Errorf("the log says %q", got)
+	}
+
+	// Closing the page ends its wait and not the read.
+	storyActivityMost = time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	gone := make(chan int)
+	go func() {
+		rw := httptest.NewRecorder()
+		mux.ServeHTTP(rw, httptest.NewRequest("GET", "/api/usage/recap?year=2024&story=1&tz=UTC", nil).WithContext(ctx))
+		gone <- rw.Body.Len()
+	}()
+	cancel()
+	if n := <-gone; n != 0 {
+		t.Errorf("a closed page was answered with %d bytes", n)
+	}
+	close(let)
+	code, page := read(t.Context())
+	if code != http.StatusOK || page.ActivityPending || page.Activity.Sessions != 3 || page.Activity.Messages[days-1] != 40 {
+		t.Errorf("once they are read: HTTP %d, pending %t, %d sessions", code, page.ActivityPending, page.Activity.Sessions)
+	}
+	if stopped.Load() {
+		t.Error("the read of the sessions ended with the request that started it")
+	}
+	if n := reads.Load(); n > 2 { // the last request may come after the first read is through
+		t.Errorf("%d reads of the sessions for four requests", n)
+	}
+}
+
+// A year read in time says nothing in the log and leaves nothing out.
+func TestYearStoryInTimeSaysNothing(t *testing.T) {
+	sandboxHome(t)
+	var said lockedText
+	log.SetOutput(&said)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	at, stop := storyWatch(2024)
+	at("the sessions")
+	if !stop() || said.String() != "" {
+		t.Errorf("a recap that was quick left a timer or said %q", said.String())
+	}
+}
+
+// lockedText is a log written by a timer while a test reads it.
+type lockedText struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedText) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedText) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }

@@ -1,4 +1,4 @@
-import { clamp, escaped, fmt, icon, pad } from "./common.js";
+import { clamp, escaped, fmt, gaps, icon, pad } from "./common.js";
 import { dollars } from "./routing.js";
 
 export function controls(player) {
@@ -162,8 +162,13 @@ export function controls(player) {
       [t("Output"), fmt(profile.out)],
       [t("Cache read"), fmt(profile.read)],
       [t("Cache write"), fmt(profile.write)],
-      [t("Local sessions"), fmt(book.sessions)],
-      ...["messages", "tool", "mcp", "skill"].map((k) => [seriesNames[k], fmt(totalsOf[k])]),
+      // Sessions not read yet aren't none.
+      ...(raw.activityPending
+        ? []
+        : [
+            [t("Local sessions"), fmt(book.sessions)],
+            ...["messages", "tool", "mcp", "skill"].map((k) => [seriesNames[k], fmt(totalsOf[k])]),
+          ]),
       ...(memoryFirst >= 0
         ? ["searches", "found", "recalled", "created", "updated", "cleaned"].map((k) => [seriesNames[k], fmt(totalsOf[k])])
         : []),
@@ -172,7 +177,9 @@ export function controls(player) {
     $("#periodNote").textContent =
       raw.to +
       (memoryFirst >= 0 ? " · " + t("Memory since {day}", { day: stamp(memoryFirst) }) : "") +
-      (raw.partial || raw.memoryUnread ? " · " + t("Some records could not be read") : "");
+      gaps(raw)
+        .map((text) => " · " + text)
+        .join("");
     $("#exact").innerHTML = parts
       .map(([key, value]) => "<div><span>" + escaped(key) + "</span><strong>" + escaped(value) + "</strong></div>")
       .join("");

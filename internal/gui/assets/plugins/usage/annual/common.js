@@ -12,6 +12,14 @@ export const sessionsText = (n) => t(n === 1 ? "{n} session" : "{n} sessions", {
 
 // A share image can use a different language from the player.
 export const callsText = (n, translate = t, format = fmt) => translate(n === 1 ? "{n} call" : "{n} calls", { n: format(n) });
+// What the recap has to go without, in the words it is told with.
+export const gaps = (raw) =>
+  [
+    raw.partial || raw.memoryUnread ? t("Some records could not be read") : "",
+    raw.activityPending ? t("Sessions are still being read. Open this again later to see them.") : "",
+  ].filter(Boolean);
+// A font or an icon is worth a short wait, never the whole page.
+export const soon = (work, ms = 3000) => Promise.race([work, new Promise((done) => setTimeout(done, ms))]);
 export const unpricedText = (n, translate = t, format = fmt) =>
   translate(n === 1 ? "{n} unpriced call excluded" : "{n} unpriced calls excluded", { n: format(n) });
 export const textStack = 'RecapInter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
