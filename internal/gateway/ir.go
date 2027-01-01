@@ -613,6 +613,11 @@ type Request struct {
 	// (parseGemini, #10851). Carried onto native Gemini/Vertex builds
 	// (geminiRequest) and never translated to other protocols or Code Assist.
 	GeminiServiceTier string
+	// GeminiSafety is a Gemini client's safetySettings as it sent them:
+	// how much harm of each kind it lets through. Left out, the model
+	// answered under Google's defaults, whatever the client had set.
+	// Carried where GenConfig is, and for the same reason no further.
+	GeminiSafety json.RawMessage
 	// Safeguards are the caller's safety context, opaque to the gateway.
 	Safeguards    json.RawMessage
 	SafeguardBeta string

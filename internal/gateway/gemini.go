@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 // ---- Google Gemini API (client side) ----------------------------------------
@@ -71,6 +73,7 @@ type gRequest struct {
 	Model             string          `json:"model"`
 	Stream            bool            `json:"stream"`
 	ServiceTier       string          `json:"serviceTier,omitempty"`
+	SafetySettings    json.RawMessage `json:"safetySettings,omitempty"`
 	Contents          []gContent      `json:"contents"`
 	SystemInstruction json.RawMessage `json:"systemInstruction,omitempty"`
 	Tools             []struct {
@@ -184,6 +187,9 @@ func geminiRequest(r *Request, model, agent string) map[string]any {
 	if r.GeminiServiceTier != "" {
 		req["serviceTier"] = r.GeminiServiceTier
 	}
+	if len(r.GeminiSafety) > 0 {
+		req["safetySettings"] = r.GeminiSafety
+	}
 	return req
 }
 
@@ -279,6 +285,9 @@ func parseGemini(body []byte) (*Request, error) {
 		return nil, fmt.Errorf("invalid request: %v", err)
 	}
 	r := &Request{Model: g.Model, Stream: g.Stream, hideThoughts: true, GeminiServiceTier: tierWord(g.ServiceTier)}
+	if gjson.GetBytes(g.SafetySettings, "0").Exists() {
+		r.GeminiSafety = g.SafetySettings
+	}
 	r.System = geminiText(g.SystemInstruction)
 	if r.System != "" {
 		r.systemParts = []string{r.System}

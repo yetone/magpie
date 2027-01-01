@@ -9487,7 +9487,7 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// which reads that SSE and writes the JSON. Relaying it would hand the
 	// client the data: lines under a 200. Vertex AI answers generateContent
 	// whole, and a translation would drop what the client asked that magpie
-	// doesn't read (its safetySettings, topK, schema, thinkingBudget 0)
+	// doesn't read (its schema, thinkingBudget 0)
 	if relay && from == provider.Gemini && !streamOf(body) && !p.IsVertex() {
 		relay = false
 		// one asking an image's size or shape (imageConfig) is translated
