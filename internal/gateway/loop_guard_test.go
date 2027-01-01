@@ -359,7 +359,8 @@ type loopingVendor struct {
 	hold      bool   // after a looping reasoning, wait to be let go
 	asked     atomic.Int64
 	sent      atomic.Int64
-	letGo     chan bool // each request's, sized for every one it gets
+	read      atomic.Int64 // the bytes of its requests
+	letGo     chan bool    // each request's, sized for every one it gets
 }
 
 // loopMost is how many lines of its loop loopingVendor sends before it
@@ -367,7 +368,8 @@ type loopingVendor struct {
 const loopMost = 2000
 
 func (v *loopingVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	io.ReadAll(r.Body)
+	b, _ := io.ReadAll(r.Body)
+	v.read.Add(int64(len(b)))
 	asked := v.asked.Add(1)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)

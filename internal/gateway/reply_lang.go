@@ -3,6 +3,7 @@ package gateway
 import (
 	"strings"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
@@ -44,10 +45,11 @@ func conversationLang(from provider.Protocol, body []byte) string {
 // the conversation and ~55 KB a request (Claude Code's, a 12-230 KB
 // conversation), for a language almost never used.
 type convLang struct {
-	from provider.Protocol
-	body []byte
-	lang string
-	read bool
+	from  provider.Protocol
+	body  []byte
+	words string // body's, once it was let go (letGo)
+	lang  string
+	read  bool
 }
 
 // convLangReads counts the requests whose language was read, for a test
@@ -61,22 +63,25 @@ func (c *convLang) get() string {
 	}
 	if !c.read {
 		convLangReads.Add(1)
-		c.lang, c.body, c.read = conversationLang(c.from, c.body), nil, true
+		c.letGo()
+		c.lang, c.words, c.read = textlang.Of(c.words), "", true
 	}
 	return c.lang
 }
 
+// letGo lets body go, keeping the few words its language is told from:
+// while a long request's answer streams, nothing else reads the request
+// again (holdWriter.onceLast), and a loop may still be found in it.
+func (c *convLang) letGo() {
+	if c != nil && c.body != nil {
+		c.words, c.body = langWords(c.from, c.body), nil
+	}
+}
+
 // langWords is up to langSample runes of the user's words in body, the
-// newest first.
+// newest first. It holds nothing of body.
 func langWords(from provider.Protocol, body []byte) string {
 	list := getIn(body, conversationKey[from])
-	if list.Type == gjson.String { // Responses' input as one string
-		return keptWords(list.String())
-	}
-	if !list.IsArray() {
-		return ""
-	}
-	items := list.Array()
 	var b strings.Builder
 	n := 0
 	add := func(s string) {
@@ -100,8 +105,29 @@ func langWords(from provider.Protocol, body []byte) string {
 		b.WriteString(s)
 		b.WriteByte('\n')
 	}
-	for i := len(items) - 1; i >= 0 && n < langSample; i-- {
-		it := items[i]
+	if list.Type == gjson.String { // Responses' input as one string
+		add(list.String())
+		return b.String()
+	}
+	if !list.IsArray() {
+		return ""
+	}
+	var turns int
+	var turn func(int) gjson.Result
+	if valid, _ := longBody(body); valid {
+		// only the newest turns are parsed: all of them took 8 ms of a
+		// 4 MB conversation, to read its last few asks
+		els := listElements(unsafe.Slice(unsafe.StringData(list.Raw), len(list.Raw)))
+		defer els.done()
+		turns, turn = len(els.els), func(i int) gjson.Result {
+			return gjson.Parse(unsafe.String(unsafe.SliceData(els.els[i]), len(els.els[i])))
+		}
+	} else {
+		items := list.Array()
+		turns, turn = len(items), func(i int) gjson.Result { return items[i] }
+	}
+	for i := turns - 1; i >= 0 && n < langSample; i-- {
+		it := turn(i)
 		if it.Get("role").String() != "user" {
 			continue
 		}

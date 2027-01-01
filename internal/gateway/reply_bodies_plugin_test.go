@@ -16,11 +16,11 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// A plugin's reply keeps one body of its request while it streams, as any
-// other vendor's does (TestStreamingRepliesKeepOneBody): the body in the
+// A plugin's reply keeps no body of its request once it has spoken, as no
+// other vendor's does (TestStreamingRepliesKeepNoBody): the body in the
 // request's context, which the plugin's fetch takes its bytes from, is let
 // go once the request was answered.
-func TestPluginRepliesKeepOneBody(t *testing.T) {
+func TestPluginRepliesKeepNoBody(t *testing.T) {
 	const n = 4
 	turn := strings.Repeat("some text of the conversation, ", 1200)
 	for _, c := range []struct {
@@ -84,7 +84,10 @@ func TestPluginRepliesKeepOneBody(t *testing.T) {
 			for range n {
 				<-second
 			}
-			most := int64(len(body)) * 8 / 5
+			most := int64(len(body)) * 3 / 5
+			if c.list == "input" { // kept for a previous_response_id
+				most = int64(len(body)) * 9 / 5
+			}
 			held := heapDownTo(before+n*most) - before
 			once()
 			t.Logf("%.2f times the body each", float64(held)/n/float64(len(body)))

@@ -3905,7 +3905,7 @@ func estimate(req *Request) int {
 
 // serve routes one parsed-enough request to its provider.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) {
-	start := time.Now()
+	start, arrived := time.Now(), monoNow()
 	// the agent's request as it came, for the first serve alone: magpie's
 	// own asks in its name go as magpie makes them (plugin_as_sent.go)
 	r = takeAsSent(r)
@@ -7179,6 +7179,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 							letNoted()
 						}
 					})
+					if len(body) >= validMemoMin { // a shorter one is no load
+						hw.onceLast(func() {
+							if call.To == provider.Anthropic && !s.countsApart(c.p.ID, c.model) {
+								return // its input is counted from the body (cacheOnce)
+							}
+							// what is still asked of the body once the reply
+							// is through: its conversation's key and language
+							refusedKey()
+							hw.loopLang.letGo()
+							if stays != nil {
+								stays.written = nil
+							}
+							for _, b := range [][]byte{plain, refusedBody, sightBody, body} {
+								endHold(b)
+							}
+							n := len(body)
+							plain, refusedBody, sightBody, body = nil, nil, nil, nil
+							s.longLet(n, arrived)
+						})
+					}
 					call.Status, call.Error = s.attempt(hw, r.WithContext(ctx), from, c.p, c.model, attemptBody, &call)
 				}()
 			}

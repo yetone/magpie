@@ -448,7 +448,7 @@ func (h *holdWriter) letGoVoid(sep []byte, msg string) bool {
 		return false
 	}
 	if h.passing {
-		if h.alive == nil || h.alive.proto != provider.Chat {
+		if h.asked || h.alive == nil || h.alive.proto != provider.Chat {
 			return false
 		}
 		h.sent(sep)

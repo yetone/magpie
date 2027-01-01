@@ -4321,6 +4321,11 @@ type holdWriter struct {
 	// (onceKept)
 	kept []func()
 
+	// last is what to do once the vendor can't be asked again (onceLast),
+	// and asked that it was done: no try can follow the one under way
+	last  []func()
+	asked bool
+
 	// retold is how the vendor's error the try wrote is told to the
 	// agent (retell): the held bytes keep magpie's reading of it, which
 	// the rest, the rate hold and the retired model are read from
@@ -4339,6 +4344,23 @@ func (h *holdWriter) onceKept(f func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.kept = append(h.kept, f)
+}
+
+// onceLast has f called once nothing can ask a vendor again for this reply:
+// it is the agent's for good (onceKept), and no second try's stream can
+// follow what it has (lastAsked). What the request holds to be asked with
+// has no reader from there on. f runs after onceKept's, as they do.
+func (h *holdWriter) onceLast(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.last = append(h.last, f)
+}
+
+// lastAsked is whether the try under way is the request's last: a Chat
+// stream can be followed by another try's until it says a word (mayReloop,
+// letGoVoid), any other can't once some of it went through.
+func (h *holdWriter) lastAsked() bool {
+	return h.alive == nil || h.alive.proto != provider.Chat || h.loop != nil && h.loop.spoke
 }
 
 // onLoop sets what is told of a loop before it ends the reply (reask),
@@ -4450,11 +4472,17 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 	if h.handedOver {
 		return 0, errHandedOver
 	}
-	if h.kept != nil && h.passing && (h.over == nil || h.over.spoke) {
+	if (h.kept != nil || h.last != nil) && h.passing && (h.over == nil || h.over.spoke) {
 		for _, f := range h.kept {
 			f()
 		}
 		h.kept = nil
+		if h.last != nil && h.lastAsked() {
+			for _, f := range h.last {
+				f()
+			}
+			h.last, h.asked = nil, true
+		}
 	}
 	if h.status == 0 {
 		h.writeHeader(http.StatusOK)

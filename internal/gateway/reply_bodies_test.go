@@ -21,13 +21,14 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// A reply streams for minutes, and all that is read of its request in
-// that time is one body: what another member of a group, or the model
-// again after a loop, would be asked with. The agent's own from before
-// its key was masked, the one with the note of what the placeholders are
-// and the one with the vendor's name for the model were kept beside it,
-// four conversations in memory for each reply.
-func TestStreamingRepliesKeepOneBody(t *testing.T) {
+// A reply streams for minutes, and once it has spoken nothing asks with its
+// request again: another member of a group, or the model again after a
+// loop, would have been asked before. Its body was held to its end all the
+// same, and the agent's own from before its key was masked, the one with the
+// note of what the placeholders are and the one with the vendor's name for
+// the model beside it, four conversations in memory for each reply. Now none
+// is, but what a turn kept for a previous_response_id is made of.
+func TestStreamingRepliesKeepNoBody(t *testing.T) {
 	const n = 4
 	turn := strings.Repeat("some text of the conversation, ", 1200)
 	for _, c := range []struct {
@@ -52,7 +53,7 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				return "data: " + `{"id":"c","object":"chat.completion.chunk","model":"m1","choices":[{"index":0,"delta":{"role":"assistant","content":"` + s + `"}}]}` + "\n\n"
 			}},
 	} {
-		for _, how := range []string{"as sent", "masked", "a name twice", "estimated", "kept", "kept masked", "resent", "resent masked"} {
+		for _, how := range []string{"as sent", "masked", "a name twice", "estimated", "kept", "kept masked", "resent", "resent masked", "in a group kept to its session"} {
 			// kept for a previous_response_id, once it was answered; resent:
 			// all but its end is in a turn kept already
 			resent := strings.HasPrefix(how, "resent")
@@ -94,6 +95,10 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				if err := provider.Save(pr); err != nil {
 					t.Fatal(err)
 				}
+				if how == "in a group kept to its session" { // nestedStays reads the request as written
+					stayGroup(t, provider.Group{ID: "in", Members: []string{"up/m1"}, Affinity: provider.AffinitySession})
+					stayGroup(t, provider.Group{ID: "out", Members: []string{"group/in"}})
+				}
 				if err := settings.Save(settings.Settings{Redact: masked}); err != nil {
 					t.Fatal(err)
 				}
@@ -110,6 +115,9 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				}
 				sb.WriteString(`{"role":"user","content":"my key is sk-proj-abcdEFGH1234ijklMNOP5678qrst"}]}`)
 				body := sb.String()
+				if how == "in a group kept to its session" {
+					body = strings.Replace(body, `"model":"up/m1"`, `"model":"group/out"`, 1)
+				}
 				if c.proto == provider.Responses {
 					// not kept for a previous_response_id, as Codex asks
 					store := `"store":false,`
@@ -164,10 +172,13 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				for range n {
 					<-second
 				}
-				most := int64(len(body)) * 8 / 5
-				if how == "kept masked" {
+				most := int64(len(body)) * 3 / 5
+				switch {
+				case how == "kept masked":
 					// as it goes out, and as it came for the turn kept
 					most = int64(len(body)) * 12 / 5
+				case kept:
+					most = int64(len(body)) * 8 / 5
 				}
 				held := heapDownTo(before+n*most) - before
 				once()

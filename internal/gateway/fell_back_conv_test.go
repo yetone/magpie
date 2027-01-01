@@ -177,3 +177,18 @@ func TestSameModelAnsweringIsNoFallback(t *testing.T) {
 		}
 	}
 }
+
+// A long request is let go of once its reply speaks, and Claude Code's
+// fallback comes after that: a conversation known only by its opening, its
+// agent naming no session, still counts as refused.
+func TestFellBackLongConversationKnownByItsOpening(t *testing.T) {
+	s, _ := fellBackGroup(t, joined(refusedAttempt, fallbackAnswer), refusedToB)
+	s.cacheApart.Store("claude\x00claude-sonnet-5", true) // nothing reads the body at the end
+	first := `{"role":"user","content":"` + strings.Repeat("look at the sample ", 4000) + `"}`
+	if r := fbAsk(t, s, "", "", true, first); fbBy(r) != "claude" {
+		t.Fatalf("first: by %q, rule %+v", fbBy(r), r.Rule)
+	}
+	if r := fbAsk(t, s, "", "", true, first, fbDone, fbNext); fbBy(r) != "b" || r.Rule == nil || r.Rule.N != 1 {
+		t.Fatalf("after the fallback: by %q, rule %+v", fbBy(r), r.Rule)
+	}
+}
