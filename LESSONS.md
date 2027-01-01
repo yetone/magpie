@@ -1597,6 +1597,23 @@ the one it runs in, a gateway it serves included.
   look after the old Setenv reproduces CI's failure.
 - Seen 1× (2026-12-04).
 
+**A test that says it does what the user does calls what the user's
+action calls.**
+- #11663: TestQuietShowStaysBehind (3ff1b38e34, 12-01) ended "brought
+  up as the tray icon brings it" with a bare `h.main.Show()`. The tray
+  calls `ShowMain("")`, which makes magpie the active app. A Show from
+  an app that isn't active stays behind the active app's windows. So on
+  a shared Mac the test went red whenever another session's window
+  covered the spot: 13 of 13 times, and 4 of 4 green without one. It
+  was seen five times on 12-31 and 01-01. Its comments said "not on the
+  cause", "seen again" twice and "Not taking it", and nobody listed the
+  windows on screen. aad0e8ea49 brings the window up through openMain.
+- Whether a window is in view (occlusion, `IsVisible`) depends on every
+  app's windows on the screen. For a GUI red on a shared Mac, list
+  what is on screen before calling it load.
+  CGWindowListCopyWindowInfo needs no permission.
+- Seen 1× (2027-01-01).
+
 **A new lookup of what this computer has installed is stubbed in every
 test that reaches it, not only the new feature's own.**
 - #8984 (12-04): 01e418f1ba and ddc68ac2ea had Air say "OpenCode isn't
