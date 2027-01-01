@@ -906,9 +906,15 @@ Sending to the agent:
   process started (`sentRunOf`); the MCP router asks the same and passes
   the answer on as `_meta["magpie/sent"]`. When the system can't say who
   holds the connection, a call by the run's agent's name counts as the
-  run's. The user's own window of the same agent isn't held. An agent
-  whose command only hands the work to a service already running isn't
-  told apart from that service's other work.
+  run's. The user's own window of the same agent isn't held.
+- A call made by a server the comment didn't start can't be told from that
+  server's other work, so a run never shares one: OpenCode 2 is started
+  with `--standalone` (its background service takes every run otherwise)
+  and Antigravity from 1.6.0 with `--no-server` (`ownServer`). Whether the
+  one installed has the flag is read from its own help, since an older one
+  refuses it; when the help can't be read the comment isn't sent. What the
+  user put between an agent and magpie themselves, a bridge kept running
+  as a service, is still not told apart.
 - agy runs with `--input-format stream-json --output-format
   stream-json` (`-p` reads no stdin), started as `magpie agy run`
   starts it (`SendStart`, set by internal/agent: the gateway's

@@ -753,7 +753,11 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 	case "codex":
 		return sendCodex(ctx, dir, prompt, bin, sid, home)
 	case "opencode":
-		args = []string{"run", "--format", "json"}
+		own, err := ownServer(ctx, agent, bin)
+		if err != nil {
+			return "", err
+		}
+		args = append(append([]string{"run"}, own...), "--format", "json")
 		if sid != "" {
 			args = append(args, "--session", sid)
 		}
@@ -890,6 +894,10 @@ func homeOwnFiles(home string) []string {
 // replace the first, and the file's allow rules take the place of
 // settings.json's; its deny rules are given again beside the run's.
 func sendAgy(ctx context.Context, dir, prompt, bin, sid string) (string, error) {
+	alone, err := ownServer(ctx, "agy", bin)
+	if err != nil {
+		return "", err
+	}
 	var env, pre []string
 	if SendStart != nil {
 		env, pre = SendStart("agy")
@@ -953,7 +961,7 @@ func sendAgy(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	args := append(pre, "--settings", f.Name(), "--input-format", "stream-json", "--output-format", "stream-json")
+	args := append(append(pre, alone...), "--settings", f.Name(), "--input-format", "stream-json", "--output-format", "stream-json")
 	line, _ := json.Marshal(map[string]any{"event": "user", "message": map[string]any{"content": prompt}})
 	var out, errb []byte
 	var r agyResultEvent

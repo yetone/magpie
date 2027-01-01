@@ -97,6 +97,7 @@ func TestSendDshTakesUpTheSessionOrStartsOne(t *testing.T) {
 // and the user's settings.json have; a second --settings would replace
 // the first.
 func TestSendAgyOnMagpie(t *testing.T) {
+	helpSays(t, allFlags)
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	dir := t.TempDir()
@@ -181,6 +182,7 @@ func TestSendAgyOnMagpie(t *testing.T) {
 // its error, or the tools it was refused, which a run without a window
 // can't ask for.
 func TestSendAgyNoAnswer(t *testing.T) {
+	helpSays(t, allFlags)
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	SendStart = nil
@@ -216,6 +218,7 @@ func TestWithEnv(t *testing.T) {
 // A conversation agy no longer has is not a reason to drop the comment:
 // agy says `conversation "<id>" not found`, and a new one takes it.
 func TestSendAgyConversationGone(t *testing.T) {
+	helpSays(t, allFlags)
 	look, run, start := sendLook, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendRun, SendStart = look, run, start })
 	SendStart = nil

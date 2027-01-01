@@ -65,6 +65,7 @@ func sentRunTo(t *testing.T, agent, publisher, dir string) sentRun {
 // Claude Code was allowed Read, Edit and Write and agy write_file(*), each
 // of which holds for the whole disk: ~/.ssh, a login item.
 func TestSendStaysInTheFolder(t *testing.T) {
+	helpSays(t, allFlags)
 	home := filepath.Join(t.TempDir(), "home")
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

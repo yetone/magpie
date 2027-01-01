@@ -42,6 +42,7 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	SendStart = nil
+	helpSays(t, allFlags)
 	dir := t.TempDir()
 	at := time.Now()
 	publishers := map[string]string{"claude": "claude-cli/2.1.0", "codex": "codex_cli_rs/0.80.0", "opencode": "opencode/1.19.6", "pi": "pi/1.8.0", "dsh": "dsh-mcp-client", "agy": "antigravity-client"}
@@ -110,8 +111,8 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 // agy as one too, through the real sendRun and proc: the fake Pi and dsh
 // write back what they read on stdin, and the fake OpenCode and agy
 // answer only when the comment came on their stdin, agy only with the
-// variables SendStart gives it. Elsewhere they are shell scripts doing
-// the same. Before, on Windows, proc refused to start Pi or OpenCode;
+// variables SendStart gives it, and both only when started with the flag
+// their help names. Elsewhere they are shell scripts doing the same. Before, on Windows, proc refused to start Pi or OpenCode;
 // elsewhere each read an empty stdin.
 func TestSendReachesBatchFileAgents(t *testing.T) {
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
@@ -127,17 +128,17 @@ func TestSendReachesBatchFileAgents(t *testing.T) {
 	at := time.Now()
 	fakes := map[string]string{
 		"pi":       "#!/bin/sh\ncat\n",
-		"opencode": "#!/bin/sh\ngrep -q 'Make the heading blue' && echo '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}'\n",
+		"opencode": "#!/bin/sh\n[ \"$*\" = 'run --help' ] && echo '--format, --standalone' && exit\ncase \"$*\" in *--standalone*) ;; *) exit 3 ;; esac\ngrep -q 'Make the heading blue' && echo '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}'\n",
 		"dsh":      "#!/bin/sh\ncat\n",
-		"agy":      "#!/bin/sh\n[ \"$MAGPIE_SEND_TEST\" = on ] || exit 1\ngrep -q 'Make the heading blue' && echo '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}'\n",
+		"agy":      "#!/bin/sh\n[ \"$*\" = --help ] && echo '--settings, --no-server' >&2 && exit 2\ncase \"$*\" in *--no-server*) ;; *) exit 3 ;; esac\n[ \"$MAGPIE_SEND_TEST\" = on ] || exit 1\ngrep -q 'Make the heading blue' && echo '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}'\n",
 	}
 	name := func(agent string) string { return filepath.Join(bin, agent) }
 	if runtime.GOOS == "windows" {
 		fakes = map[string]string{
 			"pi":       "@more\r\n",
-			"opencode": "@findstr /c:\"Make the heading blue\" >nul && echo {\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}\r\n",
+			"opencode": "@if \"%~2\"==\"--help\" (echo --format, --standalone& exit /b 0)\r\n@echo %* | findstr /c:\"--standalone\" >nul || exit /b 3\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}\r\n",
 			"dsh":      "@more\r\n",
-			"agy":      "@if not \"%MAGPIE_SEND_TEST%\"==\"on\" exit /b 1\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}\r\n",
+			"agy":      "@if \"%~1\"==\"--help\" (echo --settings, --no-server 1>&2& exit /b 2)\r\n@echo %* | findstr /c:\"--no-server\" >nul || exit /b 3\r\n@if not \"%MAGPIE_SEND_TEST%\"==\"on\" exit /b 1\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}\r\n",
 		}
 		name = func(agent string) string { return filepath.Join(bin, agent+".cmd") }
 	}

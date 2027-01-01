@@ -243,6 +243,7 @@ func TestClaudeRunTextInTheCallersFolder(t *testing.T) {
 // A comment's words, and the page's own, are text to whichever agent the
 // comment is sent to.
 func TestSentCommentIsText(t *testing.T) {
+	helpSays(t, allFlags)
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	SendStart = nil
