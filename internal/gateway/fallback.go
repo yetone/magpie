@@ -4271,8 +4271,10 @@ type holdWriter struct {
 	// text and no call — fails it, for that member to answer instead
 	// (emptyEnded, #6712, #7446); spoke says the held
 	// reply has said something, read whole (wantWhole) past its first
-	// content
-	emptyFails, spoke bool
+	// content; compacted says that was Codex's history compacted
+	// (eventCompacted), which an event of no output and no tokens after it
+	// doesn't undo (emptyCompleted)
+	emptyFails, spoke, compacted bool
 
 	// canned reads the held reply's text for a filter's canned line
 	// said as all of it (cannedRefusals, #10389)
@@ -4874,8 +4876,9 @@ func (h *holdWriter) scan() {
 		switch kind {
 		case eventLead:
 			continue
-		case eventBlank:
+		case eventBlank, eventCompacted:
 			h.spoke = true
+			h.compacted = h.compacted || kind == eventCompacted
 			continue
 		case eventBuffering:
 			h.buffered = true
@@ -4889,6 +4892,9 @@ func (h *holdWriter) scan() {
 			h.thinking = true
 			continue
 		case eventError, eventRefusalError:
+			if h.compacted && msg == emptyCompleted {
+				break // it completed with the compacted history in it
+			}
 			h.failure, h.failMsg = status, msg
 			h.refused = kind == eventRefusalError
 			if h.stop != nil {
@@ -5927,6 +5933,11 @@ const (
 	// something all the same, so a reply that ends after it is no empty
 	// one (scan)
 	eventBlank
+	// eventCompacted is Codex's history compacted (streamPart.compacted),
+	// whole: the answer to a turn that asked only for that, with no text
+	// beside it. Held as eventBlank is — an error after it still fails the
+	// try — and the reply that ends after it has answered (#11821)
+	eventCompacted
 )
 
 // emptyEnded is what a try whose reply ended with nothing in it — no
@@ -6044,7 +6055,7 @@ func outputSays(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &items) != nil {
 		return false
 	}
-	return slices.ContainsFunc(items, func(p streamPart) bool { return p.Type != "reasoning" && p.said() })
+	return slices.ContainsFunc(items, streamPart.answers)
 }
 
 // refusedNote is what a refusal is noted as: the vendor's own reason.
@@ -6090,6 +6101,8 @@ type streamPart struct {
 	Type  string `json:"type"`
 	Text  string `json:"text"`
 	Think string `json:"thinking"`
+	// a compaction item's history, sealed
+	Sealed json.RawMessage `json:"encrypted_content"`
 	// a Responses item's
 	Content []struct {
 		Text    string `json:"text"`
@@ -6108,6 +6121,24 @@ func (p streamPart) thought() bool {
 		return true
 	}
 	return false
+}
+
+// answers tells whether a whole reply's item or block answers the turn:
+// text or a call, or Codex's history compacted. Reasoning answers nothing
+// (#7446).
+func (p streamPart) answers() bool { return p.said() && !p.thought() || p.compacted() }
+
+// compacted tells whether p is Codex's history compacted by the vendor: a
+// compaction item with what it sealed. A Responses reply to a turn that
+// asks for that holds nothing else, and was taken for an empty one
+// (#11821, hechieh151889 on X). One without its seal gives nothing to go
+// on from.
+func (p streamPart) compacted() bool {
+	if !slices.Contains(sealedCompactionKinds, p.Type) {
+		return false
+	}
+	var seal string
+	return json.Unmarshal(p.Sealed, &seal) == nil && seal != ""
 }
 
 // said tells whether a part says anything an agent would show or act on:
@@ -6290,6 +6321,9 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		typ == "response.reasoning.delta", typ == "response.reasoning.done",
 		typ == "response.reasoning_summary.delta", typ == "response.reasoning_summary.done":
 		return eventThinking, 0, ""
+	// Codex's history compacted, the whole of it: an added one is a frame
+	case typ == "response.output_item.done" && v.Item.compacted():
+		return eventCompacted, 0, ""
 	// what only frames a reply, before anything is said in it — held with
 	// its start, so a refusal after it can still go to another
 	case typ == "content_block_start" && !v.ContentBlock.said(),
@@ -6953,7 +6987,7 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 	// answersNone: nothing said but reasoning, which answers nothing
 	// (#7446); a refusal's "nothing said" above still counts it
 	answersNone := func(ps []streamPart) bool {
-		return !slices.ContainsFunc(ps, func(p streamPart) bool { return p.said() && !p.thought() })
+		return !slices.ContainsFunc(ps, streamPart.answers)
 	}
 	if r, ok := filterReasons[v.StopReason]; ok && r == "refusal" && none(v.Content) {
 		return refusedDetail(r, v.StopDetails), true, false
