@@ -3,6 +3,7 @@
 package plugin
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -28,7 +29,10 @@ func TestGitGivenUpOnLeavesNothingRunning(t *testing.T) {
 	t.Run("the clone in bun's cache", func(t *testing.T) {
 		t.Setenv("XDG_CACHE_HOME", t.TempDir())
 		h := testenv.NewHungGit(t)
+		// Bun's cache is under the test binary's HOME, so another run of
+		// this test (-count) would find the clone there already
 		dir := filepath.Join(installCacheDir(), "abc.git")
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
 		for _, args := range [][]string{{"init", "-q", "--bare", dir}, {"-C", dir, "remote", "add", "origin", h.URL}} {
 			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v: %s", args, err, out)
