@@ -99,7 +99,10 @@ func TestNoNapWhileAnythingIsUnderWay(t *testing.T) {
 	// a call waiting for the agent's roots
 	r, w := io.Pipe()
 	asked := make(chan string, 9)
-	s = newServer(lines(asked), "")
+	s = newServer(lines(asked), t.TempDir())
+	up := httptest.NewServer(http.NotFoundHandler()) // no picture, and not the computer's own magpie (#12153)
+	defer up.Close()
+	s.gateway = up.URL
 	done := make(chan error, 1)
 	go func() { done <- s.serve(r) }()
 	io.WriteString(w, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"roots":{}}}}`+"\n")

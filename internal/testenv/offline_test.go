@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/yetone/magpie/internal/netguard"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 func TestLocal(t *testing.T) {
@@ -137,5 +140,59 @@ func TestOffline(t *testing.T) {
 	}
 	if err := netguard.Held(srv.Listener.Addr().String()); err != nil {
 		t.Errorf("loopback held: %v", err)
+	}
+}
+
+// The magpie this computer runs is answered as a port nobody listens on, by
+// every name it has here, through each client a test can ask with: one that
+// reached it drew a picture with the developer's own account (#12153).
+func TestOfflineKeepsOffTheLiveMagpie(t *testing.T) {
+	tr := http.DefaultTransport.(*http.Transport)
+	was, wasPort := tr.DialContext, livePort
+	t.Cleanup(func() { tr.DialContext, livePort = was, wasPort })
+	t.Cleanup(netguard.Hold(nil))
+	if want := strconv.Itoa(settings.DefaultPort); livePort != want {
+		t.Errorf("livePort is %s, the gateway's default %s", livePort, want)
+	}
+	asked := make(chan string, 99)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked <- r.Host })
+	live, other := httptest.NewServer(h), httptest.NewServer(h)
+	defer live.Close()
+	defer other.Close()
+	_, livePort, _ = net.SplitHostPort(live.Listener.Addr().String())
+	// what a port nobody listens on says here
+	shut, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shut.Close()
+	_, real := net.Dial("tcp", shut.Addr().String())
+	var errno syscall.Errno
+	if !errors.As(real, &errno) {
+		t.Skipf("a shut port says %v here", real)
+	}
+	Offline()
+	for name, c := range map[string]*http.Client{
+		"the default client": {}, "a transport cloned from it": {Transport: tr.Clone()},
+		"magpie's own": {Transport: &http.Transport{DialContext: netguard.Dial(nil)}},
+	} {
+		for _, host := range []string{"127.0.0.1", "localhost", "a.localhost"} {
+			_, err := c.Get("http://" + net.JoinHostPort(host, livePort))
+			if err == nil {
+				t.Errorf("%s reached the live magpie at %s", name, host)
+			} else if !errors.Is(err, errno) {
+				t.Errorf("%s at %s: %v, a shut port says %v", name, host, err, real)
+			}
+		}
+		res, err := c.Get(other.URL)
+		if err != nil {
+			t.Errorf("%s: a test's own server: %v", name, err)
+			continue
+		}
+		res.Body.Close()
+		<-asked
+	}
+	if n := len(asked); n > 0 {
+		t.Errorf("the live magpie was asked %d times", n)
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/yetone/magpie/internal/netguard"
 )
@@ -31,6 +33,11 @@ import (
 // testenv's has it (#11299); a binary started again as a program of its
 // own (magpie serve), and a package that isolates itself, call it before
 // anything asks.
+//
+// The magpie this computer runs is not the tests' either: its port is
+// answered as one nobody listens on, as on CI. A test that left its server
+// at the default address drew a picture with the developer's own account,
+// into the source tree (#12153).
 func Offline() {
 	t, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -44,7 +51,7 @@ func Offline() {
 	said := map[string]bool{}
 	refuse := func(addr string) error {
 		if local(addr) {
-			return nil
+			return notLive(addr)
 		}
 		mu.Lock()
 		if !said[addr] {
@@ -61,6 +68,31 @@ func Offline() {
 		}
 		return dial(ctx, network, addr)
 	}
+}
+
+// livePort is settings.DefaultPort, the port of the magpie this computer
+// runs (settings' tests import testenv, so it can't be read from there). One
+// at another port is in that magpie's own settings or MAGPIE_ADDR, neither
+// of which a test sees.
+var livePort = "3425"
+
+// notLive refuses the address of the magpie this computer runs, in the
+// system's own words for a port nobody listens on: a test goes the same way
+// with one running as without.
+func notLive(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || port != livePort {
+		return nil
+	}
+	to := &net.TCPAddr{IP: net.ParseIP(host), Port: 3425}
+	if to.IP == nil {
+		to.IP = net.IPv4(127, 0, 0, 1)
+	}
+	call, refused := "connect", syscall.ECONNREFUSED
+	if runtime.GOOS == "windows" {
+		call, refused = "connectex", syscall.Errno(10061) // WSAECONNREFUSED; syscall's own there is made up
+	}
+	return &net.OpError{Op: "dial", Net: "tcp", Addr: to, Err: os.NewSyscallError(call, refused)}
 }
 
 // interfaceAddrs are this computer's own addresses, asked each time: they

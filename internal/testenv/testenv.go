@@ -199,6 +199,9 @@ func Isolate() (string, error) {
 		}
 	}
 	ClearProxy()
+	if err := os.Unsetenv("MAGPIE_ADDR"); err != nil { // the machine's own magpie's (notLive)
+		return "", err
+	}
 	if err := dropWindowsPath(); err != nil {
 		return "", err
 	}

@@ -109,6 +109,10 @@ func isolatedTests(m *testing.M) (int, error) {
 	// searcher goes out through a proxy that cannot reach the test's
 	// servers.
 	testenv.ClearProxy()
+	// and the address of a magpie the machine runs (testenv.Offline)
+	if err := os.Unsetenv("MAGPIE_ADDR"); err != nil {
+		return 1, err
+	}
 	// The folder kept images go to is worked out once a process: here, in
 	// the package's home. Left to the first test that keeps an image, it was
 	// in that test's own folder, and the later tests' images made that folder
