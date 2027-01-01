@@ -1837,6 +1837,15 @@ cause:
     files' flips with reader.cjs's reach. CI never runs the GUI
     suite, so no CI red pressed on it. The patch scan covers reds
     that CI doesn't run too.
+  - 01-01: a seventh time, the same day. #11581 and #11622 (both
+    12-26) named one cause: a look at what a stopped git started
+    answered nothing at all past its 10 s on a busy Mac, so git lived
+    on with its half clone. szoxidy left a fix branch on 12-27
+    (fc7a0481d); the issues had no other comment for five days, and a
+    third test, TestStoppedInstallTakesItsGitWithIt, went red the same
+    way in a whole internal/plugin run. f364d639f6 fixed all three,
+    with a test red on the old answer. A red that only a whole-package
+    run on a busy machine shows is still the patch scan's to find.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
