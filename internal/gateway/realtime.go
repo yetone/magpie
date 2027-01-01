@@ -497,6 +497,11 @@ func realtimeURL(p provider.Provider, model string) (string, string) {
 		// not beside its /api/v1, where /realtime is a 404
 		// (openrouter.ai/docs/guides/overview/multimodal/realtime)
 		u.Path = "/api/alpha/realtime"
+	case openSpeechBase(base):
+		// its full-duplex model (Seeduplex) is named by the session's first
+		// event, not by the address
+		u.Path, u.RawQuery = "/api/v3/duplex/realtime/dialogue", ""
+		return u.String(), ""
 	default:
 		u.Path = strings.TrimRight(u.Path, "/") + "/realtime"
 	}
@@ -575,6 +580,9 @@ func (s *Server) dialRealtime(ctx context.Context, r *http.Request, p provider.P
 	if err := p.Sign(dctx, req, proto, nil); err != nil {
 		cancel()
 		return nil, http.StatusBadGateway, err
+	}
+	if openSpeechBase(p.OpenAIBase()) {
+		openSpeechKey(req.Header, p.Key)
 	}
 	conn, res, err := websocket.Dial(dctx, u, &websocket.DialOptions{
 		HTTPClient:   &http.Client{Transport: s.client.Transport, CheckRedirect: provider.KeepsCredentials},
@@ -930,6 +938,9 @@ func (rs *realtimeSession) heard(kind string, b []byte) {
 	case "error":
 		rs.mu.Lock()
 		rs.lastErr = topGet(b, "error").Get("message").String()
+		if rs.lastErr == "" {
+			rs.lastErr = topGet(b, "message").String() // openspeech's, beside its status_code
+		}
 		rs.mu.Unlock()
 	case "response.done":
 		u := topGet(b, "response").Get("usage")

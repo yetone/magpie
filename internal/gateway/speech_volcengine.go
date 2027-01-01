@@ -105,12 +105,23 @@ func volcSpeechResource(p provider.Provider, model, kind string) string {
 	return res
 }
 
+// openSpeechBase says whether base is at openspeech, where Volcengine's
+// speech console's own keys are asked.
+func openSpeechBase(base string) bool {
+	return base != "" && strings.EqualFold(provider.HostOf(base), provider.HostOf(openSpeechRoot))
+}
+
+// openSpeechKey puts key where openspeech reads it, in place of the Bearer.
+func openSpeechKey(h http.Header, key string) {
+	h.Del("Authorization")
+	h.Set("X-Api-Key", key)
+}
+
 // volcSign signs a request to openspeech with p's key and the model's
 // resource, as its APIs take them, in place of Ark's Bearer.
 func volcSign(p provider.Provider, resource string) func(http.Header) {
 	return func(h http.Header) {
-		h.Del("Authorization")
-		h.Set("X-Api-Key", p.Key)
+		openSpeechKey(h, p.Key)
 		h.Set("X-Api-Resource-Id", resource)
 		h.Set("X-Api-Request-Id", newUUID())
 	}

@@ -38,11 +38,12 @@ type rtUp struct {
 }
 
 func (u *rtUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/api-ws/v1/realtime" && r.URL.Path != "/v1/realtime" && r.URL.Path != "/api/alpha/realtime" {
+	duplex := r.URL.Path == "/api/v3/duplex/realtime/dialogue" // openspeech's, which takes its key elsewhere
+	if !duplex && r.URL.Path != "/api-ws/v1/realtime" && r.URL.Path != "/v1/realtime" && r.URL.Path != "/api/alpha/realtime" {
 		http.Error(w, `{"error":{"message":"no such path"}}`, http.StatusNotFound)
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer sk-sp-k" {
+	if r.Header.Get("Authorization") != "Bearer sk-sp-k" && !(duplex && r.Header.Get("X-Api-Key") == "sk-sp-k") {
 		http.Error(w, `{"error":{"message":"bad key"}}`, http.StatusUnauthorized)
 		return
 	}

@@ -7475,8 +7475,15 @@ as Alibaba gives the Token Plan's `qwen-audio-3.0-realtime-plus`
 (https://platform.qianwenai.com/docs/token-plan/best-practices/realtime-voice),
 OpenRouter's at `/api/alpha/realtime`, not beside its `/api/v1`, where it
 is a 404 (https://openrouter.ai/docs/guides/overview/multimodal/realtime;
-Armitage on Discord, `TestRealtimeOpenRouterSpeech`), any other at base +
-`/realtime`. OpenRouter serves some of these models in their vendor's own
+Armitage on Discord, `TestRealtimeOpenRouterSpeech`), a provider at `openspeech.bytedance.com`
+(`openSpeechBase`) at `/api/v3/duplex/realtime/dialogue` with its key as
+`X-Api-Key` (`openSpeechKey`), which is Volcengine's full-duplex voice,
+Seeduplex
+(https://docs.volcengine.com/docs/doubao-voice/end-to-end-real-time-voice-full-duplex-version;
+#12159, JonahFu on X, `TestRealtimeDuplexSpeech`): its model is named by
+`session.create`, so the address carries none, and a key held to some models
+is held there (`TestRealtimeDuplexHeldToItsModel`). Any other is asked at
+base + `/realtime`. OpenRouter serves some of these models in their vendor's own
 protocol, whose options are query parameters, so for it the client's are
 passed on, masked as a frame is, less any that names a model or carries
 magpie's key (`openRouterOptions`, `TestRealtimeOpenRouterOptions`). It is

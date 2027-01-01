@@ -3646,6 +3646,7 @@ It exposes:
 | `/v1beta/models/{model}:generateContent` | Google Gemini (also `:streamGenerateContent`, `:countTokens`) |
 | `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI speech to text (multipart, passed through; DeepSeek's own is asked at its API) |
 | `/v1/audio/speech`       | OpenAI text to speech (JSON in, the vendor's audio or SSE streamed back; DeepSeek's own is asked at its API) |
+| `/v1/realtime`           | OpenAI Realtime, a WebSocket for a talk by voice (below) |
 | `/v1/models`, `/v1beta/models` | the catalog            |
 | `/v1/codex/models`       | the catalog as Codex's `model_catalog_url` reads it ([Codex on another computer](#providers-and-the-gateway)) |
 | `/api/version`, `/api/tags`, `/api/show` | the catalog as an Ollama server lists it, for a client that takes a custom endpoint only as Ollama (below) |
@@ -3777,6 +3778,18 @@ models are named `provider/model`.
   `input` and `instructions` are masked as your redaction settings say;
   the answer is audio, so a masked value is read aloud as its
   placeholder.
+- A talk by voice (`/v1/realtime?model=…`, a WebSocket) takes OpenAI's
+  realtime events, its `model` a magpie id such as
+  `openai/gpt-realtime-2.1` or a realtime model of Alibaba's DashScope.
+  Events go both ways as they came, their text masked as your redaction
+  settings say and the audio not.
+  Volcengine's full-duplex voice (Seeduplex) goes the same way with a key
+  of its speech console: add a provider with the address
+  `https://openspeech.bytedance.com/api/v3`, that key and the model
+  `1.2.6.1`, and open `/v1/realtime?model=<provider>/1.2.6.1`. The client
+  sends the events Volcengine documents, `session.create` first, and a
+  gateway key in place of the vendor's. Volcengine's page on it names no
+  token count, so its tokens may be missing from the usage log.
 - Every reply names who answered in `X-Magpie-Provider` (the provider)
   and `X-Magpie-Model` (`provider/model`), and so does the usage log. A
   conversation's reply, a stream too, also says its route's id in
