@@ -854,6 +854,13 @@ nowhere** is in the code standards since 12-11 (criterion 3). See
 from it (11-16): filed is not owned. Before naming a Windows red as
 filed, read its issue: if nobody has it and the fix is small, it is
 yours (#5928 sat six days; it was a one-line test fix, 5bd13b802).
+A red left standing also hides the next cost laid on it. #6071 (11-11)
+named four internal/sessions tests red on Windows, and no one took it
+for seven weeks. fdba8769dc fixed two of them on 12-30 without saying
+so on the issue. Meanwhile TestCCListingKeepsItsNames went from 12159
+allocations to 21221 when 50d88f17ce (11-14) asked a per-file check
+whose os.Getenv allocates on Windows only; a test already red could not
+go red for it. ed2d6c23ef took both costs out on 01-01.
 
 **What telemetry sends is an allow-list, and a change to what is sent
 re-derives every place that discloses it.**
@@ -2473,9 +2480,11 @@ standards since 10-18, widened to a worktree and its logs. See
   likely from a file's mtime read against a scan's time.Now() (#9893):
   a file's mtime is a clock too.
 - **Windows CI only compiles the tests, so a Windows change runs on the
-  Windows box** (10-08, 11-16, 12-11). On 12-11 118c3563d7 (#9712)
+  Windows box** (10-08, 11-16, 12-11, 01-01). On 12-11 118c3563d7 (#9712)
   ran internal/agent's Orca tests on Windows, and internal/gui's
   TestOrcaAndCodexSwitchTogetherSaidAPI was red there until d401241b15.
+  On 01-01 TestCCListingKeepsItsNames had grown by 9000 allocations on
+  Windows since 50d88f17ce, under a red no one owned (#6071, ed2d6c23ef).
 - **A new GUI test file runs the guards that read every GUI file**
   (11-18, 12-02, 12-09). On 12-09 257285d337 (#8670) and be5f4dca76
   (#9157) each added a routing test file with `page.setDefaultTimeout(10000)`
