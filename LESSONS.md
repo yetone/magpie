@@ -1568,6 +1568,27 @@ the path the change reaches** (a CSS or JS change runs `go test
 ./internal/gui`) is in the code standards since 01-01. See
 [Moved to the code standards](#moved-to-the-code-standards).
 
+**A package-level value, regexp or allocation count is run against the
+root package's and internal/testenv's guard tests.** `go test .
+./internal/testenv` takes a minute, and TestInitLeavesLazyTables,
+TestNoEagerPackageRegexps and TestNoAllocsCountedWithTheWarmUps live
+there, not in the package changed.
+- 01-02: efdc7a5ff2 made sendTools and agySendAllow at launch, and
+  HubToolName ran the router's name pattern with them; ccb2140d34
+  compiled codexVersionRe at launch. Both ran chosen gateway tests.
+  TestInitLeavesLazyTables (216,040 > 200,000 bytes on ubuntu) was red
+  on main under v0.1.8217 to v0.1.8232, TestNoEagerPackageRegexps under
+  v0.1.8228 to v0.1.8230. a93d398ddd ran the root package and the
+  gateway whole but not internal/testenv, so
+  TestNoAllocsCountedWithTheWarmUps was red under v0.1.8229 and
+  v0.1.8230. c9b6f89340 mended the last two and 0504fb95de the first
+  (#12175).
+- 11-11: 8b2fb6b08's package regexps skipped lazyre (d62220d43, above).
+- A package's init is measured on Linux or Windows: on macOS the
+  gateway's was under the budget at the same red main (175,608 bytes,
+  against 221,128 on Windows and 212,632 on ubuntu CI).
+- Seen 2× (2026-11-11, 2027-01-02).
+
 **A fix that adds an exception to a rule tests the rule still holds
 where the exception doesn't apply, and updates the doc that states it.**
 - fc8eb2d23c (12-06, this loop's own) fixed #9166: a slow last try now
@@ -2466,7 +2487,10 @@ standards since 10-18, widened to a worktree and its logs. See
   run: the whole Go suite", and TestLabelsClipAtTheirSidesOnly in
   internal/gui was red under nine tags until 9f2777f6f9. The 12-06 and
   12-07 evidence (1dda50ce2a, 313cb0281d, 3c91ae8a74) is in the code
-  standards' "Run `./...`" criterion.
+  standards' "Run `./...`" criterion. Missed again on 01-02: three
+  gateway commits ran chosen tests and left the root package's and
+  internal/testenv's guards red under 16 tags (#12175; the lesson on
+  package-level values above).
 - **A byte or allocation count runs once under -race before it lands**
   (12-09, 12-10, 12-13). On 12-13 36f6f507ae added
   TestWriterStreamAllocates, a TotalAlloc budget of 10 times a 1 MB
