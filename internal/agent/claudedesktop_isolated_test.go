@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/desktopdir"
 	"github.com/yetone/magpie/internal/desktopiso"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // isolatedSandbox is desktopSandbox on a Mac, with the user's choice held
@@ -433,6 +434,22 @@ func TestClaudeMagpieTwinLeavesTheOriginal(t *testing.T) {
 		t.Fatalf("off: on %v, isolated %v; the user's own on magpie %v", *on, desktopWired(iso), desktopWiredAny(desktopUsualSets("darwin", home, os.Getenv)))
 	}
 	same("off")
+}
+
+// magpie's own on for a new Claude Magpie gives way to the user's off
+// saved after desktopIsoClaudeDefault looked: the choice is read again
+// under the save's lock.
+func TestClaudeMagpieOwnFolderDefaultReadsTheChoiceAgain(t *testing.T) {
+	desktopWindowSandbox(t)
+	if err := saveDesktopIsolatedClaude(false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveDesktopIsolatedClaude(true, false); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); s.DesktopIsolatedClaude || !s.DesktopIsolatedClaudeChosen {
+		t.Errorf("folder %v, chosen %v; want the user's off", s.DesktopIsolatedClaude, s.DesktopIsolatedClaudeChosen)
+	}
 }
 
 // A new Claude Magpie's own Claude Code folder never overrides what was

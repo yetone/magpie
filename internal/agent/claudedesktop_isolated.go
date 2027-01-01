@@ -73,18 +73,28 @@ var desktopIsolatedClaudeOn = func() bool { return settings.Shared().DesktopIsol
 var desktopIsolatedClaudeChosen = func() bool { return settings.Shared().DesktopIsolatedClaudeChosen }
 
 // saveDesktopIsolatedClaude keeps that folder on or off, and chosen when
-// the user set it; a var for tests.
+// the user set it; a var for tests. It reads and writes under one lock
+// (settings.Edit), and magpie's own on (chosen false) gives way to a
+// choice the user made since desktopIsoClaudeDefault looked.
 var saveDesktopIsolatedClaude = func(on, chosen bool) error {
-	s, err := settings.LoadChecked()
-	if err != nil {
-		return err
+	err := settings.Edit(func(s *settings.Settings) error {
+		if !chosen && s.DesktopIsolatedClaudeChosen {
+			return errIsoClaudeChosen
+		}
+		s.DesktopIsolatedClaude = on
+		if chosen {
+			s.DesktopIsolatedClaudeChosen = true
+		}
+		return nil
+	})
+	if errors.Is(err, errIsoClaudeChosen) {
+		return nil
 	}
-	s.DesktopIsolatedClaude = on
-	if chosen {
-		s.DesktopIsolatedClaudeChosen = true
-	}
-	return settings.Save(s)
+	return err
 }
+
+// errIsoClaudeChosen leaves the settings unwritten: the user's choice stays.
+var errIsoClaudeChosen = errors.New("the user chose the Claude Code folder")
 
 // desktopIsoClaudeDefault gives a Claude Magpie made new a Claude Code
 // folder of its own, like a phone's app twin (xMopf7RF on X): its Code
