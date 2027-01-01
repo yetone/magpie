@@ -1748,6 +1748,17 @@ cause:
     search that found nothing. bd9b04d9b8 fixed it five minutes later
     while the review's copy ran the whole provider package. A fourth
     day, so the rule is in the code standards' red-issue row now.
+  - 01-01: the claim was there and wasn't read before the push.
+    #12138 was filed at 16:37. The review said "Taking it" on it at
+    17:00, and another session committed e376f519c2 at 17:03, with
+    no word on the issue, and its push closed it at 17:10. The
+    review's copy went on to run the whole plugin package on mica and
+    the test on Linux; its fetch before the push caught the overlap,
+    and the copy was dropped. Read the issue's last comment again
+    before the push, not only before the first edit. Where the two
+    fixes differ, try main's against your own reproduction before
+    dropping yours: here the review's injected pause was 5 of 5 ok on
+    main's test, so nothing more was needed.
 - 10-12/10-13: #1794 got four "seen again" comments before anyone took
   it (fixed in 6ae6b3402), and #1543 was seen three times with no owner
   (097479dab). A comment that a red came back is not work on it: take it
