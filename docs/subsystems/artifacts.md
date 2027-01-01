@@ -940,10 +940,12 @@ Sending to the agent:
   and lets them read the whole disk, so the run has a permission profile of
   its own (`codexProfile`, [artifacts_send_codex.go](../../internal/gateway/artifacts_send_codex.go)):
   the folder (only read in the home, as above), a temp folder of the run's
-  and the system's own files. What can't be held to it runs no command at
-  all: Codex before 0.138, and Codex on Windows without its elevated
-  sandbox, which refuses to start under the profile and is started again
-  without it. Its `view_image` still opens any image there. What OpenCode,
+  and the system's own files. What can't be held to it has neither commands
+  nor `view_image`, which opens any image: Codex before 0.138, and Codex on
+  Windows without its elevated sandbox, which refuses to start under the
+  profile and is started again without it. `codex features list` has to say
+  both are off (`codexOpensNothing`); one that doesn't, as any before 0.150,
+  isn't sent the comment. What OpenCode,
   Pi and dsh may read and write is their own rules'
   ([#12173](https://github.com/yetone/magpie/issues/12173)).
 - Of magpie's own MCP servers the run may call the artifact tools and web

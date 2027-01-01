@@ -43,6 +43,7 @@ func TestSendPromptGoesOnStdin(t *testing.T) {
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	SendStart = nil
 	helpSays(t, allFlags)
+	featuresSay(t, codexOff)
 	dir := t.TempDir()
 	at := time.Now()
 	publishers := map[string]string{"claude": "claude-cli/2.1.0", "codex": "codex_cli_rs/0.80.0", "opencode": "opencode/1.19.6", "pi": "pi/1.8.0", "dsh": "dsh-mcp-client", "agy": "antigravity-client"}

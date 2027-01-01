@@ -7,13 +7,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -23,9 +24,34 @@ import (
 // own scripts may send it anywhere (#12171).
 const codexProfile = "magpie-comment"
 
-// codexNoCommands take a Codex's commands away, where it can't be kept to
-// the folder.
-var codexNoCommands = []string{"-c", "features.shell_tool=false", "-c", "features.unified_exec=false"}
+// codexNoCommands take a Codex's commands and its image viewer away, where
+// they can't be kept to the folder.
+var codexNoCommands = []string{"-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.view_image=false"}
+
+// codexFeatures is what the Codex at bin prints of its features when it is
+// started in dir with args; a var for tests.
+var codexFeatures = func(ctx context.Context, dir, bin string, args ...string) string {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := proc.ProbeContext(ctx, bin, append(slices.Clone(args), "features", "list")...)
+	cmd.Dir = dir
+	out, _ := proc.OutputOf(cmd)
+	return string(out)
+}
+
+// codexOpensNothing is whether a Codex started with codexNoCommands has
+// neither commands nor its image viewer. One before 0.150 has no switch for
+// the viewer and passes over the setting without a word, so Codex is asked
+// what it makes of them.
+func codexOpensNothing(ctx context.Context, dir, bin string) bool {
+	off := map[string]bool{}
+	for l := range strings.Lines(codexFeatures(ctx, dir, bin, codexNoCommands...)) {
+		if f := strings.Fields(l); len(f) > 1 {
+			off[f[0]] = f[len(f)-1] == "false"
+		}
+	}
+	return off["shell_tool"] && off["view_image"]
+}
 
 // sendCodex runs codex on prompt in dir, home when that is the user's, in
 // the session sid when there is one.
@@ -58,17 +84,26 @@ func sendCodex(ctx context.Context, dir, prompt, bin, sid string, home bool) (st
 		said, _ := os.ReadFile(last.Name())
 		return bytes.TrimSpace(said), out, errb, err
 	}
+	// without the profile, what opens files is off or the run isn't started
+	bare := func() ([]byte, []byte, []byte, error) {
+		if !codexOpensNothing(ctx, dir, bin) {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, nil, err
+			}
+			return nil, nil, nil, errors.New("Codex can't be kept from opening your other files here, so the comment wasn't sent to it. Update Codex and send it again.")
+		}
+		return run(codexNoCommands...)
+	}
 	held := []string{"-c", "default_permissions=" + tomlText(codexProfile), "-c", "permissions." + codexProfile + ".filesystem=" + codexFiles(dir, bin, home)}
+	var said, out, errb []byte
 	if !codexHasProfiles(codexVersion(bin)) {
 		// it would pass over the profile without a word
-		held = codexNoCommands
-	}
-	said, out, errb, err := run(held...)
-	if len(said) == 0 && (bytes.Contains(errb, []byte("refusing to run unsandboxed")) || bytes.Contains(out, []byte("refusing to run unsandboxed"))) {
+		said, out, errb, err = bare()
+	} else if said, out, errb, err = run(held...); len(said) == 0 && (bytes.Contains(errb, []byte("refusing to run unsandboxed")) || bytes.Contains(out, []byte("refusing to run unsandboxed"))) {
 		// Windows' sandbox without an administrator's setup keeps nothing
 		// from being read, and Codex doesn't start under a profile that
 		// asks for it
-		said, out, errb, err = run(codexNoCommands...)
+		said, out, errb, err = bare()
 	}
 	if len(said) == 0 {
 		return "", runError(err, errb, out)
@@ -127,7 +162,7 @@ func tomlText(s string) string {
 // tests.
 var codexVersion = proc.Version
 
-var codexVersionRe = regexp.MustCompile(`(\d+)\.(\d+)\.\d+`)
+var codexVersionRe = lazyre.New(`(\d+)\.(\d+)\.\d+`)
 
 // codexHasProfiles is whether a Codex of the version that said so keeps to
 // a permission profile given on its command line. 0.138.0 was tried.

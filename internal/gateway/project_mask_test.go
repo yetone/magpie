@@ -1079,8 +1079,8 @@ func TestNoProjectListedReadsNothing(t *testing.T) {
 			t.Fatal("with nothing listed a request goes unmasked")
 		}
 	}
-	look := testing.AllocsPerRun(100, func() { settings.RefWhole() })
-	if n := testing.AllocsPerRun(100, ask); n > look {
+	look := testenv.AllocsPerRun(100, func() { settings.RefWhole() })
+	if n := testenv.AllocsPerRun(100, ask); n > look {
 		t.Errorf("%v allocations a request with nothing listed, a look at the settings is %v", n, look)
 	}
 	if b.s.projects.said != nil {

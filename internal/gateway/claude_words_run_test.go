@@ -244,6 +244,7 @@ func TestClaudeRunTextInTheCallersFolder(t *testing.T) {
 // comment is sent to.
 func TestSentCommentIsText(t *testing.T) {
 	helpSays(t, allFlags)
+	featuresSay(t, codexOff)
 	look, ses, run, start := sendLook, sendSessions, sendRun, SendStart
 	t.Cleanup(func() { sendLook, sendSessions, sendRun, SendStart = look, ses, run, start })
 	SendStart = nil

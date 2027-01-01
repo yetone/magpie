@@ -27,6 +27,35 @@ type codexRun struct {
 	opens         map[string]any // the profile's filesystem, nil without one
 }
 
+// codexOff is what Codex 0.180.0 prints of its features when started with
+// codexNoCommands, the lines magpie reads and one on each side.
+const codexOff = `shell_snapshot                           stable             true
+shell_tool                               stable             false
+unified_exec                             stable             true
+view_image                               stable             false
+workspace_dependencies                   stable             true
+`
+
+// codexOff138 is the same from 0.138.0, whose image viewer has no switch.
+const codexOff138 = `shell_snapshot                           stable             true
+shell_tool                               stable             false
+unified_exec                             stable             false
+workspace_dependencies                   stable             true
+`
+
+// featuresSay has the codex sendCodexTo starts print said of its features,
+// and gives back what it was asked with.
+func featuresSay(t *testing.T, said string) *[][]string {
+	was := codexFeatures
+	t.Cleanup(func() { codexFeatures = was })
+	asked := new([][]string)
+	codexFeatures = func(_ context.Context, dir, _ string, args ...string) string {
+		*asked = append(*asked, append([]string{dir}, args...))
+		return said
+	}
+	return asked
+}
+
 // sendCodexTo sends a comment to a codex of the version said, started in
 // dir, whose starts answer as the answers say: "" for done, anything else
 // an error on stderr.
@@ -168,9 +197,10 @@ func TestSentCodexReachesItself(t *testing.T) {
 // one passes over the profile without a word, and Windows' sandbox
 // without an administrator's setup refuses to start under it.
 func TestSentCodexWithoutAProfileHasNoCommands(t *testing.T) {
+	asked := featuresSay(t, codexOff)
 	const refused = "Error: thread/start failed: sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed"
 	bare := func(r codexRun) bool {
-		return r.opens == nil && !strings.Contains(strings.Join(r.args, " "), "default_permissions") && slices.Contains(r.args, "features.shell_tool=false")
+		return r.opens == nil && !strings.Contains(strings.Join(r.args, " "), "default_permissions") && slices.Contains(r.args, "features.shell_tool=false") && slices.Contains(r.args, "features.view_image=false")
 	}
 	for _, said := range []string{"codex-cli 0.137.9", "", "codex-cli dev"} {
 		got, out, err := sendCodexTo(t, fakeCodex(t, "codex"), said, t.TempDir(), "")
@@ -182,10 +212,48 @@ func TestSentCodexWithoutAProfileHasNoCommands(t *testing.T) {
 	if err != nil || out != "Done." || len(got) != 2 || got[0].opens == nil || !bare(got[1]) {
 		t.Errorf("refused the profile: %d runs %+v, %v", len(got), got, err)
 	}
+	// Codex was asked about the very settings it is run with
+	for _, a := range *asked {
+		if !slices.Equal(a[1:], codexNoCommands) {
+			t.Errorf("asked with %q", a)
+		}
+	}
+	if len(*asked) != 4 {
+		t.Errorf("asked %d times", len(*asked))
+	}
 	// any other failure is the answer, not a reason to try again
 	got, _, err = sendCodexTo(t, fakeCodex(t, "codex"), "codex-cli 0.180.0", t.TempDir(), "Error: usage limit reached")
 	if err == nil || !strings.Contains(err.Error(), "usage limit") || len(got) != 1 {
 		t.Errorf("a failed run: %d runs, %v", len(got), err)
+	}
+}
+
+// A Codex that doesn't say its commands and its image viewer are off isn't
+// started without the profile: it would open any picture on the disk, and
+// what it sees goes into the page (#12174).
+func TestSentCodexThatStillOpensImagesIsNotRun(t *testing.T) {
+	const refused = "Error: thread/start failed: refusing to run unsandboxed"
+	for name, said := range map[string]string{
+		"0.138, no switch for the viewer": codexOff138,
+		"the viewer stays on":             strings.Replace(codexOff, "view_image                               stable             false", "view_image                               stable             true", 1),
+		"the commands stay on":            strings.Replace(codexOff, "shell_tool                               stable             false", "shell_tool                               stable             true", 1),
+		"nothing printed":                 "",
+		"an error":                        "error: unrecognized subcommand 'features'\n",
+	} {
+		featuresSay(t, said)
+		got, _, err := sendCodexTo(t, fakeCodex(t, "codex"), "codex-cli 0.137.9", t.TempDir(), "")
+		if err == nil || !strings.Contains(err.Error(), "Update Codex") || len(got) != 0 {
+			t.Errorf("%s: %d runs, %v", name, len(got), err)
+		}
+		got, _, err = sendCodexTo(t, fakeCodex(t, "codex"), "codex-cli 0.161.0", t.TempDir(), refused, "")
+		if err == nil || !strings.Contains(err.Error(), "Update Codex") || len(got) != 1 || got[0].opens == nil {
+			t.Errorf("%s, refused the profile: %d runs, %v", name, len(got), err)
+		}
+	}
+	// under the profile the viewer is held with the commands: no question
+	asked := featuresSay(t, "")
+	if got, out, err := sendCodexTo(t, fakeCodex(t, "codex"), "codex-cli 0.180.0", t.TempDir(), ""); err != nil || out != "Done." || len(got) != 1 || len(*asked) != 0 {
+		t.Errorf("under the profile: %d runs, asked %d times, %v", len(got), len(*asked), err)
 	}
 }
 
