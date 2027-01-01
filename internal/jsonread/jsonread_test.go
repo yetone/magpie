@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // read is a text's value as encoding/json has it, read with the Reader.
@@ -154,7 +156,7 @@ func TestStringAllocatesOnce(t *testing.T) {
 	line := strings.Repeat(`a line of code, \"quoted\"\n`, 4000) + strings.Repeat(`世\u4e16`, 100)
 	b := []byte(`"` + line + `"`)
 	var s string
-	if n := testing.AllocsPerRun(20, func() {
+	if n := testenv.AllocsPerRun(20, func() {
 		s, _ = (&Reader{B: b}).String()
 	}); n > 1 {
 		t.Errorf("%v allocations for a string, want 1", n)
