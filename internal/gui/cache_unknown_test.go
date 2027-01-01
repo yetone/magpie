@@ -62,3 +62,13 @@ func TestRoutingKiroCacheKeptBefore(t *testing.T) {
 		t.Fatalf("%+v", routes)
 	}
 }
+
+// A decision model has no prompt cache, so the Routing page shows no hit
+// rate for its call, not 0% (#12099); a chat that missed still reads 0%.
+func TestRoutingDecisionHasNoCache(t *testing.T) {
+	got := cacheCounted([]gateway.RouteUsage{{Provider: "typesafe", Model: "jev-1.13", Input: 900, Output: 2},
+		{Provider: "openrouter", Model: "typesafe/jev-router", Input: 900, Output: 2}})
+	if !got[0].CacheUnknown || got[1].CacheUnknown {
+		t.Fatalf("%+v", got)
+	}
+}

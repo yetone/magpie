@@ -92,7 +92,8 @@ type Record struct {
 	// plugin's magpie_cache_unknown: Kiro caches but tells only credits),
 	// so its CacheRead of 0 is not a miss. A hit rate leaves its prompt
 	// out (Totals.CacheUnknown, #3464). A record from before it was kept
-	// has none: its 0 still reads as a miss.
+	// has none: its 0 still reads as a miss. A row read back says it of an
+	// embedding, a decision or a picture too (Uncached).
 	CacheUnknown bool `json:"cache_unknown,omitempty"`
 	Reasoning    int  `json:"reasoning,omitempty"`
 	// Effort is the reasoning the model was asked for — a routing group's
@@ -644,7 +645,8 @@ type Totals struct {
 	CacheWrite1h int `json:"cache_write_1h,omitempty"`
 	// CacheUnknown is how many of the prompt's tokens (Input, CacheRead
 	// and CacheWrite) were of calls whose vendor counted no cache
-	// (Record.CacheUnknown), CacheUnknownCalls how many calls they were:
+	// (Record.CacheUnknown), or that have none to count (Uncached: an
+	// embedding, a decision), CacheUnknownCalls how many calls they were:
 	// a hit rate is CacheRead over the prompt less CacheUnknown, and none
 	// when nothing is left (#3464)
 	CacheUnknown      int     `json:"cache_unknown,omitempty"`
@@ -971,10 +973,43 @@ func CountsNoCache(provider string) bool {
 	return provider == "kiro" || provider == "kiro-plugin"
 }
 
+// uncachedOperations are the calls, as Record.Operation names them, that no
+// vendor caches a prompt for: embeddings and reranking, a decision, images
+// and videos, transcriptions and translations, speech. Their prompt in a
+// hit rate's total only lowers the rate of the conversations beside them
+// (7up6666 on X, #12099). One that counted a cache keeps its rate.
+var uncachedOperations = map[string]bool{"embeddings": true, "rerank": true, "decisions": true,
+	"generate_content": true, "transcriptions": true, "translations": true, "speech": true}
+
+// Uncached is whether a call is of a kind that has no prompt cache: by its
+// operation, or by its model when that only decides (Jev, Clef): a routing
+// group's own question to one is recorded with no operation. Another
+// maker's decision model can't be told from its name, and counts as it did.
+func Uncached(operation, model string) bool {
+	return uncachedOperations[operation] || decisionModel(model)
+}
+
+// decisionModel is whether model names one that only decides: a path
+// segment that is Jev or a version of it, or Clef. Jev Router
+// (typesafe/jev-router) is a chat model that picks one.
+func decisionModel(model string) bool {
+	for seg := range strings.SplitSeq(strings.ToLower(model), "/") {
+		seg, _, _ = strings.Cut(seg, ":") // OpenRouter's variants: jev-router:nitro
+		if seg == "jev-router" {
+			return false
+		}
+		if seg == "jev" || strings.HasPrefix(seg, "jev-") || seg == "clef" || strings.HasPrefix(seg, "clef-") {
+			return true
+		}
+	}
+	return false
+}
+
 // cacheNotCounted is whether r's vendor counted no cache for it: it said
-// so, or it never counts any and r has none (kept before it said so).
+// so, or r has none and its vendor never counts any (kept before it said
+// so), or no call of its kind has one.
 func (r Record) cacheNotCounted() bool {
-	return r.CacheUnknown || r.CacheRead+r.CacheWrite == 0 && CountsNoCache(r.Provider)
+	return r.CacheUnknown || r.CacheRead+r.CacheWrite == 0 && (CountsNoCache(r.Provider) || Uncached(r.Operation, r.Model))
 }
 
 // cacheUnknownIn is r's prompt when its vendor counted no cache, else 0.
@@ -986,7 +1021,8 @@ func (r Record) cacheUnknownIn() int {
 }
 
 // HitRate is the share of the prompt read from the cache, of the calls
-// whose vendor counted it; false when none did (#3464).
+// whose vendor counted it (#3464) and that can have one (#12099); false
+// when there are none.
 func (t Totals) HitRate() (float64, bool) {
 	p := t.Input + t.CacheRead + t.CacheWrite - t.CacheUnknown
 	if p <= 0 {

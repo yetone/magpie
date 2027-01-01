@@ -258,8 +258,8 @@ func cacheOf(r gateway.Route) int {
 }
 
 // cacheKnown is whether the vendor counted the cache of r's answering try:
-// one that counts none (Kiro) is left out of a hit rate rather than read as
-// a miss (#3464).
+// one that counts none (Kiro), or a call that has none (a decision), is left
+// out of a hit rate rather than read as a miss (#3464, #12099).
 func cacheKnown(r gateway.Route) bool {
 	return len(r.Usage) == 0 || !cacheNotCounted(r.Usage[len(r.Usage)-1])
 }

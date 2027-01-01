@@ -355,9 +355,10 @@ func cacheCounted(us []gateway.RouteUsage) []gateway.RouteUsage {
 }
 
 // cacheNotCounted is whether u's vendor counted no cache for it: it said
-// so, or it never does and none was recorded.
+// so, or none was recorded and it never does, or u's model only decides,
+// which has none (usage.Uncached).
 func cacheNotCounted(u gateway.RouteUsage) bool {
-	return u.CacheUnknown || u.CacheRead+u.CacheWrite == 0 && usage.CountsNoCache(u.Provider)
+	return u.CacheUnknown || u.CacheRead+u.CacheWrite == 0 && (usage.CountsNoCache(u.Provider) || usage.Uncached("", u.Model))
 }
 
 // publicRefs is provider.PublicRef, each ref looked up once: a page of

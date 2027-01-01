@@ -66,7 +66,7 @@ function serve(lang) {
 }
 
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
-const NOT_COUNTED = "The vendor doesn't count the cache";
+const NOT_COUNTED = "No cache is counted for this request";
 const SHARE = "The share of the prompt read from the cache";
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

@@ -19,8 +19,9 @@ import "testing"
 // with the level in their model are read again. The probes listed by
 // their blocks (12-26) marked a chunk in request_page.go, and moved what
 // only asks the rows out of it to request_query.go: a page's sums and
-// pairings no longer move the key.
-const rowSourceKey = "source 665ff7eff0287aa42dbf8bcc2bc8646f9faf19286789a8176776b22c977b0777"
+// pairings no longer move the key. What has no prompt cache (Uncached,
+// 01-01) moved it on purpose: the hit rate kept in the index counted it.
+const rowSourceKey = "source 17a3193c0b97fed74e2e587de434c0bfe1920c242e1cac81a024598d18a14243"
 
 // When this is red, the change touched a file in rowSource's go:embed.
 // Move the change out of it if it can live elsewhere (log_index.go and

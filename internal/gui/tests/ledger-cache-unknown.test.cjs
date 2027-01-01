@@ -69,8 +69,8 @@ function serve(lang) {
 }
 
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
-const LEFT_OUT = "{n} request left out: its vendor doesn't count the cache";
-const NOT_COUNTED = "The vendor doesn't count the cache";
+const LEFT_OUT = "{n} request left out: no cache is counted for it";
+const NOT_COUNTED = "No cache is counted for this request";
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: a hit rate leaves out the calls whose vendor counts no cache`, async (t) => {

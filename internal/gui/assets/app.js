@@ -18635,7 +18635,7 @@ const hitTip = (r, p) => p > 0 ? t("{a} of {b} prompt tokens read from the cache
 const cacheHitTip = (x) => hitTip(x.cache_read || 0, cachePrompt(x));
 // what a hit rate leaves out, when it leaves anything out
 const cacheLeftOut = (x) => x.cache_unknown_calls
-  ? t(x.cache_unknown_calls === 1 ? "{n} request left out: its vendor doesn't count the cache" : "{n} requests left out: their vendor doesn't count the cache", { n: ledNum(x.cache_unknown_calls) })
+  ? t(x.cache_unknown_calls === 1 ? "{n} request left out: no cache is counted for it" : "{n} requests left out: no cache is counted for them", { n: ledNum(x.cache_unknown_calls) })
   : "";
 // the median of a histogram of 2% bins (usage.speedHist, as JSON: bin to
 // count; bin 400 holds 1), the two middle values' mean for an even count,

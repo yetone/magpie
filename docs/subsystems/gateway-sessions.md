@@ -2140,7 +2140,12 @@ no summary, and its `callerKey` is forced on the ledger whatever it names
 `usageapi.HitRate`, the same `Totals.HitRate` the Usage page and the CLI's
 `cache hit` read: cache_read over input + cache_read + cache_write less
 cache_unknown, and nil, left out, when nothing is left
-(`TestUsageCacheHitRate`).
+(`TestUsageCacheHitRate`). cache_unknown holds the prompt of calls with no
+cache to count: the vendor tells none (Kiro), or the call is of a kind no
+vendor caches, which `usage.Uncached` knows by its operation (embeddings,
+rerank, decisions, draws and videos, audio) or by a deciding model's name
+(Jev, Clef). Rows are judged when they are read, so those recorded before
+are left out too (#12099, `TestHitRateLeavesUncachedKindsOut`).
 `TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions` fixes the two
 scopes over the real gateway handlers and `lanGuard` (#8311, zane668).
 A page of the ledger, the heatmap and a key's own page take a turn before

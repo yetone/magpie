@@ -4225,9 +4225,12 @@ prints as `cache hit`. magpie records `input` as the prompt's tokens that
 were neither read from nor written to the cache, for every vendor, so the
 three together are the whole prompt; `cache_read / (input + cache_read)`
 would leave the tokens written to the cache out of it. `cache_unknown` is
-the prompt of calls whose vendor didn't say what it cached (Kiro), left out
-of both sides. `cache_hit_rate` is missing when no call's vendor counted
-its prompt (#10921).
+the prompt of calls with no cache to count, left out of both sides: those
+whose vendor didn't say what it cached (Kiro), and embeddings, reranking,
+decisions, images, videos, transcriptions and speech, which no vendor
+caches (#12099). A decision is known by its model (Jev, Clef) or by
+`/v1/decisions`. `cache_hit_rate` is missing when nothing else is left
+(#10921).
 
 A period is `today`, `7d`, `30d` or `all`, which begin at a local
 midnight; days picked as `YYYY-MM-DD..YYYY-MM-DD` (either end may name its

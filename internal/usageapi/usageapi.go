@@ -223,9 +223,10 @@ func stateOf(s usage.Summary) Usage {
 //
 // input is the prompt's tokens neither read from nor written to the
 // cache, as magpie records them for every vendor, so the three are the
-// whole prompt; cache_unknown is the prompt of calls whose vendor didn't
-// say what it cached, left out of both sides. nil when no call's vendor
-// counted its prompt (#10921, jinpwng on X).
+// whole prompt; cache_unknown is the prompt of calls with no cache to
+// count, left out of both sides: their vendor didn't say what it cached,
+// or no vendor caches their kind (an embedding, usage.Uncached, #12099).
+// nil when nothing else is left (#10921, jinpwng on X).
 func HitRate(t usage.Totals) *float64 {
 	h, ok := t.HitRate()
 	if !ok {
