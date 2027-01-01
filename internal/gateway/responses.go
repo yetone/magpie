@@ -573,7 +573,7 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 					// sealed: the item goes back to a Responses API as it
 					// came, id, summary and all (#1445)
 					if rawItems == nil {
-						_ = decodeJSON(q.Input, &rawItems)
+						_ = decode(q.Input, &rawItems)
 					}
 					if i < len(rawItems) {
 						part.Sealed, part.SealedBy = rawItems[i], sealResponses

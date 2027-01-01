@@ -24,6 +24,10 @@ const (
 	// a place to cut is looked for: more calls than that made at once are
 	// waited out.
 	factsBack = 64
+	// factsStep is how much of a conversation not known yet is read at a
+	// time. All of one of megabytes, copied and parsed at once, was more
+	// than the request itself.
+	factsStep = 256 << 10
 	// factsLead is how many bytes, and factsLeads how many messages, of
 	// what the system said before the first reply are read again with
 	// every request, for the system prompt they are part of.
@@ -72,6 +76,9 @@ type factsTalk struct {
 	// Messages reader takes out of every message (advisorGoneIn); "" when
 	// it has none.
 	advisor string
+	// room is what the last messages were read in, for the next
+	// (readUpTo). Nothing kept of them points into it.
+	room []byte
 }
 
 // factsSoFar is body's bodyFacts, of its last messages read and what is
@@ -93,7 +100,7 @@ func factsSoFar(proto provider.Protocol, body []byte) (bodyFacts, bool) {
 		return bodyFacts{}, false
 	}
 	if n, end := t.cut(was.n, els); n > 0 {
-		now := t.readOn(past, els[:n], end)
+		now := t.readUpTo(past, els[:n], end, factsStep)
 		factsPast.keep(prefixKeyOf(of, t.list[:end]), was, now)
 		if past, els = now, els[n:]; now.whole {
 			return bodyFacts{}, false
@@ -292,6 +299,48 @@ func (t *factsTalk) leads(els [][]byte) (lead [][2]int, moded, ok bool) {
 	return lead, moded, true
 }
 
+// readUpTo is readOn of all of els, about size bytes at a time: each as if
+// the ones before had been read with an earlier request. Where a piece can't
+// be read by itself they are all read in one go.
+func (t *factsTalk) readUpTo(past *factsRead, els [][]byte, end, size int) *factsRead {
+	now, rest := past, els
+	for {
+		n, to := t.step(rest, end, size)
+		if n == 0 {
+			n, to = len(rest), end
+		} else if t.room == nil {
+			t.room = make([]byte, 0, 2*size)
+		}
+		now = t.readOn(now, rest[:n], to)
+		if now.whole && n < len(els) {
+			return t.readOn(past, els, end)
+		}
+		if rest = rest[n:]; len(rest) == 0 || now.whole {
+			return now
+		}
+	}
+}
+
+// step is the first place after size bytes of els where a conversation is
+// cut: how many of them are before it, and where they end in the list. 0
+// when what is left, up to end, is read at once.
+func (t *factsTalk) step(els [][]byte, end, size int) (count, to int) {
+	from, ok := offsetIn(t.list, els[0])
+	if !ok || end-from < size+size/2 {
+		return 0, 0
+	}
+	for i, el := range els[:len(els)-1] {
+		at, ok := offsetIn(t.list, el)
+		if !ok {
+			return 0, 0
+		}
+		if to = at + len(el); to-from >= size && t.replies(el) && t.asks(els[i+1]) {
+			return i + 1, to
+		}
+	}
+	return 0, 0
+}
+
 // readOn is past, nil when nothing is known, with els read too, the
 // messages from where it ends to end.
 func (t *factsTalk) readOn(past *factsRead, els [][]byte, end int) *factsRead {
@@ -318,7 +367,13 @@ func (t *factsTalk) readOn(past *factsRead, els [][]byte, end int) *factsRead {
 	// {"messages":[…]}, and the advisor whose words are taken out of them
 	m := t.members[t.at]
 	key := t.body[t.from-m.v0+m.k0 : t.from-m.v0+m.k1]
-	part := make([]byte, 0, len(key)+end-first+128)
+	part := t.room[:0]
+	if n := len(key) + end - first + 128; cap(part) < n {
+		part = make([]byte, 0, n)
+		if t.room != nil {
+			t.room = part
+		}
+	}
 	part = append(append(append(part, '{'), key...), ':', '[')
 	at := memberSpan{k0: 1, k1: 1 + len(key), v0: len(part) - 1}
 	if past != nil {

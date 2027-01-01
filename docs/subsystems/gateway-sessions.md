@@ -2332,7 +2332,12 @@ the same way (`factsPast`,
 [`facts_past.go`](../../internal/gateway/facts_past.go)), from a place where
 the model had just spoken and the user or a tool speaks next. What can't be
 told apart there is read whole
-(`TestFactsReadOnAreTheWholeRequests`). `upParts`
+(`TestFactsReadOnAreTheWholeRequests`). A long conversation not known yet is
+read the same way, about 256 KB at a time (`factsStep`), each piece in the
+same buffer: read at once it took a second copy of the conversation
+(`TestFactsReadInPieces`, `TestFactsFirstReadCopiesNoConversation`). Sealed
+reasoning is looked at where it lies, not copied
+(`TestFactsReadSealedReasoningWhereItLies`). `upParts`
 scales those to the bytes that went on the wire into the row's `UpParts`. A
 row gets none when its
 bytes up aren't its body's: a Responses WebSocket delta, a body whose images
