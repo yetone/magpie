@@ -386,9 +386,10 @@ const MOVE_TOP = "M8 13v-7.5M4.5 9l3.5-3.5 3.5 3.5M3.5 2.75h9", MOVE_BOTTOM = "M
   };
   // slide: what the slot's move moves slides there from where it was
   // (none with reduced motion); never what holds the lifted one, which a
-  // transform would make the box it is placed in
+  // transform would make the box it is placed in, nor what change shows:
+  // hidden, it was nowhere, and would fly in from the page's top
   function slide(change, it) {
-    const els = matchMedia("(prefers-reduced-motion: reduce)").matches ? [] : [...document.querySelectorAll("#pvGroups > :not(.pv-slot), #providers, #offHead, #offProviders, :is(.pv-glist, #providers) > .row.provider")].filter((x) => !x.contains(it));
+    const els = matchMedia("(prefers-reduced-motion: reduce)").matches ? [] : [...document.querySelectorAll("#pvGroups > :not(.pv-slot), #providers, #offHead, #offProviders, :is(.pv-glist, #providers) > .row.provider")].filter((x) => !x.contains(it) && x.getClientRects().length);
     const was = els.map((x) => x.getBoundingClientRect().top);
     change();
     for (const x of els) x.style.transition = x.style.transform = "none";
