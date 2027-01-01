@@ -917,6 +917,8 @@ function routingPage(part) {
     "free-cheap": ["Free, then cheapest", "Free, then cheapest: the accounts on a free plan, or whose model costs nothing there, go first, the one whose free quota is lost soonest first. Once no free one has quota left, the member whose model costs least now, by its price a million tokens in and out at this hour; of those that cost the same, the one whose quota renews or expires soonest. One with no known price goes after those that have one."],
     fit: ["Small context first", "Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; one whose window it is longer than is left out."],
     fast: ["Speed first", "Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."],
+    // a group's only, as manual is
+    dynamic: ["Dynamic", "Dynamic: Magpie compiles your model pool into live Frontier, Workhorse, and Fast lanes, classifies each new turn, and picks the best model and reasoning effort from task difficulty, live speed, health, quota pace, and prompt cache. Saved rules wait while Dynamic routing is active."],
   };
   // modeOf: a routing's name and what it does, a JS gateway plugin's
   // ("<plugin>/<name>", app.js jsRoutings) as it is named, served or not
@@ -949,6 +951,7 @@ function routingPage(part) {
     "free-cheap": "Free quota first, then the cheapest paid model.",
     fit: "Each request goes to the smallest context window that holds it.",
     fast: "The one that answered fastest lately goes first.",
+    dynamic: "Each turn goes to the model that suits it best.",
     keys: "Keys that suit the request go first, then in their order.",
   };
   const LONE = "Only one account or key is on for this, so routing has nothing to choose between. Turn on a second in the provider's editor, and how it routes is set under Several accounts or keys below.";
@@ -9570,7 +9573,7 @@ function routingPage(part) {
     "free-cheap": MODES["free-cheap"][1],
     fit: "Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; a member whose window the request is longer than is left out. Members of one size go as Quota first orders them, and one whose window isn't known goes last.",
     manual: "Manual: every request goes to the model you pick on the group's card, over its own accounts or keys; the others, and the rules, wait until you pick another — none takes over when it fails.",
-    dynamic: "Dynamic: Magpie compiles your model pool into live Frontier, Workhorse, and Fast lanes, classifies each new turn, and picks the best model and reasoning effort from task difficulty, live speed, health, quota pace, and prompt cache. Saved rules wait while Dynamic routing is active.",
+    dynamic: MODES.dynamic[1],
   };
   // a group no chat goes to is ordered by what is known of such requests
   // (GroupPlan.Media): their count, behind an account or key whose
