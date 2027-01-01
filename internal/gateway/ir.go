@@ -491,13 +491,16 @@ type Request struct {
 	Messages   []Message
 	Tools      []Tool
 	ToolChoice string // "" | auto | none | required | name:<tool>
-	MaxTokens  int
-	Temp       *float64
-	TopP       *float64
-	Stop       []string
-	Stream     bool
-	Effort     string // low | medium | high | xhigh | max, when the client asked
-	Thinking   bool   // the client asked for visible reasoning
+	// Listed is a client that held the model to the Tools here, out of more
+	// it declared (allowed_tools.go): nothing may be added to them.
+	Listed    bool
+	MaxTokens int
+	Temp      *float64
+	TopP      *float64
+	Stop      []string
+	Stream    bool
+	Effort    string // low | medium | high | xhigh | max, when the client asked
+	Thinking  bool   // the client asked for visible reasoning
 	// ThinkOff is the client turning reasoning off: effort "none" (which
 	// Effort reads as low, for vendors with no way to turn it off) or an
 	// Anthropic request with thinking disabled.

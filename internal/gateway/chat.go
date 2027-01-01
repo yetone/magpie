@@ -352,6 +352,13 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	var tc string
 	if decodeJSON(c.ToolChoice, &tc) == nil {
 		r.ToolChoice = tc
+	} else if a, listed, err := allowedToolsOf(c.ToolChoice); err != nil {
+		return nil, err
+	} else if listed {
+		// web_search_options is no tool, and no list says anything of it
+		options := len(c.WebSearchOptions) > 0 && string(c.WebSearchOptions) != "null"
+		a.narrow(r)
+		r.WebSearch = r.WebSearch || options
 	} else {
 		var o struct {
 			Type     string `json:"type"`

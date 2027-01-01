@@ -466,6 +466,7 @@ func parseGemini(body []byte) (*Request, error) {
 	if g.ToolConfig != nil && g.ToolConfig.FunctionCallingConfig != nil {
 		fc := g.ToolConfig.FunctionCallingConfig
 		if (strings.EqualFold(fc.Mode, "ANY") || strings.EqualFold(fc.Mode, "VALIDATED")) && len(fc.AllowedFunctionNames) > 0 {
+			r.Listed = true
 			allowed = make(map[string]bool, len(fc.AllowedFunctionNames))
 			for _, name := range fc.AllowedFunctionNames {
 				allowed[name] = true

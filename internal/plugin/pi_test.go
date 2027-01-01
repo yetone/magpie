@@ -263,6 +263,18 @@ func TestPiPackage(t *testing.T) {
 		!slices.Equal(anys(s["tools"]), []string{"lookup"}) || !slices.Equal(anys(s["images"]), []string{"image/png"}) {
 		t.Fatalf("pi was handed %v (%d)", s, r.status)
 	}
+	// a tool named as the one to call is the only one offered: pi can't name
+	// it, and was free to call the others (#12146)
+	two := []map[string]any{{"name": "lookup", "input_schema": map[string]any{"type": "object"}}, {"name": "erase", "input_schema": map[string]any{"type": "object"}}}
+	for want, choice := range map[string]map[string]any{"lookup": {"type": "tool", "name": "lookup"}, "lookup erase": {"type": "auto"}} {
+		named := piAsk(t, ctx, "fakepi", "fp-plain", map[string]any{
+			"max_tokens": 100, "stream": true, "tools": two, "tool_choice": choice,
+			"messages": []map[string]any{{"role": "user", "content": "hello"}},
+		})
+		if got := strings.Join(anys(named.seen(t)["tools"]), " "); got != want {
+			t.Fatalf("with tool_choice %v pi was offered %q, want %q", choice, got, want)
+		}
+	}
 	// the empty text the vendor sent isn't told
 	if bs := r.blocks(); len(bs) != 1 {
 		t.Fatalf("blocks = %+v", bs)

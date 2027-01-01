@@ -371,8 +371,9 @@ func rcTools(raw json.RawMessage) []json.RawMessage {
 }
 
 // rcChoice is a Responses tool_choice in Chat's shape: a word
-// as it is, a named function nested, a custom tool as it came; one naming
-// a set of allowed tools, or anything else, leaves the choice to the model.
+// as it is, a named function nested, a custom tool as it came, and a list
+// of allowed tools as Chat's, still held to them (#12146); anything else
+// leaves the choice to the model.
 func rcChoice(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -390,6 +391,8 @@ func rcChoice(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	switch {
+	case c.Type == "allowed_tools":
+		return chatAllowedTools(raw)
 	case c.Type == "function" && len(c.Function) > 0, c.Type == "custom":
 		return raw
 	case c.Type == "function" && c.Name != "":

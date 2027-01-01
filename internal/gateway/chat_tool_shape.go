@@ -102,6 +102,10 @@ func shapeChatChoice(body []byte) []byte {
 		return body
 	}
 	c := topGet(body, "tool_choice")
+	if c.IsObject() && c.Get("type").String() == "allowed_tools" && !c.Get("allowed_tools").Exists() {
+		// and a list of allowed tools, flat in the same way
+		return withFields(body, map[string]any{"tool_choice": chatAllowedTools(json.RawMessage(c.Raw))})
+	}
 	if !c.IsObject() || c.Get("type").String() != "function" || c.Get("function").Exists() {
 		return body
 	}

@@ -3726,7 +3726,8 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 			// a tool in MCP's, Anthropic's or Responses' shape, which
 			// no Chat API takes, in the Chat shape for every route (#2622)
 			body = shapeChatTools(body)
-			// and a tool_choice naming one flat (Cursor's)
+			// and a tool_choice naming one, or a list of them, flat
+			// (Cursor's)
 			body = shapeChatChoice(body)
 		}
 		// Claude Code's headers, for a test asked as Claude Code to ask
@@ -10741,6 +10742,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// the other models the request names, for a key held to some, and for
 	// those the user turned off (key_model_fields.go)
 	body = heldBody(r, p, proto, upstream, body)
+	if proto == provider.Chat || proto == provider.Responses {
+		// the tools the client held the model to, for an API that isn't
+		// known to read such a list (allowed_tools.go)
+		body = allowedAsTools(p, body)
+	}
 	var relModel func()
 	cuts := passthroughCuts(p, proto, model, upstream)
 	if proto == provider.Anthropic && !anthropicModel.MatchString(model) && !provider.Reasonless(p.ID, model) &&
@@ -13285,6 +13291,9 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// been tried with it
 			body = withoutLoneToolChoice(body)
 		}
+		if to == provider.Responses {
+			body = listedChoice(p, req, body)
+		}
 		if to == provider.Responses && validatesItemIDs(p) || !s.fits(p.ID, itemIDsRefused(model), to) {
 			// and the input items' ids go as an upstream that checks them
 			// takes them, as a relayed one's do: the built request replays
@@ -15105,11 +15114,9 @@ func afterParse(proto provider.Protocol, body []byte, req *Request) (*Request, e
 
 func requiredAllowlist(proto provider.Protocol, body []byte) bool {
 	switch proto {
-	case provider.Responses:
-		var q struct {
-			ToolChoice struct{ Type, Mode string } `json:"tool_choice"`
-		}
-		return decodeJSON(body, &q) == nil && q.ToolChoice.Type == "allowed_tools" && q.ToolChoice.Mode == "required"
+	case provider.Responses, provider.Chat:
+		a, listed, err := allowedToolsOf(json.RawMessage(topGet(body, "tool_choice").Raw))
+		return listed && err == nil && a.Mode == "required"
 	case provider.Gemini:
 		var q struct {
 			ToolConfig struct {

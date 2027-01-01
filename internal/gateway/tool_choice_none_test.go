@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -205,7 +206,7 @@ func TestAllowedToolsReachesGrokPlugin(t *testing.T) {
 		io.WriteString(w, noneReply)
 	}))
 	const choice = `{"type":"allowed_tools","mode":"auto","tools":[{"type":"function","name":"read_file"}]}`
-	code, body := postTo(t, New(), "/v1/responses", `{"model":"`+pid+`/fake-resp","stream":true,"input":"hi","tools":[{"type":"function","name":"read_file","parameters":{"type":"object","properties":{}}}],"tool_choice":`+choice+`}`)
+	code, body := postTo(t, New(), "/v1/responses", `{"model":"`+pid+`/fake-resp","stream":true,"input":"hi","tools":[{"type":"function","name":"read_file","parameters":{"type":"object","properties":{}}},{"type":"function","name":"write_file","parameters":{"type":"object","properties":{}}}],"tool_choice":`+choice+`}`)
 	if code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
@@ -215,5 +216,45 @@ func TestAllowedToolsReachesGrokPlugin(t *testing.T) {
 	if err := json.Unmarshal(sent, &got); err != nil {
 		t.Fatal(err)
 	}
+	// and with only its tools offered: the plugin leaves the list out before
+	// Grok, and every tool was the model's to call (#12146)
 	sameJSON(t, got["tool_choice"], choice)
+	if names := toolsSent(sent); !slices.Equal(names, []string{"read_file"}) {
+		t.Errorf("offered %v", names)
+	}
+
+	// a Chat client's list, translated, still says there is one, or the
+	// plugin adds its own search beside it
+	sent = nil
+	mu.Unlock()
+	code, body = postTo(t, New(), "/v1/chat/completions", `{"model":"`+pid+`/fake-resp","stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read_file"}},{"type":"function","function":{"name":"write_file"}}],"tool_choice":{"type":"allowed_tools","allowed_tools":{"mode":"auto","tools":[{"type":"function","function":{"name":"read_file"}}]}}}`)
+	mu.Lock()
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	got = nil
+	if err := json.Unmarshal(sent, &got); err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got["tool_choice"], choice)
+	if names := toolsSent(sent); !slices.Equal(names, []string{"read_file"}) {
+		t.Errorf("a translated list: offered %v", names)
+	}
+
+	// and a Gemini client's allowedFunctionNames the same
+	sent = nil
+	mu.Unlock()
+	code, body = postTo(t, New(), "/v1beta/models/"+pid+"/fake-resp:streamGenerateContent?alt=sse", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"read_file","parameters":{"type":"object"}},{"name":"write_file","parameters":{"type":"object"}}]}],"toolConfig":{"functionCallingConfig":{"mode":"VALIDATED","allowedFunctionNames":["read_file"]}}}`)
+	mu.Lock()
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	got = nil
+	if err := json.Unmarshal(sent, &got); err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got["tool_choice"], choice)
+	if names := toolsSent(sent); !slices.Equal(names, []string{"read_file"}) {
+		t.Errorf("a Gemini client's list: offered %v", names)
+	}
 }

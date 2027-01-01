@@ -1020,6 +1020,11 @@ function hooksOf(h, mr, ai, id) {
     } catch {
       return failure(400, "pi's providers take Anthropic's Messages requests")
     }
+    if (body.tool_choice?.type === "tool" && Array.isArray(body.tools)) {
+      // pi has no way to name the tool it must call: the one named is the
+      // one offered, so no other can be called in its place (#12146)
+      body.tools = body.tools.filter((t) => t?.name === body.tool_choice.name)
+    }
     const model = mr.getModel(id, body.model)
     if (!model) return failure(404, `${prov()?.name ?? id} has no model ${body.model}`)
     let context

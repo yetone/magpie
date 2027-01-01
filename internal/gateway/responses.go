@@ -671,62 +671,23 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 	if decodeJSON(q.ToolChoice, &tc) == nil {
 		r.ToolChoice = tc
 	} else {
+		a, listed, err := allowedToolsOf(q.ToolChoice)
+		if err != nil {
+			return nil, err
+		}
 		var o struct {
 			Type     string     `json:"type"`
 			Name     string     `json:"name"`
 			Function nestedName `json:"function"`
-			Mode     string     `json:"mode"`
-			Tools    []struct {
-				Type      string     `json:"type"`
-				Name      string     `json:"name"`
-				Function  nestedName `json:"function"`
-				Namespace string     `json:"namespace"`
-			} `json:"tools"`
+			Custom   nestedName `json:"custom"`
 		}
-		if decodeJSON(q.ToolChoice, &o) == nil {
-			switch o.Type {
-			case "allowed_tools":
-				if o.Mode != "auto" && o.Mode != "required" {
-					return nil, fmt.Errorf("invalid allowed_tools mode %q", o.Mode)
-				}
-				r.ToolChoice = o.Mode
-				allowed := make(map[string]bool, len(o.Tools))
-				webSearch := false
-				for _, tool := range o.Tools {
-					if tool.Type == "function" && tool.Name == "" {
-						tool.Name = tool.Function.Name
-					}
-					switch {
-					case (tool.Type == "function" || tool.Type == "custom") && tool.Name != "":
-						if tool.Namespace != "" {
-							allowed[flatName(tool.Namespace, tool.Name)] = true
-						} else {
-							allowed[tool.Name] = true
-						}
-					case strings.HasPrefix(tool.Type, "web_search"):
-						webSearch = true
-					}
-				}
-				r.WebSearch = r.WebSearch && webSearch
-				var tools []Tool
-				for _, tool := range r.Tools {
-					if allowed[tool.Name] {
-						tools = append(tools, tool)
-					}
-				}
-				r.Tools = tools
-				for name := range r.Namespaced {
-					if !allowed[name] {
-						delete(r.Namespaced, name)
-					}
-				}
-			case "function":
-				if o.Name == "" {
-					o.Name = o.Function.Name
-				}
-				if o.Name != "" {
-					r.ToolChoice = "name:" + o.Name
-				}
+		if listed {
+			a.narrow(r)
+		} else if decodeJSON(q.ToolChoice, &o) == nil && (o.Type == "function" || o.Type == "custom") {
+			// a custom tool is offered as a function of its name, so the
+			// choice of one is a function's (#12146)
+			if name := cmp.Or(o.Name, o.Function.Name, o.Custom.Name); name != "" {
+				r.ToolChoice = "name:" + name
 			}
 		}
 	}
