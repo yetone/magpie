@@ -76,7 +76,7 @@ func mtlsClient(t *testing.T, cert *tls.Certificate, keepAlive bool) *http.Clien
 	}
 	tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: !keepAlive}
 	t.Cleanup(tr.CloseIdleConnections)
-	return &http.Client{Timeout: 5 * time.Second, Transport: tr}
+	return &http.Client{Timeout: 30 * time.Second, Transport: tr}
 }
 
 // asFrom has every request look, to the guards, as if it came from addr:

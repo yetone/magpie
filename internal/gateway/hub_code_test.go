@@ -288,8 +288,9 @@ func TestHubCodeBuiltinsEndWithTheirProcess(t *testing.T) {
 		code, want string
 		wait       time.Duration
 	}{
-		// refused before anything is allocated
-		{`return "x".repeat(3e9).length`, "Invalid string length", timed},
+		// refused before anything is allocated: about its words, not its time,
+		// and a busy machine takes over 2s to start the helper
+		{`return "x".repeat(3e9).length`, "Invalid string length", memory},
 		{`const a = []; for (;;) a.push("x".repeat(1 << 20))`, "memory", memory},
 		{`const a = []; for (;;) a.push(new Array(1 << 18).fill(a.length))`, "memory", memory},
 		{`return /^(a+)+$(?!x)/.test("a".repeat(40) + "b")`, "didn't finish", timed},

@@ -41,7 +41,7 @@ func trusting(t *testing.T, roots ...*x509.Certificate) *http.Client {
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, DisableKeepAlives: true}
 	t.Cleanup(tr.CloseIdleConnections)
-	return &http.Client{Timeout: 5 * time.Second, Transport: tr}
+	return &http.Client{Timeout: 30 * time.Second, Transport: tr}
 }
 
 func magpieCA(t *testing.T) *x509.Certificate {

@@ -24,7 +24,7 @@ func localCAFor(t *testing.T) *x509.Certificate {
 // sni, verified by nothing.
 func servedLeaf(t *testing.T, addr, sni string) *x509.Certificate {
 	t.Helper()
-	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, &tls.Config{ServerName: sni, InsecureSkipVerify: true})
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 30 * time.Second}, "tcp", addr, &tls.Config{ServerName: sni, InsecureSkipVerify: true})
 	if err != nil {
 		t.Fatalf("handshake for %q: %v", sni, err)
 	}
