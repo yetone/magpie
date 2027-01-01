@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -42,6 +43,11 @@ func TestRunChild(t *testing.T) {
 		// they run before its trace is written, and an os.Exit then
 		// would leave no trace in the log (#8846)
 		go func() { panic("a panic nothing recovered") }()
+		time.Sleep(time.Minute)
+	case "nil":
+		// a fault: the signal it came from is written after the reason
+		var p *[4]int
+		go func() { p[len(os.Args)%4]++ }()
 		time.Sleep(time.Minute)
 	case "fatal":
 		// a fatal error of the runtime's, as concurrent map writes or
@@ -121,16 +127,18 @@ func TestUnendedRunSaidByNextStart(t *testing.T) {
 	// a fatal error's reason goes to stderr alone, which the child, as an
 	// app opened from its launcher, has none of: on Windows stderr is
 	// pointed at the log (crash_windows.go), elsewhere the trace is named
+	in := ", in github.com/yetone/magpie/internal/applog."
 	fatal := func(reason string) string {
 		if runtime.GOOS == "windows" {
-			return "it crashed: fatal error: " + reason + " (its trace is above)"
+			return "it crashed: fatal error: " + reason + in
 		}
-		return "it crashed: a fatal error, whose reason went to stderr (its trace is above)"
+		return "it crashed: a fatal error, whose reason went to stderr" + in
 	}
 	for _, c := range []struct {
 		how, want string
 	}{
-		{"panic", "it crashed: panic: a panic nothing recovered (its trace is above)"},
+		{"panic", "it crashed: panic: a panic nothing recovered" + in + "TestRunChild.func"},
+		{"nil", "it crashed: panic: runtime error: invalid memory address or nil pointer dereference [signal "},
 		{"fatal", fatal("stack overflow")},
 		{"maps", fatal("concurrent map writes")},
 		{"hang", "nothing of its own was recorded, so it was ended from outside"},
@@ -160,7 +168,9 @@ func TestUnendedRunSaidByNextStart(t *testing.T) {
 				}
 			} else {
 				head := "magpie 0.1.child (app, pid " + itoa(pid) + ", started "
-				if !strings.Contains(line, head) || !strings.Contains(line, c.want) {
+				crash := strings.HasPrefix(c.want, "it crashed: ")
+				if !strings.Contains(line, head) || !strings.Contains(line, c.want) ||
+					crash && !regexp.MustCompile(`, in \S+/internal/applog\.\S+ \(run_test\.go:\d+\) \(its trace is above\)`).MatchString(line) {
 					t.Fatalf("want a line with %q and %q; the log:\n%s", head, c.want, got)
 				}
 			}
@@ -382,6 +392,44 @@ func TestCrashIn(t *testing.T) {
 	trace := logged + "\ngoroutine 12 [running]:\ninternal/runtime/maps.fatal({0x104ac8cdb?, 0x0?})\n"
 	if got := crashIn([]byte(trace), 10); got != "a fatal error, whose reason went to stderr" {
 		t.Errorf("a trace without its reason: %q", got)
+	}
+}
+
+// The line says which crash it was: Go's first line is "fatal error:
+// fault" for a bad address and for a page of magpie.exe Windows couldn't
+// read alike, and the signal and the frame that tell them apart are
+// thousands of lines above the next start's line (infiniter on Discord
+// sent the log's last 200, which hold neither). The trace is as
+// runtime.sigpanic and dopanic_m write it in Go 1.26.
+func TestCrashWhere(t *testing.T) {
+	start := "2026/12/03 10:02:00 magpie 0.1.2 started (app, pid 10, windows/amd64); this log: x\n"
+	logged := "2026/12/03 10:02:01 gui: recovered: boom\ngoroutine 31 [running]:\nruntime/debug.Stack()\n\t/go/src/runtime/debug/stack.go:26 +0x5e\n" +
+		"github.com/yetone/magpie/internal/gui.logged()\n\t/src/internal/gui/logged.go:3 +0x1\n\n"
+	signal := "[signal 0xc0000006 code=0x8 addr=0x7ff76a4d0be8 pc=0x7ff768e1f0c2]"
+	trace := "\ngoroutine 12 gp=0xc000102380 m=7 mp=0xc000100008 [running]:\n" +
+		"runtime.throw({0x7ff7694b2c1e?, 0x0?})\n\tC:/go/src/runtime/panic.go:1229 +0x4d fp=0xc0 sp=0xc0 pc=0x7f\n" +
+		"runtime.sigpanic()\n\tC:/go/src/runtime/signal_windows.go:406 +0xd0 fp=0xc0 sp=0xc0 pc=0x7f\n" +
+		"github.com/yetone/magpie/internal/gui.(*host).watchAlerts.func2({0x7ff76af0d110?, 0x56d76bba140?})\n\tC:/src/internal/gui/alerts.go:88 +0x1f fp=0xc0 sp=0xc0 pc=0x7f\n" +
+		"created by github.com/yetone/magpie/internal/gui.(*host).watchAlerts in goroutine 1\n\tC:/src/internal/gui/alerts.go:80 +0x1f\n\n" +
+		"goroutine 1 [select]:\ngithub.com/yetone/magpie/internal/gui.Run()\n\tC:/src/internal/gui/run.go:1 +0x1\n"
+	in := ", in github.com/yetone/magpie/internal/gui.(*host).watchAlerts.func2 (alerts.go:88)"
+	idle := "\ngoroutine 12 [running]:\nruntime.throw({0x1?, 0x0?})\n\t/go/src/runtime/panic.go:1229 +0x4d\n" +
+		"created by github.com/yetone/magpie/internal/gui.Run in goroutine 1\n\t/src/internal/gui/run.go:9 +0x1\n"
+	for _, c := range []struct{ name, log, want string }{
+		{"a fault", "unexpected fault address 0x7ff76a4d0be8\nfatal error: fault\n" + signal + "\n" + trace, " " + signal + in},
+		{"a stack logged before it", logged + "fatal error: fault\n" + signal + "\n" + trace, " " + signal + in},
+		{"its reason went to stderr", logged + signal + "\n" + trace, " " + signal + in},
+		{"a panic has no signal", "panic: boom\n" + trace, in},
+		{"only the runtime's frames", "fatal error: fault\n" + signal + "\n" + idle, " " + signal},
+		{"cut off after its signal", "fatal error: fault\n" + signal + "\n", " " + signal},
+		{"cut off after its first line", "panic: boom", ""},
+	} {
+		if got := crashWhere([]byte(start+c.log), 10); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	if got := crashWhere([]byte(start+"fatal error: fault\n"+signal+"\n"+trace), 11); got != "" {
+		t.Errorf("another run's crash: %q", got)
 	}
 }
 

@@ -169,6 +169,7 @@ func unendedRuns(dir, logPath string, self int) {
 			crashedMu.Lock()
 			crashed = append(crashed, crashTrace(tail, pid))
 			crashedMu.Unlock()
+			crash += crashWhere(tail, pid)
 		}
 		gone = append(gone, goneRun{m, name, crash})
 	}
@@ -288,6 +289,10 @@ func logTail(path string, n int64) []byte {
 var (
 	crashFirst = lazyre.New(`(?m)^(panic: .*|fatal error: .*|runtime: out of memory.*|Exception 0x[0-9a-fA-F]+ .*|unexpected signal .*|SIG[A-Z]+: .*)$`)
 	traceFirst = lazyre.New(`(?m)^(runtime stack:|goroutine \d+ .*\[running\]:\n[^\n]*)$`)
+	// signalLine is the signal, or Windows' exception, a crash came from,
+	// written between its first line and its trace
+	signalLine = lazyre.New(`(?m)^\[signal .*\]$`)
+	traceHead  = lazyre.New(`(?m)^goroutine \d+ .*:$`)
 )
 
 // crashIn is the first line of a crash's trace written after pid's start
@@ -307,6 +312,53 @@ func crashIn(b []byte, pid int) string {
 		}
 	}
 	return ""
+}
+
+// crashWhere is what the log b has beside the first line of pid's crash
+// that tells one crash from another: the signal it came from and the first
+// frame outside Go's runtime of the goroutine that crashed. The trace
+// itself is thousands of lines, and who sends the log's last 200 sends
+// neither (infiniter on Discord). On Windows the signal is the exception's
+// code, which tells a bad address (0xc0000005) from a page of magpie.exe
+// the system couldn't read (0xc0000006): Go's first line is "fatal error:
+// fault" for both.
+func crashWhere(b []byte, pid int) string {
+	i := bytes.LastIndex(b, []byte(fmt.Sprintf(", pid %d, ", pid)))
+	if i < 0 {
+		return ""
+	}
+	t := b[i:]
+	if loc := crashFirst.FindIndex(t); loc != nil {
+		t = t[loc[1]:]
+	}
+	var frames []byte
+	for _, loc := range traceHead.FindAllIndex(t, -1) {
+		if f := t[loc[1]:]; !bytes.HasPrefix(f, []byte("\nruntime/debug.Stack(")) {
+			t, frames = t[:loc[0]], f
+			break
+		}
+	}
+	where := ""
+	if sig := signalLine.Find(t); sig != nil {
+		where = " " + string(sig)
+	}
+	// each frame is two lines: the function with its arguments, and its
+	// file, line and offset
+	lines := strings.SplitN(strings.TrimPrefix(string(frames[:min(len(frames), crashTraceMax)]), "\n"), "\n", 200)
+	for n := 0; n+1 < len(lines) && strings.HasPrefix(lines[n+1], "\t"); n += 2 {
+		fn, file := lines[n], strings.Fields(lines[n+1])
+		if strings.HasPrefix(fn, "created by ") || len(file) == 0 {
+			break
+		}
+		if strings.HasPrefix(fn, "runtime.") || strings.HasPrefix(fn, "internal/runtime/") || strings.HasPrefix(fn, "panic(") {
+			continue
+		}
+		if at := strings.LastIndex(fn, "("); at > 0 && strings.HasSuffix(fn, ")") {
+			fn = fn[:at]
+		}
+		return where + ", in " + fn + " (" + file[0][strings.LastIndexAny(file[0], `/\`)+1:] + ")"
+	}
+	return where
 }
 
 // crashed are the traces of the runs found crashed at this start.
@@ -360,8 +412,8 @@ func crashTrace(b []byte, pid int) string {
 }
 
 // unendedLine is what the log says of the run m, which ended without
-// quitting: crash is its trace's first line in the log, system what the
-// system recorded of its end.
+// quitting: crash is its trace's first line in the log and where it was
+// (crashWhere), system what the system recorded of its end.
 func unendedLine(m runMark, crash, system string) string {
 	var who strings.Builder
 	who.WriteString("magpie")
