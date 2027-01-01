@@ -1584,9 +1584,16 @@ there, not in the package changed.
   v0.1.8230. c9b6f89340 mended the last two and 0504fb95de the first
   (#12175).
 - 11-11: 8b2fb6b08's package regexps skipped lazyre (d62220d43, above).
-- A package's init is measured on Linux or Windows: on macOS the
-  gateway's was under the budget at the same red main (175,608 bytes,
-  against 221,128 on Windows and 212,632 on ubuntu CI).
+- An init that runs a regexp reads differently from run to run. At
+  the red main mica read 173,944 bytes with GOMAXPROCS=1, three runs
+  out of three, and 175,608 to 217,696 over nine runs with its 12,
+  where CI read 212,576 on macOS and 212,632 on ubuntu, and Windows
+  221,128. Build tags, the environment and the Go version changed
+  nothing. Most likely it is the backtracker's 32 KB of match state,
+  which comes from a sync.Pool kept per processor and is made again
+  when the init runs on one whose pool is empty. Judge a budget by
+  CI's number, or by the highest of several runs at the machine's own
+  core count, never by one local run under the bar.
 - Seen 2× (2026-11-11, 2027-01-02).
 
 **A fix that adds an exception to a rule tests the rule still holds
