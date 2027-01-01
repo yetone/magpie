@@ -134,6 +134,15 @@ listed as not run, never left out.
    5ec2c360e5 went red on ubuntu, that test alone, only after the fix
    had landed. A change that moves, renames or adds a function that
    makes a request runs internal/redirect.
+   Six hours later 7c8219dcd3 (magpie's MCP servers as the small helper
+   program, 2603 lines) ran 21 packages whole on three systems, but not
+   internal/redirect or internal/proc. It moved the relays' client into
+   one function, and TestEveryClientHasARule went red on it; its two
+   syscall.Exec calls turned internal/proc's TestNoExecBypassesExec red.
+   Main was red for 27 minutes, under v0.1.8177 and v0.1.8178, until
+   4640cb04f7 (#12118) and 27ac1146ae (#12119). A change that adds an
+   exec or moves a request runs internal/proc and internal/redirect,
+   whichever packages it names.
    The same day 6bde2175f6 (the session trace, 2474 lines) ran
    internal/gateway's SessionRoute and HistoryRoute tests and said "Not
    run: the whole Go suite". Its reader started a goroutine that
