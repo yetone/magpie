@@ -267,27 +267,8 @@ it ships: long runs, deep nesting and openers never closed.**
   allows. Keep a test that fails over a time bar.
 - Seen 1× (2026-12-10).
 
-**A security gap a doc names is an open bug, not a description.**
-- docs/subsystems/gateway-routing.md said "There is no `Host` check, so a
-  page whose own name resolves to 127.0.0.1 (DNS rebinding) counts as
-  same-origin". On 10-10 the review reproduced it on main. A rebound page
-  got 200 on /v1/models, /v1/chat/completions and /v1/magpie/quotas without
-  a key. Fixed in c431225a.
-- A same-origin exemption needs the Host checked too. A rebound page's GET
-  carries no Origin at all.
-- When writing such a sentence, file an issue in the same commit.
-- 12-30: .github/workflows/ui-preview.yml said, from 190248d204 (09-30,
-  the owner: 去掉批准吧) on, that its record job "holds the DeepSeek
-  key", with no approval asked: "any PR's code can read it, so the key
-  there is one with a low limit". 795a4d7130 let it check out a fork's
-  code under pull_request_target. Until 04b955eecb removed the workflow
-  on 12-30, 1,161 runs from 105 forks finished; in a sample of 30, 14
-  ran the job that held the key. A low limit bounds what the key
-  costs, not who has it.
-  - A secret in a job that runs a fork's code is a published secret.
-    Removing the job or its environment doesn't take it back: the key
-    is revoked at the vendor, in the same hour, and the commit says so.
-- Seen 2× (2026-10-10, 2026-12-30).
+**A security gap a doc names is an open bug** is in the code standards
+since 01-02. See [Moved to the code standards](#moved-to-the-code-standards).
 
 **An origin exemption judges every Origin a browser can send, not only
 the http(s) names it expects.**
@@ -2456,6 +2437,15 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A security gap a doc names is an open bug, not a description**
+  (10-10, 12-30, 01-02). On 01-02 bbd110b361 (#12166) held a comment's
+  agent to its page, and wrote in docs/subsystems/artifacts.md that an
+  agent whose command only hands the work to a service already running
+  isn't told apart from that service's other work. Such a run isn't
+  held at all: `sentRunOf` gives nil when the connection's owner is no
+  run's process. Nothing was filed until the review's #12172. The 10-10
+  rebinding and 12-30 DeepSeek key evidence, with what to do about a
+  secret a doc says is exposed, is in the code standards' row.
 - **A restriction covers every route that reaches the thing it guards**
   (10-05, 11-13, 01-01). On 01-01 efdc7a5ff2 wrote that deleting and
   sharing a page stay out of what a comment's agent may use, and left
