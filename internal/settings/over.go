@@ -65,6 +65,7 @@ var together = [][]string{
 	{"Dock", "DockWindow", "DockNever", "DockSettled"},
 	{"WhatsNew", "NoWhatsNew"},
 	{"LANKey", "LANKeyID"},
+	{"DesktopIsolatedClaude", "DesktopIsolatedClaudeChosen"},
 }
 
 // over is now with what changed from was to s. A setting kept by key (a

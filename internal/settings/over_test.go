@@ -121,6 +121,23 @@ func TestSaveByKeyAndTheDockWhole(t *testing.T) {
 	}
 }
 
+// The Claude Magpie folder and that the user chose it are one choice too:
+// the user's off, from a Load before magpie turned the folder on for a
+// new Claude Magpie, is saved as off, not left on and marked theirs.
+func TestSaveTheClaudeFolderChoiceWhole(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	elsewhere(t, func(s *Settings) {})
+	s := Load()
+	elsewhere(t, func(s *Settings) { s.DesktopIsolatedClaude = true })
+	s.DesktopIsolatedClaude, s.DesktopIsolatedClaudeChosen = false, true
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(); got.DesktopIsolatedClaude || !got.DesktopIsolatedClaudeChosen {
+		t.Errorf("folder %v, chosen %v, want off and chosen", got.DesktopIsolatedClaude, got.DesktopIsolatedClaudeChosen)
+	}
+}
+
 // A new install has no file to read: what is saved first by another place
 // stays there too. Settings made without reading the file, and what Edit
 // leaves, are the file whole.
