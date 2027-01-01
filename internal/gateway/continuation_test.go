@@ -100,6 +100,9 @@ func (f *cutChat) lastAssistant(t *testing.T, call int) map[string]any {
 	defer f.mu.Unlock()
 	msgs, _ := f.bodies[call]["messages"].([]any)
 	last, _ := msgs[len(msgs)-1].(map[string]any)
+	if first, _ := msgs[0].(map[string]any); first["role"] != "user" {
+		t.Errorf("call %d was asked without the conversation: %v", call, msgs)
+	}
 	if last["role"] != "assistant" {
 		return nil
 	}

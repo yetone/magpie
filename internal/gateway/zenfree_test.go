@@ -245,6 +245,9 @@ func TestZenFreeStubAfterText(t *testing.T) {
 					t.Fatalf("%d requests, want 2: %s", len(asks), rec.Body)
 				}
 				msgs := asks[1]["messages"].([]any)
+				if !strings.Contains(fmt.Sprint(msgs[:len(msgs)-2]), "save it") {
+					t.Fatalf("asked again without the conversation: %v", msgs)
+				}
 				if said := msgs[len(msgs)-2].(map[string]any); said["content"] != "Let me save it." || len(said["tool_calls"].([]any)) != 1 {
 					t.Fatalf("the turn it is answered after: %v", said)
 				}

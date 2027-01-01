@@ -66,7 +66,8 @@ const (
 type replyCallIDs struct {
 	msgs []Message
 	// said and held are the reply's ids and msgs', without their reason
-	// keys; held is made once scanFew calls have looked through msgs
+	// keys; held is made once scanFew calls have looked through msgs, or
+	// when msgs is let go (letTurns)
 	said, held map[string]struct{}
 	looked     int
 }
@@ -101,17 +102,31 @@ func (r *replyCallIDs) has(own string) bool {
 		if r.looked++; r.looked <= scanFew {
 			return callHeld(own, r.msgs)
 		}
-		r.held = map[string]struct{}{}
-		for _, m := range r.msgs {
-			for i := range m.Parts {
-				if p := &m.Parts[i]; p.Kind == ToolCall {
-					r.held[reasonlessID(p.ID)] = struct{}{}
-				}
-			}
-		}
+		r.hold()
 	}
 	_, ok := r.held[own]
 	return ok
+}
+
+// hold makes held, which answers for msgs from then on.
+func (r *replyCallIDs) hold() {
+	r.held = map[string]struct{}{}
+	for _, m := range r.msgs {
+		for i := range m.Parts {
+			if p := &m.Parts[i]; p.Kind == ToolCall {
+				r.held[reasonlessID(p.ID)] = struct{}{}
+			}
+		}
+	}
+}
+
+// letTurns lets go of the conversation: its calls' ids are all that is kept
+// of it.
+func (r *replyCallIDs) letTurns() {
+	if r.held == nil {
+		r.hold()
+	}
+	r.msgs = nil
 }
 
 // anotherCallID is a new id for a call whose own another call has.

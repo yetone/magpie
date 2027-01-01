@@ -14644,7 +14644,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	stream := request.Stream
 	request.Stream = true
 	if stream {
-		return s.streamTranslated(w, r, p, from, to, request, model, zen, u)
+		return s.streamTranslated(w, r, p, from, to, request, len(body), model, zen, u)
 	}
 	// asked whole of a provider the user added, as the client asked
 	// (wholeAsAsked), unless its backend turned that away for the model
@@ -15417,6 +15417,13 @@ func relayEvents(events <-chan Event, sw *sseWriter, enc streamEncoder, see func
 }
 
 func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage) streamEncoder {
+	enc, _ := encoderLetting(proto, w, r, usage...)
+	return enc
+}
+
+// encoderLetting is encoder, and what lets go of r's conversation: a reply
+// that no longer needs it calls that, and its calls' ids are still known.
+func encoderLetting(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage) (streamEncoder, func()) {
 	enc := makeEncoder(proto, w, r)
 	if len(usage) > 0 && usage[0] != nil {
 		enc = &usageEncoder{streamEncoder: enc, usage: usage[0]}
@@ -15441,10 +15448,13 @@ func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage)
 	}
 	// a call whose id another has goes out under one of its own
 	// (distinct_call_ids.go, #11235)
-	enc = &distinctIDEncoder{streamEncoder: enc, ids: replyCallIDs{msgs: r.Messages}}
+	ids := &distinctIDEncoder{streamEncoder: enc, ids: replyCallIDs{msgs: r.Messages}}
 	// a call naming no function reaches no client, nor any encoder
 	// beneath (nameless_calls.go, #7565)
-	return &namelessEncoder{streamEncoder: enc}
+	return &namelessEncoder{streamEncoder: ids}, func() {
+		ids.ids.letTurns()
+		r.Messages = nil
+	}
 }
 
 func makeEncoder(proto provider.Protocol, w *sseWriter, r *Request) streamEncoder {

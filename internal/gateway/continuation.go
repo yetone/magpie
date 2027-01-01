@@ -528,12 +528,14 @@ func (c *continuation) unecho(s string) string {
 // they come. A reply the upstream's stream cut off mid-way is asked of
 // the same conversation again, going on from what the client has, up to
 // streamRetries times; one that can't go on ends with the error in the
-// client's own protocol, as it used to.
-func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p provider.Provider, from, to provider.Protocol, request *Request, model string, zen *zenReply, u *Usage) (int, string) {
+// client's own protocol, as it used to. size is how many bytes request was
+// read from.
+func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p provider.Provider, from, to provider.Protocol, request *Request, size int, model string, zen *zenReply, u *Usage) (int, string) {
 	sw := newSSEWriter(w)
 	sw.member = memberWriterOf(r)
 	request.toldTo(r, p)
-	enc := encoder(from, sw, request, u)
+	enc, letTurns := encoderLetting(from, sw, request, u)
+	began, let := monoNow(), false
 	free := request.Free
 	cont := &continuation{mode: prefillHow(p, to, model)}
 	if !s.fits(p.ID, prefillRefused(model), to) {
@@ -675,6 +677,15 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			}
 		}
 		cont.emit(enc, ev)
+		if spoke && !let && zen == nil && (cont.mode == "" || cont.tools) {
+			// a reply that has spoken is the agent's: nothing asks with
+			// its conversation again, which would be held parsed for as
+			// long as the reply streams, beside the body it was read from
+			let = true
+			letTurns()
+			request.Messages = nil // a copy, when asked for more room
+			s.longLet(size, began)
+		}
 	}
 	see := zenSee(zen, emit)
 	alive := func() {

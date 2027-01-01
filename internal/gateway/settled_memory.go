@@ -34,7 +34,7 @@ var settleAfter = 3 * time.Second
 type settledMemory struct {
 	mu   sync.Mutex
 	due  *time.Timer   // the look to come, or nil
-	read time.Duration // when the last long request was read (monoNow)
+	read time.Duration // when a long request was last read, or its conversation let go (monoNow)
 	gave time.Duration // when memory was last handed back; 0 never
 	// base is the heap before the long requests came, or right after it was
 	// last handed back: what they left is what it has grown by. What the
@@ -59,6 +59,28 @@ func (s *Server) longRead(n int) {
 		if now := m.heap(); m.base == 0 || now < m.base {
 			m.base = now
 		}
+		m.due = time.AfterFunc(m.wait(m.read), s.settle)
+	}
+}
+
+// longLet is told that the conversation read from a request of n bytes was
+// let go, by a reply that began at the time given. When memory has been handed
+// back since then, base counts the conversation: it is taken off, so that what
+// it leaves is seen as what the heap has grown by. Before that, the look to
+// come finds it gone.
+func (s *Server) longLet(n int, began time.Duration) {
+	if n < longRequest {
+		return
+	}
+	m := &s.settled
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gave <= began {
+		return
+	}
+	m.read = monoNow()
+	m.base = max(m.base, uint64(n)+1) - uint64(n) // 0 is none yet
+	if m.due == nil {
 		m.due = time.AfterFunc(m.wait(m.read), s.settle)
 	}
 }
