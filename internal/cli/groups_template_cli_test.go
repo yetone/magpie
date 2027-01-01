@@ -56,3 +56,16 @@ func TestGroupTemplateCLI(t *testing.T) {
 		t.Errorf("no such template: %v", err)
 	}
 }
+
+// The dynamic template pools every chat model by Match ["*"], so its
+// models line says that rather than staying empty (it has no members).
+func TestGroupTemplateDynamicSaysEveryChatModel(t *testing.T) {
+	groupsHome(t)
+	out, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "template"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "every chat model") {
+		t.Errorf("dynamic template said %q; want that it pools every chat model", out)
+	}
+}

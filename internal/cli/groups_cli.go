@@ -1902,7 +1902,11 @@ func templateCmd(rest []string) error {
 				fmt.Println("  " + muted.Render("can't be made: "+tp.Why))
 				continue
 			}
-			fmt.Println("  " + strings.Join(tp.Group.Members, " → "))
+			if len(tp.Group.Members) == 0 {
+				fmt.Println("  " + muted.Render("every chat model"))
+			} else {
+				fmt.Println("  " + strings.Join(tp.Group.Members, " → "))
+			}
 			if tp.Group.Classifier != "" {
 				fmt.Println("  " + muted.Render("classifier "+strings.Join(tp.Group.Classifiers(), ", ")))
 			}
