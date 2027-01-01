@@ -671,13 +671,16 @@ var sendArtifactTools = []string{artifactPublishTool, artifactReadTool, artifact
 // tools, so they stay out. Read, Edit and Write stay out too: named bare
 // they hold everywhere on the disk (~/.ssh, a login item), while the run
 // reads its own folder unasked and acceptEdits lets it write there.
-var sendTools = func() []string {
+// They are made when a run is sent, not at start: HubToolName compiles
+// the router's name pattern, which every launch would otherwise pay for
+// (TestInitLeavesLazyTables).
+func sendTools() []string {
 	var out []string
 	for _, t := range sendArtifactTools {
 		out = append(out, "mcp__"+artifactsServerName+"__"+t, "mcp__"+HubEntry+"__"+HubToolName(artifactsServerName, t))
 	}
 	return out
-}()
+}
 
 // sendHomeOff are the tools and files a sent Claude Code is kept from
 // when the folder it works in is the user's home, where "its own folder"
@@ -731,7 +734,7 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 	var args []string
 	switch agent {
 	case "claude":
-		args = []string{"-p", "--output-format", "json", "--permission-mode", "acceptEdits", "--allowedTools", strings.Join(sendTools, ",")}
+		args = []string{"-p", "--output-format", "json", "--permission-mode", "acceptEdits", "--allowedTools", strings.Join(sendTools(), ",")}
 		if home {
 			args = append(args, "--disallowedTools", strings.Join(sendHomeOff(), ","))
 		}
@@ -812,13 +815,13 @@ func sendDsh(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 // and through the hub, where they are named magpie-artifacts__<tool>.
 // Writing in its folder is agySendFiles'. Never a command: agy run
 // without a window turns down what it would ask for.
-var agySendAllow = func() []string {
+func agySendAllow() []string {
 	var out []string
 	for _, t := range sendArtifactTools {
 		out = append(out, "mcp("+artifactsServerName+"/"+t+")", "mcp(magpie/"+t+")", "mcp(magpie/"+artifactsServerName+hubSep+t+")")
 	}
 	return out
-}()
+}
 
 // agyKept are what git, an editor or an agent runs or obeys in a folder:
 // a sent agy writes none of them, as Claude Code and Codex don't unasked.
@@ -945,7 +948,7 @@ func sendAgy(ctx context.Context, dir, prompt, bin, sid string) (string, error) 
 	}
 	atHome, _ := homeIn(dir)
 	mayWrite, mayNot := agySendFiles(dir, atHome)
-	rules("allow", ownSettings.Permissions.Allow, append(mayWrite, agySendAllow...))
+	rules("allow", ownSettings.Permissions.Allow, append(mayWrite, agySendAllow()...))
 	rules("deny", ownSettings.Permissions.Deny, mayNot)
 	settings["permissions"] = perm
 	f, err := appdir.CreateTemp("", "magpie-send-agy-*.json")
