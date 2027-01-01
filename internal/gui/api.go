@@ -2404,7 +2404,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	artifactRoutes(mux)
 	builtinRoutes(mux)
 	mux.HandleFunc("GET /api/settings", func(rw http.ResponseWriter, r *http.Request) {
-		defer noteSlow("settings", slowAfter)()
 		access.MigrateLegacyLANKeyBestEffort()
 		writeJSON(rw, settingsState())
 	})
@@ -4660,7 +4659,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	speedsAPI(mux)
 	modelPriceRoutes(mux)
 	devListen(mux)
-	return noFramedAPI(held(mux))
+	return noFramedAPI(slowReads(held(mux), slowAfter))
 }
 
 // noFramedAPI turns away a request for /api that no page of the window's
