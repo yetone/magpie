@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,8 +33,8 @@ import (
 // read as before.
 
 // pathWait is how long a read of a path plugin is waited for, a second
-// unless a test of the wait sets it.
-var pathWait time.Duration
+// unless a test of the wait sets it, which it may while a host loads.
+var pathWait atomic.Int64
 
 // waitForPath is pathWait as it is now. A test binary waits far longer: its
 // plugins are the repo's own, and a machine busy with other suites took over
@@ -41,8 +42,8 @@ var pathWait time.Duration
 // TestSignInDoneOnceTheAccountIsBack, TestPluginSignInGoesThroughItsProxy).
 func waitForPath() time.Duration {
 	switch {
-	case pathWait > 0:
-		return pathWait
+	case pathWait.Load() > 0:
+		return time.Duration(pathWait.Load())
 	case os.Getenv(testSandbox) != "":
 		return time.Minute
 	}
@@ -51,9 +52,8 @@ func waitForPath() time.Duration {
 
 // PathWaitForTest has a path plugin's read waited for d.
 func PathWaitForTest(d time.Duration) (restore func()) {
-	was := pathWait
-	pathWait = d
-	return func() { pathWait = was }
+	was := pathWait.Swap(int64(d))
+	return func() { pathWait.Store(was) }
 }
 
 // ErrPathHeld is a path plugin's read that hasn't come back, with no
