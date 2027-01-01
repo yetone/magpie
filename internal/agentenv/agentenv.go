@@ -179,8 +179,9 @@ var Vars = []string{
 	"BILI_CONFIG_FILE",
 	// Cursor's CLI: its config folder (its chats) and its data folder
 	"CURSOR_CONFIG_DIR", "CURSOR_DATA_DIR",
-	// OpenCode and OpenChamber
-	"OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCHAMBER_DATA_DIR",
+	// OpenCode and OpenChamber; OpenCode's inline config, which a sent run's
+	// guard goes on top of (gateway's sendOpencode)
+	"OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCODE_CONFIG_CONTENT", "OPENCHAMBER_DATA_DIR",
 	// Kiro Crew's home, and the adapters it runs Codex, Claude Code and Pi
 	// through
 	"KIROCREW_HOME", "CODEX_ACP_BIN", "CLAUDE_AGENT_ACP_BIN", "PI_ACP_BIN",
@@ -207,15 +208,15 @@ var Vars = []string{
 }
 
 // NotPaths are the Vars that name no folder or file under the working
-// folder: a profile's name, a server's address, a secret, or a name its
-// agent puts under a folder of its own (PI_CONFIG_DIR under the home,
-// OPENCODE_DB in OpenCode's data folder), which a relative value is meant
-// for.
+// folder: a profile's name, a server's address, a secret, a config given as
+// its text (OPENCODE_CONFIG_CONTENT), or a name its agent puts under a folder
+// of its own (PI_CONFIG_DIR under the home, OPENCODE_DB in OpenCode's data
+// folder), which a relative value is meant for.
 var NotPaths = map[string]bool{
 	"PI_PROFILE": true, "OMP_PROFILE": true,
 	"WINDSURF_API_SERVER_URL": true, "ZCODE_CREDENTIAL_SECRET": true,
 	"AGY_LLM_GATEWAY_URL": true, "NMEM_API_URL": true, "ANTIGRAVITY_WSL_DISTRO": true,
-	"PI_CONFIG_DIR": true, "OPENCODE_DB": true,
+	"PI_CONFIG_DIR": true, "OPENCODE_DB": true, "OPENCODE_CONFIG_CONTENT": true,
 	"STEPCODE_CONFIG_DIR": true,
 	"MAGPIE_ZED_BIN":      true, "MAGPIE_ZED_PROCESS_NAMES": true,
 	"MAGPIE_ZCODE_BIN":   true,
