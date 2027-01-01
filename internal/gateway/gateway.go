@@ -10442,7 +10442,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		res, err := p.Do(s.client, r)
 		return gotDown(ctx, res), err
 	}
-	res, err := p.Do(s.client, saidBody(p, req, body))
+	said, letGo := saidBody(p, req, body)
+	res, err := p.Do(s.client, said)
+	letGo()
 	// what comes back is counted as it is read, as what went is (#4456)
 	res = gotDown(ctx, res)
 	if dict != nil {

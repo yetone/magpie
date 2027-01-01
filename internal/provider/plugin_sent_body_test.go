@@ -5,8 +5,10 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"runtime"
 	"testing"
 	"testing/iotest"
+	"weak"
 
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -15,7 +17,7 @@ func sentReq(t testing.TB, said []byte, body io.Reader, n int64) *http.Request {
 	t.Helper()
 	ctx := context.Background()
 	if said != nil {
-		ctx = WithSentBody(ctx, said)
+		ctx, _ = WithSentBody(ctx, said)
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://plugin.invalid/v1/chat/completions", body)
 	if err != nil {
@@ -80,6 +82,36 @@ func TestRequestBodyTakesTheSentBytes(t *testing.T) {
 	if _, err := requestBody(sentReq(t, said, broken, int64(len(said)))); err == nil {
 		t.Fatal("a failed read was taken as the body")
 	}
+}
+
+// Once let go of, the bytes are held by nothing the request's context
+// keeps, and a request saying them still has its body read.
+func TestSentBodyLetGo(t *testing.T) {
+	said := bigBody()
+	first := weak.Make(&said[0])
+	ctx, letGo := WithSentBody(t.Context(), said)
+	if got := sentBodyOf(ctx); len(got) != len(said) || &got[0] != &said[0] {
+		t.Fatalf("%d bytes said of %d", len(got), len(said))
+	}
+	letGo()
+	if got := sentBodyOf(ctx); got != nil {
+		t.Fatalf("%d bytes still said", len(got))
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://plugin.invalid/", bytes.NewReader(said))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := requestBody(req); err != nil || !bytes.Equal(got, said) {
+		t.Fatalf("read after letting go: %d bytes, err %v", len(got), err)
+	}
+	req.Body, req.GetBody, said = nil, nil, nil
+	for range 10 {
+		runtime.GC()
+	}
+	if first.Value() != nil {
+		t.Fatal("the context still holds the bytes")
+	}
+	runtime.KeepAlive(ctx)
 }
 
 // Taking the bytes said allocates next to nothing, where reading a 1 MB

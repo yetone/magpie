@@ -93,6 +93,14 @@ func (s *prevStore) nearest(scope string, marks []uint64) []*prevTurn {
 // held it for prevTTL, and copied 2 MB a request to do it. Held against the
 // newest four turns only, so did five conversations taking turns.
 func (s *prevStore) kept(scope string, prior *prevTurn, fresh []json.RawMessage) *prevTurn {
+	t, rest := s.shared(scope, prior, fresh)
+	t.add(ownItems(rest))
+	return t
+}
+
+// shared is the turn fresh is kept as with only what it shares, and the
+// rest of fresh, still the body's bytes: what is left to copy.
+func (s *prevStore) shared(scope string, prior *prevTurn, fresh []json.RawMessage) (*prevTurn, []json.RawMessage) {
 	t := &prevTurn{mark: firstMark(scope)}
 	share, n := prior, 0
 	var marks []uint64
@@ -131,8 +139,15 @@ func (s *prevStore) kept(scope string, prior *prevTurn, fresh []json.RawMessage)
 			fresh = fresh[n:]
 		}
 	}
-	t.add(ownItems(fresh))
-	return t
+	return t, fresh
+}
+
+// mostOf reports whether items are at least half of a body of n bytes.
+func mostOf(items []json.RawMessage, n int) bool {
+	for _, it := range items {
+		n -= 2 * len(it)
+	}
+	return n <= 0
 }
 
 // sweepLater has the turns that outlive their time dropped though no

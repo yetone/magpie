@@ -2,17 +2,21 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"weak"
 
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -48,8 +52,15 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				return "data: " + `{"id":"c","object":"chat.completion.chunk","model":"m1","choices":[{"index":0,"delta":{"role":"assistant","content":"` + s + `"}}]}` + "\n\n"
 			}},
 	} {
-		for _, how := range []string{"as sent", "masked", "a name twice", "estimated"} {
-			masked := how == "masked"
+		for _, how := range []string{"as sent", "masked", "a name twice", "estimated", "kept", "kept masked", "resent", "resent masked"} {
+			// kept for a previous_response_id, once it was answered; resent:
+			// all but its end is in a turn kept already
+			resent := strings.HasPrefix(how, "resent")
+			kept := resent || strings.HasPrefix(how, "kept")
+			if kept && c.proto != provider.Responses {
+				continue
+			}
+			masked := strings.HasSuffix(how, "masked")
 			t.Run(string(c.proto)+" "+how, func(t *testing.T) {
 				fresh(t)
 				// said: the first words of every reply were read. A reader
@@ -101,7 +112,11 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 				body := sb.String()
 				if c.proto == provider.Responses {
 					// not kept for a previous_response_id, as Codex asks
-					body = strings.Replace(body, `"max_tokens"`, `"store":false,"max_output_tokens"`, 1)
+					store := `"store":false,`
+					if kept {
+						store = ""
+					}
+					body = strings.Replace(body, `"max_tokens"`, store+`"max_output_tokens"`, 1)
 				}
 				if how == "a name twice" {
 					body = strings.Replace(body, `"stream":true`, `"stream":false,"stream":true`, 1)
@@ -124,6 +139,16 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 					h.ServeHTTP(&streamingHold{h: http.Header{}, w: pw}, req)
 					pw.Close()
 				}
+				if resent {
+					var q struct{ Input []json.RawMessage }
+					if err := json.Unmarshal([]byte(body), &q); err != nil {
+						t.Fatal(err)
+					}
+					scope := prevScope(httptest.NewRequest("POST", c.path, nil))
+					last := prevResponses.kept(scope, nil, q.Input[:len(q.Input)-1])
+					last.key = prevKey{scope, "resp_0"}
+					prevResponses.put(last)
+				}
 				before := heapAtRest()
 				var wg sync.WaitGroup
 				defer wg.Wait()
@@ -140,6 +165,10 @@ func TestStreamingRepliesKeepOneBody(t *testing.T) {
 					<-second
 				}
 				most := int64(len(body)) * 8 / 5
+				if how == "kept masked" {
+					// as it goes out, and as it came for the turn kept
+					most = int64(len(body)) * 12 / 5
+				}
 				held := heapDownTo(before+n*most) - before
 				once()
 				t.Logf("%.2f times the body each", float64(held)/n/float64(len(body)))
@@ -266,5 +295,75 @@ func TestOnceKept(t *testing.T) {
 				t.Errorf("run %v times, want once each", ran)
 			}
 		})
+	}
+}
+
+// A turn kept for a previous_response_id holds its own items once its reply
+// ended, not the request's whole body they were read from: here as much
+// again in its instructions.
+func TestKeptTurnHoldsItsItemsOnly(t *testing.T) {
+	// In a process of its own: what earlier tests left behind goes while this
+	// one measures, and is counted as held or hides what is.
+	const child = "MAGPIE_TEST_KEPT_TURN_HOLDS"
+	if os.Getenv(child) != "1" {
+		cmd := proc.CommandContext(t.Context(), os.Args[0], "-test.run=^TestKeptTurnHoldsItsItemsOnly$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("what a kept turn holds: %v\n%s", err, out)
+		}
+		if !bytes.Contains(out, []byte("times the body each")) {
+			t.Fatalf("nothing was measured:\n%s", out)
+		}
+		return
+	}
+	fresh(t)
+	const n = 8
+	var replies atomic.Int64
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":%q,"object":"response","status":"completed","model":"m1","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"done","annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`, fmt.Sprint("resp_items_", replies.Add(1)))
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "up", Name: "Up", Key: "k", Models: []string{"m1"}, Responses: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	size := 0
+	ask := func(i int) {
+		text := strings.Repeat(fmt.Sprintf("some text of conversation %d, ", i), 36_000)
+		body := fmt.Sprintf(`{"model":"up/m1","instructions":%q,"input":[{"role":"user","content":%q}]}`, text[:len(text)*9/10], text)
+		size = len(body)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+	}
+	ask(0) // what a first request leaves for good
+	turns := func() int {
+		prevResponses.mu.Lock()
+		defer prevResponses.mu.Unlock()
+		return prevResponses.order.Len()
+	}
+	kept := turns()
+	for i := range n {
+		ask(i + 1)
+	}
+	if got := turns() - kept; got != n {
+		t.Fatalf("%d turns kept, want %d", got, n)
+	}
+	// what goes when the turns do
+	most, with := int64(size)*5/8, heapAtRest()
+	prevResponses.mu.Lock()
+	for range n {
+		prevResponses.drop(prevResponses.order.Front())
+	}
+	prevResponses.mu.Unlock()
+	held := with - heapAtRest()
+	t.Logf("%.2f times the body each", float64(held)/n/float64(size))
+	if held/n > most {
+		t.Errorf("%d turns of requests of %d KB hold %d KB, %.1f times the body each", n, size>>10, held>>10, float64(held)/n/float64(size))
 	}
 }

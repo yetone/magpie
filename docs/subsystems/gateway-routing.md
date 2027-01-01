@@ -7761,6 +7761,13 @@ included). `previousResponse` in
   only, twelve conversations taking turns were each copied whole at every
   turn (`TestConversationsTakingTurnsShareKeptBytes`). A mark only finds:
   the bytes are compared before any are shared.
+- What a turn added, when it is at least half of the body (`mostOf`), is
+  copied once its reply was read whole, not before the request goes out.
+  Until then the request's own body holds the same bytes: the copy was a
+  second one for as long as the reply streamed, and one made for nothing for
+  a request that was refused or given up. Less than that is copied at once:
+  views of a few items would hold the whole body, which a masked request lets
+  go of (`TestStreamingRepliesKeepOneBody`).
 - A kept turn past its 6 hours goes at the next one kept, and by a timer
   (`sweepLater`) when none comes: the last of a day's work was held until
   the next request, however long that took.

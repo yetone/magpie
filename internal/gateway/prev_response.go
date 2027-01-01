@@ -529,6 +529,7 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 	if from != provider.Responses {
 		return w, r, body, nothing
 	}
+	came := len(body)
 	var q map[string]json.RawMessage
 	if decodeJSONView(body, &q) != nil {
 		return w, r, body, nothing
@@ -587,15 +588,22 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 		// it is (remote_delta.go)
 		w.Header().Set(KeptTurnHeader, "1")
 	}
-	// what this turn adds: its input, copied out of the body but for
-	// what a kept turn holds the same bytes of (kept). A view held the
-	// whole body, tools and instructions with it, on every turn kept,
-	// while own counted only the items, so the cap bounded far less than
-	// was held.
-	kept := prevResponses.kept(scope, priorTurn, fresh)
 	if ask.id == "" {
 		// the answer note is wanted for a request naming none too
 		r = r.WithContext(context.WithValue(r.Context(), prevAskKey{}, ask))
+	}
+	// what this turn adds: its input, copied out of the body but for what a
+	// kept turn holds the same bytes of (shared). A view held the whole body,
+	// tools and instructions with it, on every turn kept, while own counted
+	// only the items, so the cap bounded far less than was held. When it is
+	// most of the body it is copied once the reply ended: the request holds
+	// its body until then, and the copy was a second one for as long as the
+	// reply streamed, made for a refused request too. A few items are copied
+	// now, as views of them would hold a body masking has let go of.
+	kept, rest := prevResponses.shared(scope, priorTurn, fresh)
+	if !mostOf(rest, came) {
+		kept.add(ownItems(rest))
+		rest = nil
 	}
 	sink := &conversationWriter{captureResponseWriter: &captureResponseWriter{ResponseWriter: w}}
 	sink.events = newReplyEvents(&spool{limit: prevReplyMax, pattern: "magpie-prevresp-*"}, func() string { return sink.Header().Get("Content-Type") })
@@ -613,6 +621,7 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 		if !ok {
 			return
 		}
+		kept.add(ownItems(rest))
 		t := &prevTurn{key: prevKey{scope, id}, items: kept.items, own: kept.own, chunks: kept.chunks, ends: kept.ends, asked: kept.mark, mark: kept.mark}
 		t.add(output)
 		ask.mu.Lock()
