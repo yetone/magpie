@@ -23,7 +23,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
+	"github.com/yetone/magpie/internal/helperexe"
+	"github.com/yetone/magpie/internal/mcpnap"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/uncpath"
 )
 
@@ -41,7 +45,8 @@ func Run(args []string) error {
 	}
 	switch sub {
 	case "mcp":
-		return serve(os.Stdin, os.Stdout)
+		s := &server{enc: json.NewEncoder(os.Stdout)}
+		return s.serve(mcpnap.Input(os.Stdin, helperexe.Path, proc.Exec, s))
 	case "session-start":
 		SessionStart(os.Stdin, os.Stdout)
 		return nil
@@ -67,10 +72,16 @@ type rpc struct {
 }
 
 type server struct {
-	mu  sync.Mutex
-	enc *json.Encoder
-	wg  sync.WaitGroup
+	mu   sync.Mutex
+	enc  *json.Encoder
+	wg   sync.WaitGroup
+	busy atomic.Int64 // calls under way
 }
+
+// Keep and Restore are mcpnap.Server's: a call has all it needs in itself.
+func (s *server) Keep() (string, bool) { return "", s.busy.Load() == 0 }
+
+func (s *server) Restore(string) {}
 
 func (s *server) send(v any) {
 	s.mu.Lock()
@@ -81,7 +92,10 @@ func (s *server) send(v any) {
 // serve answers requests from r on w until r ends. Calls run side by side:
 // a long run_checks doesn't hold a search behind it.
 func serve(r io.Reader, w io.Writer) error {
-	s := &server{enc: json.NewEncoder(w)}
+	return (&server{enc: json.NewEncoder(w)}).serve(r)
+}
+
+func (s *server) serve(r io.Reader) error {
 	in := bufio.NewScanner(r)
 	in.Buffer(make([]byte, 64<<10), 32<<20)
 	for in.Scan() {
@@ -90,7 +104,9 @@ func serve(r io.Reader, w io.Writer) error {
 			continue // a notification, or a reply to nothing asked
 		}
 		s.wg.Add(1)
+		s.busy.Add(1)
 		go func() {
+			defer s.busy.Add(-1)
 			defer s.wg.Done()
 			s.handle(m)
 		}()

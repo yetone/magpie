@@ -226,6 +226,7 @@ var execApart = map[string]string{
 		"and Go's own wait is what keeps the new program from golang/go#41702's SIGILL",
 	"internal/ownmcp/ownmcp.go": "it runs in the helper program alone, built with CGO_ENABLED=0 (Makefile's HELPER), " +
 		"where Exec is this same call (exec_unix.go), and which links no proc (TestSmallProgramLinksNoApp)",
+	"internal/mcpnap/mcpnap_unix.go": "as ownmcp's: Wait runs in the helper program alone",
 }
 
 // Nothing in magpie but Exec takes Go's own exec, which can hang a Mac's

@@ -27,11 +27,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/helperexe"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/mcpnap"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/uncpath"
 )
@@ -151,6 +155,7 @@ type server struct {
 	jobs     map[string]*job
 	nextJob  int
 	running  sync.WaitGroup
+	busy     atomic.Int64 // calls, jobs and reports under way (Keep)
 	// wd is the folder it was started in, where an agent's image goes
 	// when the agent names no folder ("" for the process's)
 	wd string
@@ -212,7 +217,9 @@ func (s *server) startAs(id, tool string, run func(*job) (string, error)) (*job,
 	s.jobs[j.id] = j
 	s.mu.Unlock()
 	s.running.Add(1)
+	s.busy.Add(1)
 	go func() {
+		defer s.busy.Add(-1)
 		defer s.running.Done()
 		defer close(j.done)
 		// a fault in one drawing ends that drawing, not the server, nor
@@ -292,18 +299,26 @@ func Run(args []string) error {
 		wsl = w
 	}
 	wd, _ := os.Getwd()
-	return Serve(os.Stdin, os.Stdout, wd)
+	s := newServer(os.Stdout, wd)
+	return s.run(mcpnap.Input(os.Stdin, helperexe.Path, proc.Exec, s))
 }
 
 // Serve is `magpie mcp image` without options on in and out, as if
 // started in wd, until in ends: what magpie's own MCP router runs in its
 // own process (library's dialStdio).
 func Serve(in io.Reader, out io.Writer, wd string) error {
+	return newServer(out, wd).run(in)
+}
+
+func newServer(out io.Writer, wd string) *server {
 	base := strings.TrimRight(os.Getenv("MAGPIE_GATEWAY"), "/")
 	if base == "" {
 		base = gateway.URL()
 	}
-	s := &server{gateway: base, client: &http.Client{Timeout: callLongest()}, enc: json.NewEncoder(out), agent: gateway.DrawAgent, pending: map[string]chan rpc{}, wd: wd}
+	return &server{gateway: base, client: &http.Client{Timeout: callLongest()}, enc: json.NewEncoder(out), agent: gateway.DrawAgent, pending: map[string]chan rpc{}, wd: wd}
+}
+
+func (s *server) run(in io.Reader) error {
 	err := s.serve(in)
 	// what is still being made is saved, though the agent has gone
 	done := make(chan struct{})
@@ -348,7 +363,11 @@ func (s *server) serve(r io.Reader) error {
 			s.handle(m)
 			continue
 		}
-		go s.handle(m)
+		s.busy.Add(1)
+		go func() {
+			defer s.busy.Add(-1)
+			s.handle(m)
+		}()
 	}
 	return in.Err()
 }
@@ -506,7 +525,9 @@ func (s *server) handle(req rpc) {
 // is let be. The call's arguments are never sent.
 func (s *server) report(c gateway.MCPCalled) {
 	s.running.Add(1)
+	s.busy.Add(1)
 	go func() {
+		defer s.busy.Add(-1)
 		defer s.running.Done()
 		defer func() { recover() }()
 		s.ask(gateway.MCPCalledMethod, c)

@@ -57,7 +57,7 @@ var apart = map[string]string{
 	"internal/gui/dev_on.go backendClient":                  local,
 	"internal/gui/proxies.go proxyTestClient":               public,
 	"internal/gui/proxycheck.go handleProxyCheck":           public,
-	"internal/imagemcp/imagemcp.go Serve":                   own,
+	"internal/imagemcp/imagemcp.go newServer":               own,
 	"internal/library/bili_config.go biliAskReload":         local,
 	"internal/library/bili_saved.go biliFetch":              local,
 	"internal/library/bili_url.go biliServing":              local,

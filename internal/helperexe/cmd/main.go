@@ -1,6 +1,6 @@
-// The small program magpie's tui-helper and mcp-helper run as, and its own
-// MCP servers that only pass messages on (internal/helperexe): these and
-// nothing else of magpie.
+// The small program magpie's tui-helper and mcp-helper run as, its own MCP
+// servers that only pass messages on, and the others while no one asks them
+// anything (internal/helperexe): these and nothing else of magpie.
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 	// on one P before the other inits, as in magpie
 	_ "github.com/yetone/magpie/internal/onep"
 
+	"github.com/yetone/magpie/internal/mcpnap"
 	"github.com/yetone/magpie/internal/ownmcp"
 	"github.com/yetone/magpie/internal/termsafe"
 	"github.com/yetone/magpie/internal/tuihelper"
@@ -19,7 +20,9 @@ import (
 
 func main() {
 	err := errors.New("magpie's helper program runs tui-helper, mcp-helper and magpie's own MCP servers only")
-	if len(os.Args) > 1 {
+	if mcpnap.Napping() {
+		err = mcpnap.Wait()
+	} else if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case tuihelper.Command:
 			err = tuihelper.Run(os.Args[2:])

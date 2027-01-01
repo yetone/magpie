@@ -52,6 +52,9 @@ model, the gateway's or not.
     ([`checks.go`](../../internal/fasttools/checks.go)).
   - Every result is capped at 8000 bytes (`outCap`). Antigravity puts a longer
     MCP result in a file and the model needs another turn to read it.
+  Asked nothing for a while, the server waits as the small helper program and
+  is magpie again for the next message, as `magpie mcp image` is
+  ([library.md](library.md), [`internal/mcpnap`](../../internal/mcpnap/mcpnap.go)).
 - A SessionStart hook, `magpie fast-tools session-start`
   ([`session.go`](../../internal/fasttools/session.go)): the workspace path,
   git branch and changes, the project kind, the top-level entries and a line
