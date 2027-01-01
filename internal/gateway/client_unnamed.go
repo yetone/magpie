@@ -140,6 +140,12 @@ func extensionOf(origin string) string {
 	return clientWord("extension-" + id[:8])
 }
 
+// KeyClient is the client a request carrying the gateway key named name
+// is recorded as when nothing else names it (unnamedClient), for a page
+// that draws it with the key's own name and picture. "" for a name no
+// record takes.
+func KeyClient(name string) string { return clientWord(name) }
+
 // clientWord is s as a client's name a record can keep (usage.ClientWord).
 // "" for a name that would be read as another's, or says nothing.
 func clientWord(s string) string {

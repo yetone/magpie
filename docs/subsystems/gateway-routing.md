@@ -2954,7 +2954,16 @@ magpie's own icons by name, or a picture `provider.StoreIcon` keeps
 (`file:…`), checked by `cleanIcon` in `internal/access/icon.go`. "" is none.
 No request reads it. Once one key has an icon the others show the plain box,
 so the names stay in line; with none set no row has one. It is the key's
-own, not its group's. `pruneIcons` keeps the pictures keys show: access sets
+own, not its group's. Every page that names a caller by its key draws the
+key's icon too: a program magpie can't name goes by the name of the key it
+sent (`unnamedClient`), `gateway.KeyClient` says which name a key gives it,
+and `namedClients` (`internal/gui/usage.go`) puts the key's name and icon
+(`access.Looks`, never a secret) under that name. Usage and Sessions read it
+there; Masking, Routing and Context read the same list as `callers` in
+`/api/state`, apart from `clients`, whose programs are known and take no
+name from the user. What the user set for the caller in Usage stands over the
+key's, and an agent magpie knows keeps its own. Tests:
+`TestKeyIsTheClientsLook`, `masking-key-icon.test.cjs`. `pruneIcons` keeps the pictures keys show: access sets
 `provider.KeyIcons`, and keys that can't be read are unknown, so nothing is
 removed then. Tests: `TestKeyIcon`, `TestKeyIconPictureIsKept`,
 `gateway-key-icon.test.cjs`.

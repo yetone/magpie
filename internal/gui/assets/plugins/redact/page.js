@@ -33,7 +33,9 @@ function maskMatches(text, info) {
 // that loads them
 let maskProv = null, maskProvAsked = false;
 function maskWho(id, kind) {
-  const x = kind === "agent" ? state.agents?.find((a) => a.id === id) : (providers || maskProv)?.providers?.find((p) => p.id === id);
+  // an agent, or a client known by its look: one the user named, or a
+  // gateway key's own name and picture (chen on Discord)
+  const x = kind === "agent" ? [state.agents, state.clients, state.callers].flatMap((l) => l || []).find((a) => a.id === id) : (providers || maskProv)?.providers?.find((p) => p.id === id);
   return { name: x?.name || id || t("Unknown"), icon: x?.icon };
 }
 // what a request was, beside a chat (gateway's noteMasked)
@@ -121,7 +123,7 @@ function drawMaskCard() {
   if (!box) return;
   // until the window's state is read, agents would show as their ids
   const on = maskOn(), sum = maskSumDays === maskDays && load.done ? maskSum : null;
-  const key = JSON.stringify([document.documentElement.lang, maskDays, on, sum, state?.agents?.length, (providers || maskProv)?.providers?.length]);
+  const key = JSON.stringify([document.documentElement.lang, maskDays, on, sum, state?.agents?.length, state?.callers, (providers || maskProv)?.providers?.length]);
   if (key === maskDrawn && box.firstChild) return;
   maskDrawn = key;
   // it moves when it first has numbers to say, and for other days: not

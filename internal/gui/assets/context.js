@@ -44,7 +44,7 @@
     const s = [...xs].sort((a, b) => a - b);
     return s[s.length >> 1];
   };
-  const agentMeta = (id) => (state.clients || state.agents || []).find((a) => a.id === id);
+  const agentMeta = (id) => [state.clients || state.agents, state.callers].flatMap((l) => l || []).find((a) => a.id === id);
   // "scripts": requests naming only a library (context.go's scriptsAgent);
   // magpie's own requests by what they are (app.js's ownAgentName)
   const agentLabel = (id) => (id === "scripts" ? t("Scripts") : ownAgentName(id) || agentMeta(id)?.name || id || t("your agent"));
@@ -1607,7 +1607,7 @@
     // entrance animations. What it is drawn with counts too: the agents'
     // names and icons come with the state, which can answer after a first
     // history, drawn by the agents' ids until then
-    const json = JSON.stringify([data, (state.clients || state.agents || []).map((a) => [a.id, a.name, a.icon])]);
+    const json = JSON.stringify([data, state.callers, (state.clients || state.agents || []).map((a) => [a.id, a.name, a.icon])]);
     if (ctxData && json === ctxJSON) return;
     ctxData = data, ctxJSON = json;
     renderContext();

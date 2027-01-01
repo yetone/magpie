@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/clientapp"
 	"github.com/yetone/magpie/internal/edit"
@@ -54,21 +55,34 @@ func init() {
 }
 
 // namedClients are the clients the user named from a request's details
-// (settings.ClientLooks), and the apps found holding a caller's
+// (settings.ClientLooks), those that go by the name of the gateway key
+// they send (access.Looks), and the apps found holding a caller's
 // connection (clientapp.Found), as agent looks: a client magpie knows as
-// an agent is left out, so its own name stands. What the user gave wins,
-// name and icon each: a found app's name or icon is the client's only
-// where the user gave none. One with no icon at all is drawn by the
-// generic one.
+// an agent is left out, so its own name stands. What the user gave the
+// client wins, name and icon each, then the key's own, then the found
+// app's. One with no icon at all is drawn by the generic one.
 func namedClients() []agent.Look {
 	m := settings.ClientLooksNow()
 	found := clientapp.Found()
-	if len(m) == 0 && len(found) == 0 {
+	keys := access.Looks()
+	if len(m) == 0 && len(found) == 0 && len(keys) == 0 {
 		return nil
 	}
-	looks := make(map[string]settings.ClientLook, len(m)+len(found))
+	looks := make(map[string]settings.ClientLook, len(m)+len(found)+len(keys))
 	for id, f := range found {
 		looks[id] = settings.ClientLook{Name: f.Name, Icon: f.Icon}
+	}
+	// a key's own name and picture stand over an app found under the same
+	// name; of two keys one name stands for, the first with a picture
+	byKey := map[string]settings.ClientLook{}
+	for _, k := range keys {
+		id := gateway.KeyClient(k.Name)
+		if had, ok := byKey[id]; id != "" && (!ok || had.Icon == "" && k.Icon != "") {
+			byKey[id] = settings.ClientLook{Name: k.Name, Icon: k.Icon}
+		}
+	}
+	for id, l := range byKey {
+		looks[id] = settings.ClientLook{Name: l.Name, Icon: cmp.Or(l.Icon, looks[id].Icon)}
 	}
 	for id, l := range m {
 		f := looks[id]

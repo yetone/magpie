@@ -440,8 +440,13 @@ type partlyRead struct {
 }
 
 type stateJSON struct {
-	Agents   []agentJSON   `json:"agents"`
-	Clients  []clientJSON  `json:"clients"` // who a request may come from, by id
+	Agents  []agentJSON  `json:"agents"`
+	Clients []clientJSON `json:"clients"` // who a request may come from, by id
+	// Callers are the clients magpie knows no agent for: the ones the user
+	// named, by a look of their own or by the gateway key they send, and the
+	// apps found (namedClients). A page draws a request from one by it, and
+	// still lets the user name it, as it doesn't an agent of Clients.
+	Callers  []clientJSON  `json:"callers,omitempty"`
 	Profiles []profileJSON `json:"profiles"`
 	Catalog  string        `json:"catalog"`
 	Notice   string        `json:"notice,omitempty"` // advice after a change, e.g. "restart Codex"
@@ -4799,6 +4804,9 @@ func state() stateJSON {
 	all := heldAgents()
 	for _, a := range agent.ClientsIn(all) {
 		s.Clients = append(s.Clients, clientJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
+	}
+	for _, a := range namedClients() {
+		s.Callers = append(s.Callers, clientJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
 	}
 	detected := agent.DetectedIn(all)
 	ranBy := agent.RanBy(detected)
