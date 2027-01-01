@@ -301,6 +301,50 @@ for (const [engine, launch] of engines) {
     assert.deepEqual(errors, []);
   });
 
+  test(`${engine}: the overview's marks are worked out once, and again for a new width or a new request`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    // everything has ended, so nothing but the hand moves it
+    const long = session(Date.now() - 3600e3, { first: 100, turns: 60, live: false });
+    let give, once = false;
+    const fed = new Promise((ok) => { give = ok; });
+    const { page, errors } = await sheet(browser, { whole: { "s-1": long }, feed: async () => { if (once) return null; once = true; return fed; } });
+    await until(page, (s, n) => s.had.size >= n && !s.loading && !s.move, long.length);
+    // the next draw of the overview: its marks and their places, where the
+    // last one ends, and how often a moment was looked up for the whole draw
+    const drawn = (f) => page.evaluate(async (f) => {
+      const g = document.querySelector(".rt-flow-over").getContext("2d"), s = window.routeFlow.shown.state, own = Object.getPrototypeOf(g), { axis } = s.m, at = axis.at;
+      const n = { marks: 0, places: 0, right: 0, asked: 0, wide: 0 };
+      g.fillRect = function (x, y, w, h) { n.marks++; n.places += n.marks * x; n.right = Math.max(n.right, x + w); return own.fillRect.call(this, x, y, w, h); };
+      axis.at = (ms) => { n.asked++; return at(ms); };
+      new Function("s", f)(s);
+      while (!n.marks) await new Promise(requestAnimationFrame);
+      delete g.fillRect; axis.at = at;
+      n.wide = g.canvas.clientWidth; n.spans = s.m.spans.length;
+      return n;
+    }, f);
+    // the hand looks at another part, near enough to see one task
+    const move = (k) => drawn(`document.querySelector(".rt-flow-field").dispatchEvent(new KeyboardEvent("keydown", { key: "${k}", bubbles: true }));`);
+    for (let i = 0; i < 12; i++) await page.locator(".rt-flow-field").press("+");
+    const one = await move("d"), two = await move("a");
+    assert.ok(one.marks > 60 && one.marks === two.marks && one.places === two.places, JSON.stringify([one, two]));
+    // the lanes look up where each request begins and the axis its ticks;
+    // the overview, worked out again, would take two for a request on top
+    assert.ok(two.asked < 1.5 * two.spans, `${two.asked} moments looked up in a draw of ${two.spans} requests`);
+    assert.ok(Math.abs(two.right - (two.wide - 1)) < 1.5, JSON.stringify(two));
+    await page.setViewportSize({ width: 1000, height: 860 });
+    await page.waitForFunction((w) => document.querySelector(".rt-flow-over").clientWidth < w - 100, two.wide);
+    const slim = await move("d");
+    assert.ok(slim.wide < two.wide - 100 && Math.abs(slim.right - (slim.wide - 1)) < 1.5, JSON.stringify(slim));
+    // one more request, an hour on
+    const last = long[long.length - 1], time = new Date(Date.now() - 20e3).toISOString(), n = await state(page, (s) => s.had.size);
+    give([{ ...last, id: last.id + 1000, time, tries: [{ ...last.tries[0], start: time }] }]);
+    await until(page, (s, n) => s.had.size === n + 1, n);
+    const more = await move("a");
+    assert.ok(more.spans === slim.spans + 1 && more.places !== slim.places && Math.abs(more.right - (more.wide - 1)) < 1.5, JSON.stringify([slim, more]));
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: a request under way grows, and the next one joins it`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
@@ -334,30 +378,36 @@ for (const [engine, launch] of engines) {
     const long = session(Date.now(), { first: 100, turns: 60 });
     const { page, errors } = await sheet(browser, { still: false, whole: { "s-1": long } });
     await until(page, (s, n) => s.had.size === n && !s.loading && !s.move && s.m.spans.some((x) => x.live), long.length);
-    // what goes by in ms: draws, the times the width was asked for, how
-    // much longer the request is, how far that is on the screen
+    // what goes by in ms: draws, the times the session was laid out and the
+    // width was asked for, how much longer the request is, how far that is
+    // on the screen
     const watch = (ms) => page.evaluate(async (ms) => {
-      const lanes = document.querySelector(".rt-flow-lanes"), main = lanes.closest(".rt-flow-main"), n = { draws: 0, widths: 0 };
+      const lanes = document.querySelector(".rt-flow-lanes"), main = lanes.closest(".rt-flow-main"), n = { draws: 0, built: 0, widths: 0 };
       const own = (o, k) => { while (o && !Object.getOwnPropertyDescriptor(o, k)) o = Object.getPrototypeOf(o); return Object.getOwnPropertyDescriptor(o, k); };
       const g = lanes.getContext("2d"), wide = own(main, "clientWidth"), s = window.routeFlow.shown.state;
       const len = () => s.m.spans[s.m.spans.length - 1].e, said = () => document.querySelector(".rt-flow-parts .ph:last-of-type em").textContent;
       g.clearRect = function (...a) { n.draws++; return Object.getPrototypeOf(g).clearRect.apply(this, a); };
       Object.defineProperty(main, "clientWidth", { configurable: true, get() { n.widths++; return wide.get.call(this); } });
+      let m = s.m;
+      Object.defineProperty(s, "m", { configurable: true, enumerable: true, get: () => m, set(v) { n.built++; m = v; } });
       const from = len(), word = said(), t0 = performance.now();
       await new Promise((ok) => setTimeout(ok, ms));
       const took = performance.now() - t0;
       delete g.clearRect; delete main.clientWidth;
+      Object.defineProperty(s, "m", { configurable: true, enumerable: true, writable: true, value: m });
       return { ...n, grew: len() - from, took, word, now: said(), px: took / (s.b - s.a) * main.clientWidth * devicePixelRatio, beats: took / 80 };
     }, ms);
     const far = await watch(4000);
     // its seconds go on, and nothing is drawn in between that nobody can see
     assert.ok(far.grew > far.took - 2000 && far.word !== far.now, `it stood still: ${JSON.stringify(far)}`);
     assert.ok(far.px < 1 && far.draws <= 3, `${far.draws} draws for ${far.px.toFixed(2)} px, of ${Math.round(far.beats)} beats`);
+    // the words alone take no new layout of the whole session
+    assert.ok(far.built <= 3, `laid out ${far.built} times for ${far.draws} draws`);
     // its own task fills the sheet, and there it is seen to grow
     await page.locator(".rt-flow-scope .opt").first().click();
     await until(page, (s) => s.scope === "turn" && !s.move);
     const near = await watch(2000);
-    assert.ok(near.px > 10 && near.draws >= 4, `${near.draws} draws for ${near.px.toFixed(1)} px`);
+    assert.ok(near.px > 10 && near.draws >= 4 && near.built >= 4, `${near.draws} draws and ${near.built} layouts for ${near.px.toFixed(1)} px`);
     // a draw places thousands of points by the sheet's width and asks for it once
     assert.ok(near.widths <= near.beats * 4 + near.draws * 8, `the width was asked for ${near.widths} times in ${near.draws} draws`);
     assert.deepEqual(errors, []);

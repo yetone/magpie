@@ -8312,10 +8312,12 @@ left out by its reply's id. Neither a session nor a conversation named is
 (`routeFlow.merge`), without asking again.
 
 While a request is under way the time that passed is looked at every
-80 ms (`beat`). The words that count it change when what they say does;
-the drawing is made again once that time is half a pixel of the screen
-wide (`wider`). A session of hours is so drawn once in minutes, not
-twelve times a second. A draw reads the sheet's width once (`seen`).
+80 ms (`beat`). The words that count it change when what they say does
+(`grow`: only the ends of what is under way move); the session is laid
+out and drawn again once that time is half a pixel of the screen wide
+(`wider`). A session of hours is so drawn once in minutes, not twelve
+times a second. A draw reads the sheet's width once (`seen`), and the
+overview's marks are worked out once for a layout and a width (`marksOf`).
 
 Verified by `TestSessionRoutes*` and `TestSessionRouteLeavesThePoolOut`
 (gateway), `TestSessionTrace*` (gui) and `routing-flow.test.cjs`.

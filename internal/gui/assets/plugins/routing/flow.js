@@ -217,7 +217,7 @@
     const st = {
       ask: null, had: new Map(), cut: false, m: null, failed: "", loading: true,
       scope: kept, turn: 0, fit: true, a: 0, b: 1,
-      sel: null, hot: null, pointer: null, hits: [], lanes: new Map(), move: null, frame: 0, dirty: false, at: 0, drew: 0,
+      sel: null, hot: null, pointer: null, hits: [], lanes: new Map(), move: null, frame: 0, dirty: false, at: 0, told: 0, drew: 0,
       full: new Map(),
     };
     const self = { ed, merge, close };
@@ -288,10 +288,10 @@
       const u = turnNow();
       return [axis.at(u.s), Math.max(axis.at(u.s) + 1, axis.at(u.e))];
     }
-    function rebuild(fresh, drawn) {
+    function rebuild(fresh) {
       const was = st.m, follow = was && following(), old = was && range()[1], u = was && turnNow();
       const lastTurn = u && u === was.turns[was.turns.length - 1];
-      st.at = x.now();
+      st.at = st.told = x.now();
       st.m = st.had.size ? build([...st.had.values()], st.at, seat) : null;
       note.textContent = st.m ? "" : st.failed ? "" : t(st.loading ? "Loading…" : "No requests of this session are kept.");
       note.hidden = !!st.m;
@@ -315,7 +315,15 @@
       settle(!was || fresh ? "in" : "");
       paintHead();
       paintDetail();
-      if (!drawn) dirty();
+      dirty();
+    }
+    // only time went by, too little of it to draw: what is under way ends
+    // later, and the words say so
+    function grow() {
+      st.told = x.now();
+      for (const s of st.m.spans) if (s.live) { s.e = Math.max(s.e, st.told); s.turn.e = Math.max(s.turn.e, s.e); }
+      paintHead();
+      paintDetail();
     }
 
     // settle puts each lane where the scope has it. With a move, the lanes
@@ -597,7 +605,25 @@
     const px = (v) => (v - st.a) / (st.b - st.a) * width();
     const X = (ms) => px(st.m.axis.at(ms));
 
-    // the whole session, a line a model, and the part of it the lanes show
+    // the whole session's marks, a line a model: the same wherever the
+    // lanes look, so a drag doesn't work them out again
+    let marks = null;
+    function marksOf(m, wide) {
+      if (marks?.m === m && marks.wide === wide) return marks.all;
+      const all = [], X = (ms) => 1 + m.axis.at(ms) / m.axis.end * wide;
+      m.lanes.forEach((l, i) => {
+        let right = -1;
+        for (const s of l.spans.slice().sort((p, q) => p.s - q.s)) {
+          const e = X(s.e);
+          if (e <= right) continue;
+          const x0 = Math.max(right, X(s.s));
+          all.push([s, i, x0, right = Math.max(x0 + .75, e)]);
+        }
+      });
+      marks = { m, wide, all };
+      return all;
+    }
+    // and the part of it the lanes show
     function drawOver() {
       const w = Math.max(40, across() - PAD * 2), g = ready(over, w, OVER), { m } = st, end = m.axis.end;
       const wide = w - 2, at = (v) => 1 + v / end * wide;
@@ -607,17 +633,11 @@
       round(g, 0, 0, w, OVER, 7); g.fill();
       const a = at(st.a), b = at(st.b), part = a > 1.5 || b < w - 1.5;
       if (part) { g.fillStyle = ink.card; round(g, a, 0, b - a, OVER, 6); g.fill(); }
-      m.lanes.forEach((l, i) => {
-        let right = -1;
-        for (const s of l.spans.slice().sort((p, q) => p.s - q.s)) {
-          const x0 = Math.max(right, at(m.axis.at(s.s))), x1 = Math.max(x0 + .75, at(m.axis.at(s.e)));
-          if (at(m.axis.at(s.e)) <= right) continue;
-          g.globalAlpha = (x1 < a || x0 > b ? .28 : .62) * (s.side ? .6 : 1);
-          g.fillStyle = s.bad ? ink.red : s.live ? ink.green : ink.fg;
-          g.fillRect(x0, y0 + i * gap - h / 2, x1 - x0, h);
-          right = x1;
-        }
-      });
+      for (const [s, i, x0, x1] of marksOf(m, wide)) {
+        g.globalAlpha = (x1 < a || x0 > b ? .28 : .62) * (s.side ? .6 : 1);
+        g.fillStyle = s.bad ? ink.red : s.live ? ink.green : ink.fg;
+        g.fillRect(x0, y0 + i * gap - h / 2, x1 - x0, h);
+      }
       g.globalAlpha = 1;
       if (part) {
         g.strokeStyle = ink.line; g.lineWidth = 1;
@@ -1016,7 +1036,7 @@
     // neither comes with every beat
     const wider = () => Math.abs(x.now() - st.drew) / (st.b - st.a) * width() * (devicePixelRatio || 1) >= .5;
     function longer() {
-      const by = x.now() - st.at, says = (ms) => x.took(Math.round(ms)) !== x.took(Math.round(ms + by));
+      const by = x.now() - st.told, says = (ms) => x.took(Math.round(ms)) !== x.took(Math.round(ms + by));
       return st.m.spans.some((s) => s.live && (says(s.e - st.m.spans[0].s) || says(phases(s).pop()?.[2] || 0)));
     }
     function beat() {
@@ -1024,9 +1044,9 @@
       if (!ed.isConnected || $("#modal").hidden) return close();
       const from = performance.now();
       if (from < rest || !running() || document.hidden || st.move) return;
-      const draws = wider();
-      if (!draws && !longer()) return;
-      rebuild(false, !draws);
+      if (wider()) rebuild();
+      else if (longer()) grow();
+      else return;
       rest = performance.now() + (performance.now() - from) * 9;
     }
     function close() {
