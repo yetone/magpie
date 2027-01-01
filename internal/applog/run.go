@@ -45,6 +45,7 @@ type runMark struct {
 const (
 	markPrefix = "app."
 	markSuffix = ".run"
+	saidSuffix = ".said" // beside a marker while its line is said (sayOnce)
 )
 
 // markPath is where pid's marker is, in dir.
@@ -171,18 +172,59 @@ func unendedRuns(dir, logPath string, self int) {
 		}
 		gone = append(gone, goneRun{m, name, crash})
 	}
+	leftSaid(dir)
 	if len(gone) == 0 {
 		return
 	}
 	saying.Go(func() {
 		for _, r := range gone {
 			system := endRecord(r.runMark)
-			if err := os.Remove(r.marker); errors.Is(err, fs.ErrNotExist) {
-				continue // said by another magpie, started beside this one
+			if sayOnce(r.marker) {
+				log.Print(unendedLine(r.runMark, r.crash, system))
 			}
-			log.Print(unendedLine(r.runMark, r.crash, system))
 		}
 	})
+}
+
+// sayOnce removes marker for the start that says its line, false when
+// another magpie, started beside this one, says it (#12148). Which one
+// says it can't be told by who removed the marker: two removes of one
+// file at once both succeed on APFS and on NTFS, and so do two renames
+// on NTFS. Only making a file that isn't there yet (O_EXCL) has one
+// winner, so the marker is removed by whoever makes its .said beside
+// it. One left by a start that ended holding it goes after a minute,
+// for the start after that (leftSaid, when the marker went too).
+func sayOnce(marker string) bool {
+	hold := marker + saidSuffix
+	f, err := os.OpenFile(hold, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		if fi, err := os.Stat(hold); err == nil && time.Since(fi.ModTime()).Abs() > time.Minute {
+			_ = os.Remove(hold)
+		}
+		return false
+	}
+	if err == nil {
+		f.Close()
+		defer os.Remove(hold)
+	}
+	// with no .said (a folder it can't be made in), the marker is said
+	// as before, at each start until it can be removed
+	return !errors.Is(os.Remove(marker), fs.ErrNotExist)
+}
+
+// leftSaid removes each .said in dir whose marker is gone, a minute
+// after it was made: its start ended after removing the marker, and no
+// marker brings another start to it.
+func leftSaid(dir string) {
+	names, _ := filepath.Glob(filepath.Join(dir, markPrefix+"*"+markSuffix+saidSuffix))
+	for _, name := range names {
+		if _, err := os.Stat(strings.TrimSuffix(name, saidSuffix)); !errors.Is(err, fs.ErrNotExist) {
+			continue // sayOnce's, or its start's still saying it
+		}
+		if fi, err := os.Stat(name); err == nil && time.Since(fi.ModTime()).Abs() > time.Minute {
+			_ = os.Remove(name)
+		}
+	}
 }
 
 // running says the run m is still going: its pid is a process that
