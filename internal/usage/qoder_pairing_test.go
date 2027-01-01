@@ -132,3 +132,80 @@ func TestMagpieOnlyModels(t *testing.T) {
 		}
 	}
 }
+
+// Local Qoder and Qoder CN sessions (not routed through magpie) write
+// input_tokens inclusive of cached input. Subtracting cached tokens keeps
+// Input uncached and reports the real cache hit rate (~99% here) instead of
+// double-counting CacheRead into Input and capping hit rate under 50%.
+func TestQoderLocalSessionHitRate(t *testing.T) {
+	now := holdClock(t, time.Date(2026, 11, 26, 12, 0, 0, 0, time.Local))
+	for _, agent := range []string{"qoder", "qoder-cn"} {
+		t.Run(agent, func(t *testing.T) {
+			pageHome(t)
+			sid := "9c4e2a1b-7d3f-4e8a-9b1c-2d5e6f7a8b90"
+			t1 := now.Add(-10 * time.Minute).UTC()
+			t2 := now.Add(-9 * time.Minute).UTC()
+			lines := []string{
+				fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Check the diff"},"uuid":"u1","timestamp":%q,"parentUuid":null,"isSidechain":false,"cwd":"/Users/me/proj","sessionId":%q,"userType":"external","entrypoint":"cli","version":"1.2.4"}`,
+					t1.Add(-5*time.Second).Format(time.RFC3339Nano), sid),
+				fmt.Sprintf(`{"type":"assistant","uuid":"a1","timestamp":%q,"message":{"id":"msg_1","type":"message","role":"assistant","model":"glm-5","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":33445,"output_tokens":824,"cache_read_input_tokens":33152,"cache_creation_input_tokens":0}},"parentUuid":"u1","isSidechain":false,"cwd":"/Users/me/proj","sessionId":%q,"userType":"external","entrypoint":"cli","version":"1.2.4"}`,
+					t1.Format(time.RFC3339Nano), sid),
+				fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Next"},"uuid":"u2","timestamp":%q,"parentUuid":"a1","isSidechain":false,"cwd":"/Users/me/proj","sessionId":%q,"userType":"external","entrypoint":"cli","version":"1.2.4"}`,
+					t2.Add(-5*time.Second).Format(time.RFC3339Nano), sid),
+				fmt.Sprintf(`{"type":"assistant","uuid":"a2","timestamp":%q,"message":{"id":"msg_2","type":"message","role":"assistant","model":"glm-5","stop_reason":"end_turn","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":34800,"output_tokens":500,"cache_read_input_tokens":34100,"cache_creation_input_tokens":0}},"parentUuid":"u2","isSidechain":false,"cwd":"/Users/me/proj","sessionId":%q,"userType":"external","entrypoint":"cli","version":"1.2.4"}`,
+					t2.Format(time.RFC3339Nano), sid),
+			}
+			dir := filepath.Join(sessions.QoderDir(agent), "projects", "-Users-me-proj")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, sid+".jsonl")
+			if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(file, t2, t2); err != nil {
+				t.Fatal(err)
+			}
+			sessions.Reset()
+
+			wantIn := (33445 - 33152) + (34800 - 34100) // 293 + 700 = 993
+			wantRead := 33152 + 34100                   // 67252
+			wantOut := 824 + 500                        // 1324
+			wantRate := float64(wantRead) / float64(wantIn+wantRead)
+
+			check := func(where string, tot Totals) {
+				t.Helper()
+				if tot.Calls != 2 || tot.Input != wantIn || tot.CacheRead != wantRead || tot.Output != wantOut {
+					t.Fatalf("%s: totals = %+v, want calls=2 input=%d cache_read=%d output=%d", where, tot, wantIn, wantRead, wantOut)
+				}
+				rate, ok := tot.HitRate()
+				if !ok || rate < 0.97 || rate > wantRate+0.001 || rate < wantRate-0.001 {
+					t.Fatalf("%s: hit rate = %.4f (ok=%v), want %.4f (> 0.97)", where, rate, ok, wantRate)
+				}
+			}
+
+			p := QueryPage(Today, Filter{}, 0, 100)
+			if p.Total != 2 {
+				t.Fatalf("QueryPage: total = %d, want 2", p.Total)
+			}
+			check("QueryPage", p.Sum)
+
+			l := LedgerOf(Today, Filter{})
+			if len(l.Rows) != 2 {
+				t.Fatalf("LedgerOf: %d rows, want 2", len(l.Rows))
+			}
+			var ledgerIn, ledgerRead, ledgerOut int
+			for _, r := range l.Rows {
+				ledgerIn += r.Input
+				ledgerRead += r.CacheRead
+				ledgerOut += r.Output
+			}
+			if ledgerIn != wantIn || ledgerRead != wantRead || ledgerOut != wantOut {
+				t.Fatalf("LedgerOf: input=%d cache_read=%d output=%d, want %d/%d/%d", ledgerIn, ledgerRead, ledgerOut, wantIn, wantRead, wantOut)
+			}
+
+			d := Direct(Today)
+			check("Direct", d.Totals)
+		})
+	}
+}

@@ -622,7 +622,7 @@ func ccReplyReq(s *state, at time.Time, msg, b []byte, request string, main bool
 	if end := objectEnd(usage); end < 0 || ccDecodeUsage(usage[:end], &u) != nil {
 		return
 	}
-	ccCount(s, m, at, model, ccTokens(u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Creation), main)
+	ccCount(s, m, at, model, ccAgentTokens(s.Agent, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Creation), main)
 }
 
 // claudeFull reads a line whole.
@@ -726,7 +726,7 @@ func claudeFull(s *state, b []byte, main bool) {
 		if u == nil || l.Message.Model == "<synthetic>" {
 			return
 		}
-		ccCount(s, m, at, l.Message.Model, ccTokens(u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Creation), main)
+		ccCount(s, m, at, l.Message.Model, ccAgentTokens(s.Agent, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Creation), main)
 	}
 }
 

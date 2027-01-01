@@ -88,6 +88,18 @@ func ccTokens(in, out, read, write int, c *ccCacheCreation) Tokens {
 	return t
 }
 
+// ccAgentTokens is ccTokens for agent. Qoder and Qoder CN write Claude Code's
+// field names, but their input_tokens already includes cached input (as Codex
+// and WorkBuddy do), so cached reads and writes are subtracted after CacheWrite
+// is normalized.
+func ccAgentTokens(agent string, in, out, read, write int, c *ccCacheCreation) Tokens {
+	t := ccTokens(in, out, read, write, c)
+	if isQoder(agent) {
+		t.Input = max(0, t.Input-t.CacheRead-t.CacheWrite)
+	}
+	return t
+}
+
 func (t Tokens) zero() bool { return t == Tokens{} }
 
 // Model is one model's share of a session.
@@ -1800,7 +1812,9 @@ func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeak
 // dim 1: the id the gateway keys its requests by, from its first prompt
 // (Convs, DimConv).
 // antigravity 4: the calls named by a response id, for listing-wide de-duplication.
-var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 2, "workbuddy-ai": 2, "codebuddy": 2, "claude": 1, "dim": 1}
+// qoder 1, qoder-cn 1: input_tokens includes cached input, subtracted to
+// match Tokens.Input (ccAgentTokens).
+var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 2, "workbuddy-ai": 2, "codebuddy": 2, "claude": 1, "dim": 1, "qoder": 1, "qoder-cn": 1}
 
 type cacheFile struct {
 	Version int    `json:"version"`

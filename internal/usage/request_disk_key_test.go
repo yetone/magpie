@@ -21,7 +21,9 @@ import "testing"
 // only asks the rows out of it to request_query.go: a page's sums and
 // pairings no longer move the key. What has no prompt cache (Uncached,
 // 01-01) moved it on purpose: the hit rate kept in the index counted it.
-const rowSourceKey = "source 17a3193c0b97fed74e2e587de434c0bfe1920c242e1cac81a024598d18a14243"
+// Qoder and Qoder CN inclusive input_tokens subtraction raised their
+// callParseVersions to 1 so cached calls rebuild with uncached input.
+const rowSourceKey = "source ab8153f079d9a38726b180d23bcbcbe1bca49e79c87dd563382d0e495aca4b93"
 
 // When this is red, the change touched a file in rowSource's go:embed.
 // Move the change out of it if it can live elsewhere (log_index.go and

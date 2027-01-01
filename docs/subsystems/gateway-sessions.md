@@ -778,7 +778,11 @@ shape keeps `prompt_tokens`, cache read included, as `input_tokens`, while
 the gateway records the uncached part. Qoder and Qoder CN do (#7107:
 29,351 = 1,703 + 27,648), so every call they made through magpie was
 listed again under Not through magpie, at a ~50% cache hit (Toby5080 on
-X). The match must still be the only one both ways, and every agent's
+X). Since #12158 their own files are read with the cached input taken out
+of `input_tokens` (`ccAgentTokens` in
+[`sessions.go`](../../internal/sessions/sessions.go)), so a call that never
+went through magpie counts its cache once too; the pairing stays for any
+other agent that writes so. The match must still be the only one both ways, and every agent's
 calls are paired so. A call whose model, or the model it asked for, is a
 routing group's id (`group/<id>`, also after `magpie/`) is the gateway's
 however it pairs, as a call under one of magpie's alias ids is

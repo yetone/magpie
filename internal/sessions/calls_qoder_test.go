@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -54,15 +55,128 @@ func TestQoderCalls(t *testing.T) {
 	// reply is a call too
 	var tokens Tokens
 	for _, c := range got["qoder "+qoderID] {
-		tokens.Input += c.Input
-		tokens.Output += c.Output
-		tokens.CacheRead += c.CacheRead
+		tokens.add(c.Tokens)
 		if c.Model != "qwen3-coder-plus" || c.Credits != nil {
 			t.Fatalf("qoder %s: %+v", qoderID, c)
 		}
 	}
-	if tokens.Input == 0 || tokens.Output == 0 {
-		t.Fatalf("qoder %s: no tokens read from its counts: %+v", qoderID, got["qoder "+qoderID])
+	if want := (Tokens{Input: 45, Output: 30, CacheRead: 300}); tokens != want {
+		t.Fatalf("qoder %s: tokens = %+v, want %+v (%+v)", qoderID, tokens, want, got["qoder "+qoderID])
+	}
+}
+
+// Qoder and Qoder CN write Claude Code's usage field names, but their
+// input_tokens already includes cached input (OpenAI prompt_tokens
+// semantics). Both Calls and List subtract cached reads and normalized cache
+// writes, clamp at 0 when cached exceeds input_tokens, and leave Claude Code
+// and Claude Desktop unchanged.
+func TestQoderInclusiveInputTokens(t *testing.T) {
+	at := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	asstLine := func(ts time.Time, uuid, id, model, sid, entrypoint, usage string, fast bool) string {
+		head := fmt.Sprintf(`"id":%q,"type":"message","role":"assistant","model":%q`, id, model)
+		if fast {
+			head = fmt.Sprintf(`"model":%q,"id":%q,"type":"message","role":"assistant"`, model, id)
+		}
+		return fmt.Sprintf(`{"type":"assistant","uuid":%q,"timestamp":%q,"sessionId":%q,"cwd":"/work/q","entrypoint":%q,"message":{%s,"content":[{"type":"text","text":"ok"}],"usage":{%s}}}`,
+			uuid, ts.Format(time.RFC3339Nano), sid, entrypoint, head, usage)
+	}
+	userLine := func(ts time.Time, uuid, sid, entrypoint string) string {
+		return fmt.Sprintf(`{"type":"user","uuid":%q,"timestamp":%q,"sessionId":%q,"cwd":"/work/q","entrypoint":%q,"message":{"role":"user","content":"Check"}}`,
+			uuid, ts.Format(time.RFC3339Nano), sid, entrypoint)
+	}
+
+	const (
+		u1 = `"input_tokens":33445,"output_tokens":824,"cache_read_input_tokens":33152,"cache_creation_input_tokens":0`
+		u2 = `"input_tokens":35200,"output_tokens":600,"cache_read_input_tokens":34000,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":200,"ephemeral_1h_input_tokens":400}`
+		u3 = `"input_tokens":40,"output_tokens":25,"cache_read_input_tokens":300,"cache_creation_input_tokens":0`
+	)
+
+	for _, agent := range []string{"qoder", "qoder-cn"} {
+		for _, fast := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/fast=%v", agent, fast), func(t *testing.T) {
+				setupCalls(t)
+				sid := "22222222-aaaa-4bbb-8ccc-000000000001"
+				path := filepath.Join(QoderDir(agent), "projects", "-work-q", sid+".jsonl")
+				writeLines(t, path,
+					userLine(at, "u1", sid, "cli"),
+					asstLine(at.Add(time.Second), "a1", "m1", "glm-5", sid, "cli", u1, fast),
+					asstLine(at.Add(2*time.Second), "a2", "m2", "glm-5", sid, "cli", u2, fast),
+					asstLine(at.Add(3*time.Second), "a3", "m3", "glm-5", sid, "cli", u3, fast),
+				)
+
+				wantCalls := map[string]Tokens{
+					"m1": {Input: 293, Output: 824, CacheRead: 33152},
+					"m2": {Input: 600, Output: 600, CacheRead: 34000, CacheWrite: 600, CacheWrite1h: 400},
+					"m3": {Input: 0, Output: 25, CacheRead: 300},
+				}
+				gotCalls := map[string]Tokens{}
+				for _, c := range Calls(time.Time{}) {
+					if c.Agent == agent && c.Session == sid {
+						gotCalls[c.Msg] = c.Tokens
+					}
+				}
+				if len(gotCalls) != len(wantCalls) {
+					t.Fatalf("Calls: got %d calls (%+v), want %d", len(gotCalls), gotCalls, len(wantCalls))
+				}
+				for id, want := range wantCalls {
+					if got := gotCalls[id]; got != want {
+						t.Errorf("Calls[%s] = %+v, want %+v", id, got, want)
+					}
+				}
+
+				wantTotal := Tokens{Input: 893, Output: 1449, CacheRead: 67452, CacheWrite: 600, CacheWrite1h: 400}
+				s := find(t, List(0), agent, sid)
+				if s.Tokens != wantTotal {
+					t.Fatalf("List Tokens = %+v, want %+v", s.Tokens, wantTotal)
+				}
+			})
+		}
+	}
+
+	// Claude Code and Claude Desktop keep exclusive input_tokens unchanged.
+	for _, tc := range []struct {
+		name, agent, entrypoint string
+	}{
+		{"claude", "claude", "cli"},
+		{"claude-desktop", "claude-desktop", "claude-desktop"},
+	} {
+		for _, fast := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/fast=%v", tc.name, fast), func(t *testing.T) {
+				d := setupCalls(t)
+				sid := "33333333-aaaa-4bbb-8ccc-000000000001"
+				path := filepath.Join(d.claude, "projects", "-work-q", sid+".jsonl")
+				writeLines(t, path,
+					userLine(at, "u1", sid, tc.entrypoint),
+					asstLine(at.Add(time.Second), "a1", "cm1", "claude-sonnet-4-6", sid, tc.entrypoint, u1, fast),
+					asstLine(at.Add(2*time.Second), "a2", "cm2", "claude-sonnet-4-6", sid, tc.entrypoint, u2, fast),
+				)
+
+				wantCalls := map[string]Tokens{
+					"cm1": {Input: 33445, Output: 824, CacheRead: 33152},
+					"cm2": {Input: 35200, Output: 600, CacheRead: 34000, CacheWrite: 600, CacheWrite1h: 400},
+				}
+				gotCalls := map[string]Tokens{}
+				for _, c := range Calls(time.Time{}) {
+					if c.Agent == tc.agent && c.Session == sid {
+						gotCalls[c.Msg] = c.Tokens
+					}
+				}
+				if len(gotCalls) != len(wantCalls) {
+					t.Fatalf("Calls: got %d calls (%+v), want %d", len(gotCalls), gotCalls, len(wantCalls))
+				}
+				for id, want := range wantCalls {
+					if got := gotCalls[id]; got != want {
+						t.Errorf("Calls[%s] = %+v, want %+v", id, got, want)
+					}
+				}
+
+				wantTotal := Tokens{Input: 68645, Output: 1424, CacheRead: 67152, CacheWrite: 600, CacheWrite1h: 400}
+				s := find(t, List(0), "claude", sid)
+				if s.Tokens != wantTotal {
+					t.Fatalf("List Tokens = %+v, want %+v", s.Tokens, wantTotal)
+				}
+			})
+		}
 	}
 }
 
