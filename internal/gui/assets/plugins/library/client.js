@@ -1861,8 +1861,10 @@ magpie.plugin("library", (ctx) => {
     if (lib) back.title = t("magpie keeps a copy of every file before it writes it.") + "\n" + tilde(lib.backups);
     else back.disabled = true;
     acts.append(more, back);
-    // Artifacts' way in where the header's row has no tab for it (markNav)
-    const art = button("", "lib-toart", () => window.show("artifacts"));
+    // Artifacts' way in where the header's row has no tab for it (markNav).
+    // jumpFrom (app.js) gives the header its Back: nothing on the page led
+    // back here (saddestasianman on X)
+    const art = button("", "lib-toart", () => { jumpFrom("artifacts"); window.show("artifacts"); });
     art.title = t("Artifacts");
     art.append(glyph(GLYPH.doc, "lib-mini"), el("span", "", t("Artifacts")));
     art.setAttribute("aria-label", t("Artifacts"));

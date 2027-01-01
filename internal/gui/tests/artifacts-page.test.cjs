@@ -34,15 +34,15 @@ const artifacts = [
 ];
 
 const words = {
-  en: { nav: "Artifacts", install: "Install as app", page: "Saved from the page", versions: "2 versions", empty: "No artifacts yet", copy: "Copy link", earlier: "Earlier versions", del: "Delete", v1: "Version 1",
+  en: { back: "Back to Library", nav: "Artifacts", install: "Install as app", page: "Saved from the page", versions: "2 versions", empty: "No artifacts yet", copy: "Copy link", earlier: "Earlier versions", del: "Delete", v1: "Version 1",
     share: "Share…", shareGo: "Share", shared: "Shared", copyShared: "Copy shared link", openShared: "Open shared page", manageAccess: "Manage access…", stop: "Stop sharing", ask: "Make a one-page report of this week's git commits, with a chart", can: "Agents that can make one: ", turnOn: "Turn it on in the Library", manage: "Manage", many: "25 agents can make one" },
-  zh: { nav: "Artifacts", install: "安装为应用", page: "由页面保存", versions: "2 个版本", empty: "还没有 Artifact", copy: "复制链接", earlier: "之前的版本", del: "删除", v1: "版本 1",
+  zh: { back: "返回资源库", nav: "Artifacts", install: "安装为应用", page: "由页面保存", versions: "2 个版本", empty: "还没有 Artifact", copy: "复制链接", earlier: "之前的版本", del: "删除", v1: "版本 1",
     share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "复制分享链接", openShared: "打开分享页", manageAccess: "管理访问权限…", stop: "停止分享", ask: "把这周的 git 提交做成一页带图表的周报", can: "可以做 Artifact 的 Agent：", turnOn: "在资源库中开启", manage: "管理", many: "25 个 Agent 可以做 Artifact" },
-  "zh-TW": { nav: "Artifacts", install: "安裝為應用程式", page: "由頁面儲存", versions: "2 個版本", empty: "還沒有 Artifact", copy: "複製連結", earlier: "之前的版本", del: "刪除", v1: "版本 1",
+  "zh-TW": { back: "返回資源庫", nav: "Artifacts", install: "安裝為應用程式", page: "由頁面儲存", versions: "2 個版本", empty: "還沒有 Artifact", copy: "複製連結", earlier: "之前的版本", del: "刪除", v1: "版本 1",
     share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "複製分享連結", openShared: "開啟分享頁", manageAccess: "管理存取權限…", stop: "停止分享", ask: "把這週的 git 提交做成一頁帶圖表的週報", can: "可以做 Artifact 的 Agent：", turnOn: "在資源庫中開啟", manage: "管理", many: "25 個 Agent 可以做 Artifact" },
-  ja: { nav: "Artifacts", install: "アプリとしてインストール", page: "ページから保存", versions: "2 個のバージョン", empty: "Artifact はまだありません", copy: "リンクをコピー", earlier: "以前のバージョン", del: "削除", v1: "バージョン 1",
+  ja: { back: "ライブラリに戻る", nav: "Artifacts", install: "アプリとしてインストール", page: "ページから保存", versions: "2 個のバージョン", empty: "Artifact はまだありません", copy: "リンクをコピー", earlier: "以前のバージョン", del: "削除", v1: "バージョン 1",
     share: "共有…", shareGo: "共有", shared: "共有中", copyShared: "共有リンクをコピー", openShared: "共有ページを開く", manageAccess: "アクセス管理…", stop: "共有を停止", ask: "今週の git コミットをグラフ付きの 1 ページのレポートにして", can: "Artifact を作れるエージェント：", turnOn: "ライブラリでオンにする", manage: "管理", many: "25 個のエージェントが Artifact を作れます" },
-  de: { nav: "Artifacts", install: "Als App installieren", page: "Von der Seite gespeichert", versions: "2 Versionen", empty: "Noch keine Artifacts", copy: "Link kopieren", earlier: "Frühere Versionen", del: "Löschen", v1: "Version 1",
+  de: { back: "Zurück zu Bibliothek", nav: "Artifacts", install: "Als App installieren", page: "Von der Seite gespeichert", versions: "2 Versionen", empty: "Noch keine Artifacts", copy: "Link kopieren", earlier: "Frühere Versionen", del: "Löschen", v1: "Version 1",
     share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", manageAccess: "Zugriff verwalten…", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
 };
 const LINK = "https://magpieusercontent.com/a/abcdefghijklmnop";
@@ -628,6 +628,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator("#view-library").isHidden(), true, where);
         assert.deepEqual(await on(), [side ? "artifacts" : "library"], `${where}: lit after the click`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}: scrolls sideways`);
+
+        // from Library's head the header's Back leads to Library again; the
+        // sidebar's own tab is a page of its own and has none
+        const back = page.locator("#navBack");
+        assert.equal(await back.isVisible(), !side, `${where}: Back where Library's head opened it`);
+        if (!side) {
+          assert.equal(await back.getAttribute("aria-label"), w.back, where);
+          await back.click();
+          await into.waitFor();
+          assert.equal(await page.locator("#view-artifacts").isHidden(), true, `${where}: still on Artifacts`);
+          assert.equal(await back.isVisible(), false, `${where}: Back stays once it was taken`);
+        }
 
         if (!web) {
           await page.goto("http://magpie.test/?view=settings");
