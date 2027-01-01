@@ -137,8 +137,10 @@ const providerUsage = `usage:
                                           default has it follow the account's cap
   magpie provider account-cap <id> <account> --window <name> pace|no-pace
                                           keep a window to its pace, with or without a share: past its first 5%,
-                                          the account stops while more of it is used than its time gone by, and
-                                          goes on once time has caught up (no-pace: no longer)
+                                          the account stops once it has used what is free so far, and goes on
+                                          once more is: a window longer than a day frees an even share a day,
+                                          unused shares stay free, a shorter one frees it as time goes by
+                                          (no-pace: no longer)
   magpie provider account-cap <id> <account> --window <name> --amount <n|off>
                                           a fixed amount of a window counted in a unit (e.g. "Daily credits" 300),
                                           by the vendor's count, spending outside magpie included

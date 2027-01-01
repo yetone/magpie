@@ -33,9 +33,9 @@ package provider
 // other.
 //
 // A window can also be kept to its pace (AccountWindowPaces, cap_pace.go):
-// held while more of it is used than time has gone by, and free again once
-// time has caught up. It goes with a share or an amount, whichever comes
-// first, and holds nothing near the line (NearCap) or in turns of one.
+// held while more of it is used than is free so far, and going on once
+// more is. It goes with a share or an amount, whichever comes first, and
+// holds nothing near the line (NearCap) or in turns of one.
 //
 // The cap reads the vendor's own count of the window, so what the account
 // spent outside magpie (the vendor's app, another machine) counts toward
@@ -723,8 +723,8 @@ type CapHold struct {
 	Window string
 	Own    bool
 	// Pace is when the window is held by its pace alone (cap_pace.go): Cap
-	// is then the share of its time gone by, and Back when time has caught
-	// up with what was used, not when it renews.
+	// is then the share of it free to use so far, and Back when more is
+	// free than was used, not when it renews.
 	Pace bool
 }
 

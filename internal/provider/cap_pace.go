@@ -1,33 +1,42 @@
 package provider
 
-// A usage window kept to its pace: the account is held once it has used a
-// larger share of the window than the share of the window's time gone by,
-// and is free again once time has caught up (chet030714 on X: stop when
-// the green bar touches the gray line, go on when the line has moved, so
-// the window lasts until it resets). A window's own choice, off by
-// default, beside its fixed share or amount (account_caps.go) and with it
-// where both are set: whichever comes first holds. The line is the one the
-// Pace number and the card's gray tick are drawn by (paceLine), and the
-// cards ask the same function whether it holds (WithWindowStarts).
+// A usage window kept to its pace: the account is held once it has used
+// more of the window than is free to use so far, and goes on once more is
+// (chet030714 on X: stop when the green bar touches the gray line, go on
+// when the line has moved, so the window lasts until it resets). A
+// window's own choice, off by default, beside its fixed share or amount
+// (account_caps.go) and with it where both are set: whichever comes first
+// holds. The line is the one the Pace number and the card's gray tick are
+// drawn by (paceLine), and the cards ask the same function whether it
+// holds (WithWindowStarts).
 //
-// Held at the line itself, an account would be let go and held again with
-// every request, so there is a step: held, it goes on once time is
-// paceStep points past what was used. And a window that has just begun
-// has no time gone by, so its first request would already be ahead:
-// nothing is held under paceRoom points used. In the last paceLast points
-// of a window nothing is held either: what is left then is lost at the
-// reset. (One used up is still held there: nothing is left of it, and an
-// account that goes on on credits would begin to spend them.) By the
-// length of the window:
+// What is free so far goes by the window's length (paceLine.free):
 //
-//	             room at the start   step      last
-//	5 hours      15 min              6 min     6 min
-//	7 days       8 h 24 min          3 h 22    3 h 22
-//	a month      36 h                14 h 24   14 h 24
+// A window of a day or less frees its share as its time goes by. Held at
+// the line itself, an account would be let go and held again with every
+// request, so there is a step: held, it goes on once time is paceStep
+// points past what was used. In the last paceLast points of the window
+// nothing is held: what is left then is lost at the reset. Both are 6
+// minutes of 5 hours.
+//
+// A longer window frees an even share of itself as each of its days
+// begins, a seventh a day of 7 days, and what a day leaves stays free
+// (#12135). Freed by the minute it stopped and started all day long: the
+// step is over 3 hours of a week, and a share meant for the working day
+// was freed through the night. So a day's work runs without a stop until
+// its share is used up, and then waits for the next day. A day is 24
+// hours counted from the window's own start: each begins at the time of
+// day the window resets. On the last one everything left is free.
+//
+// Either way nothing is held under paceRoom points used: a short window
+// that has just begun has freed nothing yet, so its first request would
+// already be ahead, and a day of a month is less than that. And one used
+// up is held till its reset, at its end too: nothing is left of it, and
+// an account that goes on on credits would begin to spend them.
 //
 // When it goes on is known as soon as the reading is, unlike a fixed
-// cap's: time catches up with what was used at a time that can be worked
-// out (AheadUntil), so no new reading is needed to let it go.
+// cap's: when more than what was used is free can be worked out
+// (AheadUntil), so no new reading is needed to let it go.
 //
 // Not known is not ahead: a window with no reset, no length or no limit,
 // or one that is over, holds nothing; nor does one whose reset slides with
@@ -36,11 +45,11 @@ package provider
 // magpie has tried and failed to make again for paceUnread no longer
 // holds. No account is kept to one turn at a time near its line, as near
 // a fixed share (gateway/cap_near.go): a turn that takes it past costs a
-// wait of minutes, not the rest of the window.
+// wait of minutes, or a little of the next day's share, not the rest of
+// the window.
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -48,10 +57,11 @@ import (
 )
 
 const (
-	paceRoom   = 5.0       // points used below which a window is never ahead
-	paceStep   = 2.0       // points time passes what was used by before it goes on
-	paceLast   = 2.0       // points at the end of a window in which nothing is held
-	paceUnread = time.Hour // how long a reading that can't be made again still holds
+	paceRoom   = 5.0            // points used below which a window is never ahead
+	paceStep   = 2.0            // points time passes what was used by before a short window goes on
+	paceLast   = 2.0            // points at the end of a short window in which nothing is held
+	paceShort  = 24 * time.Hour // the longest window freed by the minute; a longer one is by the day
+	paceUnread = time.Hour      // how long a reading that can't be made again still holds
 )
 
 // paceSeen is what the last reading of a window said of its pace, for the
@@ -118,7 +128,7 @@ func aheadWindows(q SubscriptionQuota, who string, now time.Time, keep bool) []Q
 	defer paces.Unlock()
 	for i := range ws {
 		w := &ws[i]
-		w.AheadUntil, w.pace, w.pacedAt = nil, paceLine{}, at
+		w.AheadUntil, w.PaceFree, w.pace, w.pacedAt = nil, 0, paceLine{}, at
 		line, ok := w.paceLine(at)
 		if !ok {
 			continue
@@ -145,7 +155,7 @@ func aheadWindows(q SubscriptionQuota, who string, now time.Time, keep bool) []Q
 		}
 		w.pace = line
 		if back := paceUntil(is.back, at, failed); back.After(now) {
-			w.AheadUntil = &back
+			w.AheadUntil, w.PaceFree = &back, line.freeSaid(now)
 		}
 	}
 	return ws
@@ -186,21 +196,27 @@ func (was paceSeen) judge(line paceLine, used float64, at time.Time) time.Time {
 		return time.Time{}
 	case used >= 100:
 		return line.end // used up: till it resets, as the vendor holds it
-	case used < paceRoom || gone >= 100-paceLast:
+	case used < paceRoom:
 		return time.Time{}
 	}
-	back := line.at(min(used+paceStep, 100-paceLast))
-	if used >= gone {
-		return back
+	// held before and no less used since. Less used is a reset taken early,
+	// a credit or a bigger plan, and another start or end another window:
+	// both are judged as if never held. A point is left to a vendor's
+	// rounding
+	still := same && was.back.After(at) && used > was.used-1
+	if line.byDay() {
+		switch back := line.dayPast(used); {
+		case back.After(at):
+			return back
+		case still:
+			return was.back
+		}
+		return time.Time{}
 	}
-	// under the line, but held and not yet a step under it. Less used is a
-	// reset taken early, a credit or a bigger plan, and another start or
-	// end another window: both are judged as if never held. A point is
-	// left to a vendor's rounding
-	if same && was.back.After(at) && used > was.used-1 {
-		return back
+	if gone >= 100-paceLast || used < gone && !still {
+		return time.Time{} // under the line, and not held until a step under it
 	}
-	return time.Time{}
+	return line.at(min(used+paceStep, 100-paceLast))
 }
 
 // slide compares the window's reset, end as read at at, with where it was
@@ -282,11 +298,10 @@ func (a Allowance) aheadHeld(model string, caps WindowCaps, now time.Time) *CapH
 		if l.extra || !caps.Paced(l.Name) || !l.ahead.After(now) || h != nil && !l.ahead.After(h.Back) {
 			continue
 		}
-		gone, ok := l.pace.gone(now)
-		if !ok {
+		if _, ok := l.pace.gone(now); !ok {
 			continue // the window is over
 		}
-		h = &CapHold{Used: l.Used, Cap: max(math.Floor(gone*10)/10, MinCap), Back: l.ahead, Window: l.Name, Own: true, Pace: true}
+		h = &CapHold{Used: l.Used, Cap: l.pace.freeSaid(now), Back: l.ahead, Window: l.Name, Own: true, Pace: true}
 	}
 	return h
 }

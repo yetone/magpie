@@ -803,8 +803,8 @@ type Provider struct {
 	// one or the other.
 	AccountWindowAmounts map[string]map[string]float64 `json:"accountWindowAmounts,omitempty"`
 	// AccountWindowPaces is, for a subscription, the usage windows an
-	// account is held in once it has used more of them than the share of
-	// their time gone by (chet030714 on X), by account and window as
+	// account is held in once it has used more of them than their pace has
+	// freed so far (chet030714 on X), by account and window as
 	// AccountWindowCaps: true, or not there. A window may have a share or
 	// an amount beside it (cap_pace.go). An older magpie doesn't know the
 	// field and drops it when it saves the provider.

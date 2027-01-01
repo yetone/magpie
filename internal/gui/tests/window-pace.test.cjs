@@ -1,6 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Keep pace (chet030714 on X): a usage window can stop its account while
-// more of it is used than its time gone by, so it lasts until it resets.
+// more of it is used than is free so far, so it lasts until it resets: its
+// share of the time gone by, or over a day long an even share a day (#12135).
 // It is an item of its own at the end of the meter's menu, beside the cap:
 // both can be on. It is offered only where the window's time is known
 // (canPace), posted to provider/windowcap as pace, and said on the meter.
@@ -21,19 +22,23 @@ const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, ".
 const H = 3600e3;
 const iso = (ms) => new Date(ms).toISOString();
 // a window of h hours with used% used and gone% of its time gone by, as
-// provider.WithWindowStarts gives it: ahead of its pace, it says when time
-// is two points past its use
+// provider.WithWindowStarts gives it: ahead of its pace, it says when more
+// of it is free (two points past its use, or over a day long the day its use
+// is into) and how much is now
 const win = (name, h, used, gone, extra = {}) => {
-  const now = Date.now(), start = now - (gone / 100) * h * H;
+  const now = Date.now(), start = now - (gone / 100) * h * H, day = 2400 / h;
+  const free = h > 24 ? Math.min(100, day * (Math.floor((gone / 100) * h / 24) + 1)) : gone;
+  const back = start + (h > 24 ? Math.floor(used / day + 1e-9) * 24 : ((used + 2) / 100) * h) * H;
   return { name, capId: name.toLowerCase(), used, startsAt: iso(start), resetsAt: iso(start + h * H), capped: true, canPace: true,
-    ...(used >= 5 && used >= gone ? { aheadUntil: iso(start + ((used + 2) / 100) * h * H) } : {}), ...extra };
+    ...(used >= 5 && used >= free ? { aheadUntil: iso(back), paceFree: Math.floor(free * 10 + 1e-9) / 10 } : {}), ...extra };
 };
 const ME = "me@example.com", PAL = "Friend@Example.com", pal = PAL.toLowerCase();
 const card = (...windows) => ({ provider: "codex", windows });
 const idle = () => card(win("5 hours", 5, 20, 60), win("Weekly", 168, 10, 50));
 // its five hours 70% used with 40% gone: on again at 72%, 1.6 hours away
 const ahead = () => card(win("5 hours", 5, 70, 40), win("Weekly", 168, 10, 50));
-// its week 45% used with 20% gone: on again at 47%, 45 hours away
+// its week 45% used on its second day, 28.5% free: on again on its fourth,
+// 38 hours away
 const farAhead = () => card(win("5 hours", 5, 20, 60), win("Weekly", 168, 45, 20));
 const both = (w) => ({ accountWindowPaces: { [pal]: { "5 hours": true, weekly: true } }, ...w });
 
@@ -111,10 +116,10 @@ const words = {
 };
 const NEW = [
   "Keep pace", "Stops while its use is ahead of time", "Paid models",
-  "{window} is kept to its pace: magpie stops using this account while more of it is used than its time gone by, and goes on once time has caught up. Its first 5% is always free to use. Click to change",
+  "{window} is kept to its pace: magpie stops using this account once what is free so far is used, and goes on when more is. Over a day long, it frees an even share each day, and unused shares stay free; a shorter one frees it as time goes by. Click to change",
   "{window} of {who} is kept to its pace", "{window} of {who} is no longer kept to its pace", "{who} is no longer kept to its pace",
   "Ahead of its pace · back {in}", "Ahead of its pace · back {when}", "Ahead of its pace · {agent} still uses it",
-  "{window} is {n}% used with {gone}% of its time gone by, and is kept to its pace: magpie sends this account nothing {window} counts until {when}, when time has caught up",
+  "{window} is {n}% used with {gone}% of it free so far, and is kept to its pace: magpie sends this account nothing {window} counts until {when}",
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -234,7 +239,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       test(`${label}: over a day away it says the day, and of two holds the one that ends last`, async (t) => {
         // the five hours past their own 50% cap, back at their reset in 3
-        // hours; the week ahead of its pace for 45: the account is back then
+        // hours; the week ahead of its pace for 38: the account is back then
         const use = () => ({ [ME]: idle(), [PAL]: card(win("5 hours", 5, 60, 39), win("Weekly", 168, 45, 20)) });
         const { page, errors } = await open(t, "far", both({ accountWindowCaps: { [pal]: { "5 hours": 50 } } }), use);
         const day = await page.evaluate((ms) => resetClock(new Date(ms)), Date.parse(use()[PAL].windows[1].aheadUntil));
@@ -242,9 +247,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(said.startsWith(w.far), said);
         // a minute may turn between the page's reading and this one
         assert.ok(said.includes(day.replace(/\d\d(?=\D*$)/, "")), `${said} · ${day}`);
-        // the day in place of the hours to it (45, or 48 by the two rounded
-        // up), the clock's own minutes apart
-        assert.ok(!/45|48/.test(said.replace(/\d+:\d\d/, "")), said);
+        // the day in place of the hours to it (38, 39 rounded up), the
+        // clock's own minutes apart
+        assert.ok(!/38|39/.test(said.replace(/\d+:\d\d/, "")), said);
         await whole(page);
         await tidy(page);
         assert.deepEqual(errors, []);

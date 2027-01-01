@@ -166,7 +166,8 @@ func capWatched(c *candidate) (provider.Allowance, provider.WindowCaps, bool) {
 		return nil, provider.WindowCaps{}, false
 	}
 	// a window kept to its pace is held by its reading alone: a turn past
-	// its line costs a wait of minutes, not the rest of the window
+	// its line costs a wait of minutes or a little of the next day's
+	// share, not the rest of the window
 	caps.Paces = nil
 	al, ok := allowances(a.UsageAgent())[a.User]
 	return al, caps, ok

@@ -127,8 +127,8 @@ type UnreadFile struct {
 // when one doesn't say). Free are the models on its list the cap holds
 // none of (KeyCapLeaves): OpenCode Go's free models, which no window
 // counts, still go to the key (xzhih on X, #7773). With Pace it is held by
-// the pace Window is kept to (cap_pace.go): Cap is then the share of its
-// time gone by, and Back when time catches up with what was used.
+// the pace Window is kept to (cap_pace.go): Cap is then the share of
+// it free to use so far, and Back when more is free than was used.
 type KeyCapState struct {
 	Used float64   `json:"used"`
 	Cap  float64   `json:"cap"`

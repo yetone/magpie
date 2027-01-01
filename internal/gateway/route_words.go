@@ -22,7 +22,7 @@ var failWords = sync.OnceValue(func() map[string]string {
 var leftWords = sync.OnceValue(func() map[string]string {
 	return map[string]string{
 		"no_credits": "allowance used up, and it isn't to spend credits", "usage_unread": "its usage can't be read", "budget": "its provider's budget is spent",
-		"spend_unread": "what it has spent can't be read", "spend_cap": "the key's spend cap is reached", "usage_pace": "kept to its pace: more of a usage window is used than of its time gone by", "usage_cap": "its usage cap is reached", "model_off": "turned off for this model",
+		"spend_unread": "what it has spent can't be read", "spend_cap": "the key's spend cap is reached", "usage_pace": "kept to its pace: more of a usage window is used than is free to use so far", "usage_cap": "its usage cap is reached", "model_off": "turned off for this model",
 		"not_allowed": "not for this gateway key, agent or group", "no_stand_in": "doesn't stand in for another model",
 		"context_window": "the request is longer than its context window", "not_listed": "doesn't list the model", "other": "left out",
 	}

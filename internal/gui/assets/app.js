@@ -14159,7 +14159,7 @@ function capHeldOf(q, capFor, paced = () => 0) {
     if (until > now) {
       const names = h.pace?.some || [];
       if (!names.includes(nm)) names.push(nm);
-      h.pace = { ...(h.pace?.back >= until ? h.pace : { pace: 1, name: nm == w.name ? winName(w) : nm, used: w.used, cap: quotaElapsed(w), back: until, all: h === all }), some: names };
+      h.pace = { ...(h.pace?.back >= until ? h.pace : { pace: 1, name: nm == w.name ? winName(w) : nm, used: w.used, cap: w.paceFree, back: until, all: h === all }), some: names };
     }
     const cap = capFor(w);
     if (!cap || w.used < cap) continue;
@@ -14183,12 +14183,12 @@ function directNote(agent) {
 function capHeldNote(held, cap, several, direct, fallsBack) {
   const alone = several ? "" : "\n" + (fallsBack ? t("With no other account on, requests go to this provider's fallbacks until then") : t("With no other account on, requests are refused with a usage-cap error until then"));
   if (held.pace) {
-    // ahead of its pace: when time has caught up, the date once that is
+    // ahead of its pace: when more of it is free, the date once that is
     // over a day away
     const at = new Date(held.back), far = held.back - Date.now() > 864e5;
     const n = el("span", "using acap-held" + (direct ? " acap-direct" : ""), (held.all ? "" : held.some.join(", ") + " · ")
       + (direct ? t("Ahead of its pace · {agent} still uses it", { agent: direct }) : far ? t("Ahead of its pace · back {when}", { when: resetClock(at) }) : t("Ahead of its pace · back {in}", { in: untilText(at) })));
-    n.title = t("{window} is {n}% used with {gone}% of its time gone by, and is kept to its pace: magpie sends this account nothing {window} counts until {when}, when time has caught up", { window: held.name, n: Math.round(held.used), gone: Math.floor(held.cap), when: at.toLocaleString(intlLang()) })
+    n.title = t("{window} is {n}% used with {gone}% of it free so far, and is kept to its pace: magpie sends this account nothing {window} counts until {when}", { window: held.name, n: Math.round(held.used), gone: Math.floor(held.cap), when: at.toLocaleString(intlLang()) })
       + (direct ? "\n" + directNote(direct) : alone);
     return n;
   }
@@ -14264,7 +14264,7 @@ function windowCapMeter(m, p, user, w) {
     : own >= 100 ? t("No cap on {window}: it is used to 100%, whatever this account's cap. Click to change", { window: name })
     : own ? t("{window} has a cap of its own: magpie counts this account as used up once {window} is at {n}%, until it renews. Click to change", { window: name, n: own })
     : !paced && t("Click to give {window} a cap of its own, apart from this account's", { window: name }),
-    paced && t("{window} is kept to its pace: magpie stops using this account while more of it is used than its time gone by, and goes on once time has caught up. Its first 5% is always free to use. Click to change", { window: name })].filter(Boolean).join("\n");
+    paced && t("{window} is kept to its pace: magpie stops using this account once what is free so far is used, and goes on when more is. Over a day long, it frees an even share each day, and unused shares stay free; a shorter one frees it as time goes by. Click to change", { window: name })].filter(Boolean).join("\n");
   menuOpener(b);
   b.onclick = (e) => {
     e.stopPropagation();

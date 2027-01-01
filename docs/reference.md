@@ -3447,15 +3447,21 @@ window can have one of its own, set from its meter: a five-hour window at
 50% and a weekly one at 40%, or no cap on one window. The account is held
 while any window is past its own. A window can also keep pace, set from
 the same meter (or `magpie provider account-cap <id> <account> --window
-<window> pace`): the account is held once it has used a larger share of
-the window than the share of its time gone by, the gray line on its bar,
-and goes on by itself once time is two points past what was used, so the
-window lasts until it resets. The first 5% of a window is always free to
-use, so the first requests of one that has just begun go through, on your
-only account too; and those two points mean it doesn't stop and start
-with every request after that. Nothing is held in the last 2% of the
-window's time, and a window whose length or reset isn't known can't keep
-pace. Where a row has no meter to turn it off on (its usage can't be
+<window> pace`): the account is held once it has used what the window's
+pace has freed so far, and goes on by itself once more is free, so the
+window lasts until it resets. A window longer than a day frees an even
+share of itself a day, about 14% of a 7-day one: the day's share can be
+used without a stop, what a day leaves stays free for the days after it,
+and once it is used up the account waits for the next day. Days are 24
+hours counted from when the window began, so each begins at the time of
+day the window resets, and on the last one everything left is free. A
+window of a day or less frees its share as its time goes by, the gray
+line on its bar: the account goes on once time is two points past what
+was used, so it doesn't stop and start with every request, and nothing is
+held in the last 2% of its time. The first 5% of any window is always
+free to use, so the first requests of one that has just begun go through,
+on your only account too. A window whose length or reset isn't known
+can't keep pace. Where a row has no meter to turn it off on (its usage can't be
 read, or a key's with Usage switched off), its usage cap's menu does. A cap and the pace can both be set on one
 window; whichever comes first holds. A magpie older than this one
 doesn't know the setting and drops it when it saves the provider, on

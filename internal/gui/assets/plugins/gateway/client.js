@@ -1156,20 +1156,20 @@ function paceOffAt(h) {
 // the cap holds it before them, and where that cap is changed (zwm_vincent
 // on X: "every account at its usage cap" at 98% of a 99% cap said none).
 // One held as its window is kept to its pace (capPace) has the share of
-// the window's time gone by for its cap
+// the share of the window free so far for its cap
 function capHeldSaid(h, who) {
   if (!h?.capped) return null;
   const cap = h.capShare || h.capped, whole = Number.isInteger(cap);
   const used = whole ? Math.floor(h.used || 0) : Math.floor((h.used || 0) * 10) / 10;
   const v = { window: h.capWindow ? winWord(h.capWindow) : t("A usage window"), used, cap: capNum(cap) };
-  const short = t(h.capPace ? "{window} at {used}%, past its pace: {cap}% of its time gone by" : h.capTurn > 0 && (h.used || 0) < cap ? "{window} at {used}%, its next turn would pass the {cap}% cap you set" : "{window} at {used}%, reached the {cap}% cap you set", v);
+  const short = t(h.capPace ? "{window} at {used}%, past its pace: {cap}% free so far" : h.capTurn > 0 && (h.used || 0) < cap ? "{window} at {used}%, its next turn would pass the {cap}% cap you set" : "{window} at {used}%, reached the {cap}% cap you set", v);
   const lines = [who ? t("{who} is held: {why}.", { who, why: short }) : short];
   if (h.capSpends === "credits") lines.push(t("Its credits are spent only past 100%, so this cap holds it before any are used."));
   else if (h.capSpends === "extra usage") lines.push(t("Its extra usage is spent only past 100%, so this cap holds it before any is used."));
   else if (h.capSpends === "wallet balance") lines.push(t("Its wallet balance is spent only past 100%, so this cap holds it before any is used."));
   const pill = h.capPace && paceOffAt(h);
-  lines.push(pill ? t("It goes on once time has caught up. To use it now, turn off Keep pace: Providers → the account's “{pill}”", { pill })
-    : h.capPace ? t("It goes on once time has caught up. To use it now, turn off Keep pace: Providers → the account → click its “{window}” meter", v) : h.capOwn && h.capWindow
+  lines.push(pill ? t("It goes on once more of it is free. To use it now, turn off Keep pace: Providers → the account's “{pill}”", { pill })
+    : h.capPace ? t("It goes on once more of it is free. To use it now, turn off Keep pace: Providers → the account → click its “{window}” meter", v) : h.capOwn && h.capWindow
     ? t("To use it now, raise or lift the cap: Providers → the account → click its “{window}” meter", v)
     : t("To use it now, raise or lift the cap: Providers → the account's “{pill}”", { pill: t("Cap {n}%", { n: capNum(cap) }) }));
   return { short, long: lines.join(" "), title: lines.join("\n") };

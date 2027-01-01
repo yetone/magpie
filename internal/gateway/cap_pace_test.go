@@ -91,8 +91,8 @@ func TestPaceHoldsTheOnlyAccount(t *testing.T) {
 		t.Fatalf("%d, sent %v: %s", code, b.sent(), body)
 	}
 	for _, want := range []string{
-		`is at 70% of its \"5 hours\" window and kept to its pace, with 60% of its time gone by, until `,
-		"once time has caught up with its use; ",
+		`is at 70% of its \"5 hours\" window and kept to its pace, with 60% of it free to use so far, until `,
+		"more of it is free to use; ",
 		`turn off Keep pace on that window in magpie (Providers → the account's \"5 hours\" meter, or magpie provider account-cap codex me@example.com --window '5 hours' no-pace)`,
 	} {
 		if !strings.Contains(body, want) {
@@ -252,7 +252,7 @@ func TestPaceRefusalSaysWhatEndsIt(t *testing.T) {
 	back := now.Add(time.Hour)
 	share := Weighed{ID: "codex@a", Name: "Codex", Provider: "codex", Who: "a@example.com", Used: 92, Capped: 90, CapShare: 90, CapWindow: "weekly", CapBack: &back}
 	pace := Weighed{ID: "codex@b", Name: "Codex", Provider: "codex", Who: "b@example.com", Used: 70, Capped: 60, CapShare: 60, CapWindow: "5 hours", CapOwn: true, CapPace: true, CapBack: &back}
-	const renews, caught = "that window renews", "time has caught up with its use"
+	const renews, caught = "that window renews", "more of it is free to use"
 	for _, c := range []struct {
 		name   string
 		ws     []Weighed

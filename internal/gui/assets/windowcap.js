@@ -1,7 +1,7 @@
 // The menu of a usage window's meter on an account's row (willz on
 // Discord): the account's cap, none, a share or an amount of this window's
 // own, and Keep pace beside them (chet030714 on X: stop while more of the
-// window is used than its time gone by, so it lasts until it resets).
+// window is used than is free so far, so it lasts until it resets).
 // app.js imports this when a meter is first clicked (windowCapMeter), or
 // the account's cap (accountCapPill), so it weighs nothing on the core.
 

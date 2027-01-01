@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -48,8 +49,8 @@ func forgetPaces(t *testing.T) {
 func atAbout(at, when time.Time) bool { return at.Sub(when).Abs() <= time.Second }
 
 // chet030714 on X: an account is held once it has used a larger share of a
-// window than the share of its time gone by, and goes on once time has
-// caught up. The one time is known from the reading: 2 points past what was
+// window of a day or less than the share of its time gone by, and goes on
+// once time has caught up. The one time is known from the reading: 2 points past what was
 // used. Nothing is held under 5 points used, nor in the last 2 points of
 // the window, but one used up stays held to its reset.
 func TestPaceHoldsTillTimeCatchesUp(t *testing.T) {
@@ -383,7 +384,7 @@ func paceAllowance(ws []QuotaWindow, now time.Time) Allowance {
 
 // The windows the user keeps to their pace hold the account, no other
 // does, and the hold says it is by the pace: the window, its share used,
-// the share of its time gone by, and when it goes on. A window of some
+// the share of it free so far, and when it goes on. A window of some
 // models holds those. A pace alone keeps no account near a cap, nor careful
 // (HoldsAt).
 func TestPaceHolds(t *testing.T) {
@@ -392,7 +393,7 @@ func TestPaceHolds(t *testing.T) {
 	five, week := now.Add(3*time.Hour), now.Add(4*24*time.Hour)
 	a := paceAllowance([]QuotaWindow{
 		{Name: "5 hours", Used: 75, ResetsAt: &five, Span: 5 * time.Hour},     // 40% gone by
-		{Name: "Weekly", Used: 45, ResetsAt: &week, Span: 7 * 24 * time.Hour}, // 42.8%
+		{Name: "Weekly", Used: 60, ResetsAt: &week, Span: 7 * 24 * time.Hour}, // in its 4th day, 57.1% free
 		{Name: "Opus weekly", Used: 95, ResetsAt: &week, Span: 7 * 24 * time.Hour, Model: "opus"},
 	}, now)
 	paced := func(ws ...string) WindowCaps {
@@ -409,7 +410,7 @@ func TestPaceHolds(t *testing.T) {
 	if h == nil || !h.Pace || !h.Own || h.Window != "5 hours" || h.Used != 75 || h.Cap != 40 || !atAbout(h.Back, now.Add(5*time.Hour*37/100)) {
 		t.Fatalf("five hours: %+v", h)
 	}
-	if h := a.CapHeld("gpt-6", paced("5 hours", "weekly"), now); h == nil || h.Window != "Weekly" || h.Cap != 42.8 || h.Back.Before(now.Add(6*time.Hour)) {
+	if h := a.CapHeld("gpt-6", paced("5 hours", "weekly"), now); h == nil || h.Window != "Weekly" || h.Cap != 57.1 || !atAbout(h.Back, now.Add(24*time.Hour)) {
 		t.Fatalf("two, the one that goes on last: %+v", h)
 	}
 	if h := a.CapHeld("gpt-6", paced("opus weekly"), now); h != nil {
@@ -443,13 +444,13 @@ func TestPaceBesideAShare(t *testing.T) {
 	}
 	a := paceAllowance(ws, now)
 	caps := WindowCaps{All: 90, Paces: map[string]bool{"weekly": true}}
-	caught := now.Add(-3 * 24 * time.Hour).Add(7 * 24 * time.Hour * 72 / 100)
+	caught := now.Add(24 * time.Hour) // 70% used is past its first 4 days' share, and it began 3 days ago
 	// under its 90%, ahead of its pace
 	if h := a.CapHeld("gpt-6", caps, now); h == nil || !h.Pace || h.Used != 70 || !atAbout(h.Back, caught) {
 		t.Fatalf("the pace first: %+v", h)
 	}
 	// past the five hours' own 50%, and the week ahead of its pace: the
-	// share is told, and the week's time, which is later
+	// share is told, and the week's next share, which is later
 	caps.Windows = map[string]int{"5 hours": 50}
 	if h := a.CapHeld("gpt-6", caps, now); h == nil || h.Pace || h.Window != "5 hours" || h.Cap != 50 || !atAbout(h.Back, caught) {
 		t.Fatalf("both: %+v", h)
@@ -463,6 +464,127 @@ func TestPaceBesideAShare(t *testing.T) {
 	caps = WindowCaps{All: 65, Paces: map[string]bool{"weekly": true}}
 	if h := a.CapHeld("gpt-6", caps, now); h == nil || h.Pace || h.Cap != 65 || !h.Back.Equal(week) {
 		t.Fatalf("one window past both: %+v", h)
+	}
+}
+
+// chet030714 on X (#12135): a window longer than a day is paced by the day.
+// Each 24 hours from its start frees an even share, what a day leaves
+// stays free, and on the last day everything is; an account that has used
+// what is free waits for the next day, not for the minute time catches up.
+func TestPaceByTheDay(t *testing.T) {
+	const day = 24 * time.Hour
+	week, month := 7*day, 30*day
+	at := func(d float64) time.Duration { return time.Duration(d * float64(day)) }
+	for _, c := range []struct {
+		name       string
+		span, gone time.Duration
+		used       float64
+		until      time.Duration // from the window's start, 0: not held
+		free       float64       // as told, when held
+	}{
+		{"most of the first day's share, in its first hour", week, time.Hour, 14, 0, 0},
+		{"the first day's share used", week, time.Hour, 14.5, at(1), 14.2},
+		{"the same to the day's last minute", week, at(1) - time.Minute, 14.5, at(1), 14.2},
+		{"the second day begins", week, at(1), 14.5, 0, 0},
+		{"two days' share less a little, the second morning", week, at(1) + time.Hour, 28, 0, 0},
+		{"two days' share used", week, at(1) + time.Hour, 28.6, at(2), 28.5},
+		{"days left unused stay free", week, at(4) + time.Hour, 60, 0, 0},
+		{"all of them used", week, at(4) + time.Hour, 71.5, at(5), 71.4},
+		{"more than a day ahead waits for the day its share is freed", week, time.Hour, 50, at(3), 14.2},
+		{"the last day frees all", week, at(6) + time.Minute, 99.5, 0, 0},
+		{"just before it", week, at(6) - time.Minute, 99.5, at(6), 85.7},
+		{"used up on the first day: to the reset", week, time.Hour, 100, week, 14.2},
+		{"used up on the last day", week, at(6) + time.Hour, 100, week, 100},
+		{"ten days, three of them freed and used", 10 * day, at(2.5), 30, at(3), 30},
+		{"fifteen of 24 days, whose share a float makes a little over 62.5", 24 * day, at(14.5), 62.5, at(15), 62.5},
+		{"ten days, a little less", 10 * day, at(2.5), 29.9, 0, 0},
+		{"a month's first turns, over a day's share", month, time.Hour, 4.9, 0, 0},
+		{"past them", month, time.Hour, 5, at(1), 3.2},
+		{"a month, on its second day", month, at(1), 5, 0, 0},
+		{"a month of 3.2% a day, more than a day ahead", month, time.Hour, 9, at(2), 3.2},
+		{"a day and a half, the half a day long", 36 * time.Hour, time.Hour, 67, at(1), 66.6},
+		{"its second day", 36 * time.Hour, at(1), 67, 0, 0},
+		{"a day is paced by the minute", day, at(0.1), 30, at(0.32), 10},
+		{"a day let go at the minute", day, at(0.321), 30, 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forgetPaces(t)
+			end, now := paceT0.Add(c.span), paceT0.Add(c.gone)
+			if c.span == month {
+				end = paceT0.AddDate(0, 1, 0) // it began on the same day a month before: 31 days
+			}
+			w := aheadWindows(SubscriptionQuota{Provider: "codex", User: "me@example.com", ReadAt: &now,
+				Windows: []QuotaWindow{{Name: "Weekly", Used: c.used, ResetsAt: &end, Span: c.span}}}, "codex/me@example.com", now, true)[0]
+			switch {
+			case c.until == 0 && w.AheadUntil != nil:
+				t.Fatalf("held until %s (day %.2f) with %v%% free", w.AheadUntil, w.AheadUntil.Sub(paceT0).Hours()/24, w.PaceFree)
+			case c.until == 0:
+				if w.PaceFree != 0 {
+					t.Fatalf("not held, and says %v%% is free", w.PaceFree)
+				}
+			case w.AheadUntil == nil:
+				t.Fatal("not held")
+			case !atAbout(*w.AheadUntil, paceT0.Add(c.until)) || math.Abs(w.PaceFree-c.free) > 1e-6:
+				t.Fatalf("held until day %.3f with %v%% free, want day %.3f and %v%%", w.AheadUntil.Sub(paceT0).Hours()/24, w.PaceFree, c.until.Hours()/24, c.free)
+			}
+		})
+	}
+}
+
+// A day's hold is one hold: used a little more, read with a reset a minute
+// off, or asked between two readings, the account waits for the same day,
+// and when the day begins it goes on with no step to wait for (#12135).
+func TestPaceByTheDayHoldsToTheDay(t *testing.T) {
+	forgetPaces(t)
+	const day = 24 * time.Hour
+	end := paceT0.Add(7 * day)
+	read := func(used float64, now time.Time, slid time.Duration) *time.Time {
+		e := end.Add(slid)
+		return aheadWindows(SubscriptionQuota{Provider: "codex", ReadAt: &now,
+			Windows: []QuotaWindow{{Name: "Weekly", Used: used, ResetsAt: &e, Span: 7 * day}}}, "codex/me@example.com", now, true)[0].AheadUntil
+	}
+	second := paceT0.Add(day)
+	for i, c := range []struct {
+		used float64
+		now  time.Duration
+		slid time.Duration
+	}{{15, time.Hour, 0}, {15.4, 2 * time.Hour, time.Minute}, {15.4, 20 * time.Hour, 0}, {15.4, day - 2*time.Minute, 0}} {
+		u := read(c.used, paceT0.Add(c.now), c.slid)
+		if u == nil || u.Sub(second).Abs() > 2*time.Minute {
+			t.Fatalf("reading %d: held until %v, want %s", i, u, second)
+		}
+	}
+	// the last reading put the window a minute later, this one doesn't: the
+	// account isn't let go and held again inside that minute
+	read(15.4, second.Add(-time.Minute), time.Minute)
+	if u := read(15.4, second.Add(30*time.Second), 0); u == nil || !atAbout(*u, second.Add(time.Minute)) {
+		t.Fatalf("its start read a minute earlier: held until %v, want %s", u, second.Add(time.Minute))
+	}
+	if u := read(15.4, second.Add(2*time.Minute), 0); u != nil {
+		t.Fatalf("the second day has begun: held until %s", u)
+	}
+	// a vendor's rounding takes a point of it back: 14.2 is a little under
+	// the day's 14.29, and the hold stands; points given back end it
+	forgetPaces(t)
+	for _, c := range []struct {
+		used float64
+		held bool
+	}{{14.4, true}, {14.2, true}, {13.1, false}} {
+		if u := read(c.used, paceT0.Add(time.Duration(20-c.used)*time.Hour), 0); (u != nil) != c.held || c.held && !atAbout(*u, second) {
+			t.Fatalf("%v%% used: held until %v, want held %v", c.used, u, c.held)
+		}
+	}
+}
+
+// A week an hour longer than seven days, as one is when the clocks go back,
+// begins an eighth day: all of the window is free in it, and never more.
+func TestPaceNeverFreesMoreThanAll(t *testing.T) {
+	l := paceLine{paceT0, paceT0.Add(7*24*time.Hour + time.Hour)}
+	if free, ok := l.free(l.end.Add(-time.Minute)); !ok || free != 100 {
+		t.Fatalf("the last hour frees %v (%v), want 100", free, ok)
+	}
+	if said := l.freeSaid(l.end.Add(-time.Minute)); said != 100 {
+		t.Fatalf("told as %v, want 100", said)
 	}
 }
 

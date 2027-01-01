@@ -1,6 +1,9 @@
 package provider
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Pace is how far w's use, read at readAt, is from an even pace through
 // the window at now, in points of the window (fflake33 on Discord): what
@@ -56,6 +59,42 @@ func (l paceLine) gone(now time.Time) (share float64, ok bool) {
 // at is when share of the window's time has gone by.
 func (l paceLine) at(share float64) time.Time {
 	return l.start.Add(time.Duration(float64(l.end.Sub(l.start)) * share / 100))
+}
+
+// byDay is whether the window's share is freed by the day, not by the
+// minute (cap_pace.go): it runs longer than a day.
+func (l paceLine) byDay() bool { return l.end.Sub(l.start) > paceShort }
+
+// dayShare is the share of the window an even pace gives a day of it.
+func (l paceLine) dayShare() float64 {
+	return 100 * float64(paceShort) / float64(l.end.Sub(l.start))
+}
+
+// dayPast is when the day of the window begins by which more than used of
+// it is free; for a window freed by the day.
+func (l paceLine) dayPast(used float64) time.Time {
+	// 30% of 10 days is its first three days' share, whatever a float
+	// makes of the division
+	days := math.Floor(used/l.dayShare() + 1e-9)
+	return l.start.Add(time.Duration(days) * paceShort)
+}
+
+// free is the share of the window its pace has freed by now, 0-100: of a
+// window of a day or less the share of its time gone by, of a longer one
+// the even share of each of its days begun. ok is as gone's.
+func (l paceLine) free(now time.Time) (share float64, ok bool) {
+	gone, ok := l.gone(now)
+	if !ok || !l.byDay() {
+		return gone, ok
+	}
+	return min(100, l.dayShare()*float64(now.Sub(l.start)/paceShort+1)), true
+}
+
+// freeSaid is free as it is told, to a tenth and never 0: a held
+// account's line on the cards, in the route log and in a refusal.
+func (l paceLine) freeSaid(now time.Time) float64 {
+	share, _ := l.free(now)
+	return max(math.Floor(share*10)/10, MinCap)
 }
 
 // same is whether o is of the same window: vendors give a reset to the
@@ -119,7 +158,7 @@ func WithWindowStarts(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota
 				}
 				w.CanPace = q.From == "" && !w.Unlimited && !w.Rolls && !w.Extra && (!w.pace.start.IsZero() || w.Length() > 0)
 				if q.From != "" {
-					w.AheadUntil = nil
+					w.AheadUntil, w.PaceFree = nil, 0
 				}
 			}
 			q.Windows = ws

@@ -65,6 +65,7 @@ func TestQuotaSpanCarriesEveryWindowField(t *testing.T) {
 		"startsAt":   "the GUI's Pace number (WithWindowStarts)",
 		"rolls":      "whether the GUI's Pace number can be told (Pace)",
 		"aheadUntil": "until when this magpie holds a window kept to its pace (cap_pace.go)",
+		"paceFree":   "the share free by then, told with aheadUntil (cap_pace.go)",
 		"canPace":    "whether the GUI offers to keep a window to its pace (WithWindowStarts)",
 		"period":     "the GUI's Usage table columns (WithWindowPeriods)",
 		"trayKind":   "the GUI's menu bar picker (gui.withTrayKinds)",

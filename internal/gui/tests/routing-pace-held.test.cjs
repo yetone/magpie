@@ -16,8 +16,8 @@ const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, ".
 const now = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
 const acct = (who, extra = {}) => ({ id: `codex@${who}`, provider: "codex", name: "Codex", who, kind: "account", model: "gpt-5.5", plan: "Plus", ...extra });
-// as the gateway records it: 70% of the five hours used with 40.2% of its
-// time gone by, which is the line it is held at
+// as the gateway records it: 70% of the five hours used with 40.2% of it
+// free so far, which is the line it is held at
 const held = { ...acct("me@example.com"), unlisted: true, capped: 41, capShare: 40.2, used: 70, capBack: iso(now + 96 * 60e3), capWindow: "5 hours", capOwn: true, capPace: true };
 const spare = acct("spare@example.com", { known: true, used: 20 });
 const member = "codex/gpt-5.5";
@@ -74,17 +74,17 @@ function serve(lang, { who = held, cards = [card(held.who, 70), card(spare.who, 
 }
 
 const want = {
-  en: { seat: "held: ahead of its pace", row: "ahead of its pace", short: "5 hours at 70%, past its pace: 40.2% of its time gone by",
-    left: "is left out: 5 hours is 70% used with 41% of its time gone by, and is kept to its pace", off: "To use it now, turn off Keep pace: Providers → the account → click its “5 hours” meter" },
-  zh: { seat: "超出配速，先停用", row: "超出配速", short: "5 小时已用 70%，超出配速：时间才过去 40.2%",
-    left: "不参与：5 小时已用 70%，时间才过去 41%，超出配速", off: "要现在就用，请关掉「按配速」：供应商 → 该账号 → 点击它的「5 小时」用量条" },
-  "zh-TW": { seat: "超出配速，先停用", row: "超出配速", short: "5 小時已用 70%，超出配速：時間才過去 40.2%",
-    left: "不參與：5 小時已用 70%，時間才過去 41%，超出配速", off: "要現在就用，請關掉「按配速」：供應商 → 該帳號 → 點擊它的「5 小時」用量條" },
-  ja: { seat: "ペース超過で停止中", row: "ペース超過", short: "5 時間は 70% 使用済みでペース超過：過ぎた時間は 40.2%",
-    left: "は除外：5 時間は 70% 使用済みで、過ぎた時間は 41% です", off: "今すぐ使うには「ペースを守る」をオフにしてください" },
-  de: { seat: "angehalten: dem Tempo voraus", row: "dem Tempo voraus", short: "5 Stunden bei 70 %, dem Tempo voraus: 40.2 % der Zeit vergangen",
+  en: { seat: "held: ahead of its pace", row: "ahead of its pace", short: "5 hours at 70%, past its pace: 40.2% free so far",
+    left: "is left out: 5 hours is 70% used with 41% of it free so far, and is kept to its pace", off: "To use it now, turn off Keep pace: Providers → the account → click its “5 hours” meter" },
+  zh: { seat: "超出配速，先停用", row: "超出配速", short: "5 小时已用 70%，超出配速：目前只放出 40.2%",
+    left: "不参与：5 小时已用 70%，目前只放出 41%，超出配速", off: "要现在就用，请关掉「按配速」：供应商 → 该账号 → 点击它的「5 小时」用量条" },
+  "zh-TW": { seat: "超出配速，先停用", row: "超出配速", short: "5 小時已用 70%，超出配速：目前只放出 40.2%",
+    left: "不參與：5 小時已用 70%，目前只放出 41%，超出配速", off: "要現在就用，請關掉「按配速」：供應商 → 該帳號 → 點擊它的「5 小時」用量條" },
+  ja: { seat: "ペース超過で停止中", row: "ペース超過", short: "5 時間は 70% 使用済みでペース超過：今使えるのは 40.2% まで",
+    left: "は除外：5 時間は 70% 使用済みで、今使えるのは 41% までです", off: "今すぐ使うには「ペースを守る」をオフにしてください" },
+  de: { seat: "angehalten: dem Tempo voraus", row: "dem Tempo voraus", short: "5 Stunden bei 70 %, dem Tempo voraus: bisher 40.2 % frei",
     left: "wird übergangen: 5 Stunden ist zu 70", off: "Um es jetzt zu nutzen, „Tempo halten“ ausschalten" },
-  ko: { seat: "소진 속도 초과로 멈춤", row: "소진 속도 초과", short: null, left: "제외: 5시간 사용량은 70%인데 시간은 41%만 지나", off: null },
+  ko: { seat: "소진 속도 초과로 멈춤", row: "소진 속도 초과", short: null, left: "제외: 5시간 사용량은 70%인데 지금까지 41%만 풀려", off: null },
 };
 const boot = 15000; // the page's boot under the whole suite's load (#3478)
 

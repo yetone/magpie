@@ -216,7 +216,7 @@ type capHold struct {
 	own    bool
 	spends string
 	// pace: held by the pace that window is kept to (provider.CapHold.Pace):
-	// cap is then the share of its time gone by, back when time catches up
+	// cap is then the share of it free to use so far, back when more is
 	pace bool
 }
 
@@ -1559,8 +1559,8 @@ func checkpointCappedError(model string, cp checkpointWriter, ws []Weighed, now 
 }
 
 // heldUntil is what lets the accounts of ws held go on, as a refusal says
-// it after "once": window renewing, for those at a share, time catching up
-// with what was used for those ahead of their pace.
+// it after "once": window renewing, for those at a share, more of their
+// windows being free for those ahead of their pace.
 func heldUntil(ws []Weighed, window string) string {
 	share, pace := false, false
 	for _, w := range ws {
@@ -1572,9 +1572,9 @@ func heldUntil(ws []Weighed, window string) string {
 	case !pace:
 		return window + " renews"
 	case !share:
-		return "time has caught up with its use"
+		return "more of it is free to use"
 	}
-	return window + " renews, or time has caught up with its use"
+	return window + " renews, or more of it is free to use"
 }
 
 // heldReasons is what holds each account of ws held at a share, and the
@@ -1596,7 +1596,7 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 			s = fmt.Sprintf("%s (%s) is at %s%% of %s, and its next turn would take it past its %s%% cap: %s", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), of, capText, capTurnWhy(w.CapTurn, w.CapAhead))
 		}
 		if w.CapPace {
-			s = fmt.Sprintf("%s (%s) is at %s%% of %s and kept to its pace, with %s%% of its time gone by", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), of, capText)
+			s = fmt.Sprintf("%s (%s) is at %s%% of %s and kept to its pace, with %s%% of it free to use so far", w.Name, w.shown(), capUsedText(w.Used, w.capShare()), of, capText)
 		}
 		var spends string
 		if w.CapSpends != "" && !w.NoCredits && w.SpendCap == 0 && !w.Budget && w.Unread == "" {
