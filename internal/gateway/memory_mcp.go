@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -279,6 +280,9 @@ type memoryCaller struct {
 	// elsewhere: dir is on the agent's computer, as its memory bridge
 	// named it, not a folder here to look in
 	elsewhere bool
+	// remoteKey is the gateway key of a caller on another computer, "" for
+	// one on this
+	remoteKey string
 }
 
 // memoryCallerOf is the caller of r: the agent its key or User-Agent
@@ -328,6 +332,7 @@ func memoryCallerOf(r *http.Request, rawMeta json.RawMessage) memoryCaller {
 		// project is kept apart under its key (#8880).
 		key := strings.TrimSpace(r.Header.Get(MemoryProjectKeyHeader))
 		keyID := access.Caller(r.Context()).KeyID
+		c.remoteKey = keyID
 		if strings.HasPrefix(key, "dir:") && keyID == "" {
 			key = "" // no key of its own to keep it apart under
 		}
@@ -416,7 +421,9 @@ func rootDirs(uris []string) []string {
 
 // inProject is c in the project a call names (memoryArgs.Project): a
 // folder on this computer, absolute or under the caller's own, or the key
-// (or the one name) of a project memory knows. "" leaves c as it is.
+// (or the one name) of a project memory knows. "" leaves c as it is. A
+// folder an agent on another computer names, and this one hasn't, is that
+// computer's (folderThere).
 // Behind the router or stdio the folder is the caller's, so a migration
 // run from one project can keep memories for another, and say which.
 func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
@@ -443,7 +450,14 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 		if out, ok := folder(filepath.Clean(arg)); ok {
 			return out, nil
 		}
-		return c, searchMCPError(fmt.Sprintf("project %q isn't a folder on this computer", arg))
+		if c.remoteKey == "" {
+			return c, searchMCPError(fmt.Sprintf("project %q isn't a folder on this computer", arg))
+		}
+	}
+	if c.remoteKey != "" {
+		if dir := absThere(arg); dir != "" {
+			return c.folderThere(arg, dir)
+		}
 	}
 	_, known, err := memory.All()
 	if err != nil {
@@ -491,6 +505,48 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 		have = strings.Join(keys, ", ")
 	}
 	return c, searchMCPError(fmt.Sprintf("project %q is neither a folder here nor a project memory knows (it knows %s)", arg, have))
+}
+
+// absThere is p with slashes and cleaned when it is absolute on some
+// system, which needn't be this one: the agent may run on Windows and
+// magpie on Linux. "" when it isn't.
+func absThere(p string) string {
+	drive := len(p) > 2 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') &&
+		(p[0] >= 'a' && p[0] <= 'z' || p[0] >= 'A' && p[0] <= 'Z')
+	if drive || strings.HasPrefix(p, `\\`) {
+		p = strings.ReplaceAll(p, `\`, "/")
+	} else if !strings.HasPrefix(p, "/") {
+		return ""
+	}
+	if strings.HasPrefix(p, "//") {
+		return "/" + path.Clean(p[1:]) // \\server\share keeps both
+	}
+	return path.Clean(p)
+}
+
+// folderThere is c in folder arg of the agent's own computer, dir as
+// absThere gives it: the project its memory bridge named when the folder
+// is that one's, else the folder by itself, kept apart under the caller's
+// key as the bridge's are. What repository it is in can't be seen from
+// here.
+func (c memoryCaller) folderThere(arg, dir string) (memoryCaller, error) {
+	if len(arg) > 4096 || strings.ContainsAny(arg, "\r\n") {
+		return c, searchMCPError("project isn't a folder's path")
+	}
+	if why := uncpath.OnWindows(arg); why != "" {
+		return c, searchMCPError("magpie " + why)
+	}
+	c.asked, c.projectFrom = true, "the project argument (a folder on the agent's computer)"
+	if c.elsewhere && c.project != nil && c.dir != "" {
+		root := absThere(c.dir)
+		inRepo := !strings.HasPrefix(c.project.Key, "dir:") && strings.HasPrefix(dir, strings.TrimSuffix(root, "/")+"/")
+		if root != "" && (dir == root || inRepo) {
+			return c, nil
+		}
+	}
+	c.project = &memory.Project{Key: "dir:remote:" + c.remoteKey + ":" + dir, Name: path.Base(dir), Roots: []string{arg}}
+	c.dir, c.elsewhere = arg, true
+	return c, nil
 }
 
 // memoryContext is who the server takes c for, and where its searches

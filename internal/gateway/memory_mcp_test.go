@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -437,6 +438,73 @@ func TestMemoryMCPRemoteProjectHeaders(t *testing.T) {
 	said, _ := memPost(t, h, memoryContextTool, `{}`, MemoryCwdHeader, local, MemoryProjectKeyHeader, "github.com/acme/spoof")
 	if strings.Contains(said, "spoof") || !strings.Contains(said, "Project: dir:"+filepath.ToSlash(local)) {
 		t.Fatalf("local context: %s", said)
+	}
+}
+
+// An agent on Windows whose magpie-memory is another computer's magpie, with
+// no bridge to name its project, gives its folder as the project: it was
+// "neither a folder here nor a project memory knows" (weixinzhuyi). It is a
+// folder there, kept apart under the caller's key.
+func TestMemoryMCPRemoteCallerNamesItsFolder(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	h := lanGuard(New().Handler())
+	keys, secrets := newCaller(t, "Remote memory")
+	if _, err := access.Update("memory-key", access.Change{Key: keys[0].ID, Memory: true}); err != nil {
+		t.Fatal(err)
+	}
+	const there = "192.0.2.7:4000"
+	key := []string{"Authorization", "Bearer " + secrets[0]}
+	n := 0
+	save := func(project string, headers ...string) mcpReply {
+		n++
+		args, _ := json.Marshal(map[string]any{"text": fmt.Sprintf("fact %d", n), "kind": "fact", "scope": "project", "project": project})
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_save","arguments":` + string(args) + `}}`
+		return readMCP(t, mcpPostTo(h, MemoryMCPPath, there, body, append(headers, key...)...))
+	}
+	remote := "dir:remote:" + keys[0].ID + ":"
+	missing := filepath.ToSlash(filepath.Join(t.TempDir(), "gone"))
+	bridge := []string{MemoryProjectKeyHeader, "github.com/acme/app", MemoryProjectRootHeader, `C:\work\app`}
+	for _, c := range []struct {
+		project string
+		headers []string
+		want    string
+	}{
+		{`C:\Users\Administrator\AppData\Roaming\alma\workspaces\default`, nil, remote + "C:/Users/Administrator/AppData/Roaming/alma/workspaces/default"},
+		{`C:/work/app/`, nil, remote + "C:/work/app"},
+		{`\\nas.local\work\app`, nil, remote + "//nas.local/work/app"},
+		{missing, nil, remote + missing},
+		{`C:\work\app`, bridge, "github.com/acme/app"},
+		{`C:\work\app\web`, bridge, "github.com/acme/app"},
+		{`C:\work\apple`, bridge, remote + "C:/work/apple"},
+	} {
+		if m := save(c.project, c.headers...); m.Error != nil || m.Result.IsError {
+			t.Fatalf("%s: %+v", c.project, m)
+		}
+		all, known, err := memory.All()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, m := range all {
+			if m.Text == fmt.Sprintf("fact %d", n) {
+				got = m.Scope
+			}
+		}
+		if got != "project:"+c.want || known[c.want] == nil {
+			t.Fatalf("%s: kept under %q, want %q", c.project, got, c.want)
+		}
+	}
+	// a stranger's computer is refused, and a name nothing has still is
+	for _, p := range []string{`\\evil.example\share`, "nothing-like-it", "C:app"} {
+		if m := save(p); m.Error == nil && !m.Result.IsError {
+			t.Fatalf("%s was taken: %+v", p, m)
+		}
+	}
+	// from this computer a folder that isn't here is still a mistake
+	if said, failed := memPost(t, h, memorySaveTool, `{"text":"x","kind":"fact","project":`+strconv.Quote(missing)+`}`); !failed || !strings.Contains(said, "isn't a folder on this computer") {
+		t.Fatalf("local: %v %s", failed, said)
 	}
 }
 

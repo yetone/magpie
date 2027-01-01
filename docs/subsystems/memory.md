@@ -126,7 +126,12 @@ still judges by `fromBrowser`.
   before, synced or restored is never looked at (`projectHere`,
   `projectFilesNote`; `TestMemoryMCPKeepsNoFolderOnAStrangersComputer`,
   `TestDigestLooksAtNoFolderOnAStrangersComputer`). Without the headers it
-  saves globally or names a project by its key.
+  saves globally, or names a project by its key or by a folder: an absolute
+  path this computer hasn't is a folder of the caller's (`folderThere`),
+  kept under `dir:remote:<key id>:` as the bridge's are, or the bridge's own
+  project when it is that folder or lies in its repository
+  (`TestMemoryMCPRemoteCallerNamesItsFolder`). One this computer has too is
+  still taken as the folder here.
 
 - The Library offers it in the market as `magpie-memory`
   ([market.go](../../internal/library/market.go)), run as
