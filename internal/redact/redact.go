@@ -142,6 +142,11 @@ type Options struct {
 	args bool
 	// usccField is a string value under an explicit tool-owned USCC key.
 	usccField bool
+	// field is the key of the JSON string being masked, and inField that
+	// there is one: a key that is the whole of it is named by it
+	// (fieldKeySpans).
+	field   string
+	inField bool
 	// sent is masking for a vendor (Mask, MaskJSON): a text masked
 	// before on Route has the model's finds and the known values it had
 	// then (sentSpans)
@@ -336,7 +341,7 @@ var rules = append([]rule{
 	// "oc_sk_…" (#195). Only a long value of letters and digits both, since
 	// code calls anything a key: a map's "key": "value", sort_key, keyboard.
 	{kind: "SECRET", re: lazyre.New(`(?i)(?:^|[^A-Za-z0-9_.-])` + quote + `key` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
-		fold: []string{"key"}, spots: fieldSpots(16, keyNamed), ok: secretValue, at: fieldAt, field: true},
+		fold: []string{"key"}, spots: fieldSpots(16, keyNamed), ok: secretValue, at: bareKeyAt, field: true},
 	// a password after its name in Chinese, Japanese or Korean, as people
 	// write one into a message: 密码：786kih, 密碼是 hunter2, パスワード: … .
 	// Unlike password = in a config, nothing in code is called 密码, so
@@ -359,7 +364,7 @@ var rules = append([]rule{
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, spots: runsOf(inID, 18, digitRun(17)), ok: chineseID, at: orderIDAt, cat: catPersonal},
 	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, spots: runsOf(inPhone, 11, digitRun(11)), at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, spots: runsOf(inCard, 12, spacedDigits(12)), ok: luhn, at: orderIDAt, cat: catPersonal},
-}, slices.Concat(moreRules, cryptoRules, hookRules)...)
+}, slices.Concat(moreRules, cryptoRules, hookRules, keyFormRules)...)
 
 // The rules below have no word to look for, so each ran its pattern
 // over every text a request has: on a Claude Code turn, 1,307 strings too
@@ -455,6 +460,8 @@ var secretNames = fieldNames{
 	{"passphrase", "pass"},
 	{"secret", "secret"},
 	{"token", "token"},
+	// a VPN's or a Wi-Fi network's pre-shared key, PresharedKey (#12133)
+	{`shared[_-]?key`, "shared"},
 	{`api[_-]?key`, "key"}, {`access[_-]?key`, "key"}, {`private[_-]?key`, "key"}, {`priv[_-]?key`, "key"},
 	{"credential", "credential"},
 }
@@ -1644,6 +1651,7 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		}
 	}
 	found = append(found, ruleSpans(s, o)...)
+	found = fieldKeySpans(s, found, o)
 	if o.usccField && usccOK(s) {
 		found = append(found, span{0, len(s), "USCC", ByRule, 0, false, knownByUnknown, ""})
 	}
@@ -1739,6 +1747,7 @@ func ruleSpans(s string, o Options) []span {
 		}
 		if o.Secrets {
 			found = append(found, vendorKeySpans(s)...)           // vendorkeys.go
+			found = append(found, keyFormSpans(s)...)             // keyforms.go
 			found = append(found, harSpans(s)...)                 // har.go
 			found = append(found, markedSpans(s, words.lower)...) // marked.go
 			found = append(found, boldSpans(s)...)                // boldlabel.go

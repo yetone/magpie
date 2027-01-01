@@ -603,10 +603,13 @@ func basicSignIn(v string) bool {
 		!bytes.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
+// headless are the rules of the keys with no head.
+var headless = slices.Concat(hookRules, keyFormRules)
+
 // vendorSpans are the keys and the chat addresses in s.
 func vendorSpans(s string) []span {
-	found := vendorKeySpans(s)
-	for _, r := range hookRules {
+	found := append(vendorKeySpans(s), keyFormSpans(s)...)
+	for _, r := range headless {
 		if !containsAny(s, r.markers) {
 			continue
 		}

@@ -53,6 +53,15 @@ func spotTexts(t *testing.T) []string {
 			}
 		}
 	}
+	// pre-shared keys, by names that end as one's does and by others
+	for _, name := range []string{"psk", "PSK", "wifiPsk", "wifi_psk", "WIFI_PSK", "wifi-psk", "upskill", "upsk", "ps\u212a", "psk2", "中psk", "psk."} {
+		for _, mid := range []string{"=", ": ", `": "`, `\": \"`, " = '", "=\"", ":\n", "\t=\t"} {
+			for _, value := range []string{"hunter22xx", "hunter2", "abcdefgh psk=abcdefgh1"} {
+				one := name + mid + value
+				texts = append(texts, one, "x"+one, `{"`+one+`", `+one, one+"\n"+one)
+			}
+		}
+	}
 	// keys in base58 and base32, a letter short and a letter long
 	rnd := rand.New(rand.NewPCG(7, 7))
 	for _, of := range []struct{ lead, in string }{{"", b58Alphabet}, {"xprv", b58Alphabet}, {"Zprv", b58Alphabet}, {"S", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"}} {
@@ -120,8 +129,8 @@ func TestSpotsFindWhatTheTextHas(t *testing.T) {
 		}
 		t.Logf("rule %d %s: %d matches", i, r.kind, found)
 	}
-	if n != 20 {
-		t.Errorf("%d rules with spots looked at, want 20", n)
+	if n != 21 {
+		t.Errorf("%d rules with spots looked at, want 21", n)
 	}
 }
 
