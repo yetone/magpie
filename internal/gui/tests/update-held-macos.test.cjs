@@ -76,7 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await sub.waitFor();
           assert.equal((await sub.innerText()).trim(), w.held, "that alone");
           const buttons = await row.locator("button").allInnerTexts();
-          assert.equal(buttons[0], w.check);
+          assert.equal(buttons.at(-1), w.check, "Check is there, at the row's end: " + buttons);
           assert.ok(!buttons.includes(w.download), "nothing to download: " + buttons);
           // in the row, whole, and nothing wider than the window
           const fits = await row.evaluate((e) => {
