@@ -153,8 +153,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // changed keeps the rendered model rows untouched.
           await page.evaluate(() => { document.querySelector("#gwModels .row.model").__kept = true; });
           st.seen = "2026-12-25T10:05:00Z";
+          // The two lists are gone through, not both written out as text.
+          await page.evaluate(() => {
+            const was = JSON.stringify;
+            window.__written = 0;
+            JSON.stringify = (...x) => { if (x[0]?.providers || x[0]?.[0]?.model) __written++; return was(...x); };
+          });
           await page.evaluate(() => loadProviders());
           assert.equal(await page.evaluate(() => !!document.querySelector("#gwModels .row.model")?.__kept), true, "seen-only poll kept model rows");
+          assert.equal(await page.evaluate(() => __written), 0, "no list written out to compare it");
 
           // Edit marvis on Providers: untick two chat models and one image model, then save.
           await openView(page, "providers");

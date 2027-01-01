@@ -118,18 +118,30 @@ function renderGatewayPrefs() {
   if (drawnFrom) Object.assign(drawnFrom, { says: pageSays(), hid: !!prefs?.requestTextHidden });
 }
 
+// alike tells whether two answers of the server say the same but for when a
+// thing was last seen. It goes through them side by side: to write two
+// lists of some hundred models out as text and compare that was ten times
+// the work.
+function alike(a, b) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => x === b[i] || alike(x, b[i]));
+  for (const k in a) if (a[k] !== b[k] && k !== "seen" && !alike(a[k], b[k])) return false;
+  for (const k in b) if (!(k in a) && k !== "seen") return false;
+  return true;
+}
+
 // followGateway draws the page again when something on it changed since it
 // was drawn, and when only the calls did, only them (an account's last
 // sign-in check isn't on it). It says whether all of it was drawn.
 function followGateway() {
   const was = drawnFrom;
-  const rest = (p) => JSON.stringify({ ...p, gateway: { ...p.gateway, calls: 0 } }, (k, v) => (k === "seen" ? undefined : v));
-  if (!was || was.says !== pageSays() || was.list !== providers && rest(was.list) !== rest(providers)) {
+  const rest = (p) => ({ ...p, gateway: { ...p.gateway, calls: 0 } });
+  if (!was || was.says !== pageSays() || was.list !== providers && !alike(rest(was.list), rest(providers))) {
     renderGatewayView();
     return true;
   }
   const hid = !!prefs?.requestTextHidden;
-  const calls = was.hid !== hid || JSON.stringify(was.list.gateway.calls) !== JSON.stringify(providers.gateway.calls);
+  const calls = was.hid !== hid || was.list.gateway.calls !== providers.gateway.calls && !alike(was.list.gateway.calls, providers.gateway.calls);
   drawnFrom = { ...was, list: providers, hid };
   if (calls && !gatewayHeld(renderActivity)) renderActivity();
   return false;
