@@ -770,7 +770,10 @@ function maskRecordRow(r) {
   row.dataset.key = r.key;
   const route = el("span", "msk-route");
   maskRoute(route, r);
-  const model = el("span", "msk-model", r.model || "");
+  // a call the agent made beside the conversation says what for: a title on
+  // a small model read as the conversation's model having changed (#12181)
+  const model = el("span", "msk-model", [r.model, r.kind && kindName(r.kind)].filter(Boolean).join(" · "));
+  if (r.kind) model.title = model.textContent;
   const kinds = el("span", "msk-kinds");
   if (r.blocked) kinds.append(el("span", "msk-held", t("Held back")));
   else if (r.what && r.what !== "chat") kinds.append(el("span", "msk-what", MASK_WHAT[r.what] ? t(MASK_WHAT[r.what]) : r.what));
@@ -960,6 +963,7 @@ function drawMaskOne() {
   const who = el("div", "msk-who");
   maskRoute(who, r);
   if (r.model) who.append(el("span", "msk-chip", r.model));
+  if (r.kind) who.append(el("span", "msk-chip", kindName(r.kind)));
   if (r.what && r.what !== "chat") who.append(el("span", "msk-chip", MASK_WHAT[r.what] ? t(MASK_WHAT[r.what]) : r.what));
   card.append(who, maskSteps(r, o));
   box.append(card);

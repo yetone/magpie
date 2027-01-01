@@ -90,8 +90,12 @@ type Record struct {
 	Session  string    `json:"session,omitempty"`
 	Provider string    `json:"provider,omitempty"`
 	Model    string    `json:"model,omitempty"`
-	N        int       `json:"n"` // values swapped, each place counted
-	Values   []Value   `json:"values,omitempty"`
+	// Kind is what the agent made the call for when it isn't a turn of the
+	// conversation (a title, a summary), as the request log names it; empty
+	// for a turn, and in a record from before it was kept
+	Kind   string  `json:"kind,omitempty"`
+	N      int     `json:"n"` // values swapped, each place counted
+	Values []Value `json:"values,omitempty"`
 	// Blocked: the request was held back, sent to no one, for a value
 	// of a kind the user set to block
 	Blocked bool `json:"blocked,omitempty"`

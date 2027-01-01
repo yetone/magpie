@@ -1421,6 +1421,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 	var uu Usage
 	metadata := requestSessionMetadata(r.Header, body)
 	kind := requestCallKind(r.Header, metadata)
+	maskedHits.kind = kind
 	var titleReply capturedBody // bounded; ordinary streams incur no copy
 	captureTitle := false
 	effort := "" // the reasoning Codex asked for, which goes on as it is but for a key's levels

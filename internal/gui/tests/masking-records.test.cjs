@@ -19,7 +19,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const KEY = "{{API_KEY_aaaa1111}}", NAME = "{{PERSON_bbbb2222}}", MAIL = "{{EMAIL_cccc3333}}", PK = "{{PRIVATE_KEY_dddd4444}}";
 const SECRET = "sk-proj-abcdEFGH1234ijkl", ADDR = "ann@example.com";
 // a record's key is its time in nanoseconds, past what a JS number holds
@@ -906,4 +906,39 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     }
   });
+}
+
+// A call the agent made beside the conversation, on a small model of its
+// own choosing, says what it was for after the model, in the list and in
+// the request it opens: "codex → OpenAI gpt-6-luna" alone read as the
+// conversation having been moved to that model (#12181). A turn says the
+// model and nothing more.
+const aside = {
+  records: [
+    { ...made.records[0], key: K5, model: "gpt-6-luna", kind: "thread_title" },
+    { ...made.records[0], key: K1, t: ago(120e3), model: "gpt-5" },
+  ],
+  sent: { [K5]: made.sent[K5], [K1]: made.sent[K5] },
+  known: made.known,
+};
+const titled = { en: "Title", zh: "标题", "zh-TW": "標題", ja: "タイトル", de: "Titel", ko: "제목" };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, word] of Object.entries(titled)) {
+    test(`${engine} ${lang}: a call made beside the conversation says what for`, async (t) => {
+      const { browser, page, errors } = await open(engine, lang, 1100, summary, "", aside);
+      t.after(() => browser.close());
+      const rows = page.locator("#maskList .msk-row");
+      await rows.first().waitFor();
+      assert.deepEqual(await rows.locator(".msk-model").allTextContents(), ["gpt-6-luna · " + word, "gpt-5"]);
+      assert.equal(await rows.first().locator(".msk-model").getAttribute("title"), "gpt-6-luna · " + word, "said whole on hover, where the row cuts it");
+      assert.equal(await rows.last().locator(".msk-model").getAttribute("title"), null);
+      for (const [key, want] of [[K5, ["gpt-6-luna", word]], [K1, ["gpt-5"]]]) {
+        await page.goto("http://magpie.test/?view=masking&key=" + key);
+        const chips = page.locator("#maskOne .msk-who .msk-chip");
+        await chips.first().waitFor();
+        assert.deepEqual(await chips.allTextContents(), want);
+      }
+      assert.deepEqual(errors, []);
+    });
+  }
 }

@@ -49,6 +49,10 @@ type maskHits struct {
 	// key is where noteMasked puts the record's key, for the answer's
 	// writer to tell it what it put back once it is done (redactedHits)
 	key *int64
+	// kind is what the agent made the call for, when it isn't a turn of the
+	// conversation (requestCallKind): a title on a small model read as the
+	// conversation's own model having changed (#12181)
+	kind string
 }
 
 func (h *maskHits) add(o maskHits) {
@@ -91,7 +95,7 @@ func noteMaskedUntil(r *http.Request, what string, h maskHits, sent string, rout
 	if h.n == 0 && len(h.hits) == 0 {
 		return nil, func(string, string) {}
 	}
-	rec := maskrec.Record{What: what, Route: route, Provider: prov, Model: model, N: h.n}
+	rec := maskrec.Record{What: what, Route: route, Provider: prov, Model: model, Kind: h.kind, N: h.n}
 	if r != nil {
 		rec.Agent, rec.Session = callerOf(r).agent, sessionOf(r.Header)
 	}

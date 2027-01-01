@@ -5487,6 +5487,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// failover may never have reached
 	noteChecked(r, sentWhole, maskedHits)
 	if !sentWhole {
+		maskedHits.kind = call.Kind
 		m, done := noteMaskedUntil(r, "chat", maskedHits, sentOf(maskedHits, body), tr.ID, p.ID, call.Model)
 		if m != nil {
 			s.trace.update(tr, func(t *Route) { t.Masked = m })
