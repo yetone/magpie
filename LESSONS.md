@@ -184,24 +184,9 @@ content before you rest an account.**
   run their packages' tests, not only the tests that changed.
 - Seen 2× (2026-10-05, 2026-12-13).
 
-**A restriction covers every route that reaches the thing it guards.**
-- 46f03154 (#882) held keys to some models. count_tokens and System One's
-  decision model weren't covered until d7a8ddc8.
-- Done right on 10-07: 6b6113aa let a gateway key take the user's own value.
-  It found that a local request with such a value would skip key limits, and
-  moved managedKey onto access.Named, with a test that fails on the old
-  check. c83c0d5f (#1112) kept a pinned MAGPIE_ADDR host while sharing, and
-  checked that requests behind Tailscale Serve still count as remote.
-- 11-13: db9a5ec7c served Claude Code's advisor tool in magpie and asked
-  the advisor model as magpieChose, which drops the key's models list. The
-  caller names that model in the request, so a key held to some models
-  could reach any other model through it. v0.1.4023 and v0.1.4024 shipped
-  it; 0b38eb21c fixed it 23 minutes later, and found that the native
-  advisor had passed any same-provider Claude model upstream for a held key
-  since before. When a request can name a second model (advisor, a
-  sub-agent, a decision model), that model goes through keyAllows like the
-  first. 0b38eb21c ran `-run` gateway tests only, not the full suite.
-- Seen 2× (2026-10-05, 2026-11-13).
+**A restriction covers every route that reaches the thing it guards** is
+in the code standards since 01-02. See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A bound measures the value the route goes on to use, not a cleaned
 copy of it.**
@@ -2471,6 +2456,20 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A restriction covers every route that reaches the thing it guards**
+  (10-05, 11-13, 01-01). On 01-01 efdc7a5ff2 wrote that deleting and
+  sharing a page stay out of what a comment's agent may use, and left
+  the allow list's first entry, `mcp__magpie-artifacts`, which allows
+  every tool of the server. 6b283576bf (v0.1.8218, Urgent) named the
+  five tools nine minutes later. A claim that something stays out is
+  checked against every entry that can allow it, the server-wide ones
+  too. The fix left publish_artifact allowed, and a publish takes any
+  capabilities, so the agent can give a page `reads` of another page's
+  data with nobody asked (#12166, from reading the code). Done right on
+  10-07: 6b6113aa moved managedKey onto access.Named, with a test that
+  fails on the old check, and c83c0d5f (#1112) checked that requests
+  behind Tailscale Serve still count as remote. The 10-05 and 11-13
+  evidence is in the code standards' row.
 - **When the whole suite can't run, the run picked covers every test of
   the path the change reaches** (12-06, 12-07, 01-01). On 01-01
   6bde2175f6 cut two Routing lines with `overflow: hidden`, said "Not
