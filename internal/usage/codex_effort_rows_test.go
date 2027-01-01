@@ -75,12 +75,18 @@ func TestCodexModelEffortLetsUnrelatedCallsGo(t *testing.T) {
 	}
 	measure := func(fn func()) uint64 {
 		fn() // anything a first read sets up once
-		var before, after runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-		fn()
-		runtime.ReadMemStats(&after)
-		return after.TotalAlloc - before.TotalAlloc
+		// the least of a few: what the rest of the process allocates
+		// meanwhile counts too, 150 KB of it on macOS CI
+		least := ^uint64(0)
+		for range 5 {
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			fn()
+			runtime.ReadMemStats(&after)
+			least = min(least, after.TotalAlloc-before.TotalAlloc)
+		}
+		return least
 	}
 	// the session files read by a reader of their own: a build each ask
 	old := LogCalls

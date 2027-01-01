@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -199,7 +200,6 @@ func TestYearStoryOpensBeforeSlowSessions(t *testing.T) {
 		a.Sessions, a.Messages[now.YearDay()-1] = 3, 40
 		return a, ctx.Err()
 	}
-	storyActivityMost, storySlow = 50*time.Millisecond, 10*time.Millisecond
 	mux := http.NewServeMux()
 	usageRoutes(mux, folderOnly{})
 	read := func(ctx context.Context) (int, usageStory) {
@@ -216,17 +216,32 @@ func TestYearStoryOpensBeforeSlowSessions(t *testing.T) {
 		return rw.Code, page
 	}
 	days := now.YearDay()
-	for range 2 {
-		code, page := read(t.Context())
-		if code != http.StatusOK || !page.ActivityPending || page.Partial || page.Daily[days-1].Input != 750 {
-			t.Fatalf("while the sessions are read: HTTP %d, pending %t, partial %t, %d days", code, page.ActivityPending, page.Partial, len(page.Daily))
-		}
-		if a := page.Activity; a.Sessions != 0 || len(a.Messages) != days || len(a.Tool) != days || len(a.Skill) != days || len(a.SessionDays) != days || a.Categories == nil {
-			t.Fatalf("the sessions not read yet: %+v", a)
+	opens := func() {
+		t.Helper()
+		for range 2 {
+			code, page := read(t.Context())
+			if code != http.StatusOK || !page.ActivityPending || page.Partial || page.Daily[days-1].Input != 750 {
+				t.Fatalf("while the sessions are read: HTTP %d, pending %t, partial %t, %d days", code, page.ActivityPending, page.Partial, len(page.Daily))
+			}
+			if a := page.Activity; a.Sessions != 0 || len(a.Messages) != days || len(a.Tool) != days || len(a.Skill) != days || len(a.SessionDays) != days || a.Categories == nil {
+				t.Fatalf("the sessions not read yet: %+v", a)
+			}
 		}
 	}
-	if got := said.String(); !strings.Contains(got, "year in review 2024: still reading the sessions after 10ms") {
-		t.Errorf("the log says %q", got)
+	// A slow recap says once which step it is at. The records are read before
+	// the sessions, and on a busy computer they alone took longer than 10ms:
+	// the line then named them. It gets longer until the sessions are what it
+	// waits for.
+	for slow := 10 * time.Millisecond; ; slow *= 4 {
+		storyActivityMost, storySlow = 5*slow, slow
+		opens()
+		if strings.Contains(said.String(), fmt.Sprintf("year in review 2024: still reading the sessions after %s", slow)) {
+			break
+		}
+		if slow > 2*time.Second {
+			t.Errorf("the log says %q", said.String())
+			break
+		}
 	}
 
 	// Closing the page ends its wait and not the read.
@@ -251,7 +266,7 @@ func TestYearStoryOpensBeforeSlowSessions(t *testing.T) {
 		t.Error("the read of the sessions ended with the request that started it")
 	}
 	if n := reads.Load(); n > 2 { // the last request may come after the first read is through
-		t.Errorf("%d reads of the sessions for four requests", n)
+		t.Errorf("%d reads of the sessions for all the requests", n)
 	}
 }
 

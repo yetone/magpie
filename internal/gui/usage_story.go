@@ -158,10 +158,11 @@ func readStoryActivity(ctx context.Context, through time.Time) *storyRead {
 func storyWatch(year int) (at func(step string), stop func() bool) {
 	var step atomic.Value
 	step.Store("")
-	t := time.AfterFunc(storySlow, func() {
+	slow := storySlow
+	t := time.AfterFunc(slow, func() {
 		p := sessions.Indexing()
 		log.Printf("year in review %d: still reading %s after %s (session files being read: %d of %d, %d of %d bytes)",
-			year, step.Load(), storySlow, p.Done, p.Files, p.Read, p.Bytes)
+			year, step.Load(), slow, p.Done, p.Files, p.Read, p.Bytes)
 	})
 	return func(s string) { step.Store(s) }, t.Stop
 }
