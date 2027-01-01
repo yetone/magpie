@@ -353,7 +353,7 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 		// a turn on Codex's own sign-in that masking would change goes
 		// to the model the user set for that, as written, as one through
 		// magpie's accounts does in serve (maskRouteFor)
-		if to := codexMaskRoute(r, rest, body); to != "" {
+		if to := s.codexMaskRoute(r, rest, body); to != "" {
 			body, compact := codexInputAs(withModel(body, to), true, s.nativeCompactionFor(to))
 			if compact {
 				s.codexCompact(w, r, body)
@@ -1273,6 +1273,20 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 	// (codexFallBack masks for its own route), gets the turn as written
 	// (isee1_1 on Discord); Codex's own API key is no account of magpie's
 	sentWhole := base == provider.CodexBase && codexRouteUnmasked(on)
+	// and so does a turn, or a compaction, of a project the user sends
+	// unmasked, on that key too (#10565)
+	project := ""
+	if r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact") {
+		if project = s.codexProject(r, on, body0); sentWhole {
+			project = ""
+		}
+	}
+	if project != "" {
+		sentWhole = true
+		var unmask func()
+		w, unmask = lateWriter(r.Context(), w) // as serve does
+		defer unmask()
+	}
 	if r.Method == http.MethodPost && !sentWhole {
 		var unmask func()
 		var err error
@@ -1478,7 +1492,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			user = on.Account.User
 		}
 		window := cmp.Or(provider.CodexWindow(user, model), catalog.ContextOf(model))
-		tr = s.trace.beginFor(r, Route{turn: turn, window: window, dirOf: dirOf(provider.Responses, body), tools: tools, imageTurn: drawingTurnID(metadata.Turn), imageCaller: codexTurnKey(r, callerOf(r).agent), imageProvider: imageProvider, TitleLink: link, Time: start, Agent: callerOf(r).agent, Session: sessionOf(r.Header), Conv: convOf(r.Header, callerOf(r).agent, body, body), ParentSession: titleParentSession(r.Header, metadata, kind), Kind: kind, Model: model, Effort: effort, Tier: tier, Provider: "openai", Subagent: subagentPickOf(r),
+		tr = s.trace.beginFor(r, Route{turn: turn, window: window, dirOf: dirOf(provider.Responses, body), Unmasked: shortFolder(project), tools: tools, imageTurn: drawingTurnID(metadata.Turn), imageCaller: codexTurnKey(r, callerOf(r).agent), imageProvider: imageProvider, TitleLink: link, Time: start, Agent: callerOf(r).agent, Session: sessionOf(r.Header), Conv: convOf(r.Header, callerOf(r).agent, body, body), ParentSession: titleParentSession(r.Header, metadata, kind), Kind: kind, Model: model, Effort: effort, Tier: tier, Provider: "openai", Subagent: subagentPickOf(r),
 			Order: []Weighed{seat}, Tries: []Try{{ID: seat.ID, Model: model, Effort: effort, Tier: tier, Start: start}}})
 		noteChecked(r, sentWhole, maskedHits)
 		if m := noteMasked(r, "chat", maskedHits, sentOf(maskedHits, body), tr.ID, "openai", model); m != nil {
@@ -2251,7 +2265,7 @@ func (s *Server) codexReviewLead(r *http.Request, p provider.Provider, model str
 func (s *Server) codexFallBack(w http.ResponseWriter, r *http.Request, body []byte, kept *keptAlive) {
 	id := "codex/" + modelOf(body)
 	body, _ = codexInputAs(withModel(body, id), true, s.nativeCompactionFor(id))
-	s.serve(w, r.WithContext(context.WithValue(r.Context(), handedOnKey{}, kept)), provider.Responses, body)
+	s.serve(w, r.WithContext(context.WithValue(agentSent(r.Context()), handedOnKey{}, kept)), provider.Responses, body)
 }
 
 // handedOnKey carries, in a request codexFallBack hands on, what its
@@ -4599,7 +4613,7 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		log.Printf("codex compaction: %s: %s; compacting locally", model, why)
 		return localSummary(body, why)
 	}
-	r = r.WithContext(budget)
+	r = r.WithContext(agentSent(budget))
 	r = askWhole(r)
 	r = askCompaction(r)
 	ask := func(r *http.Request, b []byte) (*recorder, compactResult, error) {

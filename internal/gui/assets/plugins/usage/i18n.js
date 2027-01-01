@@ -457,6 +457,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 协议发往上游，与 Agent 所用协议相同",
     "Calls through magpie and agents' own session files are counted here.": "这里统计经过 magpie 的调用，以及各 Agent 自己会话文件里的调用。",
     "Counted from gateway usage reports and agents' own session files · {path}": "统计自网关用量记录与各 Agent 自己的会话文件 · {path}",
+    "Off for the project {project}": "项目 {project} 不脱敏",
   },
   "zh-TW": {
     "Open recap": "打開回顧",
@@ -914,6 +915,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 協議發往上游，與 Agent 所用協議相同",
     "Calls through magpie and agents' own session files are counted here.": "這裡統計經過 magpie 的呼叫，以及各 Agent 自己會話檔案裡的呼叫。",
     "Counted from gateway usage reports and agents' own session files · {path}": "統計自閘道用量記錄與各 Agent 自己的會話檔案 · {path}",
+    "Off for the project {project}": "專案 {project} 不脫敏",
   },
   ja: {
     "Open recap": "振り返りを見る",
@@ -1371,6 +1373,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "エージェントと同じ {to} で上流へ送信",
     "Calls through magpie and agents' own session files are counted here.": "ここでは magpie 経由の呼び出しと各エージェント自身のセッションファイルの呼び出しを集計します。",
     "Counted from gateway usage reports and agents' own session files · {path}": "ゲートウェイの使用量レポートと各エージェント自身のセッションファイルから集計 · {path}",
+    "Off for the project {project}": "プロジェクト {project} はマスクなし",
   },
   de: {
     "Open recap": "Rückblick öffnen",
@@ -1828,6 +1831,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "An den Upstream als {to} gesendet, wie der Agent es sprach",
     "Calls through magpie and agents' own session files are counted here.": "Hier werden Aufrufe über magpie und die eigenen Sitzungsdateien der Agenten gezählt.",
     "Counted from gateway usage reports and agents' own session files · {path}": "Aus Gateway-Nutzungsberichten und den eigenen Sitzungsdateien der Agenten gezählt · {path}",
+    "Off for the project {project}": "Aus für das Projekt {project}",
   },
   ko: {
     "Open recap": "회고 열기",
@@ -2285,5 +2289,6 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "에이전트가 보낸 그대로 {to} 형식으로 upstream에 보냈어요",
     "Calls through magpie and agents' own session files are counted here.": "magpie를 거친 호출과 에이전트 세션 파일에 기록된 호출을 여기서 집계해요.",
     "Counted from gateway usage reports and agents' own session files · {path}": "게이트웨이 사용량 보고와 에이전트 세션 파일에서 집계 · {path}",
+    "Off for the project {project}": "{project} 프로젝트는 마스킹하지 않음",
   },
 });

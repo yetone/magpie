@@ -775,3 +775,19 @@ func TestRedactModelStrictKeptUnlessSent(t *testing.T) {
 		t.Error("turned off, it stayed on")
 	}
 }
+
+// The projects sent unmasked are listed on their own route, which checks each
+// folder, never by a settings save.
+func TestUnmaskedProjectsAreNotASettingsSave(t *testing.T) {
+	cur := settings.Defaults()
+	cur.UnmaskedProjects = []string{"/work/site"}
+	for _, body := range []string{`{"theme":"dark"}`, `{"theme":"dark","unmaskedProjects":["/"]}`, `{"theme":"dark","unmaskedProjects":[]}`} {
+		in, err := Merge([]byte(body), cur, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(in.UnmaskedProjects, []string{"/work/site"}) {
+			t.Errorf("%s made the list %q", body, in.UnmaskedProjects)
+		}
+	}
+}

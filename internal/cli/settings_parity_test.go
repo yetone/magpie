@@ -235,6 +235,7 @@ var cliForRoute = map[string]string{
 	"POST /api/settings/search-key":        "magpie search",
 	"POST /api/settings/search-count":      "magpie search count",
 	"POST /api/settings/update-mirror":     "magpie update mirror",
+	"POST /api/settings/unmasked-projects": "magpie settings unmasked-projects",
 	"POST /api/sync":                       "magpie sync",
 	"GET /api/artifacts":                   "magpie artifacts",
 	"POST /api/artifacts/meta":             "magpie artifacts rename",

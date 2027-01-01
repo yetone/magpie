@@ -644,6 +644,18 @@ is still following, and no unsaved change from the default alone. The row in
 every language, the editor in en, zh and zh-TW, at 1100 and 420 wide, in
 Chromium and WebKit, with the API faked.
 
+`unmasked-projects.test.cjs` checks Projects not masked in Settings › Privacy
+& Security (#10565): the row by Never mask, None to begin with and then the
+folders' names, there only while masking is on; a folder typed, picked in the
+app or taken from the Library's projects, a refusal said in the page's
+language with what was typed kept, and × taking one off. Then a request's
+detail in Usage: the Masking line names the project for one sent unmasked,
+and there is none for one that was masked, one with no Route and another
+computer's. The row in every language at 980, in English and Chinese at 1280,
+980 and 420 too, the detail in English and Chinese, in Chromium and WebKit,
+with the API faked; `BROWSER` narrows a run and `ARTIFACT_DIR` keeps
+screenshots.
+
 `local-address.test.cjs` checks the Address of a local server's provider
 (Ollama, LM Studio, oMLX, MLX-Serve): under the key in a Server address
 section, folded unless the provider is away from the preset's default or an address typed or

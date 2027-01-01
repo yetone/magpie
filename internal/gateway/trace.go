@@ -146,9 +146,13 @@ type Route struct {
 	// Masked: what masking swapped in the request before it went, nil
 	// for nothing (noteMasked)
 	Masked *Masked `json:"masked,omitempty"`
-	Done   bool    `json:"done"`
-	Status int     `json:"status,omitempty"`
-	Error  string  `json:"error,omitempty"`
+	// Unmasked: the project the user sends unmasked that the request is of,
+	// the last two levels of its folder, when it went as written for it
+	// (unmaskedProject)
+	Unmasked string `json:"unmasked,omitempty"`
+	Done     bool   `json:"done"`
+	Status   int    `json:"status,omitempty"`
+	Error    string `json:"error,omitempty"`
 	// CapHeld: the one account magpie's own 429 held at the usage cap
 	// set on it (Call.CapHeld), for the page to say in the reader's
 	// language which window, its use and the cap, and where to change it

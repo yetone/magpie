@@ -60,6 +60,7 @@ import (
 	"github.com/yetone/magpie/internal/ownenv"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/profile"
+	"github.com/yetone/magpie/internal/projectmask"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
@@ -4127,6 +4128,39 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
+		}
+		writeJSON(rw, settingsState())
+	})
+	// the projects sent unmasked while masking is on (#10565): a folder
+	// listed, one taken off, or both. A field left out changes nothing
+	mux.HandleFunc("POST /api/settings/unmasked-projects", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Add    string `json:"add"`
+			Remove string `json:"remove"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.Add != "" {
+			dir, err := projectmask.Typed(in.Add)
+			if err == nil {
+				_, _, err = projectmask.Add(dir)
+			}
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+		}
+		if in.Remove != "" {
+			dir, err := projectmask.Typed(in.Remove)
+			if err == nil {
+				_, err = projectmask.Remove(dir)
+			}
+			if err != nil {
+				fail(rw, err)
+				return
+			}
 		}
 		writeJSON(rw, settingsState())
 	})

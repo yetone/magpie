@@ -17,6 +17,8 @@ const settingsUsage = `  magpie settings [list] [--json]          every setting 
   magpie settings get <key> [--json]       one setting's value
   magpie settings set <key> <value>        set one, checked and saved as the window saves it
   magpie settings reset <key>              one back to its default
+  magpie settings unmasked-projects [list|add <folder>|remove <folder>] [--json]
+                                           the projects sent unmasked while masking is on: vendors get their requests as written
 
   a value is on|off (or true|false) for a switch, a number, words, a list as a,b,c
   (or a JSON array), and JSON for an object; a key with a closed set lists its choices.
@@ -68,6 +70,8 @@ func settingsCmd(args []string) error {
 			return fmt.Errorf("usage: magpie settings reset <key>: nothing was changed")
 		}
 		return settingsSet(rest[1], "", true)
+	case "unmasked-projects", "unmasked-project":
+		return unmaskedProjects(rest[1:], asJSON)
 	}
 	return fmt.Errorf("unknown settings command %q\n\n%s", rest[0], settingsUsage)
 }

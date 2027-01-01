@@ -553,6 +553,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.ImageReaderSystem = cur.ImageReaderSystem       // set on its own (image-reader's on and off)
 	in.RedactActions = cur.RedactActions               // set on their own (redact-actions)
 	in.RedactAllow = cur.RedactAllow                   // set on its own (redact-allow)
+	in.UnmaskedProjects = cur.UnmaskedProjects         // set on its own (unmasked-projects)
 	in.DisabledModels = cur.DisabledModels             // set on their own (disabled-models, #1867)
 	in.AgentTelemetryOff = cur.AgentTelemetryOff       // set on its own (agent-telemetry), which writes the agents' files
 	// the request archive on this computer: the archive's switch while no

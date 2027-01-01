@@ -481,6 +481,8 @@ func Collect(keys bool, app string) (Bundle, error) {
 		s.Proxies = nil
 		// as is the update webhook, whose address and token are its keys
 		s.UpdateHook, s.UpdateHookToken = "", ""
+		// and the project folders sent unmasked, which are paths here
+		s.UnmaskedProjects = nil
 		if !keys {
 			s.LANKey, s.LANKeyID = "", ""
 			s.OTel.Headers = nil

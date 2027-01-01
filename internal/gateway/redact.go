@@ -671,13 +671,13 @@ func maskRouteFor(r *http.Request, h maskHits) string {
 // sign-in (codexUpstreamOn masks it there): masked here only when a
 // model is set that can take it, so nobody else's turn is masked twice.
 // A turn held back (redact.Block) is left to be held back there.
-func codexMaskRoute(r *http.Request, rest string, body []byte) string {
+func (s *Server) codexMaskRoute(r *http.Request, rest string, body []byte) string {
 	if rest != "/responses" || !MaskRoute(settings.Ref().RedactRouteTo) {
 		return ""
 	}
 	// one the user set to go unmasked goes there as written anyway
 	// (codexUpstreamOn), and stays on it
-	if !apiKey(r.Header) && codexRouteUnmasked(nil) {
+	if !apiKey(r.Header) && codexRouteUnmasked(nil) || s.codexProject(r, nil, body) != "" {
 		return ""
 	}
 	_, _, _, hits, err := redactedHits(r.Context(), httptest.NewRecorder(), body)

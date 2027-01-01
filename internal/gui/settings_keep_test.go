@@ -332,6 +332,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.GroupDraftEffort = "high"                     // the Thinking beside Group drafting's model and Smart create's drafter, sent by those alone
 	was.MaskingOff = true                             // masking's one switch, saved by its own control (hgk0x on X)
 	was.RedactModelDir = "/Volumes/models"            // Privacy's Advanced › models folder, moved by its own route
+	was.UnmaskedProjects = []string{"/work/site"}     // Privacy's Projects not masked, settings/unmasked-projects
 	was.RedactModelDevice = "1"                       // Privacy's Advanced › the GPU the model runs on, set by its own route
 	was.ImageReaderSystem = true                      // Privacy's Advanced › Read images with a local model turned off, image-reader
 	was.Name = "Tokyo box"                            // Network and sharing's Advanced › Name, sent by its own row alone

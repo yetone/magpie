@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/redact"
@@ -11,6 +12,12 @@ import (
 const (
 	maxAllow    = 200
 	maxAllowLen = 256
+)
+
+// How many project folders may go unmasked, and how long each one's path.
+const (
+	maxProjects   = 200
+	maxProjectLen = 4096
 )
 
 // redactActions is m with only the actions redact knows, each for a kind
@@ -55,6 +62,26 @@ func redactAllow(vs []string) ([]string, error) {
 	}
 	if len(out) > maxAllow {
 		return nil, fmt.Errorf("the masking lets at most %d values go", maxAllow)
+	}
+	return out, nil
+}
+
+// unmaskedProjects is the list of project folders sent unmasked with each
+// path once, as it is written: which folder one is, and whether it may be
+// listed, is package projectmask's to say.
+func unmaskedProjects(dirs []string) ([]string, error) {
+	var out []string
+	for _, d := range dirs {
+		if d == "" || slices.Contains(out, d) {
+			continue
+		}
+		if len(d) > maxProjectLen {
+			return nil, fmt.Errorf("a project folder's path is at most %d characters", maxProjectLen)
+		}
+		out = append(out, d)
+	}
+	if len(out) > maxProjects {
+		return nil, fmt.Errorf("at most %d project folders go unmasked", maxProjects)
 	}
 	return out, nil
 }

@@ -1006,11 +1006,12 @@ function ocrRow(s) {
         .catch(settingsErr), () => prefs?.redactAllow);
       acts.append(wordRow(t("Never mask"), t("Values that always go as written, each whole and in any case, one on each row: a team address, a test key"), al, ...al.tools));
     }
-    wordFocusBack(f);
     ruleBulk(s, rsel);
     const live = maskMasterRow(s, keep);
     if (live) redactRouteRow(s);
     unmaskedRow(s);
+    if (live) projectsRow(s);
+    wordFocusBack(f);
     maskSetRow(s, ssel);
     // after the rules in how a value is found, waiting with them while
     // nothing is masked
@@ -1021,6 +1022,93 @@ function ocrRow(s) {
     newGroupsRow(s, keep, live);
     if (find) imageRows(find, s, keep, finds ? "" : t("Turn on Mask secrets or Mask personal data first"));
   };
+}
+
+// projectsRow: the project folders whose requests go as written while the
+// rest is masked (#10565), under Never mask: None or their names, and
+// unfolded each folder with its ×, and the ways to add one. The system's
+// folder picker, or in a browser, which has none, the folder's path typed;
+// and the Library's projects, read as the row unfolds.
+let projectsOpen = false, projectsLib = null;
+function projectsRow(s) {
+  const list = s.unmaskedProjects || [];
+  const r = el("div", "row pref word-rows"), who = el("div", "who"), val = el("div", "val"), box = el("div", "word-list");
+  r.id = "unmaskedProjectsRow";
+  who.append(el("div", "name", t("Projects not masked")), el("div", "sub", t("Vendors get these projects' text as it is")));
+  const names = list.map(baseName).join(", ");
+  const fold = el("button", "text word-fold");
+  fold.type = "button";
+  fold.setAttribute("aria-label", t("Projects not masked") + ": " + (names || t("None")));
+  fold.append(el("span", "", names || t("None")), svg(CHEV, 11, 1.6));
+  val.append(fold);
+  box.dataset.list = "projects";
+  const save = (body, typed) => writingPrefs(api("settings/unmasked-projects", body))
+    .then((ns) => { if (typed) typed.value = ""; prefs = ns; renderSettings(); status(t("Saved"), "ok", 1500); })
+    // a path turned away stays in its box
+    .catch((e) => {
+      const gone = /^there is no folder (.+) on this computer$/s.exec(e.message), part = /^(.+) isn't a whole path: /s.exec(e.message);
+      status(gone ? t("There is no folder {dir} on this computer", { dir: gone[1] })
+        : part ? t("{dir} isn't a whole path: give the folder's path from the top of its drive", { dir: part[1] })
+        : t(e.message.replace(/^(a whole drive|your home folder) /, (w) => w[0].toUpperCase() + w.slice(1))), "err");
+    });
+  for (const dir of list) {
+    const line = el("div", "word-line"), x = el("button", "text danger word-x", "×");
+    x.type = "button";
+    x.title = t("Remove {word}", { word: dir });
+    x.setAttribute("aria-label", x.title);
+    x.onclick = () => save({ remove: dir });
+    line.append(el("span", "project-dir", dir), x);
+    box.append(line);
+  }
+  const line = el("div", "word-line word-new");
+  const button = (name, go) => {
+    const b = el("button", "text", name);
+    b.type = "button";
+    b.onclick = () => go(b);
+    line.append(b);
+    return b;
+  };
+  if (web) {
+    const i = input("", "~/code/app");
+    i.className = "words word-add";
+    i.setAttribute("aria-label", t("Projects not masked"));
+    const add = () => { if (i.value.trim()) save({ add: i.value.trim() }, i); };
+    i.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") add();
+      else if (e.key === "Escape") { i.value = ""; i.blur(); }
+    };
+    line.append(i);
+    button(t("Add"), add);
+  } else {
+    button(t("Choose a folder…"), () => api("library/projects/choose", {}).then(({ dir }) => dir && save({ add: dir }), statusTErr));
+  }
+  box.append(line);
+  const fromLibrary = () => {
+    const more = projectsLib.filter((p) => !p.missing && !list.includes(p.dir));
+    if (more.length) button(t("From the Library…"), (b) => openProtoMenu(b, more.map((p) => ({ v: p.dir, name: p.name || baseName(p.dir), literalName: true, note: p.dir })), null, (dir) => save({ add: dir }), "Library")).classList.add("project-lib");
+  };
+  const draw = () => {
+    r.classList.toggle("folded", !projectsOpen);
+    box.hidden = !projectsOpen;
+    fold.setAttribute("aria-expanded", String(projectsOpen));
+    if (!projectsOpen || featuresOff.has("library")) return;
+    if (projectsLib) return fromLibrary();
+    api("library?glance=1").then((l) => {
+      projectsLib = l.projects || [];
+      if (r.isConnected && projectsOpen && !line.querySelector(".project-lib")) fromLibrary();
+    }, () => {});
+  };
+  fold.onclick = () => {
+    projectsOpen = !projectsOpen;
+    projectsLib = null;
+    line.querySelectorAll(".project-lib").forEach((b) => b.remove());
+    draw();
+  };
+  r.append(who, val, box);
+  draw();
+  $("#maskActList").append(r);
 }
 
 // newGroupsRow: how a routing group starts masked as it is made (bxgz233

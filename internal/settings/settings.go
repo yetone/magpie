@@ -472,6 +472,13 @@ type Settings struct {
 	// as written whatever finds them, each whole, in any case (#1977).
 	RedactActions map[string]string `json:"redactActions,omitempty"`
 	RedactAllow   []string          `json:"redactAllow,omitempty"`
+	// UnmaskedProjects are the project folders whose requests go to the
+	// vendor as written while masking is on (#10565): a request whose
+	// folder is one of them or in one, each a whole path of this
+	// computer's. Package projectmask judges a folder and changes the
+	// list; the gateway's project_mask.go says whose request may name
+	// one. None by default, and a request it can't tell is masked.
+	UnmaskedProjects []string `json:"unmaskedProjects,omitempty"`
 	// RedactRouteTo is the model an agent's request goes to, as written,
 	// when masking would change it (jessyoungyu on X: 「百度这家公司怎么样」
 	// reached a cloud model as a placeholder): "" masks it as before. Only
@@ -2846,7 +2853,8 @@ func (s Settings) Compact() int {
 // looked in, whether agents' sign-ins are read, when allowances are read, the terminal app a session resumes
 // in, the quick panel's shortcut, the names and icons given to clients
 // (ClientLooks), whether the local masking model is on
-// (it is downloaded on this computer alone), how many Claude Code processes may run (its memory),
+// (it is downloaded on this computer alone), the project folders that go unmasked (UnmaskedProjects),
+// how many Claude Code processes may run (its memory),
 // whether magpie downloads Claude Code here,
 // whether Skydive may be used here,
 // whether every agent's telemetry is off (in this computer's files),
@@ -2895,6 +2903,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.RedactModelOff, s.RedactModelAuto = cur.RedactModelOff, cur.RedactModelAuto
 	s.RedactModelStrict = cur.RedactModelStrict
 	s.RedactModelDir = cur.RedactModelDir       // a folder of this computer's
+	s.UnmaskedProjects = cur.UnmaskedProjects   // folders of this computer's: another's never unmasks one here
 	s.RedactModelDevice = cur.RedactModelDevice // a GPU of this computer's
 	s.ImageReaderSystem = cur.ImageReaderSystem // as PP-OCR's download is
 	s.ClaudeRunsMost = cur.ClaudeRunsMost
@@ -4404,6 +4413,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 		return err
 	}
 	if s.RedactAllow, err = redactAllow(s.RedactAllow); err != nil {
+		return err
+	}
+	if s.UnmaskedProjects, err = unmaskedProjects(s.UnmaskedProjects); err != nil {
 		return err
 	}
 	s.AgentOrder, s.AgentsHidden, s.AgentsShown = ids(s.AgentOrder), ids(s.AgentsHidden), ids(s.AgentsShown)

@@ -3390,6 +3390,15 @@ function ledDetail(r) {
     dd.append(go);
     dl.append(el("dt", "", t("Routing")), dd);
   }
+  // sent as written while the rest is masked, for the project it was made
+  // in (Projects not masked, #10565), which only its route keeps
+  if (r.route_id && !r.computer && window.routeOf) {
+    const after = dl.lastElementChild;
+    window.routeOf(r.route_id, r.t).then((route) => {
+      if (typeof route?.unmasked !== "string" || !route.unmasked || after.parentNode !== dl) return;
+      after.after(el("dt", "", t("Masking")), el("dd", "led-unmasked", t("Off for the project {project}", { project: route.unmasked })));
+    });
+  }
   if (r.computerName) add("Computer", r.computerName);
   // the client's own name, for one the user counts as an agent (#1958)
   add("Client", r.client);

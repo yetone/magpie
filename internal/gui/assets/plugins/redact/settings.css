@@ -21,6 +21,13 @@
 .word-line input.words { flex: 1 1 auto; width: auto; min-width: 0; }
 .word-line .word-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; font-size: 15px; color: var(--muted); }
 .word-line.word-new .text { flex: none; }
+/* Projects not masked: the names on its button, cut where they are too
+   long for the row, and each folder's path whole under it */
+#unmaskedProjectsRow .val { flex: 0 1 auto; min-width: 0; max-width: 50%; }
+#unmaskedProjectsRow .word-fold { min-width: 0; max-width: 100%; }
+#unmaskedProjectsRow .word-fold span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+#unmaskedProjectsRow .word-fold svg { flex: none; }
+.word-line .project-dir { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--fg-2); }
 /* Import… under a word list: many words pasted at once, a word a line or
    split at commas (wordList in settings.js) */
 .word-import { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

@@ -687,3 +687,52 @@ func TestRedactModelStrictKept(t *testing.T) {
 		}
 	}
 }
+
+// The projects sent unmasked are this computer's: settings that come from
+// another computer's sync, or a backup, never unmask a folder here and never
+// take one off the list.
+func TestUnmaskedProjectsAreThisComputers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := Edit(func(s *Settings) error { s.UnmaskedProjects = []string{"/work/site"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	cur := Load()
+	if !slices.Equal(cur.UnmaskedProjects, []string{"/work/site"}) {
+		t.Fatalf("not saved: %q", cur.UnmaskedProjects)
+	}
+	// a save checks the list, however it is made
+	long := []string{"/" + strings.Repeat("x", maxProjectLen)}
+	if err := Edit(func(s *Settings) error { s.UnmaskedProjects = long; return nil }); err == nil {
+		t.Fatal("a path too long was saved")
+	}
+	for _, from := range []Settings{{UnmaskedProjects: []string{"/work/theirs"}}, {}} {
+		from.KeepOwn(cur)
+		if !slices.Equal(from.UnmaskedProjects, []string{"/work/site"}) {
+			t.Fatalf("a sync changed the list: %q", from.UnmaskedProjects)
+		}
+	}
+	none := Settings{UnmaskedProjects: []string{"/work/theirs"}}
+	none.KeepOwn(Settings{})
+	if len(none.UnmaskedProjects) != 0 {
+		t.Fatalf("a sync unmasked a folder: %q", none.UnmaskedProjects)
+	}
+}
+
+// A folder taken off the list stays off it past the save of settings read
+// while it was still listed, and a save of that kind takes none off either.
+func TestUnmaskedProjectsPastAnOlderSave(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, list := range [][]string{{"/work/site", "/work/two"}, {"/work/two"}, nil, {"/work/site"}} {
+		older := Load()
+		if err := Edit(func(s *Settings) error { s.UnmaskedProjects = list; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		older.SearchCount++
+		if err := Save(older); err != nil {
+			t.Fatal(err)
+		}
+		if got := Load(); !slices.Equal(got.UnmaskedProjects, list) || got.SearchCount != older.SearchCount {
+			t.Fatalf("the list is %q and the search count %d, want %q and %d", got.UnmaskedProjects, got.SearchCount, list, older.SearchCount)
+		}
+	}
+}

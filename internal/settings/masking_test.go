@@ -42,3 +42,22 @@ func TestRedactAllow(t *testing.T) {
 		t.Fatal("too many values were kept")
 	}
 }
+
+// The project folders sent unmasked are kept as written, each once, and
+// bounded.
+func TestUnmaskedProjects(t *testing.T) {
+	got, err := unmaskedProjects([]string{"/work/site", "", "/work/site", "/work/app "})
+	if err != nil || !slices.Equal(got, []string{"/work/site", "/work/app "}) {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := unmaskedProjects([]string{"/" + strings.Repeat("x", maxProjectLen)}); err == nil {
+		t.Fatal("a path too long was kept")
+	}
+	many := make([]string, maxProjects+1)
+	for i := range many {
+		many[i] = "/" + strings.Repeat("v", i+1)
+	}
+	if _, err := unmaskedProjects(many); err == nil {
+		t.Fatal("too many folders were kept")
+	}
+}

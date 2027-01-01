@@ -452,7 +452,7 @@ func (s *Server) codexTitle(w http.ResponseWriter, r *http.Request, body []byte,
 		}
 		return ""
 	}
-	ctx := context.WithValue(r.Context(), titleCheckKey{}, check)
+	ctx := context.WithValue(agentSent(r.Context()), titleCheckKey{}, check)
 	ctx = context.WithValue(ctx, titleShapeKey{}, &shape)
 	ctx = withSideTools(ctx, codexTitleTool)
 	if to == settings.Ref().CodexTitles {
@@ -536,7 +536,7 @@ func (s *Server) codexShaped(w http.ResponseWriter, r *http.Request, body []byte
 		}
 		return ""
 	}
-	ctx := withSideTools(context.WithValue(r.Context(), titleCheckKey{}, check), "")
+	ctx := withSideTools(context.WithValue(agentSent(r.Context()), titleCheckKey{}, check), "")
 	if chose {
 		ctx = magpieChose(ctx)
 	}
@@ -601,7 +601,7 @@ func (s *Server) codexPrediction(w http.ResponseWriter, r *http.Request, body []
 		}
 		return ""
 	}
-	ctx := withSideTools(context.WithValue(r.Context(), titleCheckKey{}, check), "")
+	ctx := withSideTools(context.WithValue(agentSent(r.Context()), titleCheckKey{}, check), "")
 	if to == settings.Ref().CodexPredictions {
 		ctx = magpieChose(ctx)
 	}
