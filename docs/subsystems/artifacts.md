@@ -162,10 +162,22 @@ most, the path a proxy serves magpie under kept (`artifactBase`):
   (`artifactFarFile`). An absolute path magpie has is read as before,
   except the ones no mounted folder holds (`farPrivate`, links followed):
   anything hidden (`~/.ssh`, a project's `.env`), magpie's own folders, the
-  home's Library or AppData, and the system's (`/etc`, `/proc`, …);
+  home's Library, AppData or snap, and the system's (`/etc`, `/proc`, …).
+  A folder is told by what it is on the disk (`inFolder`), since a Mac
+  takes `/USERS/me/library` for `/Users/me/Library`;
 - `out_dir` is refused: an agent away writes no file on this computer;
 - `open_artifact` opens no browser on magpie's computer and answers the
   address to give the user.
+
+An agent on this computer isn't read a file it may have no right to
+itself: magpie opens it with the user's own, and a page can send what it
+holds anywhere (`herePrivate`, links followed). Read for it are the
+folders it works in (never the home as a whole, or one above it), the
+temporary folder, whatever isn't private in `farPrivate`'s sense, the
+user's iCloud Drive and other cloud drives under `~/Library`, and the
+kinds of file pages are made of wherever they are (`pageFile`), since
+agents keep the pages and pictures they make in hidden folders of their
+own. The refusal says to copy the file into the folder or pass its text.
 
 An agent on this computer is told no base and answered as before.
 
@@ -866,8 +878,10 @@ Sending to the agent:
   folder, active when it published, with the artifact's id in its file,
   and resumed without a window: `claude -p --resume` (acceptEdits, the
   artifact tools of `sendArtifactTools`, under the server's own entry and
-  as the MCP router names them (`sendTools`), and Read/Glob/Grep/Edit/Write
-  only; deleting a page, sharing it and its endpoints, secrets and scripts
+  as the MCP router names them (`sendTools`), and no file tool by name:
+  Read, Edit or Write named bare hold for the whole disk, while the run
+  reads its folder unasked and acceptEdits lets it write there; deleting a
+  page, sharing it and its endpoints, secrets and scripts
   are never allowed unasked, since the page's own words reach the agent and
   may be someone else's), `codex exec
   resume` (workspace-write), `opencode run --session`, `pi -p
@@ -884,11 +898,23 @@ Sending to the agent:
   starts it (`SendStart`, set by internal/agent: the gateway's
   variables and `--model`). Its permission rules come from a settings
   file of the run's: magpie-settings.json, settings.json's allow rules
-  and `agySendAllow` (write_file and the same artifact tools, on
-  magpie-artifacts and through the hub; never a command), since a second
-  `--settings` would replace the first and its allow rules take the
-  place of settings.json's; settings.json's deny rules still hold. What
-  agy is refused without a window is named in the error posted.
+  and `agySendAllow` (the same artifact tools, on magpie-artifacts and
+  through the hub; never a command), since a second `--settings` would
+  replace the first and its allow rules take the place of
+  settings.json's, whose deny rules are given again beside the run's.
+  `agySendFiles` adds `write_file(<the folder>)`, as it is spelled and with
+  its links followed, never `write_file(*)`, and denies what git, an editor
+  or an agent runs from it (`agyKept`). What agy is refused without a window
+  is named in the error posted.
+- A comment's agent gets nothing from magpie outside the folder it works
+  in: the page's words may be someone else's and nobody is there to ask.
+  When that folder is the user's home (`homeIn`), its hidden entries and
+  the apps' own folders (`appHomes`) are denied, Claude Code has no
+  commands (a pattern such as `cat .ss?/id` passes its Read rules) and agy
+  writes nothing. A folder the home is in (`/`, which an app starts its
+  servers in) is no project's: the run is in the artifact's own, in a new
+  session. What Codex, OpenCode, Pi and dsh may read and write is their
+  own rules'.
 - The run signs in on its own. Claude Desktop marks the whole tree it
   starts as signed in by the host (`CLAUDE_CODE_HOST_AUTH_ENV_VAR`,
   `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`) and hands the credential only

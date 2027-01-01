@@ -90,13 +90,85 @@ func systemHome(p string) bool {
 	if real, err := filepath.EvalSymlinks(home); err == nil {
 		home = real
 	}
-	rel, ok := under(home, p)
-	if !ok {
-		return false
+	if rel, ok := under(home, p); ok {
+		first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+		if slices.ContainsFunc(appHomes(), func(n string) bool { return strings.EqualFold(first, n) }) {
+			return true
+		}
 	}
-	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	return strings.EqualFold(first, "Library") && runtime.GOOS == "darwin" ||
-		strings.EqualFold(first, "AppData") && runtime.GOOS == "windows"
+	var dirs []string
+	for _, n := range appHomes() {
+		dirs = append(dirs, filepath.Join(home, n))
+	}
+	return inFolder(p, dirs...)
+}
+
+// inFolder is whether p is one of dirs or in one, by what the folders are
+// on the disk and not by how p is spelled: /USERS/me/Library and
+// /System/Volumes/Data/Users/me/Library are the same folder on a Mac as
+// /Users/me/Library is, and no link is followed to get there.
+func inFolder(p string, dirs ...string) bool {
+	var are []os.FileInfo
+	for _, d := range dirs {
+		if _, ok := under(d, p); ok {
+			return true
+		}
+		if fi, err := os.Stat(d); err == nil {
+			are = append(are, fi)
+		}
+	}
+	for at := filepath.Clean(p); len(are) > 0; at = filepath.Dir(at) {
+		if fi, err := os.Stat(at); err == nil && slices.ContainsFunc(are, func(d os.FileInfo) bool { return os.SameFile(d, fi) }) {
+			return true
+		}
+		if filepath.Dir(at) == at {
+			break
+		}
+	}
+	return false
+}
+
+// appHomes are the folders of the user's home, not hidden by their name,
+// that apps and the system keep their own files in.
+func appHomes() []string {
+	switch runtime.GOOS {
+	case "darwin":
+		return []string{"Library"}
+	case "windows":
+		return []string{"AppData"}
+	case "linux":
+		return []string{"snap"}
+	}
+	return nil
+}
+
+// homeIn is whether dir is the user's home, or a folder the home is in
+// (/, /Users). Folders are compared as what they are on the disk, so
+// neither a link nor another spelling makes one pass for a project's.
+func homeIn(dir string) (is, above bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false, false
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return false, false
+	}
+	homes := []string{filepath.Clean(home)}
+	if real, err := filepath.EvalSymlinks(home); err == nil && real != homes[0] {
+		homes = append(homes, real)
+	}
+	for _, h := range homes {
+		for at := h; ; at = filepath.Dir(at) {
+			if hi, err := os.Stat(at); err == nil && os.SameFile(fi, hi) {
+				return at == h, at != h
+			}
+			if filepath.Dir(at) == at {
+				break
+			}
+		}
+	}
+	return false, false
 }
 
 // artifactTempDirs are the temporary folders out_dir may be in; a variable
@@ -247,9 +319,86 @@ func farPrivate(p string) error {
 	}
 	no := fmt.Errorf("%s isn't given to an agent on another computer or in another container: it is hidden, or in a folder the system, an app or magpie keeps its own files in. "+
 		"Put the file in a folder mounted into both, or pass the page itself as html and its files as {\"text\": …} or {\"base64\": …}", p)
-	if hiddenPart(real) != "" || systemHome(real) {
+	if privatePlace(real) {
 		return no
 	}
+	return nil
+}
+
+// herePrivate is why the file at p isn't read for an agent on this
+// computer, or nil. magpie reads it with the user's own rights, whatever
+// the agent's own sandbox or rules hold it to, and a page can send what it
+// holds anywhere: a key or a sign-in the agent may not read itself isn't
+// read for it. What is in a folder the agent works in, or in the
+// temporary folder, it has already. Elsewhere a hidden file or one of an
+// app's is left alone, unless it is what pages are made of: agents keep
+// the pages and pictures they make in hidden folders of their own.
+func (c *artifactCaller) herePrivate(p string) error {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return err
+	}
+	if pageFile(real) || !privatePlace(real) || cloudDocument(real) {
+		return nil
+	}
+	for _, b := range slices.Concat(c.dirs(), artifactTempDirs()) {
+		if b == "" || !filepath.IsAbs(b) {
+			continue
+		}
+		if b, err = filepath.EvalSymlinks(b); err != nil {
+			continue
+		}
+		if home, above := homeIn(b); home || above {
+			continue // every key the user has is in it
+		}
+		if _, ok := under(b, real); ok {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s isn't read for a page: it is hidden, or in a folder the system, an app or magpie keeps its own files in. "+
+		"If it belongs in the page, copy it into the folder you work in and pass that, or pass what it says as {\"text\": …} or {\"base64\": …}", p)
+}
+
+// pageFile is whether p is a kind of file a page is made of: markup, a
+// script, a style, a font, a picture, a model, sound or video. The kinds
+// are named here: the system's own table differs from one to the next.
+func pageFile(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".html", ".htm", ".css", ".js", ".mjs", ".wasm", ".pdf",
+		".woff", ".woff2", ".ttf", ".otf",
+		".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".heic", ".ico", ".bmp", ".glb", ".gltf",
+		".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac", ".mp4", ".m4v", ".mov", ".webm":
+		return true
+	}
+	return false
+}
+
+// cloudDocument is whether p is one of the user's own documents, in
+// iCloud Drive or another cloud drive macOS keeps under ~/Library.
+func cloudDocument(p string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || runtime.GOOS != "darwin" {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	for _, d := range []string{"Mobile Documents", "CloudStorage"} {
+		if rel, ok := under(filepath.Join(home, "Library", d), p); ok {
+			return hiddenPart(rel) == ""
+		}
+	}
+	return false
+}
+
+// privatePlace is whether real, a path with its links followed, is hidden
+// or in a folder the system, the user's apps or magpie keep their own
+// files in.
+func privatePlace(real string) bool {
+	if hiddenPart(real) != "" || systemHome(real) {
+		return true
+	}
+	var dirs []string
 	for _, d := range farPrivateDirs() {
 		if d == "" || !filepath.IsAbs(d) {
 			continue
@@ -257,11 +406,9 @@ func farPrivate(p string) error {
 		if r, err := filepath.EvalSymlinks(d); err == nil {
 			d = r
 		}
-		if _, ok := under(d, real); ok {
-			return no
-		}
+		dirs = append(dirs, d)
 	}
-	return nil
+	return inFolder(real, dirs...)
 }
 
 func farPrivateDirs() []string {

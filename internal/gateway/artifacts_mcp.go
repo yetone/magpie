@@ -717,6 +717,8 @@ func (c *artifactCaller) fileAt(p string) (string, fs.FileInfo, error) {
 		if err := farPrivate(p); err != nil {
 			return "", nil, err
 		}
+	} else if err := c.herePrivate(p); err != nil {
+		return "", nil, err
 	}
 	return p, fi, nil
 }

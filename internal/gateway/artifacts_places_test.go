@@ -33,6 +33,8 @@ func fileIs(t *testing.T, p, want string) {
 	}
 }
 
+func homeIs(dir string) bool { is, _ := homeIn(dir); return is }
+
 func nothingAt(t *testing.T, p string) {
 	t.Helper()
 	if _, err := os.Lstat(p); err == nil {
@@ -183,6 +185,14 @@ func TestArtifactOutDirNotTheSystems(t *testing.T) {
 			t.Errorf("%s was written to", lib)
 		}
 		nothingAt(t, filepath.Join(home, filepath.Dir(filepath.FromSlash(lib))))
+		// nor by another spelling of the home, where the disk takes one
+		putFile(t, filepath.Join(home, filepath.FromSlash(lib), "f"), "")
+		if same := filepath.Join(strings.ToUpper(top), "HOME"); homeIs(same) {
+			if o, err := at(same).outDir(filepath.Join(same, filepath.FromSlash(strings.ToLower(lib)), "new")); err == nil {
+				o.Close()
+				t.Errorf("%s was written to as %s", lib, same)
+			}
+		}
 	}
 	o, err := at(home).outDir("~/pages")
 	if err != nil {
@@ -274,6 +284,10 @@ func TestArtifactAgentAwayGetsNoPrivateFile(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		bad = append(bad, "/etc/hosts")
 	}
+	// the same folder by another spelling, where the disk takes one
+	if _, err := os.Stat("/private/ETC/hosts"); err == nil {
+		bad = append(bad, "/private/ETC/hosts")
+	}
 	link := filepath.Join(top, "shared", "link.html")
 	if os.Symlink(hidden, link) == nil {
 		bad = append(bad, link)
@@ -289,10 +303,141 @@ func TestArtifactAgentAwayGetsNoPrivateFile(t *testing.T) {
 			}
 		}
 	}
-	// an agent here reads what the user can, as before
+	// an agent here has the page it keeps in a hidden folder
 	if said, isErr := awayCall(t, h, "", top, artifactPublishTool, map[string]any{"file_path": hidden}); isErr {
 		t.Errorf("an agent here: %s", said)
 	}
+}
+
+// magpie reads a page's files with the user's own rights, and a page can
+// send what it holds anywhere. So an agent here has the files of the
+// folder it works in, the temporary folder's and the user's documents, and
+// the pages and pictures agents keep in hidden folders: never a key, a
+// sign-in or an app's own file, which its own rules may hold it from.
+func TestArtifactAgentHereGetsNoKey(t *testing.T) {
+	h := artifacts(t)
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	tmp := filepath.Join(t.TempDir(), "tmp")
+	onlyTemp(t, tmp)
+	at := func(p string) string { return filepath.Join(home, filepath.FromSlash(p)) }
+	proj := at("proj")
+	const page = "<title>Hi</title><p>x"
+	files := []string{"proj/data.csv", "proj/.env", "other/data.csv", "other/.env", ".ssh/id_ed25519", ".gemini/brain/plan.html",
+		".gemini/brain/shot.PNG", ".codex/worktrees/a/data.csv"}
+	for _, n := range appHomes() {
+		files = append(files, n+"/App/key.txt")
+	}
+	for _, f := range files {
+		putFile(t, at(f), "words")
+	}
+	putFile(t, filepath.Join(tmp, ".d", "data.csv"), "words")
+	own := filepath.Join(appdir.Config(), "artifact-test.json")
+	putFile(t, own, "words")
+	t.Cleanup(func() { os.Remove(own) })
+	ask := func(cwd, p string) (string, bool) {
+		t.Helper()
+		said, isErr := awayCall(t, h, "", cwd, artifactPublishTool, map[string]any{"html": page, "files": map[string]any{"x.txt": p}})
+		from, fromErr := awayCall(t, h, "", cwd, artifactPublishTool, map[string]any{"html": page, "files": map[string]any{"x.txt": map[string]any{"from": p}}})
+		if isErr != fromErr {
+			t.Errorf("%s as a path: %s; as from: %s", p, said, from)
+		}
+		return said, isErr
+	}
+	good := map[string][]string{
+		proj:                     {at("proj/data.csv"), at("proj/.env"), at("other/data.csv"), at(".gemini/brain/plan.html"), at(".gemini/brain/shot.PNG"), filepath.Join(tmp, ".d", "data.csv")},
+		at(".codex/worktrees/a"): {at(".codex/worktrees/a/data.csv")},
+		home:                     {at("proj/data.csv"), at("other/data.csv")},
+		filepath.VolumeName(home) + string(filepath.Separator): {at("proj/data.csv")},
+	}
+	for cwd, ps := range good {
+		for _, p := range ps {
+			if said, isErr := ask(cwd, p); isErr {
+				t.Errorf("working in %s, %s: %s", cwd, p, said)
+			}
+		}
+	}
+	bad := []string{at(".ssh/id_ed25519"), at("other/.env"), at(".codex/worktrees/a/data.csv"), own}
+	for _, n := range appHomes() {
+		bad = append(bad, at(n+"/App/key.txt"))
+	}
+	if runtime.GOOS != "windows" {
+		bad = append(bad, "/etc/hosts")
+	}
+	// the same folder by another spelling, where the disk takes one
+	for _, n := range appHomes() {
+		for _, p := range []string{filepath.Join(filepath.Dir(home), "HOME", n, "App", "key.txt"), filepath.Join(strings.ToUpper(filepath.Dir(home)), "home", strings.ToLower(n), "App", "key.txt")} {
+			if _, err := os.Stat(p); err == nil {
+				bad = append(bad, p)
+			}
+		}
+	}
+	if _, err := os.Stat("/private/ETC/hosts"); err == nil {
+		bad = append(bad, "/private/ETC/hosts")
+	}
+	for name, to := range map[string]string{"proj/a.txt": ".ssh/id_ed25519", "proj/page.html": ".ssh/id_ed25519"} {
+		if os.Symlink(at(to), at(name)) == nil {
+			bad = append(bad, at(name))
+		}
+	}
+	for _, cwd := range []string{proj, home, filepath.VolumeName(home) + string(filepath.Separator)} {
+		for _, p := range bad {
+			if said, isErr := ask(cwd, p); !isErr || !strings.Contains(said, "isn't read for a page") {
+				t.Errorf("working in %s, %s was published: %s", cwd, p, said)
+			}
+		}
+	}
+	// what a page's store or an export is filled from is read the same way
+	c := &artifactCaller{r: httptest.NewRequest("POST", "/mcp/artifacts", nil)}
+	c.r.Header.Set(MemoryCwdHeader, proj)
+	if b, err := c.readLocal(at(".ssh/id_ed25519"), 1<<20); err == nil {
+		t.Errorf("artifact_data read %q", b)
+	}
+	if runtime.GOOS == "darwin" {
+		for p, ok := range map[string]bool{"Library/Mobile Documents/com~apple~CloudDocs/data.csv": true, "Library/CloudStorage/Drive/data.csv": true, "Library/CloudStorage/Drive/.env": false} {
+			putFile(t, at(p), "words")
+			if _, err := c.readLocal(at(p), 1<<20); (err == nil) != ok {
+				t.Errorf("%s: %v", p, err)
+			}
+		}
+	}
+}
+
+// homeIn is what a folder is to the user's home, by whatever name it is
+// reached.
+func TestHomeIn(t *testing.T) {
+	top := t.TempDir()
+	home := filepath.Join(top, "users", "me")
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	check := func(dir string, is, above bool) {
+		t.Helper()
+		if i, a := homeIn(dir); i != is || a != above {
+			t.Errorf("homeIn(%s) = %v, %v, want %v, %v", dir, i, a, is, above)
+		}
+	}
+	check(home, true, false)
+	check(home+string(filepath.Separator), true, false)
+	check(filepath.Dir(home), false, true)
+	check(filepath.VolumeName(home)+string(filepath.Separator), false, true)
+	check(proj, false, false)
+	check(filepath.Join(top, "nothing"), false, false)
+	check("", false, false)
+	link := filepath.Join(top, "link")
+	linkTo(t, home, link)
+	check(link, true, false)
+	// the home itself reached through a link: what holds it is above it
+	t.Setenv("HOME", link)
+	t.Setenv("USERPROFILE", link)
+	check(link, true, false)
+	check(home, true, false)
+	check(filepath.Dir(home), false, true)
+	check(proj, false, false)
 }
 
 // The preview's server is on a port any page in any browser here can ask,
