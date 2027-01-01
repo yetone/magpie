@@ -98,6 +98,7 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	keepSends(t)
+	helpSays(t, allFlags)
 	sendLook = func(ag string) string {
 		if ag == "claude" || ag == "pi" {
 			return "/fake/" + ag
@@ -115,7 +116,7 @@ func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 	var gotArgs []string
 	var gotDir, gotStdin string
 	sendRun = func(_ context.Context, d, stdin string, _ []string, name string, args ...string) ([]byte, []byte, error) {
-		gotArgs, gotDir, gotStdin = append([]string{name}, args...), d, stdin
+		gotArgs, gotDir, gotStdin = append([]string{name}, noModule(t, args)...), d, stdin
 		return []byte("Made it bigger."), nil, nil
 	}
 	if ag := sendAgentFor(art); ag != "pi" {

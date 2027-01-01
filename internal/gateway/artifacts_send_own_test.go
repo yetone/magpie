@@ -11,8 +11,9 @@ import (
 	"github.com/yetone/magpie/internal/sessions"
 )
 
-// allFlags is a help that names every flag ownServer looks for.
-const allFlags = "--format --standalone --settings --no-server"
+// allFlags is a help that names every flag ownServer and takesModule look
+// for.
+const allFlags = "--format --standalone --settings --no-server --session --extension --profile --patch"
 
 // helpSays has every agent's help print said, and gives what was asked.
 func helpSays(t *testing.T, said string) *[][]string {

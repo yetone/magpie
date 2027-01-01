@@ -128,17 +128,17 @@ func TestSendReachesBatchFileAgents(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Now()
 	fakes := map[string]string{
-		"pi":       "#!/bin/sh\ncat\n",
+		"pi":       "#!/bin/sh\n[ \"$*\" = --help ] && echo '--session, --extension' && exit\ncase \"$*\" in *--extension*) ;; *) exit 3 ;; esac\ncat\n",
 		"opencode": "#!/bin/sh\n[ \"$*\" = 'run --help' ] && echo '--format, --standalone' && exit\ncase \"$*\" in *--standalone*) ;; *) exit 3 ;; esac\ngrep -q 'Make the heading blue' && echo '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}'\n",
-		"dsh":      "#!/bin/sh\ncat\n",
+		"dsh":      "#!/bin/sh\n[ \"$*\" = --help ] && echo '--profile, --patch' && exit\ncase \"$*\" in *--patch*) ;; *) exit 3 ;; esac\ncat\n",
 		"agy":      "#!/bin/sh\n[ \"$*\" = --help ] && echo '--settings, --no-server' >&2 && exit 2\ncase \"$*\" in *--no-server*) ;; *) exit 3 ;; esac\n[ \"$MAGPIE_SEND_TEST\" = on ] || exit 1\ngrep -q 'Make the heading blue' && echo '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}'\n",
 	}
 	name := func(agent string) string { return filepath.Join(bin, agent) }
 	if runtime.GOOS == "windows" {
 		fakes = map[string]string{
-			"pi":       "@more\r\n",
+			"pi":       "@if \"%~1\"==\"--help\" (echo --session, --extension& exit /b 0)\r\n@echo %* | findstr /c:\"--extension\" >nul || exit /b 3\r\n@more\r\n",
 			"opencode": "@if \"%~2\"==\"--help\" (echo --format, --standalone& exit /b 0)\r\n@echo %* | findstr /c:\"--standalone\" >nul || exit /b 3\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Took it\"}}\r\n",
-			"dsh":      "@more\r\n",
+			"dsh":      "@if \"%~1\"==\"--help\" (echo --profile, --patch& exit /b 0)\r\n@echo %* | findstr /c:\"--patch\" >nul || exit /b 3\r\n@more\r\n",
 			"agy":      "@if \"%~1\"==\"--help\" (echo --settings, --no-server 1>&2& exit /b 2)\r\n@echo %* | findstr /c:\"--no-server\" >nul || exit /b 3\r\n@if not \"%MAGPIE_SEND_TEST%\"==\"on\" exit /b 1\r\n@findstr /c:\"Make the heading blue\" >nul && echo {\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"Took it\"}}\r\n",
 		}
 		name = func(agent string) string { return filepath.Join(bin, agent+".cmd") }

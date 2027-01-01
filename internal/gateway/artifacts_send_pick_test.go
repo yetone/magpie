@@ -30,6 +30,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 	id := publishedID(t, said)
 
 	keepSends(t)
+	helpSays(t, allFlags)
 	var piGone atomic.Bool
 	sendLook = func(ag string) string {
 		if ag == "claude" || ag == "pi" && !piGone.Load() || ag == "dsh" {
@@ -45,7 +46,7 @@ func TestArtifactCommentGoesToThePickedAgent(t *testing.T) {
 	sendRun = func(_ context.Context, d, _ string, _ []string, name string, args ...string) ([]byte, []byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		ran = append(ran, strings.Join(append([]string{name}, args...), " "))
+		ran = append(ran, strings.Join(append([]string{name}, noModule(t, args)...), " "))
 		dirs = append(dirs, d)
 		switch name {
 		case "/fake/pi":

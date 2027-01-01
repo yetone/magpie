@@ -756,32 +756,11 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 	case "codex":
 		return sendCodex(ctx, dir, prompt, bin, sid, home)
 	case "opencode":
-		own, err := ownServer(ctx, agent, bin)
-		if err != nil {
-			return "", err
-		}
-		args = append(append([]string{"run"}, own...), "--format", "json")
-		if sid != "" {
-			args = append(args, "--session", sid)
-		}
-		out, errb, err := sendRun(ctx, dir, prompt, nil, bin, args...)
-		said := opencodeText(out)
-		if said == "" {
-			return "", runError(err, errb, out)
-		}
-		return said, nil
+		return sendOpencode(ctx, dir, prompt, bin, sid, home)
 	case "pi":
-		args = []string{"-p"}
-		if sid != "" {
-			args = append(args, "--session", sid)
-		}
-		out, errb, err := sendRun(ctx, dir, prompt, nil, bin, args...)
-		if err != nil || len(bytes.TrimSpace(out)) == 0 {
-			return "", runError(err, errb, out)
-		}
-		return string(out), nil
+		return sendPi(ctx, dir, prompt, bin, sid, home)
 	case "dsh":
-		return sendDsh(ctx, dir, prompt, bin, sid)
+		return sendDsh(ctx, dir, prompt, bin, sid, home)
 	case "agy":
 		return sendAgy(ctx, dir, prompt, bin, sid)
 	}
@@ -794,15 +773,24 @@ func sendAgent(ctx context.Context, a *artifact.Artifact, t artifact.Thread, age
 // recorded in, and not one under an agent preset, a subagent's or one a
 // dsh open elsewhere is running: it says `dsh: session "<id>" …` and
 // quits, and the comment then goes to a new session in the same folder.
-func sendDsh(ctx context.Context, dir, prompt, bin, sid string) (string, error) {
-	args := []string{"--profile", "headless"}
+func sendDsh(ctx context.Context, dir, prompt, bin, sid string, home bool) (string, error) {
+	if err := takesModule(ctx, "dsh", bin, "--profile", "--patch"); err != nil {
+		return "", err
+	}
+	guard, patch, err := dshGuard(dir, home)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(guard)
+	// dsh's own options end at the first of the runner's
+	args := []string{"--profile", "headless", "--patch", patch}
 	if sid != "" {
 		args = append(args, "--session-id", sid)
 	}
 	out, errb, err := sendRun(ctx, dir, prompt, nil, bin, args...)
 	if sid != "" && err != nil && bytes.Contains(errb, []byte(`dsh: session "`+sid+`"`)) {
 		log.Printf("artifact send: dsh didn't take up %s (%s); a new session takes the comment", sid, logWords(saidLine(errb)))
-		out, errb, err = sendRun(ctx, dir, prompt, nil, bin, args[:2]...)
+		out, errb, err = sendRun(ctx, dir, prompt, nil, bin, args[:4]...)
 	}
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
 		return "", runError(err, errb, out)

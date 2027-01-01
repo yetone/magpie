@@ -49,6 +49,7 @@ func TestCommentGoesToDshAndAgy(t *testing.T) {
 func TestSendDshTakesUpTheSessionOrStartsOne(t *testing.T) {
 	look, ses, run := sendLook, sendSessions, sendRun
 	t.Cleanup(func() { sendLook, sendSessions, sendRun = look, ses, run })
+	helpSays(t, allFlags)
 	dir := t.TempDir()
 	at := time.Now()
 	sendLook = func(string) string { return filepath.Join(dir, "bin", "dsh") }
@@ -56,7 +57,7 @@ func TestSendDshTakesUpTheSessionOrStartsOne(t *testing.T) {
 	for _, refuse := range []bool{false, true} {
 		var calls [][]string
 		sendRun = func(_ context.Context, d, stdin string, env []string, _ string, args ...string) ([]byte, []byte, error) {
-			calls = append(calls, args)
+			calls = append(calls, noModule(t, args))
 			if d != dir || stdin == "" || len(env) != 0 {
 				t.Errorf("dsh started in %q with %v, stdin %q", d, env, stdin)
 			}
