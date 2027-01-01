@@ -190,7 +190,15 @@ func ixGeminiBody(req ixRequest) ([]byte, error) {
 			}
 			decls = append(decls, d)
 		case "google_search":
-			tools = append(tools, map[string]any{"googleSearch": map[string]any{}})
+			search := map[string]any{}
+			for _, names := range [][]string{allowedNames, blockedNames} {
+				for _, k := range names { // the sites it is held to go along
+					if v, ok := t[k]; ok && v != nil {
+						search[k] = v
+					}
+				}
+			}
+			tools = append(tools, map[string]any{"googleSearch": search})
 		case "url_context":
 			tools = append(tools, map[string]any{"urlContext": map[string]any{}})
 		case "code_execution":

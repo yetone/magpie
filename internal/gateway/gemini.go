@@ -483,6 +483,7 @@ func parseGemini(body []byte) (*Request, error) {
 		for _, t := range rawTools.Tools {
 			search, kept := googleTools(t, false)
 			r.WebSearch = r.WebSearch || search
+			r.holdGoogleSearch(t)
 			r.GoogleTools = append(r.GoogleTools, kept...)
 		}
 	}

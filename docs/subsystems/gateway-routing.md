@@ -4661,6 +4661,44 @@ they keep the rest of the body; the model list another magpie reads
 Covered by `TestSearchAllTakesTheSearchFromAProviderThatSearches` and
 `search-all.test.cjs`.
 
+## The sites a client holds its web search to
+
+A client names the sites its web search may use or has to leave out:
+`allowed_domains` and `blocked_domains` of Anthropic's tool, `filters` of
+OpenAI's and xAI's, `excludeDomains` of Google's. A body relayed on the
+client's own API carries them as sent. Translated to another API they were
+lost, and the whole web was searched.
+[`search_sites.go`](../../internal/gateway/search_sites.go) keeps them on
+the `Request` (`SearchAllowed`, `SearchBlocked`).
+
+- **Told the vendor** in its own documented fields, by `siteShapeOf`:
+  OpenAI's `filters`, xAI's (`excluded_domains`, one list, five sites),
+  Anthropic's (one list), OpenRouter's web plugin (Exa's engine, which holds
+  both lists). Two lists become one only where that means the same
+  (`oneList`).
+- **Not told, not asked.** Where a vendor documents no such field, or takes
+  less than the client named, `searchesFor` and `hostedSearch` say no: the
+  vendor isn't asked to search. Magpie's own search is offered in its place,
+  with nothing to search with none is. A new builder asks `hostedSearch`,
+  never `WebSearch`. Ark, Chat plugins and the Antigravity CLI plugin read
+  no sites and xAI doesn't read OpenAI's `blocked_domains`, so a body naming
+  some isn't relayed there as it came (`sitesUnread`).
+- **Magpie's own search** names the hosts in its query and hands on only the
+  pages on them (`pagesIn`). A searcher that is a model is told them where it
+  can be; what it says is dropped for its pages on those sites when it found
+  or named any other (`saidWithin`). The same holds for Codex's web.run
+  searched by magpie and for a Claude subscription's run, whose own WebSearch
+  is told nothing.
+- **A site that can't be read** isn't passed over: one to leave out, or an
+  allowed list with none that can be read, is answered 400 (`sitesRefused`).
+
+A domain is its subdomains too. A path is allowed on that host alone, and
+shut out on its subdomains as well. Not covered: image searches, whose
+addresses are the pictures' hosts, and a remote magpie older than this one,
+which still loses them.
+
+Covered by `search_sites_test.go`.
+
 ## WorkBuddy's search service
 
 A WorkBuddy plan's models (the China build's and WorkBuddy AI's, served by

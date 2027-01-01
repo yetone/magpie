@@ -379,6 +379,8 @@ func cacheIdentity(h hash.Hash, req *Request) {
 	if req.leanPrompt {
 		fmt.Fprint(h, "\x00lean-prompt")
 	}
+	// nor does a run whose web search is held to other sites
+	fmt.Fprint(h, req.sitesIdentity())
 }
 
 func cacheDropped(w http.ResponseWriter, req *Request) {

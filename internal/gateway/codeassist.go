@@ -799,12 +799,12 @@ func codeAssistInner(r *Request, sent, agent string, asGiven bool) map[string]an
 		}
 		fc["mode"] = mode
 		req["toolConfig"] = map[string]any{"functionCallingConfig": fc}
-	} else if google := googleToolsFor(r, sent); r.WebSearch || len(google) > 0 {
+	} else if google := googleToolsFor(r, sent); r.hostedSearch() || len(google) > 0 {
 		// Google's own search, which Code Assist runs on Gemini as long as
 		// no function is declared beside it (codeAssistSearches), and the
 		// client's other Google tools (URL context, code execution)
 		var tools []any
-		if r.WebSearch {
+		if r.hostedSearch() {
 			tools = append(tools, map[string]any{"googleSearch": map[string]any{}})
 		}
 		for _, t := range google {

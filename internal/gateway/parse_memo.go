@@ -185,6 +185,7 @@ var factsParsed atomic.Pointer[func(body []byte)]
 // hours.
 type parsedFacts struct {
 	ok, video, search bool
+	scoped            bool // the search is held to some sites
 	tokens            int
 	sized             bool // tokens were read
 	hooked            bool // cwd and query were read
@@ -280,7 +281,7 @@ func readParsed(proto provider.Protocol, body []byte, hooked, sized bool) parsed
 		}
 		sized = true
 	}
-	f := parsedFacts{ok: true, video: currentVideo(req), search: req.WebSearch, sized: sized, hooked: hooked}
+	f := parsedFacts{ok: true, video: currentVideo(req), search: req.WebSearch, scoped: req.WebSearchScoped, sized: sized, hooked: hooked}
 	if sized {
 		f.tokens = estimate(req)
 	}

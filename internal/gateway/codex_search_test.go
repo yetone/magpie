@@ -128,6 +128,7 @@ func TestCodexWebRunChatGPTFailsSearchedByMagpie(t *testing.T) {
 	provider.CodexBase = up.URL + "/backend-api/codex"
 	t.Cleanup(func() { provider.CodexBase = was })
 	apis := newSearchAPIs(t)
+	apis.page = "https://openai.com/news/" // the site codexSearchBody asks for
 	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +165,7 @@ func TestCodexWebRunOnOtherModelSearchedByMagpie(t *testing.T) {
 		t.Fatalf("no searcher: %+v", got)
 	}
 	apis := newSearchAPIs(t)
+	apis.page = "https://openai.com/news/" // the site codexSearchBody asks for
 	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +173,23 @@ func TestCodexWebRunOnOtherModelSearchedByMagpie(t *testing.T) {
 	if !strings.Contains(got.Output, "Go downloads") || !strings.Contains(got.Output, "go1.27.1 is the latest release.") {
 		t.Fatalf("searched: %+v", got)
 	}
-	if strings.Join(apis.asked, "|") != "tavily: OpenAI news site:openai.com" {
+	if strings.Join(apis.asked, "|") != "tavily: OpenAI news (site:openai.com) -site:example.com" {
 		t.Fatalf("asked %q", apis.asked)
+	}
+	// a page the searcher finds off those sites isn't handed on
+	apis.page = "https://go.dev/dl/"
+	off := readSearchReply(t, codexSearchPost(h, "/v1/alpha/search", codexSearchBody("deepseek/deepseek-v4")))
+	if strings.Contains(off.Output, "go1.27.1") || strings.Contains(off.Output, "go.dev") || !strings.Contains(off.Output, "couldn't search the web for OpenAI news") {
+		t.Fatalf("a page off the sites asked for: %+v", off)
+	}
+	// nor when only the query itself names them
+	own := `{"id":"s","model":"deepseek/deepseek-v4","commands":{"search_query":[{"q":"OpenAI news","domains":["openai.com"]}]}}`
+	if off = readSearchReply(t, codexSearchPost(h, "/v1/alpha/search", own)); strings.Contains(off.Output, "go1.27.1") || strings.Contains(off.Output, "go.dev") {
+		t.Fatalf("a page off the query's own sites: %+v", off)
+	}
+	apis.page = "https://openai.com/news/"
+	if got = readSearchReply(t, codexSearchPost(h, "/v1/alpha/search", own)); !strings.Contains(got.Output, "go1.27.1") {
+		t.Fatalf("on the query's own sites: %+v", got)
 	}
 	// a magpie model through Codex's ChatGPT path is searched the same
 	got = readSearchReply(t, codexSearchPost(h, CodexPath+"/alpha/search", codexSearchBody("deepseek/deepseek-v4")))

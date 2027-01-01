@@ -13038,9 +13038,10 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			req, _ = requiredFilledReq(req)
 		}
 		// only a provider that searches by itself is asked to
-		if want := web && searchesFor(p, to, model, req); want != req.WebSearch {
+		if want := web && searchesFor(p, to, model, req); want != req.WebSearch || want && req.WebSearchScoped {
 			r := *req
-			r.WebSearch, req = want, &r
+			r.WebSearch, r.siteShape = want, siteShapeOf(p, to, model)
+			req = &r
 		}
 		if ownKey != "" {
 			// only Chat and Responses carry it
@@ -13305,7 +13306,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// opaque state in long call_ids, which must go back unchanged.
 			body = checkedIDs(to, body)
 		}
-		if to == provider.Chat && req.WebSearch && (p.IsRemoteMagpie() || chatPluginSearches(p)) {
+		if to == provider.Chat && req.hostedSearch() && (p.IsRemoteMagpie() || chatPluginSearches(p)) {
 			// the other magpie, or a chat plugin whose upstream searches, searches for it
 			body = withFields(body, map[string]any{"web_search_options": map[string]any{}})
 		}
@@ -14544,7 +14545,20 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if request.Advisor != "" {
 		request.Advisor = advisorNamed(r, request.Advisor)
 	}
+	if request.WebSearch {
+		if said := request.sitesRefused(); said != "" {
+			return writeError(w, from, 400, said), said
+		}
+	}
 	upstream := provider.UpstreamNameIn(wiresOf(r.Context()), p.ID, model)
+	if request.WebSearch && request.WebSearchScoped && searching(r.Context()) &&
+		!slices.ContainsFunc(s.usable(p, model), func(t provider.Protocol) bool { return searchesFor(p, t, model, request) }) {
+		// magpie's own searcher, whose pages are held to the sites once
+		// found (searchWith): asked without them where it can't be told
+		open := *request
+		open.openSearch()
+		request = &open
+	}
 	if request.WebSearch && !magpieSearches(r.Context(), p) {
 		// an API on which the provider searches by itself comes first;
 		// without one, its model is given magpie's search. A searcher

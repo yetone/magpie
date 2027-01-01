@@ -514,9 +514,16 @@ type Request struct {
 	// it is not Effort, which would turn thinking on, and it goes on to a
 	// Claude that takes it alone (#6621).
 	OutputEffort string
-	// WebSearchScoped is set when the client's web_search tool named
-	// allowed_domains or blocked_domains (search_deepseek.go).
+	// WebSearchScoped is set when the client's web_search tool named the
+	// sites to search or to leave out: SearchAllowed and SearchBlocked, as
+	// readSites reads them (search_sites.go).
 	WebSearchScoped bool
+	SearchAllowed   []string
+	SearchBlocked   []string
+	sitesMisread    string // a site named there that can't be read (sitesRefused)
+	// siteShape is how the upstream this copy is built for is told them,
+	// set where its body is built (siteShapeOf)
+	siteShape siteShape
 	// GoogleTools are Gemini's own tools other than googleSearch (which
 	// is WebSearch) that the client offered, each one tool object as
 	// Google spells it — {"urlContext":{}}, {"codeExecution":{}},

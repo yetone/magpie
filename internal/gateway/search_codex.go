@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 
@@ -215,7 +216,11 @@ func (s *Server) codexSearch(ctx context.Context, p provider.Provider, query str
 	if err := json.Unmarshal(b, &out); err != nil || out.Output == nil {
 		return "", nil, fmt.Errorf("%sunexpected reply: %s", who, provider.APIError(b, res.Status))
 	}
-	pages := codexPages(*out.Output, out, searchCount(ctx))
+	most := searchCount(ctx)
+	if sitesHeld(ctx) != nil {
+		most = math.MaxInt // those off the sites asked for don't count
+	}
+	pages := firstPages(ctx, codexPages(*out.Output, out, most))
 	if len(pages) == 0 {
 		return "", nil, fmt.Errorf("%s%w", who, errFoundNothing)
 	}

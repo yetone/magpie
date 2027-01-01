@@ -608,9 +608,7 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 			// noted for those that can search by themselves
 			if strings.HasPrefix(t.Type, "web_search") {
 				r.WebSearch = true
-				if len(t.AllowedDomains) > 0 || len(t.BlockedDomains) > 0 {
-					r.WebSearchScoped = true
-				}
+				r.holdSearch(t.AllowedDomains, t.BlockedDomains)
 			}
 			if strings.HasPrefix(t.Type, "advisor_") {
 				if advised {
@@ -1851,13 +1849,13 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 	// it called is declared, and none of them may be called
 	rTools := r.Tools
 	stubbed := false
-	if len(rTools) == 0 && !r.WebSearch {
+	if len(rTools) == 0 && !r.hostedSearch() {
 		for _, n := range historyCallNames(r) {
 			rTools = append(rTools, Tool{Name: n, Description: stubToolDescription})
 			stubbed = true
 		}
 	}
-	if len(rTools) > 0 || r.WebSearch {
+	if len(rTools) > 0 || r.hostedSearch() {
 		var tools []map[string]any
 		placeholder := func(i int) {
 			if r.asSent && r.placeholder != nil && i == min(r.placeholderAt, len(rTools)) {
@@ -1896,8 +1894,8 @@ func anthropicBody(r *Request, model, host string, replay bool) []byte {
 				}
 			}
 		}
-		if r.WebSearch {
-			tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
+		if r.hostedSearch() {
+			tools = append(tools, r.withSites(map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}))
 		}
 		out["tools"] = tools
 		var tc map[string]any

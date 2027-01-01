@@ -135,7 +135,7 @@ func (s *Server) glmSearchKey(ctx context.Context, p provider.Provider, query st
 	var pages []foundPage
 	n := searchCount(ctx)
 	for _, t := range texts {
-		pages = append(pages, readGLMSearch(t)...)
+		pages = append(pages, pagesIn(ctx, readGLMSearch(t))...)
 		if len(pages) >= n {
 			pages = pages[:n]
 			break

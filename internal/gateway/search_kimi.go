@@ -194,6 +194,7 @@ func (s *Server) kimiSearch(ctx context.Context, p provider.Provider, query stri
 		return "", nil, fmt.Errorf("%s: unexpected reply: %s", p.Name, provider.APIError(b, res.Status))
 	}
 	var pages []foundPage
+	held := sitesHeld(ctx)
 	for _, x := range *out.Results {
 		if x.URL == "" {
 			continue
@@ -205,6 +206,9 @@ func (s *Server) kimiSearch(ctx context.Context, p provider.Provider, query stri
 		text := x.Content
 		if text == "" {
 			text = x.Snippet
+		}
+		if !held.has(x.URL, title) {
+			continue
 		}
 		pages = append(pages, foundPage{Title: title, URL: x.URL, Text: clipText(searchPlain(text), pageText), Age: x.Date})
 		if len(pages) == searchCount(ctx) {

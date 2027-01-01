@@ -114,11 +114,15 @@ func (s *Server) wbSearch(ctx context.Context, p provider.Provider, query string
 		return "", nil, fmt.Errorf("%s's search: unexpected reply: %s", p.Name, provider.APIError(b, res.Status))
 	}
 	var pages []foundPage
+	held := sitesHeld(ctx)
 	for _, x := range *out.Results {
 		if x.URL == "" {
 			continue
 		}
 		title := cmp.Or(searchPlain(x.Title), searchPlain(x.Site), x.URL)
+		if !held.has(x.URL, title) {
+			continue
+		}
 		pages = append(pages, foundPage{Title: title, URL: x.URL, Text: clipText(searchPlain(x.Snippet), pageText)})
 		if len(pages) == n {
 			break

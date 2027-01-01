@@ -84,6 +84,7 @@ func TestCodexWebRunGoesToRelayThatSearches(t *testing.T) {
 	fresh(t)
 	relay := newSearchingRelay(t)
 	apis := newSearchAPIs(t)
+	apis.page = "https://openai.com/news/" // the site codexSearchBody asks for
 	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,7 @@ func TestCodexWebRunInGroupFollowsLeadingMember(t *testing.T) {
 	relay := newSearchingRelay(t)
 	other := newSearchingRelay(t)
 	apis := newSearchAPIs(t)
+	apis.page = "https://openai.com/news/" // the site codexSearchBody asks for
 	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
 		t.Fatal(err)
 	}

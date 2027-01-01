@@ -26,10 +26,11 @@ type searchAPIs struct {
 	mu     sync.Mutex
 	asked  []string // vendor: query
 	broken bool
+	page   string // the address of the page tavily finds
 }
 
 func newSearchAPIs(t *testing.T) *searchAPIs {
-	f := &searchAPIs{}
+	f := &searchAPIs{page: "https://go.dev/dl/"}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		var q struct {
@@ -59,7 +60,7 @@ func newSearchAPIs(t *testing.T) *searchAPIs {
 		}
 		f.mu.Lock()
 		f.asked = append(f.asked, vendor+": "+q.Query)
-		broken := f.broken
+		broken, page := f.broken, f.page
 		f.mu.Unlock()
 		if vendor == "tavily" && broken {
 			http.Error(w, `{"detail":{"error":"down"}}`, 500)
@@ -68,7 +69,7 @@ func newSearchAPIs(t *testing.T) *searchAPIs {
 		w.Header().Set("Content-Type", "application/json")
 		switch vendor {
 		case "tavily":
-			io.WriteString(w, `{"query":"x","results":[{"title":"Go downloads","url":"https://go.dev/dl/","content":"go1.27.1 is the latest release.","score":0.9}]}`)
+			io.WriteString(w, `{"query":"x","results":[{"title":"Go downloads","url":"`+page+`","content":"go1.27.1 is the latest release.","score":0.9}]}`)
 		case "brave":
 			io.WriteString(w, `{"type":"search","web":{"results":[{"title":"Go &amp; <strong>downloads</strong>","url":"https://go.dev/dl/","description":"The <strong>latest</strong> Go is 1.27.1"}]}}`)
 		case "exa":

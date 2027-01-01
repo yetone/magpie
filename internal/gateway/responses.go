@@ -103,8 +103,9 @@ type rTool struct {
 	ExternalWebAccess json.RawMessage `json:"external_web_access,omitempty"`
 	// Filters / AllowedDomains / BlockedDomains scope a web_search tool by domain.
 	Filters *struct {
-		AllowedDomains []string `json:"allowed_domains,omitempty"`
-		BlockedDomains []string `json:"blocked_domains,omitempty"`
+		AllowedDomains  []string `json:"allowed_domains,omitempty"`
+		BlockedDomains  []string `json:"blocked_domains,omitempty"`
+		ExcludedDomains []string `json:"excluded_domains,omitempty"` // xAI's name for them
 	} `json:"filters,omitempty"`
 	AllowedDomains []string `json:"allowed_domains,omitempty"`
 	BlockedDomains []string `json:"blocked_domains,omitempty"`
@@ -631,9 +632,10 @@ func readResponsesFor(body []byte, facts, keepInstructions bool) (*Request, erro
 			if len(t.ExternalWebAccess) > 0 {
 				r.WebAccess = t.ExternalWebAccess
 			}
-			if len(t.AllowedDomains) > 0 || len(t.BlockedDomains) > 0 ||
-				(t.Filters != nil && (len(t.Filters.AllowedDomains) > 0 || len(t.Filters.BlockedDomains) > 0)) {
-				r.WebSearchScoped = true
+			r.holdSearch(t.AllowedDomains, t.BlockedDomains)
+			if f := t.Filters; f != nil {
+				r.holdSearch(f.AllowedDomains, f.BlockedDomains)
+				r.holdSearch(nil, f.ExcludedDomains)
 			}
 		}
 		// a tool a search found is loaded where its result is
@@ -2212,7 +2214,7 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 		asked[v] = true
 		include = append(include, v)
 	}
-	if len(r.Tools) > 0 || r.WebSearch {
+	if len(r.Tools) > 0 || r.hostedSearch() {
 		var tools []map[string]any
 		for _, t := range r.Tools {
 			if placed[t.Name] {
@@ -2220,8 +2222,8 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 			}
 			tools = append(tools, responsesTool(t))
 		}
-		if r.WebSearch {
-			tools = append(tools, map[string]any{"type": "web_search"})
+		if r.hostedSearch() {
+			tools = append(tools, r.withSites(map[string]any{"type": "web_search"}))
 			// the pages it found, which a client of another protocol is
 			// told of (OpenAI's option; xAI's API isn't known to take it,
 			// and Ark's refuses it, arkIncludes)

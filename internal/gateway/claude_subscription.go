@@ -9496,6 +9496,11 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		return writeError(w, from, code, said)
 	}
 	req, err := bridgeRequest(r, from, name, body)
+	if err == nil && req.WebSearch {
+		if said := req.sitesRefused(); said != "" {
+			err = errors.New(said)
+		}
+	}
 	if err != nil {
 		return refuse(400, err.Error()), err.Error()
 	}
@@ -9629,13 +9634,18 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	}
 	// Claude Code runs its own WebSearch unless Settings asks magpie to
 	// search for every model (SearchAll), when only magpie's tool is given.
+	// Its WebSearch can't be held to the sites a client names: magpie's
+	// searches them then, and with no search of magpie's nothing does.
 	var search Tool
-	if req.WebSearch && !searching(r.Context()) && magpieSearch {
+	scoped := req
+	if req.WebSearch && !searching(r.Context()) && (magpieSearch || req.WebSearchScoped) {
 		withoutWeb := *req
 		withoutWeb.WebSearch = false
 		req = &withoutWeb
-		search = searchTool(req.Tools)
-		req.Tools = append(slices.Clone(req.Tools), search)
+		if magpieSearch || canSearch() {
+			search = searchTool(req.Tools)
+			req.Tools = append(slices.Clone(req.Tools), search)
+		}
 	}
 	// When Settings turns on SearchFetch, give a Claude Code search turn
 	// magpie's guarded web_fetch (answered in the gateway) unless this is
@@ -9846,7 +9856,9 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			run.readClaim, _ = r.Context().Value(readClaimKey{}).(readClaim)
 			run.adds = lateMaskOf(r.Context())
 			if search.Name != "" {
-				run.search, run.searchName = s.webSearch, search.Name
+				run.search, run.searchName = func(ctx context.Context, query string) (string, []Hit, error) {
+					return s.webSearch(withSitesOf(ctx, scoped), query)
+				}, search.Name
 			}
 			bindFetch(run)
 			if answer.Name != "" && run.tui {

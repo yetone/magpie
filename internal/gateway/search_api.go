@@ -159,6 +159,7 @@ func (s *Server) apiSearch(ctx context.Context, query string) (string, []Hit, er
 	}
 	for _, a := range apis {
 		pages, err := s.askSearchAPIKeys(ctx, a, query)
+		pages = pagesIn(ctx, pages)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", a.Name(), err))
 			continue
@@ -207,6 +208,7 @@ func (s *Server) askSearchAPIsTogether(ctx context.Context, apis []provider.Sear
 			defer wg.Done()
 			defer brokeAs("a search on "+a.Name(), &errs[i])
 			pages, err := s.askSearchAPIKeys(ctx, a, query)
+			pages = pagesIn(ctx, pages)
 			switch {
 			case err != nil:
 				errs[i] = fmt.Errorf("%s: %w", a.Name(), err)

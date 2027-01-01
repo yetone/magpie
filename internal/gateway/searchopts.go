@@ -19,6 +19,10 @@ type searchScope struct {
 	Images           bool
 	Size             string // "low", "medium" or "high"
 	Original         string // the query before the operators were added
+	// Only and Never are every site allowed and shut out, as readSites
+	// reads them: no page a search gives is off the ones or on the others
+	// (pagesIn), where Allowed and Blocked are those its query names
+	Only, Never []string
 }
 
 type searchScopeKey struct{}
@@ -72,7 +76,10 @@ func searchScoped(ctx context.Context, query string) (context.Context, string) {
 	if sc == nil {
 		return ctx, query
 	}
-	sc.Original = query
+	// a copy: several searches of one turn are made at once
+	own := *sc
+	own.Original = query
+	ctx = withScope(ctx, &own)
 	var b strings.Builder
 	b.WriteString(query)
 	if len(sc.Allowed) > 0 {
@@ -112,6 +119,10 @@ type searchArgs struct {
 // scope is what the arguments narrow by; nil when they name nothing.
 func (a searchArgs) scope() *searchScope {
 	sc := &searchScope{Allowed: sitesOf(a.AllowedDomains), Blocked: sitesOf(a.BlockedDomains), Images: a.Images}
+	// a model names a page where a site is meant: its host is
+	var held Request
+	held.holdSearch(a.AllowedDomains, a.BlockedDomains)
+	sc.Only, sc.Never = hostsIn(held.SearchAllowed), hostsIn(held.SearchBlocked)
 	if n := searchCountArg(a.RecencyDays); n != nil && *n > 0 {
 		sc.RecencyDays = min(*n, 3650)
 	}
@@ -119,7 +130,7 @@ func (a searchArgs) scope() *searchScope {
 	case "low", "medium", "high":
 		sc.Size = c
 	}
-	if len(sc.Allowed) == 0 && len(sc.Blocked) == 0 && sc.RecencyDays == 0 && !sc.Images && sc.Size == "" {
+	if len(sc.Only) == 0 && len(sc.Never) == 0 && sc.RecencyDays == 0 && !sc.Images && sc.Size == "" {
 		return nil
 	}
 	return sc

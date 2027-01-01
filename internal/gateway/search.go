@@ -236,7 +236,12 @@ func searchModel(model string) bool {
 
 // searchesFor is searchesItself for one request: a Google sign-in's Gemini
 // searches by itself only for a request without function tools.
+// One held to some sites is left to it only where it can be told them
+// (sitesTaken).
 func searchesFor(p provider.Provider, proto provider.Protocol, model string, req *Request) bool {
+	if req.WebSearchScoped && !sitesTaken(p, proto, model, req) {
+		return false
+	}
 	if proto == provider.Gemini && geminiKeySearches(p) {
 		return searchModel(model) && (len(req.Tools) == 0 || req.ToolChoice == "none")
 	}
@@ -390,7 +395,8 @@ func chatWebSearchAsked(body []byte) bool {
 // parsed whole to learn it, for a provider that searches by itself.
 func searchedForIt(ctx context.Context, p provider.Provider, from provider.Protocol, model string, body []byte) bool {
 	chatTranslated := from == provider.Chat && !p.IsRemoteMagpie() && !(chatPluginSearches(p) && chatWebSearchAsked(body))
-	return (chatTranslated || !searchesModel(p, from, model) || magpieSearches(ctx, p)) && searchAsked(from, body)
+	return (chatTranslated || !searchesModel(p, from, model) || magpieSearches(ctx, p)) && searchAsked(from, body) ||
+		sitesUnread(p, from, model, body)
 }
 
 // searcher is the model magpie searches with: the one Settings names, while
@@ -1318,7 +1324,9 @@ var errNotSearched = fmt.Errorf("answered without searching the web: %w", errFou
 // the searcher's is picked in Settings (searchEffort), and a provider
 // searching for its own models is sent none.
 func (s *Server) searchWith(ctx context.Context, p provider.Provider, model, query, effort string) (string, []Hit, error) {
-	body, _ := json.Marshal(searchBody(p, model, query, effort))
+	q := searchBody(p, model, query, effort)
+	toldSites(ctx, p, model, q["tools"].([]map[string]any)[0])
+	body, _ := json.Marshal(q)
 	r, err := http.NewRequestWithContext(ownAsk(magpieChose(ctx)), http.MethodPost, "http://magpie/v1/messages", nil)
 	if err != nil {
 		return "", nil, err
@@ -1403,6 +1411,9 @@ func (s *Server) searchWith(ctx context.Context, p provider.Provider, model, que
 		found[i].Cited = quoted[found[i].URL]
 	}
 	said := strings.TrimSpace(text.String())
+	if in, hits := saidWithin(ctx, said, found); in != said || len(hits) != len(found) {
+		said, found, sources = in, hits, nil
+	}
 	if said == "" || (len(found) == 0 && !strings.Contains(said, "://")) {
 		if !searched {
 			return "", nil, fmt.Errorf("%s/%s %w", p.ID, model, errNotSearched)
@@ -1520,6 +1531,7 @@ func (s *Server) searchReplyWith(w http.ResponseWriter, r *http.Request, from pr
 	ctx, cancel := context.WithCancel(withWebAccess(context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, Model: unprefixed(req.Model)}), req.WebAccess))
 	defer cancel()
 	ctx = withAdviseFor(ctx, r.Header)
+	ctx = withSitesOf(ctx, req)
 	q := *req
 	q.Tools = slices.Clone(q.Tools)
 	var tool Tool

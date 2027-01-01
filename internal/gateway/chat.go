@@ -311,10 +311,24 @@ func readChat(body []byte, facts bool) (*Request, error) {
 	}
 	r.System = strings.Join(sys, "\n\n")
 	r.WebSearch = len(c.WebSearchOptions) > 0 && string(c.WebSearchOptions) != "null"
+	if r.WebSearch {
+		r.holdSearchRaw(gjson.ParseBytes(c.WebSearchOptions))
+	}
+	sitesRead := false
 	var google map[int]chatGoogle // read at the first tool with no name
 	for i, t := range c.Tools {
 		if strings.HasPrefix(t.Type, "web_search") {
 			r.WebSearch = true
+			if !sitesRead {
+				// every one's sites at the first, the list walked once
+				sitesRead = true
+				gjson.GetBytes(body, "tools").ForEach(func(_, t gjson.Result) bool {
+					if strings.HasPrefix(t.Get("type").String(), "web_search") {
+						r.holdSearchRaw(t)
+					}
+					return true
+				})
+			}
 		}
 		if t.Function.Name == "" {
 			// Google's own tools as Gemini spells them, which LiteLLM's
@@ -328,6 +342,7 @@ func readChat(body []byte, facts bool) (*Request, error) {
 			}
 			if g, ok := google[i]; ok {
 				r.WebSearch = r.WebSearch || g.search
+				r.holdSearch(nil, g.blocked)
 				r.GoogleTools = append(r.GoogleTools, g.kept...)
 				continue
 			}
@@ -1099,9 +1114,9 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 	if r.Format != nil {
 		out["response_format"] = r.Format.chat()
 	}
-	if r.WebSearch && host == "openrouter.ai" {
+	if r.hostedSearch() && host == "openrouter.ai" {
 		// OpenRouter's own search, for any of its models
-		out["plugins"] = []map[string]any{{"id": "web"}}
+		out["plugins"] = []map[string]any{r.withSites(map[string]any{"id": "web"})}
 	}
 	b, _ := marshalBody(out, "messages")
 	if r.openCodeOut > 0 {
@@ -2629,8 +2644,9 @@ func renderChat(res Result, model string, named map[string]nsTool) []byte {
 
 // chatGoogle is one of a Chat request's tools that is Google's own.
 type chatGoogle struct {
-	search bool
-	kept   []json.RawMessage
+	search  bool
+	blocked []string // the sites googleSearch leaves out (excludeDomains)
+	kept    []json.RawMessage
 }
 
 // chatGoogleTools is which of body's tools are Google's own, by their place,
@@ -2643,7 +2659,15 @@ func chatGoogleTools(body []byte, unnamed func(i int) bool) map[int]chatGoogle {
 		i++
 		if unnamed(i) {
 			if search, kept, ok := chatGoogleTool(t); ok {
-				out[i] = chatGoogle{search, kept}
+				g := chatGoogle{search: search, kept: kept}
+				if search {
+					var held Request
+					for _, name := range []string{"googleSearch", "google_search", "googleSearchRetrieval", "google_search_retrieval"} {
+						held.holdSearchRaw(t.Get(name))
+					}
+					g.blocked = held.SearchBlocked
+				}
+				out[i] = g
 			}
 		}
 		return true
