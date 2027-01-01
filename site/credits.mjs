@@ -873,7 +873,18 @@ export function wall(commits, opts = {}) {
     if (Number.isFinite(x) && Number.isFinite(y) && x !== y) return x > y;
     return newer(a, b);
   };
+  // logins a discord: line joined a Discord account to, on its owner's
+  // word; not by a name asked to be left off
+  const joins = opts.discord instanceof Map ? [...opts.discord] : Object.entries(opts.discord || {});
+  const off = new Set([...(opts.exclude || [])].map((n) => lower(String(n).trim())));
+  const onDiscord = new Set(joins.filter(([n]) => !off.has(lower(n))).map(([, login]) => lower(login)));
   const people = [...all.values()].map((e) => {
+    // the line under a name says which accounts are joined to it too, not
+    // only where its credits came from: "X" alone, over a name that opens
+    // the GitHub profile, read as nothing being linked (gandli on X). An X
+    // account only the GitHub profile names, with no credit from X, is not
+    // said: nobody asked for it here.
+    if (e.github) for (const v of onDiscord.has(lower(e.github)) ? ["GitHub", "Discord"] : ["GitHub"]) if (!e.via.includes(v)) e.via.push(v);
     const releases = [...e.byV.entries()].map(([v, w]) => ({ v, what: w })).sort((a, b) => (later(a.v, b.v) ? -1 : later(b.v, a.v) ? 1 : 0));
     const out = { name: e.name, via: e.via, releases };
     if (e.github) out.github = e.github;

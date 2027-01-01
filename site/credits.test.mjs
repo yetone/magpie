@@ -585,7 +585,7 @@ test("a profile's X link among its social accounts names its X account too", asy
   // either of two X accounts joins, and both find the row
   const both = [{ subject: "gui: a thing (second on X)", v: "0.1.2" }, { subject: "gui: another (first on X)", v: "0.1.1" }];
   const people = wall(both, { xAccounts: { two: ["first", "second"] } });
-  assert.deepEqual(people.map((p) => [p.name, p.github, p.via]), [["two", "two", ["X"]]]);
+  assert.deepEqual(people.map((p) => [p.name, p.github, p.via]), [["two", "two", ["X", "GitHub"]]]);
   assert.match(renderWall({ people, xAccounts: { two: ["first", "second"] } }, "en"), /<tr id="two" data-k="first second">/);
 });
 
@@ -621,7 +621,7 @@ test("an alias line joins an X account to a login only while that login's profil
     x = honoured({ "dreamfarer-space": "ZhouYimingsjtu" }, [], al);
     assert.deepEqual(x, { "dreamfarer-space": "ZhouYimingsjtu" });
     const joined = wall(zhou, { xAccounts: x });
-    assert.deepEqual(joined.map((p) => [p.name, p.github, p.via]), [["dreamfarer-space", "dreamfarer-space", ["X"]]]);
+    assert.deepEqual(joined.map((p) => [p.name, p.github, p.via]), [["dreamfarer-space", "dreamfarer-space", ["X", "GitHub"]]]);
     assert.match(renderWall({ people: joined, xAccounts: x }, "zh"), /<tr id="dreamfarer-space" data-k="zhouyimingsjtu">/);
     // it names another X account: an uncredited login takes only the line's
     assert.deepEqual(honoured({ "dreamfarer-space": "someone_else" }, [], al), {});
@@ -697,7 +697,7 @@ test("a discord: alias line joins a Discord account's names to a login only whil
     // one card under the login: Discord, the bare bracket, and the X
     // account its profile names; an X or V2EX credit under the Discord
     // name may be someone else's, and stays under the name
-    assert.deepEqual(people.map((p) => [p.name, p.github, p.via, p.releases.length]).sort(), [["nb5p", undefined, ["X", "V2EX"], 2], ["nb5p-dev", "nb5p-dev", ["Discord", "X"], 3]]);
+    assert.deepEqual(people.map((p) => [p.name, p.github, p.via, p.releases.length]).sort(), [["nb5p", undefined, ["X", "V2EX"], 2], ["nb5p-dev", "nb5p-dev", ["Discord", "X", "GitHub"], 3]]);
     assert.match(renderWall({ people, xAccounts: x, discordNames: dj.names }, "en"), /<tr id="nb5p-dev" data-k="nb5p_hq nb5p">/);
     assert.equal(everyone(credit(nb5p, { xAccounts: x, discord: dj.joins })).find((p) => p.github).key, "nb5p-dev");
 
@@ -712,7 +712,7 @@ test("a discord: alias line joins a Discord account's names to a login only whil
     // the login's case is GitHub's
     assert.deepEqual(discordJoins({ "NB5P-Dev": [NB5P_ID] }, al).joins, { nb5p: "NB5P-Dev" });
     // a name asked to be left off stays off
-    assert.deepEqual(wall(nb5p, { xAccounts: x, discord: dj.joins, exclude: ["nb5p"] }).map((p) => [p.name, p.via]), [["nb5p-dev", ["X"]]]);
+    assert.deepEqual(wall(nb5p, { xAccounts: x, discord: dj.joins, exclude: ["nb5p"] }).map((p) => [p.name, p.via]), [["nb5p-dev", ["X", "GitHub"]]]);
     // the names contributors-same.txt puts together join under either
     const tj = discordJoins({ treeman: ["912345678901234567"] }, [{ discord: "912345678901234567", login: "treeman", names: ["treeMan"] }]).joins;
     assert.deepEqual(wall(tree, { same: { treeman: "treeMan", treeman_26897: "treeMan" }, discord: tj }).map((p) => [p.name, p.github, p.releases.length]), [["treeman", "treeman", 4]]);
@@ -1246,4 +1246,15 @@ test("the CLI's log gives an identity commit its files", async () => {
     assert.deepEqual(got.map((x) => [x.sha, x.files]), [[a, ["internal/x.go", "site/contributors-same.txt"]], [b, ["site/contributors-aliases.txt"]], [c, undefined]]);
     assert.deepEqual(credit(got).map((ps) => ps.map((p) => p.name)), [["Ann"], [], ["Bob"]]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the line under a name says the accounts joined to it, credited from or not (gandli on X)", () => {
+  const c = [{ subject: "plugins: a thing (gandli on X)", v: "0.1.2" }, { subject: "gui: another (plain on X)", v: "0.1.1" }];
+  const opts = { xAccounts: { gandli: "gandli", else: "other" }, discord: { gandli: "gandli" } };
+  const people = wall(c, opts);
+  assert.deepEqual(people.map((p) => [p.name, p.github || "", p.via]), [["gandli", "gandli", ["X", "GitHub", "Discord"]], ["plain", "", ["X"]]]);
+  assert.match(renderWall({ people, ...opts }, "zh"), /<a href="https:\/\/github.com\/gandli">gandli<\/a>.*?<span class="cw-via">X · GitHub · Discord<\/span>/s);
+  // credited from GitHub only: the X account their profile names isn't said
+  const own = wall([{ subject: "gui: a fix", author: "x", email: "1+dev@users.noreply.github.com", v: "0.1.3" }], { xAccounts: { dev: "dev_x" } });
+  assert.deepEqual(own.map((p) => [p.github, p.via]), [["dev", ["GitHub"]]]);
 });
