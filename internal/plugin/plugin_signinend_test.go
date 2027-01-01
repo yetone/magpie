@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,6 +95,132 @@ func TestCancelledSignInSavesNothing(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(AuthPath()); !strings.Contains(string(b), `"tok-late"`) {
 		t.Fatalf("auth file: %s", b)
+	}
+}
+
+// heldUntilCancelled gives step up while the plugin holds the host's thread,
+// then lets the plugin answer: magpie's abort is read only after that.
+func heldUntilCancelled(t *testing.T, ctx context.Context, home string, step func(context.Context) error) error {
+	t.Helper()
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- step(wait) }()
+	if !markedWithin(home, "waiting", 30*time.Second) {
+		t.Fatal("the plugin never began")
+	}
+	cancel()
+	// room for a caller told "cancelled" before the host has read the abort
+	time.Sleep(200 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(home, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return <-done
+}
+
+// keptSoon is the accounts of signinend kept, once the plugin's answer has
+// been dealt with.
+func keptSoon(t *testing.T, ctx context.Context, home string) int {
+	t.Helper()
+	if !markedWithin(home, "returned", 30*time.Second) {
+		t.Fatal("the plugin never answered")
+	}
+	var n int
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if _, err := Providers(ctx); err != nil {
+			t.Fatal(err)
+		}
+		n = len(Auths("signinend"))
+	}
+	return n
+}
+
+// #5532: a sign-in cancelled as the vendor let it in was told "cancelled"
+// before the plugin's host had read so, and the account was kept after.
+// What the caller is told is what became of it.
+func TestCancelledSignInSaysWhatBecameOfIt(t *testing.T) {
+	ctx, home := signInEnd(t)
+	a, err := Authorize(ctx, "signinend", 10, nil, NewAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = heldUntilCancelled(t, ctx, home, func(wait context.Context) error {
+		_, err := Finish(wait, a.Session, "")
+		return err
+	})
+	if kept := keptSoon(t, ctx, home) > 0; kept != (err == nil) {
+		t.Fatalf("the sign-in says %v, and the account is kept: %v", err, kept)
+	}
+}
+
+// And one with a key.
+func TestCancelledKeySaysWhatBecameOfIt(t *testing.T) {
+	ctx, home := signInEnd(t)
+	if err := os.WriteFile(filepath.Join(home, "holdkey"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := heldUntilCancelled(t, ctx, home, func(wait context.Context) error {
+		_, err := APIKey(wait, "signinend", 5, nil, "tok-typed", NewAccount)
+		return err
+	})
+	if kept := keptSoon(t, ctx, home) > 0; kept != (err == nil) {
+		t.Fatalf("the key's sign-in says %v, and the account is kept: %v", err, kept)
+	}
+}
+
+// One the vendor refused as it was cancelled is cancelled: the user gave it
+// up, and isn't told of a failure.
+func TestCancelledSignInRefusedIsCancelled(t *testing.T) {
+	ctx, home := signInEnd(t)
+	if err := os.WriteFile(filepath.Join(home, "refuse"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Authorize(ctx, "signinend", 10, nil, NewAccount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = heldUntilCancelled(t, ctx, home, func(wait context.Context) error {
+		_, err := Finish(wait, a.Session, "")
+		return err
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Finish = %v, want context.Canceled", err)
+	}
+}
+
+// And accounts from a file: those kept before the cancel was read are told,
+// and no more are kept after it.
+func TestCancelledImportSaysWhatItKept(t *testing.T) {
+	ctx, home := signInEnd(t)
+	texts := make([]string, 40)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("tok-import-%d", i)
+	}
+	var got []Imported
+	err := heldUntilCancelled(t, ctx, home, func(wait context.Context) (err error) {
+		got, err = ImportFiles(wait, "signinend", texts)
+		return err
+	})
+	kept := keptSoon(t, ctx, home)
+	t.Logf("%d of %d kept, %v", kept, len(texts), err)
+	if kept != len(got) {
+		t.Fatalf("the import tells %d accounts, %v; %d are kept", len(got), err, kept)
+	}
+	if kept == len(texts) {
+		t.Fatal("the import went on after the cancel")
+	}
+}
+
+// A host whose thread is held doesn't hold a cancel up with it.
+func TestCancelDoesntWaitOutAHeldPlugin(t *testing.T) {
+	was := lastWordWait
+	lastWordWait = 50 * time.Millisecond
+	t.Cleanup(func() { lastWordWait = was })
+	ctx, home := signInEnd(t)
+	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(home, "go"), nil, 0o600) })
+	cancelledFinish(t, ctx, 10, nil)
+	if markedWithin(home, "returned", 0) {
+		t.Fatal("the cancel waited for the plugin's answer")
 	}
 }
 

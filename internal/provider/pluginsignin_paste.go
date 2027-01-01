@@ -241,21 +241,21 @@ func (s *signInFlow) pastedPluginKey(raw string) error {
 	if !s.claim() {
 		return errors.New("this sign-in is over or already finishing; start it again if it doesn't end")
 	}
-	ctx, cancel := context.WithTimeout(s.via(context.Background()), time.Minute)
+	s.mu.Lock()
+	wait := s.pluginWait
+	s.mu.Unlock()
+	// a cancel ends the key's check too: before, the key was kept as an
+	// account after the sign-in was cancelled
+	ctx, cancel := context.WithTimeout(s.via(wait), time.Minute)
 	defer cancel()
-	saved, err := plugin.APIKeyAgain(ctx, s.pluginKey.id, s.pluginKey.method, nil, key, PluginAccountKey(s.pluginKey.id, s.user))
+	_, err := s.askPlugin(func() (plugin.Saved, error) {
+		return plugin.APIKeyAgain(ctx, s.pluginKey.id, s.pluginKey.method, nil, key, PluginAccountKey(s.pluginKey.id, s.user))
+	})
 	if err != nil {
 		s.mu.Lock()
 		s.claimed = false // the browser's own may still come, or a right key
 		s.mu.Unlock()
 		return err
-	}
-	s.mu.Lock()
-	stop := s.stop
-	s.mu.Unlock()
-	s.pluginDone(saved, nil)
-	if stop != nil {
-		stop() // the page's own post is waited for no more
 	}
 	return nil
 }

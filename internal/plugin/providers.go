@@ -1845,7 +1845,7 @@ func Finish(ctx context.Context, session, code string) (Saved, error) {
 		return Saved{}, err
 	}
 	if !r.OK {
-		return Saved{}, failure(r.Error)
+		return Saved{}, signInFailure(ctx, r.Error)
 	}
 	return r.Saved, nil
 }
@@ -1876,9 +1876,18 @@ func apiKey(ctx context.Context, provider string, method int, inputs map[string]
 		return Saved{}, err
 	}
 	if !r.OK {
-		return Saved{}, failure(r.Error)
+		return Saved{}, signInFailure(ctx, r.Error)
 	}
 	return r.Saved, nil
+}
+
+// signInFailure is why a sign-in kept nothing: that ctx ended, when it did,
+// else the plugin's reason.
+func signInFailure(ctx context.Context, why string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return failure(why)
 }
 
 // Imported is one account a plugin's import from a file gave: Status

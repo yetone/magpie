@@ -2845,6 +2845,37 @@ func (h *host) releaseSlot(c *call) {
 	}
 }
 
+// keepsSignIn are the calls that end in an account being kept.
+var keepsSignIn = map[string]bool{"callback": true, "apiKey": true, "importFiles": true}
+
+// lastWordWait is how long a sign-in given up waits for the host to say
+// what became of it. The host answers as it reads the abort; only one whose
+// thread is held takes longer.
+var lastWordWait = 5 * time.Second
+
+// lastWord gives up c, a sign-in's last step, and waits for what the host
+// says of it: nil when it says nothing in time. The step's account is kept
+// in the host, so a caller told "cancelled" while the abort was still on
+// its way could find the account kept after that (#5532). Whichever comes
+// first is what the caller is told: the abort, and nothing is kept, or the
+// account, and the cancel came too late.
+func (h *host) lastWord(c *call) *message {
+	ctx, cancel := context.WithTimeout(context.Background(), lastWordWait)
+	defer cancel()
+	if err := h.enqueueOwned(ctx, map[string]any{"method": "abort", "params": map[string]any{"id": c.id}}, nil, c, callActive); err != nil {
+		// answered as the caller gave up, or the host is gone
+		return c.result()
+	}
+	select {
+	case m := <-c.done:
+		return &m
+	case <-h.dead:
+		return c.result()
+	case <-ctx.Done():
+		return nil
+	}
+}
+
 // call asks the host method with params and reads its answer into out.
 func (h *host) call(ctx context.Context, method string, params, out any) error {
 	id, c, err := h.beginWait(ctx, false)
@@ -2881,6 +2912,15 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 		}
 		return nil
 	case <-ctx.Done():
+		if keepsSignIn[method] {
+			if m := h.lastWord(c); m != nil && m.Error == nil {
+				c.release()
+				if out != nil && len(m.Result) > 0 {
+					return json.Unmarshal(m.Result, out)
+				}
+				return nil
+			}
+		}
 		c.settle(ctx.Err())
 		return ctx.Err()
 	case <-h.dead:

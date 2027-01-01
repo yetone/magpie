@@ -4242,6 +4242,8 @@ async function importFiles({ provider, texts, proxy }, signal) {
   const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, IMPORT_MOST)
   const results = []
   for (const r of list) {
+    await new Promise((go) => setImmediate(go)) // a cancel is read between two
+    if (signal?.aborted) break // no more is kept; what was is told
     const user = typeof whoOf(r) === "string" ? whoOf(r).slice(0, 200) : ""
     if (!r || r.type !== "success") {
       results.push({ status: "failed", user, error: failed(r).error || `${provider} didn't take it` })
@@ -5567,9 +5569,10 @@ const done = () => {
 
 const gatewayInflight = new Map() // RPC id -> AbortController
 // A sign-in's steps are given up on by magpie as a gateway request is
-// (host.go's cancellable): the user cancelled it, or it timed out. Its
-// answer is then nobody's, and it counts as done at once, whether the
-// plugin's wait ends or not (#5016).
+// (host.go's cancellable): the user cancelled it, or it timed out. It ends
+// at once, whether the plugin's wait does or not (signingIn, #5016), and is
+// answered all the same: magpie waits for what became of it, as an account
+// may have been kept before the abort was read (lastWord, #5532).
 const signInSteps = new Set(["authorize", "callback", "apiKey", "importFiles"])
 const signInInflight = new Map() // RPC id -> AbortController
 const rpcInflight = new Map() // an ordinary RPC's id -> its AbortController (#4678)
@@ -5708,21 +5711,16 @@ function take(msg, body) {
   if (signInSteps.has(msg.method)) {
     const ctl = new AbortController()
     signInInflight.set(msg.id, ctl)
-    let over = false
-    const end = () => {
-      if (over) return
-      over = true
-      signInInflight.delete(msg.id)
-      done()
-    }
-    ctl.signal.addEventListener("abort", end, { once: true })
     bounded(ready ?? Promise.reject(new Error("the host has not been initialised")), ctl.signal)
       .then(() => handlers[msg.method](msg.params ?? {}, ctl.signal))
       .then(
-        (result) => { if (!ctl.signal.aborted) send({ id: msg.id, result: result ?? null }) },
-        (e) => { if (!ctl.signal.aborted) send({ id: msg.id, error: { message: String(e?.message ?? e) } }) },
+        (result) => send({ id: msg.id, result: result ?? null }),
+        (e) => send({ id: msg.id, error: { message: String(e?.message ?? e) } }),
       )
-      .finally(end)
+      .finally(() => {
+        signInInflight.delete(msg.id)
+        done()
+      })
     return
   }
   const wait = ready ?? Promise.reject(new Error("the host has not been initialised"))

@@ -121,7 +121,7 @@ type signInFlow struct {
 	plugin   string           // a plugin's sign-in session, finished with the code pasted back
 	claude   *claudeCLISignIn // Claude Code's own sign-in, run by magpie
 
-	pluginWait context.Context // cancellation and deadline of the code exchange
+	pluginWait context.Context // cancellation and deadline of a plugin's last step
 	parallel   bool            // a plugin code method with independent sessions
 	// pluginPorts are where a plugin's browser sign-in comes back to on
 	// this machine, for its address pasted (pluginsignin_paste.go)
@@ -143,6 +143,10 @@ type signInFlow struct {
 	// finished is an outcome being recorded: the first finish's, which for a
 	// sign-in done reads as done once the account is shown again
 	finished bool
+	// asking counts the plugin's last steps under way, and canceled is a
+	// cancel that waits for them (pluginsignin.go's cancel)
+	asking   int
+	canceled bool
 	// kept is the account stored (keep): a cancel after it is too late
 	kept bool
 	done chan struct{}
@@ -499,7 +503,7 @@ func CancelSignIn(id string) {
 	s, ok := signIns.m[id]
 	signIns.Unlock()
 	if ok {
-		s.finish(SignInState{State: "canceled"})
+		s.cancel()
 	}
 }
 
@@ -671,7 +675,10 @@ func WaitSignIn(ctx context.Context, id string) (SignInState, error) {
 	case <-s.done:
 		return s.status(), nil
 	case <-ctx.Done():
-		s.finish(SignInState{State: "canceled"})
+		s.cancel()
+		if st := s.status(); st.State == "done" {
+			return st, nil // the account was kept before the cancel reached it
+		}
 		return s.status(), ctx.Err()
 	}
 }

@@ -56,18 +56,22 @@ func StartPluginSignInWith(id string, method int, inputs map[string]string, o Si
 	// A plugin must explicitly isolate both sign-ins. Shared browser
 	// listeners and methods with a single login still replace the old one.
 	st := s.status()
+	var replaced []*signInFlow
 	signIns.Lock()
 	for sid, o := range signIns.m {
 		o.mu.Lock()
 		replace := o.st.Agent == st.Agent && !(s.parallel && o.parallel)
 		o.mu.Unlock()
 		if replace {
-			o.finish(SignInState{State: "canceled"})
+			replaced = append(replaced, o)
 			delete(signIns.m, sid)
 		}
 	}
 	signIns.m[st.ID] = s
 	signIns.Unlock()
+	for _, o := range replaced {
+		o.cancel() // may wait for the plugin, so not under the lock
+	}
 	if install {
 		go func() {
 			err := installCLI(installing, cli)
@@ -182,10 +186,9 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 	}
 	s.st.State, s.st.Installing, s.st.InstallDone, s.st.InstallTotal = "waiting", "", 0, 0
 	s.st.URL, s.st.Instructions, s.st.Code, s.st.Opened = a.URL, a.Instructions, codeIn(a.Instructions), a.Opened
-	s.stop = stop
+	s.stop, s.pluginWait = stop, wait
 	if a.Method == "code" {
-		s.st.PasteCode, s.plugin = true, a.Session
-		s.pluginWait, s.parallel = wait, a.Parallel
+		s.st.PasteCode, s.plugin, s.parallel = true, a.Session, a.Parallel
 	} else if PluginPastesCallback(id, a.URL) {
 		// a browser that can't reach the plugin's port here ends on a page
 		// that won't load: its address finishes it
@@ -221,12 +224,56 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 			}
 		}()
 	} else {
-		go func() {
-			saved, err := plugin.Finish(wait, a.Session, "")
-			s.pluginDone(saved, err)
-		}()
+		go s.askPlugin(func() (plugin.Saved, error) { return plugin.Finish(wait, a.Session, "") })
 	}
 	return nil
+}
+
+// askPlugin runs step, a plugin's last one that keeps the account, and
+// records its outcome. Of two at once (the page's own callback, and a key
+// pasted instead) one that kept nothing leaves it to the other. None
+// begins once the sign-in is cancelled.
+func (s *signInFlow) askPlugin(step func() (plugin.Saved, error)) (plugin.Saved, error) {
+	s.mu.Lock()
+	if s.canceled || s.finished {
+		s.mu.Unlock()
+		return plugin.Saved{}, errSignInOver
+	}
+	s.asking++
+	s.mu.Unlock()
+	saved, err := step()
+	s.mu.Lock()
+	s.asking--
+	last := s.asking == 0
+	s.mu.Unlock()
+	if err == nil || last {
+		s.pluginDone(saved, err)
+	}
+	return saved, err
+}
+
+// cancelWait is how long a cancel waits for a plugin's step that is under
+// way: longer than the plugin host is given for its last word.
+const cancelWait = 10 * time.Second
+
+// cancel gives the sign-in up. A plugin keeps the account in its own host,
+// so what its step came to is asked first: cancelled, and nothing is kept,
+// or the account was kept before the cancel reached it, and the sign-in
+// reads as done, as the account is listed (#5532). keep is the same for
+// the accounts magpie keeps itself.
+func (s *signInFlow) cancel() {
+	s.mu.Lock()
+	s.canceled = true
+	stop, asking := s.stop, s.asking > 0
+	s.mu.Unlock()
+	if asking && stop != nil {
+		stop()
+		select {
+		case <-s.done:
+		case <-time.After(cancelWait):
+		}
+	}
+	s.finish(SignInState{State: "canceled"})
 }
 
 // deviceCode is the code a device sign-in's instructions ask to check on
@@ -258,8 +305,7 @@ func (s *signInFlow) pluginCode(code string) error {
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(wait, 2*time.Minute)
 	defer cancel()
-	saved, err := plugin.Finish(ctx, session, code)
-	s.pluginDone(saved, err)
+	_, err := s.askPlugin(func() (plugin.Saved, error) { return plugin.Finish(ctx, session, code) })
 	return err
 }
 
