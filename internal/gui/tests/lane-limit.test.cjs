@@ -18,7 +18,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const fresh = () => ({
   id: "relay", name: "Relay", icon: "generic", chat: "https://relay.example.com/v1", responses: "", anthropic: "", catalog: "",
   models: [{ id: "model-a", name: "Model A", on: true }], agents: [], fallback: [], headers: {},
@@ -303,6 +303,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ql = page.locator(".editor input.queue-limit"), qw = page.locator(".editor input.queue-wait");
       assert.equal(await page.locator(".editor label", { hasText: w.queue }).count(), 1);
       assert.equal(await page.locator(".editor label", { hasText: w.wait }).count(), 1);
+      // its hint names the box beside it, in the page's language (#12180)
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll(".editor .hint")].filter((h) => h.textContent.trim() === t("How many requests may wait for each key or account. When it is full the next one is asked, and when all are full a request is refused. 0 or empty is no bound. With “{noQueue}” ticked none waits: when every slot is taken, the next one is asked at once", { noQueue: t("No queue") }) && h.textContent.includes(t("No queue")) && !h.textContent.includes("{")).length), 1, "Queue size doesn't say what No queue does");
       // each label on one line, each field as narrow as Concurrency's
       const one = await page.locator(".editor label").first().evaluate((e) => e.getBoundingClientRect().height);
       for (const l of [w.queue, w.wait]) {
@@ -332,7 +334,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const missing = await page.evaluate(() => [
         "Queue size", "Queue wait", "No bound", "As long as it takes",
-        "How many requests may wait for each key or account. When it is full the next one is asked, and when all are full a request is refused. 0 or empty is no bound",
+        "How many requests may wait for each key or account. When it is full the next one is asked, and when all are full a request is refused. 0 or empty is no bound. With “{noQueue}” ticked none waits: when every slot is taken, the next one is asked at once",
         "Seconds a request waits for a free slot before the next key or account is asked; with none left it is refused. 0 or empty waits as long as it takes",
         "Queue size: a whole number from 0 to 10000", "Queue wait: a whole number of seconds from 0 to 3600",
         "{n}/{max} running · {q} queued", "{n}/{max} running", "{n} running", "{n} at once", "No limit at once", "its own", "the provider's",

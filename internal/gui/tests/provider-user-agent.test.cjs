@@ -59,7 +59,7 @@ function serve(lang, posts) {
 
 const strings = [
   "User-Agent", "Send the agent's own User-Agent",
-  "Off, every request goes as magpie. A User-Agent set in Headers above always wins.",
+  "On, a request keeps the User-Agent its agent sent, so the provider sees which agent it is. Off, every request goes as magpie. A User-Agent set in Headers above always wins.",
 ];
 const words = {
   en: { tick: "Send the agent's own User-Agent", save: "Save" },

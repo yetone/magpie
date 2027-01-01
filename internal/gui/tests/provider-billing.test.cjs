@@ -11,7 +11,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const base = {
   icon: "generic", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "m", name: "M", on: true }], agents: [], fallback: [], headers: {},
@@ -134,6 +134,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await adv(page).evaluate((d) => d.open), false, "nothing set opens Advanced");
         await adv(page).locator(":scope > summary").click();
         await seg(page).scrollIntoViewIfNeeded();
+        // what the choice does, and what it leaves alone (#12180)
+        assert.equal(await page.evaluate(([l, k]) => [...document.querySelectorAll(".editor .hint")].filter((h) => h.textContent.trim() === ((I18N[l] || {})[k] || k)).length, [lang, "Only the label Providers and Routing show: Auto has magpie read it from the endpoints. It changes neither where requests go nor what they cost."]), 1, "Billing doesn't say what it changes");
         assert.equal(await seg(page).locator(".opt.on").textContent(), w["Auto"]);
         await seg(page).getByRole("button", { name: w["Plan"], exact: true }).click();
         let saved = await save(page, posts);

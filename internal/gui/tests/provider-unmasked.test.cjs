@@ -18,7 +18,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 // the editor folds what few need under Advanced, this field among them:
 // opened as a reader would, unless something set in it opened it already
 const unfold = async (page) => {
@@ -246,6 +246,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       test(`${engine} ${lang} ${width}: a plugin's provider saved unmasked opens ticked with its caution, and is saved masked`, async (t) => {
         const { page, errors, posts } = await open(t, "Translate Plugin");
+        // both ways of the switch are said (#12180)
+        assert.equal(await page.evaluate(([l, k]) => [...document.querySelectorAll(".editor .hint")].filter((h) => h.textContent.trim() === ((I18N[l] || {})[k] || k)).length, [lang, "On, this provider gets requests as written: secrets, personal data and your masked words too. Off, they are masked as Settings › Privacy & Security says."]), 1, "the row doesn't say what on and off do");
         assert.equal(await box(page).isChecked(), true);
         await cautionSays(page, w.away("Translate Plugin"));
         await box(page).scrollIntoViewIfNeeded();

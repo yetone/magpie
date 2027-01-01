@@ -66,7 +66,7 @@ const words = {
   ja: { tick: "自分でウェブ検索する", save: "保存", more: "その他のエンドポイント", anthropic: "Anthropic URL" },
   de: { tick: "Sucht selbst im Web", save: "Speichern", more: "Weitere Endpunkte", anthropic: "Anthropic-URL" },
 };
-const note = "For a relay in front of Anthropic's or OpenAI's API: Claude Code's WebSearch and Codex's web_search and web.run go to it as sent, not through magpie's search. magpie doesn't automatically search with it for other models, but you can name it as the searcher.";
+const note = "On, Claude Code's WebSearch and Codex's web_search and web.run go to it as sent: for a relay in front of Anthropic's or OpenAI's API. Off, they go through magpie's search, except at a vendor magpie knows to search by itself. magpie doesn't automatically search with it for other models, but you can name it as the searcher.";
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
