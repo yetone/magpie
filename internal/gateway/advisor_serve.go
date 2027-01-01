@@ -94,7 +94,7 @@ func advisedHere(r *http.Request, p provider.Provider, from, to provider.Protoco
 		return false
 	}
 	if to == provider.Anthropic && anthropicModel.MatchString(provider.UpstreamNameIn(wires, p.ID, model)) {
-		if _, ok := advisorModel(p, resolved, wires); ok {
+		if _, ok := advisorModel(r, p, resolved, wires); ok {
 			return false // Anthropic's server runs it (advisorTools)
 		}
 	}

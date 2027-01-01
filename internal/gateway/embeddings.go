@@ -166,10 +166,15 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	g, ms, isGroup := mediaMembers(asked, kind)
 	if isGroup {
 		r = heldByGroup(r, g) // held to the group's accounts, if it is
+		// a group in it bound to other gateway keys is out of it
+		p, model, ms = openLead(r, p, model, ms)
 	}
 	keyWho, keyHeld := keyHolds(r)
 	if isGroup && !groupGiven(r, keyWho, keyHeld, g, ms) || keyHeld && !isGroup && !modelAllowed(keyWho, p, model) {
 		st, msg := keyModelRefusal(w, keyWho, asked)
+		if isGroup {
+			st, msg = groupRefusal(w, keyWho, asked, g, ms)
+		}
 		call.Status, call.Error = st, msg
 		writeError(w, provider.Chat, st, msg)
 		call.refused = true

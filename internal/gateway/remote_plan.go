@@ -130,11 +130,14 @@ func (s *Server) remotePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, ms, ok := planGroupNamed(model)
-	if !ok || groupBarred(access.Caller(r.Context()), g) {
+	caller := access.Caller(r.Context())
+	if !ok || groupShut(caller, g, ms) {
 		writeError(w, provider.Chat, http.StatusNotFound, "no routing group "+model+" here")
 		return
 	}
-	writeJSON(w, 200, remotePlanOf(g, ms, PlanGroup(g), access.Caller(r.Context()).Usage))
+	// less a group in it bound to other gateway keys, as its requests go
+	open := func(ms []provider.Member) []provider.Member { return keyMembers(caller, ms) }
+	writeJSON(w, 200, remotePlanOf(g, open(ms), planGroupOf(g, open), caller.Usage))
 }
 
 // planGroupNamed is the routing group model names: "group/<id>", or a model

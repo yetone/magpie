@@ -2045,8 +2045,17 @@ sees nor uses). Before it, a key could be held to some groups (a key's
   before. A Codex or Claude Desktop subagent pick and masking's model check
   ask it too (`withGatewayKey`). A barred request is a 403 naming the group
   and the Routing page (`groupKeysError`), and nothing upstream is asked.
-- A group bound inside another one, as a member or fallback, is reached
-  through the outer group by any key that may use it: bind the outer group too.
+- A bound group is closed inside other groups too, at any depth, and as a
+  provider's or group's fallback (#5827): `openMembers` (`key_models.go`)
+  takes the members reached through it (`Member.Via`) out of the outer
+  group's for a key it isn't bound to (`provider.GroupsOut`), and `pausedIn`
+  passes it over as a fallback. A model the outer group has at a place of its
+  own as well (`Member.Also`) is served at that place. With no member left the
+  outer group is refused (`groupShut`, a 403 that doesn't name the inner
+  group) and is in none of the key's lists. Token counts, embeddings, images,
+  videos, decision groups, the Codex search, Claude Code's advisor,
+  `/v1/magpie/plan`, quotas and the key page go by the same members. What magpie asks for itself (a group's
+  classifier, a model picked in its settings) isn't barred, as above.
 - `provider.SaveGroup` keeps the stored keys when a save says nothing of
   them (nil: the CLI, the TUI and the page's card toggles) and clears them on
   an empty list (`cleanGroupKeys` trims and dedupes). A shared group carries

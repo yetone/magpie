@@ -131,9 +131,12 @@ func mediaModelsFor(r *http.Request, video bool) (all, shown []string, def strin
 			return all, all, def
 		}
 		for _, ref := range all { // less a group bound to other keys
-			if g, _, ok := provider.FindGroup(ref); !ok || !groupBarred(who, g) {
-				shown = append(shown, ref)
+			if provider.IsGroupRef(ref) {
+				if g, ms, ok := madeMembers(ref, video); ok && groupShut(who, g, ms) {
+					continue
+				}
 			}
+			shown = append(shown, ref)
 		}
 		return all, shown, def
 	}
@@ -151,13 +154,19 @@ func mediaModelsFor(r *http.Request, video bool) (all, shown []string, def strin
 // video models out of (provider.MakesOnly).
 func refAllowed(who access.Identity, ref string, video bool) bool {
 	if provider.IsGroupRef(ref) {
-		g, ms, ok := drawingMembers(ref)
-		if video {
-			g, ms, ok = mediaMembers(ref, provider.KindVideo)
-		}
+		g, ms, ok := madeMembers(ref, video)
 		return ok && groupAllowed(who, g, ms)
 	}
 	return allows(who, ref)
+}
+
+// madeMembers is the routing group ref names with the members the images
+// (videos) route finds.
+func madeMembers(ref string, video bool) (provider.Group, []provider.Member, bool) {
+	if video {
+		return mediaMembers(ref, provider.KindVideo)
+	}
+	return drawingMembers(ref)
 }
 
 // mediaModelProp is the model argument's schema: the models shown, as an

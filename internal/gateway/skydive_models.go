@@ -220,7 +220,9 @@ func (s *Server) skydiveWorker(w http.ResponseWriter, r *http.Request, asked str
 	if isGroup && !groupGiven(r, who, held, g, ms) || held && !isGroup && !modelAllowed(who, p, model) {
 		return no(keyModelRefusal(w, who, asked))
 	}
-	if !isGroup {
+	if isGroup { // less a group in it bound to other gateway keys
+		p, model, ms = openLead(r, p, model, ms)
+	} else {
 		ms = []provider.Member{{Provider: p, Model: model}}
 	}
 	// a provider kept to other agents (Provider.OnlyAgents) works no step of

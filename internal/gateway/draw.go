@@ -978,13 +978,17 @@ func (s *Server) imagesIn(edit bool, format func(r *http.Request, model string) 
 		g, ms, isGroup := drawingGroup(d.Model, p, model)
 		if isGroup {
 			r = heldByGroup(r, g) // held to the group's accounts, if it is
+			// a group in it bound to other gateway keys is out of it
+			if named {
+				p, model, ms = openLead(r, p, model, ms)
+			}
 		}
 		keyWho, keyHeld := keyHolds(r)
 		if named && (isGroup && !groupGiven(r, keyWho, keyHeld, g, ms) || keyHeld && !isGroup && !modelAllowed(keyWho, p, model)) {
 			// a group's limit spent is its image (video) members', which a
 			// chat's FindGroup leaves out (provider.MakesOnly)
-			if isGroup && !groupBarred(keyWho, g) {
-				fail(keyGroupRefusal(w, keyWho, d.Model, ms))
+			if isGroup {
+				fail(groupRefusal(w, keyWho, d.Model, g, ms))
 				return
 			}
 			fail(keyModelRefusal(w, keyWho, d.Model))

@@ -8,6 +8,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -58,7 +59,7 @@ func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream st
 		}
 		decodePart(t["model"], &model, shareRaw)
 		id := advisorNamed(r, model)
-		name, ok := advisorModel(p, id, wires)
+		name, ok := advisorModel(r, p, id, wires)
 		if ok && allowed != nil && !allowed(advisorKeyModel(id)) {
 			ok = false
 		}
@@ -192,14 +193,15 @@ func advisorKeyModel(model string) string {
 // advisorModel is the name p's upstream knows the advisor model by, and
 // whether p can run it: one of p's models, by magpie's id, or a Claude
 // model's own id that names no provider, or a routing group with a Claude
-// model of p's among its members (advisorInGroup).
-func advisorModel(p provider.Provider, model string, wires map[string]string) (string, bool) {
+// model of p's among its members that r's gateway key may be served by
+// (advisorInGroup).
+func advisorModel(r *http.Request, p provider.Provider, model string, wires map[string]string) (string, bool) {
 	model = advisorNamed(nil, model)
 	if model == "" {
 		return "", false
 	}
 	if provider.IsGroupRef(model) {
-		return advisorInGroup(p, model, wires)
+		return advisorInGroup(r, p, model, wires)
 	}
 	if q, m, ok := provider.Resolve(model); ok {
 		if q.ID != p.ID {
@@ -222,10 +224,17 @@ func advisorModel(p provider.Provider, model string, wires map[string]string) (s
 // group's own Claude member: magpie ran it itself, the request went out
 // rebuilt rather than as Claude Code sent it, and its prompt cache missed
 // (kars on Discord). With no such member on p, magpie runs it as before.
-func advisorInGroup(p provider.Provider, group string, wires map[string]string) (string, bool) {
-	_, ms, ok := provider.FindGroup(group)
+func advisorInGroup(r *http.Request, p provider.Provider, group string, wires map[string]string) (string, bool) {
+	g, ms, ok := provider.FindGroup(group)
 	if !ok {
 		return "", false
+	}
+	if r != nil && withGatewayKey(r) {
+		who := access.Caller(r.Context())
+		if groupShut(who, g, ms) {
+			return "", false
+		}
+		ms = keyMembers(who, ms)
 	}
 	for _, m := range ms {
 		if m.Provider.ID != p.ID {

@@ -106,7 +106,7 @@ func spentRef(who access.Identity, ref string) (access.SpentScope, bool) {
 		if !groupAllowed(who, g, ms) {
 			return access.SpentScope{}, false
 		}
-		return spentOfMembers(who, ms)
+		return spentOfMembers(who, keyMembers(who, ms))
 	}
 	if sid, ok := provider.AutoStandIn(ref); ok {
 		ref = sid
@@ -142,6 +142,15 @@ func keyGroupRefusal(w http.ResponseWriter, who access.Identity, ref string, ms 
 	return keyModelRefusal(w, who, ref)
 }
 
+// groupRefusal is keyGroupRefusal for the group g itself, whose members ms
+// r's key may be served by may be none (groupShut).
+func groupRefusal(w http.ResponseWriter, who access.Identity, ref string, g provider.Group, ms []provider.Member) (int, string) {
+	if groupShut(who, g, ms) {
+		return http.StatusForbidden, groupKeysError(who, g)
+	}
+	return keyGroupRefusal(w, who, ref, ms)
+}
+
 // keyModelRefusal is the status and message a request for ref its key may not
 // use is answered with: a 429 saying the limit and when it resets, with
 // Retry-After, when a limit of the key's spent on it is why, else
@@ -149,7 +158,7 @@ func keyGroupRefusal(w http.ResponseWriter, who access.Identity, ref string, ms 
 // magpie using this one as a remote rests only the model on it, as the
 // key's other models are still served.
 func keyModelRefusal(w http.ResponseWriter, who access.Identity, ref string) (int, string) {
-	if g, _, ok := provider.FindGroup(ref); ok && groupBarred(who, g) {
+	if g, ms, ok := provider.FindGroup(ref); ok && groupShut(who, g, ms) {
 		return http.StatusForbidden, groupKeysError(who, g)
 	}
 	if s, ok := spentRef(who, ref); ok {
@@ -159,8 +168,13 @@ func keyModelRefusal(w http.ResponseWriter, who access.Identity, ref string) (in
 }
 
 // groupKeysError is what a key is told of a routing group bound to other
-// keys (groupBarred).
+// keys (groupBarred), or whose every model is in groups that are
+// (groupShut); those aren't named to a key that may not see them.
 func groupKeysError(who access.Identity, g provider.Group) string {
+	if !groupBarred(who, g) {
+		return fmt.Sprintf("The gateway key %q may not use %s: every model in the routing group is in a group bound to other gateway keys. Bind this key to that group too in its editor on magpie's Routing page, or use another model.",
+			who.KeyName, g.Ref())
+	}
 	return fmt.Sprintf("The gateway key %q may not use %s: the routing group is bound to other gateway keys. Bind this key to it in the group's editor on magpie's Routing page, or use another model.",
 		who.KeyName, g.Ref())
 }
@@ -279,9 +293,10 @@ func groupNamed(who access.Identity, g provider.Group) bool {
 // A member a spent limit counts doesn't take the group away from the key:
 // the request goes on to the others (groupKeeps).
 func groupAllowed(who access.Identity, g provider.Group, ms []provider.Member) bool {
-	if groupBarred(who, g) {
+	if groupShut(who, g, ms) {
 		return false
 	}
+	ms = keyMembers(who, ms)
 	who.Spent = nil
 	return groupNamed(who, g) || (foundGroup(g) || who.AccountModels) && membersAllowed(who, ms)
 }
@@ -306,9 +321,72 @@ func groupBarred(who access.Identity, g provider.Group) bool {
 	return true
 }
 
+// keyMembers is the members ms of a routing group who's key may be served
+// by: a group bound to other keys (groupBarred) is closed to it inside
+// another group too, where it is a member, a fallback or one of a group
+// that is, or any key that may use the outer group had its models through
+// that (#5827). A model the outer group has at an open place as well is
+// served from there.
+func keyMembers(who access.Identity, ms []provider.Member) []provider.Member {
+	if who.KeyID == "" {
+		return ms
+	}
+	return provider.GroupsOut(ms, func(g provider.Group) bool { return groupBarred(who, g) })
+}
+
+// groupShut says the routing group g, its members ms, has nothing for
+// who's key: g is bound to other keys (groupBarred), or every member of
+// it is in a group that is (keyMembers).
+func groupShut(who access.Identity, g provider.Group, ms []provider.Member) bool {
+	return groupBarred(who, g) || len(ms) > 0 && len(keyMembers(who, ms)) == 0
+}
+
+// openMembers is keyMembers for a request: ms as they are on one no key
+// bars (withGatewayKey), and when none would be left, which groupGiven,
+// asked of every routing group before it is sent to, refuses.
+func openMembers(r *http.Request, ms []provider.Member) []provider.Member {
+	if !withGatewayKey(r) {
+		return ms
+	}
+	if open := keyMembers(access.Caller(r.Context()), ms); len(open) > 0 {
+		return open
+	}
+	return ms
+}
+
+// openLead is openMembers with p's model, the member a request that names
+// the group resolved to: the first member left when that one is closed to
+// its key, so what is sent to the group's first by itself (a token count,
+// a drawing nothing was planned for) isn't sent there.
+func openLead(r *http.Request, p provider.Provider, model string, ms []provider.Member) (provider.Provider, string, []provider.Member) {
+	open := openMembers(r, ms)
+	if len(open) < len(ms) && !slices.ContainsFunc(open, func(m provider.Member) bool { return m.Provider.ID == p.ID && m.Model == model }) {
+		p, model = open[0].Provider, open[0].Model
+	}
+	return p, model, open
+}
+
+// countedLead is openLead for a count of id's tokens, a model or a routing
+// group as a request may name one; p's model as it is for a model.
+func countedLead(r *http.Request, id string, p provider.Provider, model string) (provider.Provider, string) {
+	if !withGatewayKey(r) || !provider.GroupsBound() {
+		return p, model
+	}
+	if gid, ok := provider.GroupFor(id); ok {
+		id = gid
+	}
+	if sid, ok := provider.AutoStandIn(id); ok {
+		id = sid
+	}
+	if _, ms, ok := provider.FindGroup(id); ok {
+		p, model, _ = openLead(r, p, model, ms)
+	}
+	return p, model
+}
+
 // groupGiven says a request may use the routing group g: held to some
 // models (keyHolds' who and held), as groupAllowed says; else unless g
-// is bound to other keys than its (groupBarred). A call magpie makes for
+// is closed to its key (groupShut). A call magpie makes for
 // a model the user picked in its settings (magpieChose) is held by no
 // key, as keyHolds says.
 func groupGiven(r *http.Request, who access.Identity, held bool, g provider.Group, ms []provider.Member) bool {
@@ -318,7 +396,7 @@ func groupGiven(r *http.Request, who access.Identity, held bool, g provider.Grou
 	if chose, _ := r.Context().Value(magpieChoseKey{}).(bool); chose {
 		return true
 	}
-	return !groupBarred(access.Caller(r.Context()), g)
+	return !groupShut(access.Caller(r.Context()), g, ms)
 }
 
 // withGatewayKey says r comes with a gateway key that a routing group bound to
@@ -499,8 +577,8 @@ func keyAllowed(r *http.Request, es []provider.Entry) []provider.Entry {
 			if e.Group == "" {
 				return false
 			}
-			g, _, ok := find(e.ID)
-			return ok && groupBarred(who, g)
+			g, ms, ok := find(e.ID)
+			return ok && groupShut(who, g, ms)
 		})
 	}
 	k := newKeyList(who)
@@ -562,7 +640,7 @@ func keyHeldListed(r *http.Request, agent string, shown []provider.Entry, off fu
 		find := provider.GroupFinder()
 		given := func(id string) bool {
 			g, ms, ok := find(id)
-			return ok && (held && groupAllowed(who, g, ms) || !held && !groupBarred(who, g))
+			return ok && (held && groupAllowed(who, g, ms) || !held && !groupShut(who, g, ms))
 		}
 		in := make(map[string]bool, len(shown))
 		for _, e := range shown {
@@ -703,6 +781,7 @@ func heldByGroupAt(r *http.Request, id string) *http.Request {
 		// counted on the member it resolves to: on its own account alone
 		// when it names one (EastonXvii on X), as planLevel sends it
 		if p, model, ok := provider.Resolve(id); ok {
+			p, model, ms := openLead(r, p, model, ms)
 			if i := slices.IndexFunc(ms, func(m provider.Member) bool { return m.Provider.ID == p.ID && m.Model == model }); i >= 0 && ms[i].Account != "" {
 				g := g
 				if len(ms[i].Via) > 0 {
@@ -1089,7 +1168,7 @@ func countHeld(w http.ResponseWriter, r *http.Request, proto provider.Protocol, 
 	g, ms, isGroup := provider.FindGroup(id)
 	if isGroup && !groupGiven(r, keyWho, held, g, ms) || held && !isGroup && !modelAllowed(keyWho, p, model) {
 		st, msg := keyModelRefusal(w, keyWho, id)
-		if st == http.StatusForbidden && !(isGroup && groupBarred(keyWho, g)) && asked != "" && asked != id {
+		if st == http.StatusForbidden && !(isGroup && groupShut(keyWho, g, ms)) && asked != "" && asked != id {
 			msg = keyModelError(keyWho, asked) // as asked, not where magpie found it (aiandcloud on X)
 		}
 		writeError(w, proto, st, msg)

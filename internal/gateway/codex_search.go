@@ -146,6 +146,10 @@ func (s *Server) relaySearchers(r *http.Request, model string) []searchTarget {
 		if !ok {
 			return nil
 		}
+		if withGatewayKey(r) && groupShut(who, g, ms) {
+			return nil // bound to other gateway keys
+		}
+		ms = openMembers(r, ms) // less a group in it that is
 		if keyHeld {
 			keep := groupKeeps(who, g, ms)
 			ms = slices.DeleteFunc(slices.Clone(ms), func(m provider.Member) bool { return !keep[m.Provider.ID+"/"+m.Model] })

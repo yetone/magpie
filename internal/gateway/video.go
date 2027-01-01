@@ -1274,13 +1274,17 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if isGroup {
 		r = heldByGroup(r, g) // held to the group's accounts, if it is
+		// a group in it bound to other gateway keys is out of it
+		if named {
+			p, model, ms = openLead(r, p, model, ms)
+		}
 	}
 	keyWho, keyHeld := keyHolds(r)
 	if named && (isGroup && !groupGiven(r, keyWho, keyHeld, g, ms) || keyHeld && !isGroup && !modelAllowed(keyWho, p, model)) {
 		// a group's limit spent is its image (video) members', which a
 		// chat's FindGroup leaves out (provider.MakesOnly)
-		if isGroup && !groupBarred(keyWho, g) {
-			refuse(keyGroupRefusal(w, keyWho, f.Model, ms))
+		if isGroup {
+			refuse(groupRefusal(w, keyWho, f.Model, g, ms))
 			return
 		}
 		refuse(keyModelRefusal(w, keyWho, f.Model))

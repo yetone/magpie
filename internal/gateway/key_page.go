@@ -251,6 +251,7 @@ func plainServed(r *http.Request, find func(string) (provider.Group, []provider.
 		if !ok || len(ms) == 0 || !foundGroup(g) || !groupGiven(r, who, held, g, ms) {
 			return false
 		}
+		ms = openMembers(r, ms)
 		same := provider.AutoGroupOf(e.Provider.ID, e.Model)
 		for _, m := range ms { // the user may have put another model in it
 			if provider.AutoGroupOf(m.Provider.ID, m.Model) != same {

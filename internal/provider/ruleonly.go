@@ -92,6 +92,39 @@ func RuleOnlyOut(g Group, ms []Member, uses RuleUses) (kept []Member, out []Rule
 	return kept, out
 }
 
+// GroupsOut leaves out of ms the models reached through a group in the
+// group that shut says is closed to the one asking: a group bound to some
+// gateway keys (Group.Keys) is theirs as well where another group has it
+// (#5827). A model the group has in several places (Member.Also) is left
+// out only when every one of them is closed: else it is the first place
+// that isn't, in that place's order, and its others are the open ones.
+func GroupsOut(ms []Member, shut func(Group) bool) []Member {
+	closed := func(m Member) bool { return slices.ContainsFunc(m.Via, shut) }
+	if !slices.ContainsFunc(ms, func(m Member) bool { return closed(m) || slices.ContainsFunc(m.Also, closed) }) {
+		return ms
+	}
+	var kept []Member
+	moved := false
+	for _, m := range ms {
+		open := slices.DeleteFunc(slices.Clone(m.Also), closed)
+		if !closed(m) {
+			m.Also = open
+			kept = append(kept, m)
+			continue
+		}
+		if len(open) == 0 {
+			continue
+		}
+		o := open[0]
+		o.Also, o.Amounts = open[1:], m.Amounts
+		kept, moved = append(kept, o), true
+	}
+	if moved {
+		slices.SortStableFunc(kept, func(a, b Member) int { return cmp.Compare(a.At, b.At) })
+	}
+	return kept
+}
+
 // keptForRules is the group's word that keeps m, at this place of it, for
 // rules that didn't name it, looked for from g down; nil when none does.
 func (m Member) keptForRules(g Group, uses RuleUses) *RuleOnly {

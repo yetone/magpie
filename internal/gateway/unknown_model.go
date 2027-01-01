@@ -167,7 +167,7 @@ func toldOff(r *http.Request, id, msg string) string {
 // asked for, stands now (switched off, disabled, empty, a decision
 // group): always, unless its gateway key is held to some models (then
 // only of one the key's lists may name: a model of its, a group it names
-// or may use) or a group is bound to other keys than its (groupBarred).
+// or may use) or a group is bound to other keys than its (groupShut).
 // Anything else is told as a model magpie knows nothing of for the key
 // (unknownModel), so a key can't learn the user's providers, groups and
 // models by asking for them (aiandcloud on X).
@@ -177,13 +177,13 @@ func nameTold(r *http.Request, id string) bool {
 		return true
 	}
 	if g, ok := namedGroup(id); ok {
-		if withGatewayKey(r) && groupBarred(who, g) {
+		_, ms, _ := provider.FindGroup(provider.GroupPrefix + g.ID)
+		if withGatewayKey(r) && groupShut(who, g, ms) {
 			return false
 		}
 		if !held {
 			return true
 		}
-		_, ms, _ := provider.FindGroup(provider.GroupPrefix + g.ID)
 		return groupNamed(who, g) || groupAllowed(who, g, ms) && len(ms) > 0
 	}
 	if !held {

@@ -109,7 +109,7 @@ func newQuotaScope(who access.Identity, catalog []provider.Entry) *quotaScope {
 		if !ok || !groupAllowed(who, g, ms) {
 			continue
 		}
-		for _, m := range ms {
+		for _, m := range keyMembers(who, ms) {
 			if m.Provider.ID == "" || s.every[m.Provider.ID] {
 				continue
 			}

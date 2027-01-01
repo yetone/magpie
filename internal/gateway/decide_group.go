@@ -97,11 +97,13 @@ func (s *Server) serveDecisionGroup(w http.ResponseWriter, r *http.Request, body
 	r = heldByGroup(r, g) // held to the group's accounts, if it is
 	keyWho, keyHeld := keyHolds(r)
 	accWho, accHeld := accountHolds(r)
+	// a group in it bound to other gateway keys is out of it for this one
+	ms = openMembers(r, ms)
 	// a gateway key held to some models (#882) names the group, or the
 	// models of it it may use
 	if !groupGiven(r, keyWho, keyHeld, g, ms) {
 		msg := keyModelError(keyWho, asked)
-		if groupBarred(keyWho, g) { // bound to other keys
+		if groupShut(keyWho, g, ms) { // bound to other keys
 			msg = groupKeysError(keyWho, g)
 		}
 		writeError(w, provider.Chat, http.StatusForbidden, msg)

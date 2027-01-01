@@ -3406,6 +3406,11 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	if countHeld(w, r, provider.Anthropic, id, askedName) {
 		return
 	}
+	// nor on a member of a routing group that is in one bound to other
+	// keys: on the first that isn't
+	if ok {
+		p, model = countedLead(r, id, p, model)
+	}
 	// a routing group held to some accounts counts on one of them, or
 	// the local estimate says the count, as for a key's (countOn)
 	r = heldByGroupAt(r, id)
@@ -3435,7 +3440,8 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	// Count the same masked prompt that generation sends to the vendor,
 	// and the one as written where generation sends that, masked only
 	// then (#3973)
-	if _, ms, isGroup := provider.FindGroup(id); !ok || !unredactedRoute(p, model, isGroup, ms) {
+	_, ms, isGroup := provider.FindGroup(id)
+	if ms = openMembers(r, ms); !ok || !unredactedRoute(p, model, isGroup, ms) {
 		if fp, before := maskedBefore(r); before {
 			// masked by the magpie that passed it on (serve)
 			r = withMaskedAs(r, fp)
@@ -3448,7 +3454,9 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 			// counted where generation goes: the model set for a request
 			// masking would change, as written (maskRouteFor)
 			if to := maskRouteFor(agentTurn(r), hits); to != "" {
-				p, model, ok = provider.Resolve(to)
+				if p, model, ok = provider.Resolve(to); ok {
+					p, model = countedLead(r, to, p, model)
+				}
 			} else {
 				w, body = rw, b
 				r = withMaskedAs(r, ownMaskedAs(r.Context()))
@@ -4398,6 +4406,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	g = g.Live() // a manual group's rules wait
 	// routed as the calling key says, where it says (justforlxz on X)
 	g = keyRouted(access.Caller(r.Context()), g)
+	// a group in it bound to other gateway keys is out of it for this one
+	ms = openMembers(r, ms)
 	// a model on this machine or the local network that the user set to
 	// go unmasked gets the request as written (lc on Discord), and it
 	// isn't masked on its way, the request archive on or not: the archive
@@ -4433,6 +4443,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				model, _ = provider.ResolveTo(&p, to)
 				g, ms, isGroup = provider.FindGroup(to)
 				g = keyRouted(access.Caller(r.Context()), g.Live())
+				ms = openMembers(r, ms)
 				sentWhole = true
 				move(to, movedPrivacy)
 			} else {
@@ -4486,7 +4497,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			checked = g.Ref()
 		}
 		st, msg := keyModelRefusal(w, keyWho, checked)
-		if st == http.StatusForbidden && !(isGroup && groupBarred(keyWho, g)) && moved == nil && checked != call.Model {
+		if st == http.StatusForbidden && !(isGroup && groupShut(keyWho, g, ms)) && moved == nil && checked != call.Model {
 			// a model no stand-in moved is named as the client sent it,
 			// a bare id, an alias or auto/<model>: the provider magpie
 			// found it at is not the key's to learn (aiandcloud on X)
@@ -4828,8 +4839,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	} else {
 		// a routing group among the fallbacks is routed as a request to it
 		// would be, its pause rules too (pausedOut's); no other rule of it
-		// is looked at, so none sends it a member kept for them
+		// is looked at, so none sends it a member kept for them. One bound
+		// to other gateway keys than the request's is passed over (#5827)
 		pausedIn := func(fg provider.Group, fms []provider.Member) []provider.Member {
+			if withGatewayKey(r) {
+				if groupBarred(access.Caller(r.Context()), fg) {
+					return nil
+				}
+				fms = keyMembers(access.Caller(r.Context()), fms)
+			}
 			folder := ""
 			if provider.PausesByFolder(fg, fms) {
 				folder = factsOf(from, body).dir

@@ -61,6 +61,12 @@ const planFrom = provider.Chat
 // request with no agent or folder named, the manual group's rules
 // waiting as the gateway's do (Group.Live).
 func PlanGroup(g provider.Group) GroupPlan {
+	return planGroupOf(g, func(ms []provider.Member) []provider.Member { return ms })
+}
+
+// planGroupOf is PlanGroup of the members less leaves of g's: those a
+// gateway key may be served by (keyMembers).
+func planGroupOf(g provider.Group, less func([]provider.Member) []provider.Member) GroupPlan {
 	g = g.Live()
 	out := GroupPlan{Routing: g.Routing, Rows: []PlanRow{}}
 	switch {
@@ -73,12 +79,13 @@ func PlanGroup(g provider.Group) GroupPlan {
 	case g.Routing != "" && routes.Served(g.Routing) && !builtinRouting(g.Routing):
 		out.Depends = "plugin"
 	}
-	ms := provider.MembersOf(g)
+	all := provider.MembersOf(g)
+	ms := less(all)
 	pl := planned{dry: true, decides: g.Decides()}
-	if len(ms) == 0 {
+	if len(all) == 0 {
 		// no chat goes to it: where a request for what its members make
 		// or serve would go
-		ms = provider.NoChatMembersOf(g)
+		ms = less(provider.NoChatMembersOf(g))
 		out.Media = len(ms) > 0
 		pl.media = out.Media
 	}

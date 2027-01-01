@@ -104,8 +104,8 @@ func (s *Server) codexSubagentPick(r *http.Request, agent, kind, asked string, b
 			pick.Kept = "the gateway key may not use it"
 		}
 	} else if withGatewayKey(r) {
-		// a routing group bound to other keys (groupBarred)
-		if g, _, ok := provider.FindGroup(to); ok && groupBarred(who, g) {
+		// a routing group bound to other keys (groupShut)
+		if g, ms, ok := provider.FindGroup(to); ok && groupShut(who, g, ms) {
 			pick.Kept = "the gateway key may not use it"
 		}
 	}
