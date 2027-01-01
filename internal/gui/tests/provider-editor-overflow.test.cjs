@@ -133,6 +133,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(bounds.scroll <= bounds.client + 1, `${id}'s editor has no horizontal overflow: ${JSON.stringify(bounds)}`);
         assert.equal(bounds.left, 0, `${id}'s horizontal wheel cannot move its fields`);
         assert.ok(bounds.right <= bounds.edge + 1, `${id}'s whole tick label stays in the body`);
+        // Requests in a window wraps on a narrow window: on one line its number
+        // was squeezed to 20px, and ja and de ran past the edge all the same
+        const number = await page.locator(".editor .window-limit .window-requests").evaluate((e) => e.getBoundingClientRect().width);
+        assert.ok(number >= 79, `${id}'s number of requests is ${number}px wide`);
         const input = tick.locator("input");
         await input.check();
         assert.equal(await input.isChecked(), true, "the wrapped label's tick is usable");
