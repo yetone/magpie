@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,13 +157,16 @@ var remoteOS = runtime.GOOS
 // Tailscale address, and a .ts.net name that resolves to Tailscale
 // addresses alone, as MagicDNS answers on the tailnet; a .ts.net name
 // that resolves elsewhere (Funnel's public relays) or not at all is on
-// the internet. A Mac's webview (App Transport Security) refuses http to
-// any other name and to a 100.64/10 or public address, whatever this
-// check says, so there those are refused here; Info.plist excepts ts.net.
-// Elsewhere a public address still passes (#7488).
+// the internet, and so is a public address (#7488), a number that is one
+// included (134744072 is 8.8.8.8). A Mac's webview (App Transport
+// Security) refuses http to a 100.64/10 address too, whatever this check
+// says, so there it is refused here; Info.plist excepts ts.net.
 func plainHTTP(host string) (tailnet bool, err error) {
 	h := strings.ToLower(strings.TrimSuffix(host, "."))
-	internet := fmt.Errorf("%s is a name on the internet: open it over https://, or the key crosses the network unencrypted", host)
+	public := fmt.Errorf("%s is a public address: open it over https:// or through Tailscale, or the key crosses the internet unencrypted", host)
+	if _, nerr := strconv.ParseUint(h, 0, 64); nerr == nil {
+		return false, public
+	}
 	if h == "localhost" || strings.HasSuffix(h, ".local") || !strings.Contains(h, ".") && net.ParseIP(h) == nil {
 		return false, nil
 	}
@@ -174,13 +178,11 @@ func plainHTTP(host string) (tailnet bool, err error) {
 			return true, nil
 		case ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast():
 			return false, nil
-		case remoteOS == "darwin":
-			return false, internet
 		}
-		return false, nil
+		return false, public
 	}
 	if !strings.HasSuffix(h, ".ts.net") {
-		return false, internet
+		return false, fmt.Errorf("%s is a name on the internet: open it over https://, or the key crosses the network unencrypted", host)
 	}
 	ips, lerr := remoteLookup(h)
 	if lerr != nil || len(ips) == 0 {

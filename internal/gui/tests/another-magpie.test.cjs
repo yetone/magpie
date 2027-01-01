@@ -32,6 +32,7 @@ function server(lang, web, posts, gets) {
       posts.push(body);
       if (body.key === "wrong-wrong-wrong-wrong") return json({ error: "that magpie turned the key away: use the key in the link it printed (MAGPIE_WEB_KEY, or the k= in it)" }, 400);
       if (/^http:\/\/magpie\.example\.com/.test(body.url)) return json({ error: "magpie.example.com is a name on the internet: open it over https://, or the key crosses the network unencrypted" }, 400);
+      if (/^http:\/\/203\.0\.113\.7/.test(body.url)) return json({ error: "203.0.113.7 is a public address: open it over https:// or through Tailscale, or the key crosses the internet unencrypted" }, 400);
       if (/^http:\/\/funnel\.tail1234\.ts\.net/.test(body.url)) return json({ error: "funnel.tail1234.ts.net isn't reached through Tailscale from this computer: turn Tailscale on, or open it over https://" }, 400);
       if (/^http:\/\/100\./.test(body.url)) return json({ error: "100.101.1.2 is a Tailscale address, which a Mac opens over https:// only: type the machine's .ts.net name, or open it over https://" }, 400);
       if (/^http:\/\/nas\.tail1234\.ts\.net/.test(body.url)) { kept = { url: body.url, hasKey: true }; return json({ ...kept, tailnet: true }); }
@@ -101,6 +102,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const openBtn = list.getByRole("button", { name: await tr("Open"), exact: true });
         await openBtn.click();
         await page.locator("#status").filter({ hasText: await tr("{host} is a name on the internet: open it over https://, or the key crosses the network unencrypted", { host: "magpie.example.com" }) }).waitFor();
+        // #7488: and a public address
+        const pub = "{host} is a public address: open it over https:// or through Tailscale, or the key crosses the internet unencrypted";
+        await addr.fill("http://203.0.113.7:3430");
+        await openBtn.click();
+        await page.locator("#status").filter({ hasText: await tr(pub, { host: "203.0.113.7" }) }).waitFor();
+        if (lang !== "en") assert.notEqual(await tr(pub), pub, "translated");
         // @baysonfox on X: a Tailscale name over http opens, and says Tailscale encrypts it
         await addr.fill("http://nas.tail1234.ts.net:3430/");
         await openBtn.click();

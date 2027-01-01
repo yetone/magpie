@@ -94,9 +94,10 @@ func fakeRemoteNet(t *testing.T, goos string) {
 // way, so http to a .ts.net name that resolves to the tailnet passes, and
 // says so; https to it always did. A .ts.net name that resolves off the
 // tailnet (Funnel's public relays) or not at all is still refused, as is
-// any other name. On a Mac, whose webview refuses http to a 100.64/10 or
-// public address (App Transport Security, tried on macOS 27), those are
-// refused here with what to type instead.
+// any other name and, on every system, a public address (#7488), however
+// it is written. On a Mac, whose webview refuses http to a 100.64/10
+// address (App Transport Security, tried on macOS 27), that is refused
+// here with what to type instead.
 func TestRemoteTailscale(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux", "windows"} {
 		fakeRemoteNet(t, goos)
@@ -114,6 +115,15 @@ func TestRemoteTailscale(t *testing.T) {
 			{"http://ts.net.example.com:3430/", "", false, "name on the internet"},
 			{"http://evilts.net:3430/", "", false, "name on the internet"},
 			{"http://[fd7a:115c:a1e0::1]:3430/", "http://[fd7a:115c:a1e0::1]:3430/", true, ""},
+			{"http://8.8.8.8:3430", "", false, "8.8.8.8 is a public address"},
+			{"http://[2001:4860:4860::8888]:3430", "", false, "is a public address"},
+			{"http://[::ffff:8.8.8.8]:3430", "", false, "is a public address"},
+			{"http://134744072:3430", "", false, "is a public address"},
+			{"http://0x08080808:3430", "", false, "is a public address"},
+			{"https://8.8.8.8:3430/", "https://8.8.8.8:3430/", false, ""},
+			{"http://127.0.0.1:3430/", "http://127.0.0.1:3430/", false, ""},
+			{"http://[fd00::20]:3430/", "http://[fd00::20]:3430/", false, ""},
+			{"http://nas:3430/", "http://nas:3430/", false, ""},
 			{"http://192.168.1.20:3430/", "http://192.168.1.20:3430/", false, ""},
 			{"http://169.254.1.2:3430/", "http://169.254.1.2:3430/", false, ""},
 			{"http://nas.local:3430/", "http://nas.local:3430/", false, ""},
@@ -129,18 +139,14 @@ func TestRemoteTailscale(t *testing.T) {
 				t.Errorf("%s %q: %q tailnet=%v %v, want %q tailnet=%v", goos, c.in, addr, tailnet, err, c.addr, c.tailnet)
 			}
 		}
-		// 100.64/10 and public addresses: a Mac's webview won't load them over http
-		for _, in := range []string{"http://100.101.1.2:3430", "http://8.8.8.8:3430"} {
-			_, _, tailnet, err := remoteAddr(in)
-			if goos == "darwin" {
-				if err == nil {
-					t.Errorf("darwin %q: taken, a Mac's webview refuses it", in)
-				}
-				continue
+		// 100.64/10: a Mac's webview won't load it over http
+		_, _, tailnet, err := remoteAddr("http://100.101.1.2:3430")
+		if goos == "darwin" {
+			if err == nil {
+				t.Error("darwin 100.x: taken, a Mac's webview refuses it")
 			}
-			if err != nil || tailnet != strings.HasPrefix(in, "http://100.") {
-				t.Errorf("%s %q: tailnet=%v %v", goos, in, tailnet, err)
-			}
+		} else if err != nil || !tailnet {
+			t.Errorf("%s 100.x: tailnet=%v %v", goos, tailnet, err)
 		}
 	}
 	fakeRemoteNet(t, "darwin")
