@@ -97,6 +97,10 @@ static void behind(void *p, double *out) {
 }
 
 static const char *windows(void) {
+	// On macOS 26 a window that was closed is on the list until the app's
+	// next event, and a test has nobody to make one (#11603).
+	[NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+		timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
 	NSMutableArray *all = [NSMutableArray array];
 	for (NSWindow *w in NSApp.windows) {
 		// macOS puts windows of its own in a program that is typed in
