@@ -248,6 +248,7 @@
       <li><b>再加一个账号。</b>再点一次 Claude 或 ChatGPT 卡片，或再运行一次 <code>magpie accounts add</code>。每个账号都列在这个供应商下面。</li>
       <li><b>把请求分给多个账号。</b>展开供应商那一行，勾选要用的每个账号。<span class="ui">路由</span> 决定请求怎么分：默认的 <span class="ui">额度优先</span> 会发给还有额度、且额度最先重置的账号；另外还有 <span class="ui">按顺序</span>、<span class="ui">用完再换</span>、<span class="ui">轮流</span>、<span class="ui">用量少的优先</span>、<span class="ui">到期前用完</span>、<span class="ui">按权重</span>（比如 Max 账号设 5、Pro 账号设 1）和 <span class="ui">速度优先</span>。</li>
       <li><b>用完了自动换。</b>供应商的 <span class="ui">备用</span> 列出额度用完、被限流或不可用时改用的模型。</li>
+      <li><b>留一部分额度。</b>在账号那一行设用量上限，或点某个窗口的用量条单独设：超过后，请求发给其他账号。同一个菜单里的 <span class="ui">只停</span> 可以让上限只停勾选的模型，其他模型照常使用：比如团队共用一个订阅，一周用到 80% 就只停最贵的那个模型。终端里用 <code>magpie provider account-cap codex you@example.com 80 --models gpt-6.3-astra</code>。</li>
       <li><b>两个订阅里的同一个模型。</b>Claude 订阅和 Copilot 里的 Claude Opus 会自动合成一个组 <code>auto/&lt;model&gt;</code>，选它就能两边一起用。</li>
       <li><b>看还剩多少。</b><code>magpie accounts</code> 列出每个账号和它的额度用了多少。</li>
     </ul>

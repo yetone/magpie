@@ -1147,6 +1147,10 @@ function paceOffAt(h) {
   return cap ? t("Cap {n}%", { n: capNum(cap) }) : t("Caps by window");
 }
 
+// capSomeWord: after why a cap holds an account, that it stops the models
+// chosen for it alone (Weighed.CapSome, the Routing page's too)
+const capSomeWord = (h) => h.capSome ? (/^(zh|ja)/.test(locale) ? "" : " ") + t("The cap stops only the models chosen for it: this account's other models go on.") : "";
+
 // capHeldSaid (the Routing page's too): why magpie's own 429 held one
 // account at the cap the user set (a route's or call's capHeld, the gateway's capHeldOne), in the
 // reader's words: short for a request's row, which window, its use and the
@@ -1167,6 +1171,7 @@ function capHeldSaid(h, who) {
   if (h.capSpends === "credits") lines.push(t("Its credits are spent only past 100%, so this cap holds it before any are used."));
   else if (h.capSpends === "extra usage") lines.push(t("Its extra usage is spent only past 100%, so this cap holds it before any is used."));
   else if (h.capSpends === "wallet balance") lines.push(t("Its wallet balance is spent only past 100%, so this cap holds it before any is used."));
+  if (h.capSome) lines.push(capSomeWord(h).trim());
   const pill = h.capPace && paceOffAt(h);
   lines.push(pill ? t("It goes on once more of it is free. To use it now, turn off Keep pace: Providers → the account's “{pill}”", { pill })
     : h.capPace ? t("It goes on once more of it is free. To use it now, turn off Keep pace: Providers → the account → click its “{window}” meter", v) : h.capOwn && h.capWindow

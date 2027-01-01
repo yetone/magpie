@@ -296,10 +296,13 @@ function loginUsageOf(agent) {
   const u = (loginUsage[agent] ||= {});
   if (!u.loading && !(Date.now() - (u.at || 0) < 60000)) {
     u.loading = (async () => {
+      // the note of an account at its cap, drawn with the readings
+      const note = import(new URL("capheld.js", document.baseURI).href).catch(() => {});
       // one dropped on the way (signed out, signed in anew) is asked no more
       for (let n = 0, more = true; more && n < 20 && loginUsage[agent] === u; n++) {
         more = false;
         try { u.data = await api("login/usage?agent=" + agent, undefined, (h) => more = h.get("X-Magpie-Reading")) || {}; } catch { u.data ||= {}; }
+        await note;
         if (more) { redrawAccounts(agent); await new Promise((r) => setTimeout(r, 1500)); }
       }
       u.at = Date.now(); u.loading = null;

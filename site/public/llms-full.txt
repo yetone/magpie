@@ -812,6 +812,7 @@ A subscription’s models are in every agent’s picker in magpie. A few pairs p
 - **Add another account..** Click the Claude or ChatGPT tile again, or run `magpie accounts add` again. Each account is listed under the provider.
 - **Spread requests over them..** Open the provider’s row and tick every account to use. Routing says how requests spread: Quota first, the default, sends them to the account with quota to spare whose allowance renews soonest; In order, Until used up, In turn, Least used first, Use before expiry, By weight (a Max account 5, a Pro one 1) and Speed first are the others.
 - **Fall back when they run out..** The provider’s Fallback lists models to use when it is out of quota, rate limited or down.
+- **Keep some back..** Set a cap on an account’s row, or on one window from its meter: past it, requests go to the other accounts. Stops in the same menu makes the cap stop only the models you tick, and the others go on: a plan shared by a team can hold back its dearest model at 80% of the week. In a terminal: `magpie provider account-cap codex you@example.com 80 --models gpt-6.3-astra`.
 - **One model on two subscriptions..** Claude Opus from your Claude subscription and from Copilot become one group by themselves, `auto/<model>`. Pick it to use both.
 - **See what’s left..** `magpie accounts` lists each account and how much of its allowance is used.
 

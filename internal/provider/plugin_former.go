@@ -119,5 +119,6 @@ func withFormerPicks(a Provider) Provider {
 	}
 	a.Models, a.PickedFrom = now(a.Models), now(a.PickedFrom)
 	a.AccountModels, a.AccountModelsSeen, a.AccountAdded = eachNow(a.AccountModels), eachNow(a.AccountModelsSeen), eachNow(a.AccountAdded)
+	a.AccountCapModels = eachNow(a.AccountCapModels)
 	return a
 }

@@ -1649,9 +1649,9 @@ function routingPage(part) {
     : x.capped && x.unread && !cardOf(x)
     ? t("{who} is left out: a usage cap is set on it and what it has left can't be read, so it isn't asked until a reading shows it has room.", { who: who(x) })
     : x.capped && x.capPace
-    ? t("{who} is left out: {window} is {n} used with {gone}% of it free so far, and is kept to its pace, so it goes on once more is free.", { who: who(x), window: winWord(x.capWindow), n: pct(x.used), gone: x.capped })
+    ? t("{who} is left out: {window} is {n} used with {gone}% of it free so far, and is kept to its pace, so it goes on once more is free.", { who: who(x), window: winWord(x.capWindow), n: pct(x.used), gone: x.capped }) + capSomeWord(x)
     : x.capped
-    ? t("{who} is left out: a usage window is at {n}, past the {cap}% cap set on the account, so it counts as used up until that window renews.", { who: who(x), n: pct(x.used), cap: x.capped })
+    ? t("{who} is left out: a usage window is at {n}, past the {cap}% cap set on the account, so it counts as used up until that window renews.", { who: who(x), n: pct(x.used), cap: x.capped }) + capSomeWord(x)
     : x.standIn
     ? t("{who} is left out: it is set never to be a fallback for another model.", { who: who(x) })
     : x.barred

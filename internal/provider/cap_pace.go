@@ -369,18 +369,8 @@ func windowsToCap(id, ref string, windows []string) (p *Provider, k string, ws [
 	if len(ws) == 0 {
 		return nil, "", nil, fmt.Errorf("name the usage window to cap")
 	}
-	p, err = Find(id)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	if !p.TakesUsageCap() {
-		return nil, "", nil, fmt.Errorf("%s has keys with no usage windows magpie reads, not subscription accounts with windows to cap", p.Name)
-	}
-	r, ok := p.accountRef(ref)
-	if !ok {
-		return nil, "", nil, fmt.Errorf("%s has no account %q", p.Name, ref)
-	}
-	return p, accountKey(r), ws, nil
+	p, k, err = accountToCap(id, ref)
+	return p, k, ws, err
 }
 
 // normalWindowPaces is m, copied, as it is kept: accounts and windows in

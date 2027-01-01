@@ -809,6 +809,12 @@ type Provider struct {
 	// an amount beside it (cap_pace.go). An older magpie doesn't know the
 	// field and drops it when it saves the provider.
 	AccountWindowPaces map[string]map[string]bool `json:"accountWindowPaces,omitempty"`
+	// AccountCapModels is, by account as AccountCaps, the models alone all
+	// of an account's caps stop, its windows' included (qzcn2 on X); one
+	// not in it has its caps stop every model (cap_models.go). An older
+	// magpie doesn't know the field, stops every model, and drops it when
+	// it saves the provider.
+	AccountCapModels map[string][]string `json:"accountCapModels,omitempty"`
 	// CapStop, for a subscription whose accounts are capped, ends there
 	// (plugins#349): while every account is held at its cap, a request is
 	// answered 429, as the vendor would, rather than sent on to Fallback.
@@ -1557,6 +1563,13 @@ func (p *Provider) unshare() {
 		}
 		p.AccountAdded = m
 	}
+	if p.AccountCapModels != nil {
+		m := make(map[string][]string, len(p.AccountCapModels))
+		for k, v := range p.AccountCapModels {
+			m[k] = slices.Clone(v)
+		}
+		p.AccountCapModels = m
+	}
 	p.RateWindows = slices.Clone(p.RateWindows)
 	p.Addresses = slices.Clone(p.Addresses)
 	p.HiddenDrawers = slices.Clone(p.HiddenDrawers)
@@ -1737,7 +1750,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
 	a.AccountAdded = pk.AccountAdded
 	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
-	a.AccountWindowPaces = pk.AccountWindowPaces
+	a.AccountWindowPaces, a.AccountCapModels = pk.AccountWindowPaces, pk.AccountCapModels
 	a.AccountCapsPermille, a.AccountWindowCapsPermille = pk.AccountCapsPermille, pk.AccountWindowCapsPermille
 	a.CapStop, a.CapCareful = pk.CapStop, pk.CapCareful
 	a.UseFirst = pk.UseFirst
@@ -2891,6 +2904,7 @@ func normalize(p Provider) Provider {
 	p.AccountWindowCapsPermille = normalWindowCapsPermille(p.AccountWindowCapsPermille, p.AccountWindowCaps)
 	p.AccountWindowAmounts = normalWindowAmounts(p.AccountWindowAmounts)
 	p.AccountWindowPaces = normalWindowPaces(p.AccountWindowPaces)
+	p.AccountCapModels = normalAccountModels(p.AccountCapModels)
 	p.AccountNames = normalAccountNames(p.AccountNames)
 	p.KeySpendCaps = normalKeySpendCaps(p.KeySpendCaps)
 	p.Budgets = normalBudgets(p.Budgets)

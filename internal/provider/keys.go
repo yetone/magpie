@@ -128,12 +128,15 @@ type UnreadFile struct {
 // none of (KeyCapLeaves): OpenCode Go's free models, which no window
 // counts, still go to the key (xzhih on X, #7773). With Pace it is held by
 // the pace Window is kept to (cap_pace.go): Cap is then the share of
-// it free to use so far, and Back when more is free than was used.
+// it free to use so far, and Back when more is free than was used. With
+// Stops the key isn't held: its caps stop chosen models only, and those are
+// at one (KeyCapStops).
 type KeyCapState struct {
-	Used float64   `json:"used"`
-	Cap  float64   `json:"cap"`
-	Back time.Time `json:"back,omitzero"`
-	Free []string  `json:"free,omitempty"`
+	Used  float64   `json:"used"`
+	Cap   float64   `json:"cap"`
+	Back  time.Time `json:"back,omitzero"`
+	Free  []string  `json:"free,omitempty"`
+	Stops []string  `json:"stops,omitempty"`
 
 	Pace   bool   `json:"pace,omitempty"`
 	Window string `json:"window,omitempty"`
@@ -940,6 +943,7 @@ func ReplaceKey(id, keyRef, key string) (was, now string, err error) {
 	moveKeyed(p.AccountWindowCapsPermille, keyRef, now)
 	moveKeyed(p.AccountWindowAmounts, keyRef, now)
 	moveKeyed(p.AccountWindowPaces, keyRef, now)
+	moveKeyed(p.AccountCapModels, keyRef, now)
 	moveKeyed(p.KeyOwnBalances, keyRef, now)
 	moveKeyed(p.KeyPriceRates, keyRef, now)
 	moveKeyed(p.KeyRateFactors, keyRef, now)

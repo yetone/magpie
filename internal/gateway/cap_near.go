@@ -158,7 +158,7 @@ func capWatched(c *candidate) (provider.Allowance, provider.WindowCaps, bool) {
 	if a == nil {
 		return nil, provider.WindowCaps{}, false
 	}
-	caps := provider.HoldCaps(c.p, a.Agent, a.User)
+	caps := c.p.CapsOn(provider.HoldCaps(c.p, a.Agent, a.User), c.model)
 	if a.Agent == "codex" && freeOnChatGPT(c.model, a.Plan) {
 		return nil, provider.WindowCaps{}, false // spends nothing a cap keeps (capHeld)
 	}
@@ -297,7 +297,7 @@ func (s turnSpend) guess() float64 {
 // (tmr11235 on X: one account at 95%, no cap, queued).
 func userCapped(c *candidate) bool {
 	a := c.p.Account
-	return a != nil && c.p.CapsOf(a.User).HoldsAt()
+	return a != nil && c.p.CapsOn(c.p.CapsOf(a.User), c.model).HoldsAt()
 }
 
 // nearCapAgain reads the usage of c's account, near its cap and at used

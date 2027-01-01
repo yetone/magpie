@@ -144,6 +144,9 @@ const providerUsage = `usage:
   magpie provider account-cap <id> <account> --window <name> --amount <n|off>
                                           a fixed amount of a window counted in a unit (e.g. "Daily credits" 300),
                                           by the vendor's count, spending outside magpie included
+  magpie provider account-cap <id> <account> --models <a,b|all>
+                                          the models alone the account's caps stop: past a cap its other models
+                                          go on (all: a cap stops every model)
   magpie provider pool <id> [--accounts a,b,… [--for 7d]] [--cap percent|off] [--stop on|off] [--careful on|off]
                                           a subscription's accounts as one pool: which are in use and in what order,
                                           each one's cap, --stop: answer 429 at the caps rather than go on to the
@@ -2721,17 +2724,20 @@ func keyLabel(k provider.KeyInfo) string {
 // alone (provider.AccountWindowCaps), or pace and no-pace, whether it is
 // kept to its pace too (provider.AccountWindowPaces); with --amount too, a fixed amount of
 // that window's own unit, credits or requests (provider.AccountWindowAmounts).
+// --models names the models alone all of the account's caps stop, all for
+// every one (provider.AccountCapModels).
 func accountCapCmd(rest []string) error {
-	usage := fmt.Errorf("magpie provider account-cap <id> [account [percent|off]]\n       magpie provider account-cap <id> <account> --window <name> [percent|none|default|pace|no-pace]\n       magpie provider account-cap <id> <account> --window <name> --amount <n|off>")
+	usage := fmt.Errorf("magpie provider account-cap <id> [account [percent|off]]\n       magpie provider account-cap <id> <account> --window <name> [percent|none|default|pace|no-pace]\n       magpie provider account-cap <id> <account> --window <name> --amount <n|off>\n       magpie provider account-cap <id> <account> --models <a,b|all>")
 	window, windowSet := "", false
 	amount, amountSet := "", false
+	models, modelsSet := "", false
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		for _, f := range []struct {
 			name string
 			v    *string
 			set  *bool
-		}{{"--window", &window, &windowSet}, {"--amount", &amount, &amountSet}} {
+		}{{"--window", &window, &windowSet}, {"--amount", &amount, &amountSet}, {"--models", &models, &modelsSet}} {
 			if v, ok := strings.CutPrefix(a, f.name+"="); ok {
 				*f.v, *f.set = v, true
 				rest = slices.Delete(slices.Clone(rest), i, i+1)
@@ -2749,8 +2755,15 @@ func accountCapCmd(rest []string) error {
 			}
 		}
 	}
-	if len(rest) < 1 || windowSet && (len(rest) < 2 || strings.TrimSpace(window) == "") || amountSet && (!windowSet || len(rest) != 2) {
+	if len(rest) < 1 || windowSet && (len(rest) < 2 || strings.TrimSpace(window) == "") || amountSet && (!windowSet || len(rest) != 2) || modelsSet && len(rest) < 2 {
 		return usage
+	}
+	var stops []string
+	if modelsSet {
+		var err error
+		if stops, err = parseCapModels(models); err != nil {
+			return err
+		}
 	}
 	p, err := provider.Find(rest[0])
 	if err != nil {
@@ -2801,6 +2814,25 @@ func accountCapCmd(rest []string) error {
 			return err
 		}
 	}
+	if modelsSet {
+		if err := provider.SetAccountCapModels(p.ID, rest[1], stops); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+		if ref, ok := p.AccountRefOf(rest[1]); ok {
+			caps := p.CapsOf(ref)
+			for _, m := range caps.Models {
+				if !p.CapModelListed(m) {
+					fmt.Println(muted.Render(m + " isn't a model " + p.Name + " lists now; it is stopped once it is"))
+				}
+			}
+			if len(caps.Models) > 0 && !caps.StopsSome() {
+				fmt.Println(muted.Render("the account has no cap yet that goes by them"))
+			}
+		}
+	}
 	refs := p.AccountRefs()
 	if len(rest) > 1 {
 		// by its name or the name the user gave it, as the caps are set
@@ -2838,8 +2870,33 @@ func accountCapCmd(rest []string) error {
 		for _, w := range slices.Sorted(maps.Keys(caps.Paces)) {
 			fmt.Printf("  %s · kept to its pace\n", w)
 		}
+		if caps.StopsSome() {
+			fmt.Printf("  stops only %s; its other models go on past a cap\n", strings.Join(caps.Models, ", "))
+		}
 	}
 	return nil
+}
+
+// parseCapModels reads the models a cap stops as --models takes them: ids
+// separated by commas, or all (or none left out) for every model.
+func parseCapModels(s string) ([]string, error) {
+	var ms []string
+	for m := range strings.SplitSeq(s, ",") {
+		if m = strings.TrimSpace(m); m == "" {
+			continue
+		}
+		if strings.HasPrefix(m, "-") {
+			return nil, fmt.Errorf("--models takes model ids separated by commas, or all, not %q", m)
+		}
+		ms = append(ms, m)
+	}
+	if len(ms) == 0 {
+		return nil, errors.New("--models takes model ids separated by commas, or all for every model")
+	}
+	if len(ms) == 1 && strings.EqualFold(ms[0], "all") {
+		return nil, nil
+	}
+	return ms, nil
 }
 
 // parseWindowAmount reads a window's fixed amount as the CLI takes it: a

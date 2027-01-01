@@ -109,13 +109,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (let i = 0; i < 60 && posts.length === n; i++) await new Promise((r) => setTimeout(r, 50));
           return posts.at(-1);
         };
-        // the menu's Other…, last; and its note, the range
+        // the menu's Other… (the row Stops is under it); and its note, the range
         const other = async (opener) => {
           await opener.scrollIntoViewIfNeeded();
           await opener.click();
           await menu.waitFor();
-          const last = menu.locator(".pm-item").last();
-          return last;
+          return menu.locator(".pm-item", { has: page.getByText(await page.evaluate(() => t("Other…")), { exact: true }) });
         };
 
         // the spare's 99.9 from the file: its pill, its mark, and held at it

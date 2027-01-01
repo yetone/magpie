@@ -92,7 +92,7 @@ func readCareful(ctx context.Context, ps []provider.Provider, models []string) {
 			if a == nil {
 				continue
 			}
-			caps := provider.HoldCaps(p, a.Agent, a.User)
+			caps := p.CapsOn(provider.HoldCaps(p, a.Agent, a.User), models[i])
 			if !caps.HoldsAt() {
 				continue
 			}

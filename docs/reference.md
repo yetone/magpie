@@ -3465,7 +3465,22 @@ can't keep pace. Where a row has no meter to turn it off on (its usage can't be
 read, or a key's with Usage switched off), its usage cap's menu does. A cap and the pace can both be set on one
 window; whichever comes first holds. A magpie older than this one
 doesn't know the setting and drops it when it saves the provider, on
-every computer that syncs with it. A usage cap is still a stop on what
+every computer that syncs with it. The caps of an account, or of a key
+whose usage magpie reads, can stop chosen models only (Stops in the cap's
+and the meter's menu once a cap or the pace is set, or `magpie provider
+account-cap <id> <account> --models <a,b>`; `--models all` is every model
+again): a plan shared by a team can stop its dearest model at 80% of the
+week while the others go on. It is one list for all of the account's caps,
+its windows' own, amounts and pace too. A request for a model on it is
+moved or refused as at any cap; the others go on as if there were no cap,
+until the vendor's own limit. What isn't a cap holds every model still: a
+window used up, a rest, a spend cap or budget, extra usage kept off and a
+cap on Claude's Usage credits window. A model counts at any effort or
+context size. An account whose caps stop some models only isn't at its cap
+as a whole: the sign-in Codex, pi or Antigravity uses isn't switched away
+from it. The list is kept when the cap is lifted. A magpie older than this
+one stops every model at the cap, and drops the list when it saves the
+provider. A usage cap is still a stop on what
 magpie has read, not a guarantee: a turn already under way can take an
 account past it, so a 99% cap doesn't promise 1% is left.
 Claude is different: magpie never asks

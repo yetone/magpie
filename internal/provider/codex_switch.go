@@ -573,6 +573,7 @@ const roomMargin = 1
 // past the line; a window renewed since it was read, or none, leaves the
 // whole line.
 func roomLeft(q SubscriptionQuota, share float64, caps WindowCaps, now time.Time) float64 {
+	caps = caps.whole()
 	room := share
 	for _, w := range q.Windows {
 		if w.Aside || w.Model != "" || w.Unlimited || resetPassed(w, now) {

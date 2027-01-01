@@ -248,6 +248,7 @@
       <li><b>アカウントを追加する。</b> Claude や ChatGPT のタイルをもう一度クリックするか、<code>magpie accounts add</code> をもう一度実行します。各アカウントはプロバイダの下に並びます。</li>
       <li><b>リクエストを分散する。</b> プロバイダの行を開き、使うアカウントすべてにチェックを入れます。<span class="ui">Routing</span> で分散方法を決めます：デフォルトの <span class="ui">枠優先</span> は、クォータに余裕があり、利用枠が最も早く更新されるアカウントに送ります。他に <span class="ui">順番</span>、<span class="ui">使い切ってから次へ</span>、<span class="ui">交互</span>、<span class="ui">使用量が最少のものを優先</span>、<span class="ui">期限前に使い切る</span>、<span class="ui">重み付け</span>（Max アカウントを 5、Pro を 1 など）、<span class="ui">速度優先</span> があります。</li>
       <li><b>使い切ったらフォールバック。</b> プロバイダの <span class="ui">Fallback</span> には、クォータ切れ、レート制限、障害のときに使うモデルを並べます。</li>
+      <li><b>枠を残しておく。</b> アカウントの行で使用量の上限を設定するか、メーターから 1 つのウィンドウだけに設定します。上限を超えると、リクエストは他のアカウントに送られます。同じメニューの <span class="ui">止める対象</span> で、上限が止めるモデルを選べます。他のモデルはそのまま使えます。たとえばチームで 1 つのプランを共有し、週の 80% で最も高価なモデルだけを止められます。ターミナルでは <code>magpie provider account-cap codex you@example.com 80 --models gpt-6.3-astra</code> です。</li>
       <li><b>2 つのサブスクリプションで同じモデル。</b> Claude サブスクリプションの Claude Opus と Copilot の Claude Opus は、自動で 1 つのグループ <code>auto/&lt;model&gt;</code> になります。それを選べば両方を使えます。</li>
       <li><b>残りを確認する。</b> <code>magpie accounts</code> は各アカウントと、利用枠をどれだけ使ったかを一覧します。</li>
     </ul>

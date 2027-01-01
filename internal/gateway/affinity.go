@@ -984,7 +984,7 @@ func strictKeepAt(scope, key string, in http.Header, written []byte, cs []candid
 		w := pl.left[i]
 		w.Unlisted, w.Capped, w.CapBack = false, 0, nil
 		w.CapAmount, w.CapCount, w.CapUnit = 0, 0, ""
-		w.CapWindow, w.CapOwn, w.CapSpends, w.CapPace = "", false, "", false
+		w.CapWindow, w.CapOwn, w.CapSpends, w.CapPace, w.CapSome = "", false, "", false, false
 		pl.left = slices.Delete(slices.Clone(pl.left), i, i+1)
 		back, order = append(back, c), append(order, w)
 	}

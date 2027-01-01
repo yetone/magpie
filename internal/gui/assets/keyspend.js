@@ -8,6 +8,7 @@
 // when the provider editor draws a key's row (keySpend), so it weighs
 // nothing on the core.
 import "./logunread.js";
+import "./capheld.js";
 const spendMoney = (v, cny) => (v < 0 ? "-" : "") + (cny ? "¥" : "$") + Math.abs(v).toFixed(2);
 const SPEND_PERIODS = { day: "a day", month: "a month", total: "in all" };
 const spendClock = (r) => String(r.hour || 0).padStart(2, "0") + ":" + String(r.minute || 0).padStart(2, "0");
@@ -359,15 +360,18 @@ window.keySpendFill = function (row, p, k) {
       const h = k.capHeld, back = h.back ? Date.parse(h.back) : 0;
       // the cap holds its paid models alone: OpenCode Go's free ones,
       // which no window counts, still go to it (xzhih on X, #7773)
-      const n = h.pace ? capHeldNote({ pace: 1, name: winWord(h.window), used: h.used, cap: h.cap, back, all: !h.free?.length, some: [t("Paid models")] }, h.cap, p.keyList?.filter((x) => x.on).length > 1, "")
+      // or the models chosen for it alone (h.stops, qzcn2 on X)
+      const several = p.keyList?.filter((x) => x.on).length > 1;
+      const n = h.stops ? capHeldNote({ pace: h.pace, name: winWord(h.window || ""), used: h.used, cap: h.cap, back, some: h.stops, stops: h.stops }, h.cap, several, "", 0, p)
+        : h.pace ? capHeldNote({ pace: 1, name: winWord(h.window), used: h.used, cap: h.cap, back, all: !h.free?.length, some: [t("Paid models")] }, h.cap, several, "")
         : h.free?.length ? el("span", "using acap-held", back ? t("Paid models at its cap · back {in}", { in: untilText(back) }) : t("Paid models at its cap"))
-        : capHeldNote({ used: h.used, cap: h.cap, back, all: true, some: [] }, h.cap, p.keyList?.filter((x) => x.on).length > 1, "");
+        : capHeldNote({ used: h.used, cap: h.cap, back, all: true, some: [] }, h.cap, several, "");
       if (h.free?.length && !h.pace) n.title = t("A usage window is at {n}%, past this key's {cap}% cap, so magpie sends its paid models' requests to the next key or a fallback until it renews. Its free models still use this key: {models}", { n: Math.round(h.used), cap: h.cap, models: h.free.join(", ") });
       const cl = el("div", "key-rest-line key-cap-line");
       cl.append(n);
       const at = afterMain();
       at ? at.after(cl) : row.append(cl);
-      if (!h.free?.length) row.classList.add("resting");
+      if (!h.free?.length && !h.stops) row.classList.add("resting");
     }
   }
   const line = keySpendLine(k);

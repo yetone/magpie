@@ -299,7 +299,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the week: Other…, 45 typed in place
         await still(page, "me@example.com", meter(page, "me@example.com", 1));
-        await menu(page).locator(".pm-item").last().click();
+        await item(page, await page.evaluate(() => t("Other…"))).click();
         const typed = row(page, "me@example.com").locator("input.acap-in");
         await typed.waitFor();
         await typed.fill("45");

@@ -8,6 +8,24 @@
 // a cap is 0.1–99.9, one decimal place at most, "," taken for "."
 const capOf = (v) => /^(\d+(\.\d)?|\.\d)$/.test(v = v.replace(/[\s%]/g, "").replace(",", ".")) && v >= 0.1 && v <= 99.9 ? +v : null;
 
+// Which models the account's caps stop (provider.AccountCapModels, qzcn2 on
+// X: a plan shared by a team, whose dearest model alone stops at 80%): one
+// list for all of its caps, on both menus once a cap or Keep pace is set.
+// None with a cap on Claude's usage credits alone (capsByModel).
+const STOPS = -4;
+function stopsOpt(p, user) {
+  if (!capsByModel(p, user)) return [];
+  const ids = capStopsOf(p, user) || [];
+  return [{ v: STOPS, name: "Stops", note: ids.length > 1 ? t("{n} models", { n: ids.length }) : ids.length ? modelNames(p, ids) : t("All models") }];
+}
+function pickStops(b, p, user) {
+  const who = refShown(p, user), now = capStopsOf(p, user) || [];
+  const ids = [...new Set([...(p.models || []).filter((m) => m.on).map((m) => m.id), ...now])];
+  openProtoMenu(b, [{ v: "", name: "All models", note: "" }, ...ids.map((id) => ({ v: id, name: modelNames(p, [id]), find: id, literalName: true, note: "" }))], now,
+    (v) => accountAction("provider/accountcap", { id: p.id, account: user, capModels: v }, v.length ? t("The cap of {who} stops only {models}", { who, models: modelNames(p, v) }) : t("The cap of {who} stops every model", { who })),
+    "Stops", "sess-menu", "left", false, ids.length > 8 ? "Search models" : "");
+}
+
 window.windowCapMenu = function (b, p, user, w, { ids, own, amount, paced, name, unit, amountText }) {
   const cap = accountCapOf(p, user), who = refShown(p, user);
   const post = (body, said) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, ...body }, said);
@@ -31,7 +49,9 @@ window.windowCapMenu = function (b, p, user, w, { ids, own, amount, paced, name,
   // beside the cap, not one of them: both can be on, and whichever comes
   // first stops the account. Only on a window whose time is known (canPace)
   if (paced || (w.tiers || [w]).some((x) => x.canPace)) opts.push({ v: -3, name: "Keep pace", note: "Stops while its use is ahead of time", ticked: paced });
+  if (!w.extra) opts.push(...stopsOpt(p, user));
   openProtoMenu(b, opts, amount ? -2 : w.ownCap ? own % 100 : own, (v) => {
+    if (v === STOPS) return pickStops(b, p, user);
     if (v === -1) return other();
     if (v === -2) return otherAmount();
     if (v === -3) return post({ pace: !paced }, paced ? t("{window} of {who} is no longer kept to its pace", { window: name, who }) : t("{window} of {who} is kept to its pace", { window: name, who }));
@@ -55,7 +75,9 @@ window.accountCapMenu = function (pill, p, user, cap) {
   // its pace could not be let go: here it is turned off, for all of them
   const paced = pill.closest(".acc")?.querySelector(".aq-set:not(.aq-resets)") ? [] : Object.keys(p.accountWindowPaces?.[String(user).toLowerCase()] || {});
   if (paced.length) opts.push({ v: -3, name: "Keep pace", note: "Stops while its use is ahead of time", ticked: true });
+  opts.push(...stopsOpt(p, user));
   openProtoMenu(pill, opts, cap, (v) => {
+    if (v === STOPS) return pickStops(pill, p, user);
     if (v === -1) return other();
     if (v === -3) return accountAction("provider/windowcap", { id: p.id, account: user, window: paced[0], windows: paced, pace: false }, t("{who} is no longer kept to its pace", { who }));
     if (v !== cap) set(v);

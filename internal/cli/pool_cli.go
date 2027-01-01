@@ -234,6 +234,9 @@ func printPool(p provider.Provider, ls []provider.Login) {
 				uncapped++
 			}
 		}
+		if caps.StopsSome() {
+			capText += ", stops only " + strings.Join(caps.Models, ", ")
+		}
 		if l.OffUntil != nil && !poolOn(l) {
 			capText = "back " + l.OffUntil.Local().Format("Jan 2 15:04") + " · " + capText
 		}

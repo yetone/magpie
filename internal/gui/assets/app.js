@@ -13483,11 +13483,14 @@ function renderAccounts(a, p) {
       at.hidden = 1, (l.accessOnly || l.pi ? line : tools).append(at);
       modDraw("codexTicks", () => import("./codexticks.js"), () => codexTicks(a, l, at));
     }
-    const held = capHeldOf(quota?.[l.user], capFor, (w) => windowPacedOf(p, l.user, w));
+    const held = capHeldOf(quota?.[l.user], capFor, (w) => windowPacedOf(p, l.user, w), capStopsOf(p, l.user));
     // ahead of its pace, when it goes on again is what matters: a line of its
     // own, under its windows, as a key's (keySpendFill)
     const heldLine = held?.pace ? el("div", "key-rest-line key-cap-line") : line;
-    if (held) heldLine.append(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length));
+    if (held) {
+      const at = heldLine.appendChild(el("span"));
+      modDraw("capHeldNote", () => import("./capheld.js"), () => at.replaceWith(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length, p)));
+    }
     // stopped for a while: when it is used again
     if (l.offUntil) line.append(el("span", "using", t("Back at {time}", { time: restBack(l.offUntil) })));
     line.append(el("span", "grow"));
@@ -14127,6 +14130,13 @@ function windowOwnCapOf(p, user, w) {
   return (w?.capId && p?.accountWindowCaps?.[String(user).toLowerCase()]?.[w.capId]) || 0;
 }
 function windowCapsOf(p, user) { const k = String(user).toLowerCase(); return Object.keys({ ...p?.accountWindowCaps?.[k], ...p?.accountWindowAmounts?.[k], ...p?.accountWindowPaces?.[k] }).length; }
+// the models alone the account's caps stop, none for every model
+// (provider.AccountCapModels, qzcn2 on X)
+const capStopsOf = (p, user) => p?.accountCapModels?.[String(user).toLowerCase()];
+// whether it has a cap that list goes by (WindowCaps.StopsSome): one on
+// Claude's usage credits is money, and holds every model
+const capsByModel = (p, user) => !!accountCapOf(p, user) || Object.entries({ accountWindowCaps: 100, accountWindowAmounts: 1 / 0, accountWindowPaces: 2 }).some(([m, max]) => Object.entries(p[m]?.[String(user).toLowerCase()] || {}).some(([w, v]) => v < max && w != "usage credits"));
+const modelNames = (p, ids) => ids.map((id) => p.models?.find((m) => m.id == id)?.name || id).join(", ");
 // a window kept to its pace (provider.AccountWindowPaces, chet030714 on X)
 const windowPacedOf = (p, user, w) => !!p?.accountWindowPaces?.[String(user).toLowerCase()]?.[w.capId];
 // a window's cap at an amount of its unit (provider.AccountWindowAmounts), 0 for none
@@ -14147,19 +14157,22 @@ const capNum = (v, up) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9 ? Math.ro
 // capHeldOf: the fullest window at its cap, its cap and renewal, or null.
 // One kept to its pace (paced) and ahead of it is held as well (aheadUntil,
 // by the reckoning routing goes by): the one that goes on last is said, as
-// provider.CapHeldWithin picks it
-function capHeldOf(q, capFor, paced = () => 0) {
+// provider.CapHeldWithin picks it. Caps that stop chosen models only
+// (stops) hold those the window counts (forModels, every one with none);
+// one on Claude's usage credits (extra) is money, and holds every model
+function capHeldOf(q, capFor, paced = () => 0, stops) {
   if (!q || q.error || !q.windows?.length) return null;
   const now = Date.now();
   // a window of some models holds only for those (#760)
   const none = () => ({ used: 0, cap: 0, back: 0, unknown: false, n: 0, names: [] }), all = none(), some = none();
   for (const w of q.windows) {
-    if (!w.capped) continue;
-    const h = w.capsSome ? some : all, nm = w.pool && !w.family ? w.pool + " · " + winName(w) : w.name, until = paced(w) && Date.parse(w.aheadUntil);
+    const on = !w.extra && stops?.filter((m) => w.forModels?.includes(m) ?? 1);
+    if (!w.capped || on && !on[0]) continue;
+    const h = w.capsSome || on ? some : all, nm = w.pool && !w.family ? w.pool + " · " + winName(w) : w.name, until = paced(w) && Date.parse(w.aheadUntil);
+    const add = (to = []) => [...new Set([...to, ...on || [nm]])];
     if (until > now) {
-      const names = h.pace?.some || [];
-      if (!names.includes(nm)) names.push(nm);
-      h.pace = { ...(h.pace?.back >= until ? h.pace : { pace: 1, name: nm == w.name ? winName(w) : nm, used: w.used, cap: w.paceFree, back: until, all: h === all }), some: names };
+      const names = add(h.pace?.some);
+      h.pace = { ...(h.pace?.back >= until ? h.pace : { pace: 1, stops: on, name: nm == w.name ? winName(w) : nm, used: w.used, cap: w.paceFree, back: until, all: h === all }), some: names };
     }
     const cap = capFor(w);
     if (!cap || w.used < cap) continue;
@@ -14167,51 +14180,16 @@ function capHeldOf(q, capFor, paced = () => 0) {
     if (r && r <= now) continue; // renewed since it was read
     h.n++;
     if (w.used >= h.used) { h.used = w.used; h.cap = cap; }
-    if (!h.names.includes(nm)) h.names.push(nm);
+    h.names = add(h.names);
     if (!r) h.unknown = true; else h.back = Math.max(h.back, r);
   }
   const h = all.n || all.pace ? all : some;
   if (h.pace && (!h.n || !h.unknown && h.pace.back > h.back)) return h.pace;
-  return h.n ? { used: h.used, cap: capNum(h.cap, 1), back: h.unknown ? 0 : h.back, all: h === all, some: h.names } : null;
+  return h.n ? { used: h.used, cap: capNum(h.cap, 1), back: h.unknown ? 0 : h.back, all: h === all, some: h.names, stops: h === some && stops } : null;
 }
 // directNote: why the cap can't stop an agent signed in itself
 function directNote(agent) {
   return t("{agent} is signed in to this account and asks its vendor itself, not through magpie, so with no other account on to move it to, {agent} goes on using it past the cap. Add another account, or pick {agent}'s models via magpie, for the cap to hold it", { agent });
-}
-// fallsBack: past every account's cap, requests go on to the provider's
-// fallbacks (Stop at the caps off)
-function capHeldNote(held, cap, several, direct, fallsBack) {
-  const alone = several ? "" : "\n" + (fallsBack ? t("With no other account on, requests go to this provider's fallbacks until then") : t("With no other account on, requests are refused with a usage-cap error until then"));
-  if (held.pace) {
-    // ahead of its pace: when more of it is free, the date once that is
-    // over a day away
-    const at = new Date(held.back), far = held.back - Date.now() > 864e5;
-    const n = el("span", "using acap-held" + (direct ? " acap-direct" : ""), (held.all ? "" : held.some.join(", ") + " · ")
-      + (direct ? t("Ahead of its pace · {agent} still uses it", { agent: direct }) : far ? t("Ahead of its pace · back {when}", { when: resetClock(at) }) : t("Ahead of its pace · back {in}", { in: untilText(at) })));
-    n.title = t("{window} is {n}% used with {gone}% of it free so far, and is kept to its pace: magpie sends this account nothing {window} counts until {when}", { window: held.name, n: Math.round(held.used), gone: Math.floor(held.cap), when: at.toLocaleString(intlLang()) })
-      + (direct ? "\n" + directNote(direct) : alone);
-    return n;
-  }
-  const back = held.back ? " · " + resetTip(new Date(held.back)) : "";
-  if (direct) {
-    const n = el("span", "using acap-held acap-direct", t("At its cap · {agent} still uses it", { agent: direct }));
-    n.title = t("A usage window is at {n}%, past this account's {cap}% cap: requests through magpie are refused with a usage-cap error until it renews", { n: Math.round(held.used), cap })
-      + back
-      + "\n" + directNote(direct);
-    return n;
-  }
-  if (!held.all) {
-    const names = held.some.join(", ");
-    const n = el("span", "using acap-held", held.back ? t("{names} at its cap · back {in}", { names, in: untilText(held.back) }) : t("{names} at its cap", { names }));
-    n.title = t("{names} is at {n}%, past this account's {cap}% cap, so magpie sends the requests it counts to the other accounts until it renews; other models still use this account", { names, n: Math.round(held.used), cap })
-      + back
-      + (several ? "" : "\n" + (fallsBack ? t("With no other account on, those requests go to this provider's fallbacks until then") : t("With no other account on, those requests are refused with a usage-cap error until then")));
-    return n;
-  }
-  const n = el("span", "using acap-held", held.back ? t("At its cap · back {in}", { in: untilText(held.back) }) : t("At its cap"));
-  n.title = t("A usage window is at {n}%, past this account's {cap}% cap, so magpie counts it as used up and sends requests to the other accounts until that window renews", { n: Math.round(held.used), cap })
-    + back + alone;
-  return n;
 }
 function capMark(track, w, cap) {
   if (!cap || !w.capped) return;
@@ -14276,10 +14254,13 @@ function windowCapMeter(m, p, user, w) {
 function accountCapPill(p, user, cap, direct, forKey, claudeCode) {
   // with no cap of its own but some windows', it says so
   const byWindow = !cap && windowCapsOf(p, user) > 0;
-  const pill = el("button", "acap" + (cap || byWindow ? " set" : ""), cap ? t("Cap {n}%", { n: cap }) : byWindow ? t("Caps by window") : t("No cap"));
+  const stops = capsByModel(p, user) && capStopsOf(p, user);
+  const pill = el("button", "acap" + (cap || byWindow ? " set" : ""), (cap ? t("Cap {n}%", { n: cap }) : byWindow ? t("Caps by window") : t("No cap"))
+    + (stops ? " · " + t(stops.length == 1 ? "1 model" : "{n} models", { n: stops.length }) : ""));
   pill.type = "button";
   pill.title = (cap ? t("Stops at {n}% of each usage window: once magpie reads a window at {n}% or past it, it counts this account as used up and sends it nothing more until the window renews. A turn already under way can still take it past {n}%, so the cap doesn't promise the rest is left. Click to change", { n: cap })
     : t("Used to 100% of its usage windows. Click to cap it at a share of each, so magpie goes on to the other accounts past it"))
+    + (stops ? "\n" + t("Stops only {models}: this account's other models go on past the cap", { models: modelNames(p, stops) }) : "")
     + (forKey ? "" : "\n" + t("A window can have a cap of its own: click its meter below"))
     // the room a cap keeps on a Claude account is Claude Code's auto mode
     // check's (maoye_eth on X)

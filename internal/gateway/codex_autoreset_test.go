@@ -35,6 +35,8 @@ type resetBackend struct {
 	// sayCredits: replies say the account's credits as ChatGPT's do,
 	// x-codex-credits-has-credits and -unlimited
 	sayCredits bool
+	// cached is the prompt tokens each answer says it read from its cache
+	cached int
 }
 
 func newResetBackend(t *testing.T, accounts ...string) *resetBackend {
@@ -76,7 +78,7 @@ func newResetBackend(t *testing.T, accounts ...string) *resetBackend {
 			io.WriteString(w, sse(
 				`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
 				`data: {"type":"response.output_text.delta","delta":"pong"}`,
-				`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":7,"output_tokens":1}}}`))
+				`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":`+strconv.Itoa(b.cached+7)+`,"input_tokens_details":{"cached_tokens":`+strconv.Itoa(b.cached)+`},"output_tokens":1}}}`))
 		case "/backend-api/wham/usage":
 			five := 100.0
 			if !b.out[acct] {

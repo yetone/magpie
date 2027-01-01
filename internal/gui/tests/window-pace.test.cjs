@@ -316,7 +316,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { page, errors, posts, shot } = await open(t, name, own, use, provider, opts);
           assert.equal(await row(page, id).locator(".aq-w").count(), 0, `${name}: a meter`);
           await openCap(page, id);
-          assert.equal((await names(page)).at(-1), w.pace, name);
+          assert.deepEqual((await names(page)).slice(-2), [w.pace, await page.evaluate(() => t("Stops"))], name);
           assert.equal(await paceItem(page).evaluate((e) => e.classList.contains("on")), true, name);
           await shot(name + "-menu");
           const n = posts.length;
