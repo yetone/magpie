@@ -199,7 +199,9 @@ func TestCallIDsKnownOnceTheTurnsAreLetGo(t *testing.T) {
 func TestTurnsLetGoAreSettled(t *testing.T) {
 	const size = 40 << 20
 	s, heap, gave := settling(t, time.Hour)
-	began := monoNow()
+	// before all that follows, also by a clock that hasn't moved since:
+	// Windows' can stand still for longer than this test takes
+	began := monoNow() - 1
 	heap.Store(300 << 20)
 	readLong(t, s, longRequest)
 	s.longLet(size, began)
