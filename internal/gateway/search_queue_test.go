@@ -38,13 +38,8 @@ func TestSearchQueueKeepsCodexAlive(t *testing.T) {
 				translatedQuietLongest = 40 * time.Millisecond
 			}
 			release, stopped := make(chan struct{}), make(chan struct{})
-			proceed := make(chan struct{})
-			var once, onceGo sync.Once
+			var once sync.Once
 			finish := func() { once.Do(func() { close(release) }) }
-			// #5666: a client that fails before go (t.Fatal on a loaded
-			// runner) must not leave the handler on proceed, or up.Close
-			// waits for it until the package alarm.
-			goOn := func() { onceGo.Do(func() { close(proceed) }) }
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer close(stopped)
 				var q struct{ Tools []struct{ Type, Name string } }
@@ -62,11 +57,11 @@ func TestSearchQueueKeepsCodexAlive(t *testing.T) {
 					http.Error(w, "missing tools", 400)
 					return
 				}
-				select {
-				case <-proceed:
-				case <-r.Context().Done():
-					return
-				}
+				// #8220: the queue answers at once, as a vendor does, not
+				// when magpie's client has its headers: those go out on a
+				// watch tick, and a fake held until then said nothing
+				// before a loaded runner's first tick, past silent's 40ms
+				// bar (red, pings=0)
 				w.Header().Set("Content-Type", "text/event-stream")
 				io.WriteString(w, "data: "+`{"type":"response.created","response":{"id":"queued","model":"m1","status":"in_progress"}}`+"\n\n")
 				w.(http.Flusher).Flush()
@@ -99,7 +94,6 @@ func TestSearchQueueKeepsCodexAlive(t *testing.T) {
 			}))
 			defer up.Close()
 			defer finish()
-			defer goOn()
 			if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "fixture", Models: []string{"m1"}, Responses: up.URL + "/v1"}); err != nil {
 				t.Fatal(err)
 			}
@@ -136,13 +130,13 @@ func TestSearchQueueKeepsCodexAlive(t *testing.T) {
 					idle.Stop()
 				}
 			}()
-			// Hold the queue's first event back past the fixed window the
-			// idle once started at headers with, so silent keeps a red if
-			// the window ever starts ahead of the state again.
+			// Read nothing for longer than the fixed window the idle once
+			// started at headers with, so silent keeps a red if the window
+			// ever starts ahead of the state again (#2547). The stream
+			// waits unread; the queue is not held (#8220).
 			if mode == "silent" {
 				time.Sleep(500 * time.Millisecond)
 			}
-			goOn()
 			var body strings.Builder
 			pings, completed := 0, false
 			sc := bufio.NewScanner(res.Body)
