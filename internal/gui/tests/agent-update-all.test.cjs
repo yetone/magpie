@@ -37,7 +37,7 @@ const INSTALLS = [
 ];
 
 function server(lang, opts) {
-  const { agents = AGENTS, log = {} } = opts;
+  const { agents = AGENTS, log = {}, hold } = opts;
   const clis = structuredClone(opts.clis || CLIS); // what an update leaves is read back after
   log.posts = []; log.copies = []; log.running = 0; log.most = 0;
   return async (route) => {
@@ -53,7 +53,8 @@ function server(lang, opts) {
       log.posts.push(id);
       log.running++;
       log.most = Math.max(log.most, log.running);
-      await new Promise((r) => setTimeout(r, 500)); // an update takes a while
+      // an update takes a while; with hold, until the test lets it end
+      await (hold ? hold(id) : new Promise((r) => setTimeout(r, 500)));
       log.running--;
       if (id === "gemini") return route.fulfill({ status: 500, json: { error: "npm install -g @google/gemini-cli@latest: EACCES: permission denied" } });
       clis[id] = { ...clis[id], version: clis[id].latest, update: false };
@@ -70,6 +71,15 @@ function server(lang, opts) {
 }
 
 const row = (id) => `.row.agent[data-id="${id}"]`;
+
+// updates that end when the test says so: a step the test reads is still
+// the step the page is on, however busy the machine (#2988)
+function holds() {
+  const at = {};
+  const gate = (id) => at[id] ??= (() => { let end; const p = new Promise((r) => (end = r)); return { p, end }; })();
+  return { hold: (id) => gate(id).p, end: (id) => gate(id).end() };
+}
+const says = (page, re) => page.waitForFunction((re) => new RegExp(re).test(document.querySelector("#agentsUpdates .ag-updates-say")?.textContent || ""), re.source);
 
 // the reader scrolls (the wheel) until what they'll click is in view: the
 // app puts back a scroll that isn't the reader's, a test's own included
@@ -104,8 +114,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
 
     await t.test("Update all runs each, one at a time, and says how it went", async () => {
-      const log = {};
-      const page = await open("en", { log });
+      const log = {}, updates = holds();
+      const page = await open("en", { log, hold: updates.hold });
       const bar = page.locator("#agentsUpdates");
       await bar.waitFor();
       assert.equal(await bar.locator(".ag-updates-say").textContent(), "3 agents have updates: Codex, Gemini CLI, Crush");
@@ -119,14 +129,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(300);
       const top = await view.evaluate((v) => v.scrollTop);
       await bar.locator("button").click();
-      await page.waitForTimeout(200);
-      assert.match(await bar.locator(".ag-updates-say").textContent(), /^Updating Codex… \(1 of 3\)$/);
+      await says(page, /^Updating Codex… \(1 of 3\)$/);
       assert.equal(await page.locator(`${row("codex")} .ag-up.busy`).count(), 1, "the row's pill is busy in its turn");
       assert.equal(await page.locator(`${row("gemini")} .ag-up.busy`).count(), 0);
-      // clicked again while it runs: nothing more is asked
+      // clicked again while it runs: nothing more is asked (log.posts and
+      // log.most below)
       await bar.locator("button").click({ force: true });
-      await page.waitForTimeout(500);
-      assert.match(await bar.locator(".ag-updates-say").textContent(), /Updating Gemini CLI… \(2 of 3\)/);
+      updates.end("codex");
+      await says(page, /Updating Gemini CLI… \(2 of 3\)/);
+      assert.equal(await page.locator(`${row("gemini")} .ag-up.busy`).count(), 1, "the row's pill is busy in its turn");
+      updates.end("gemini");
+      updates.end("crush");
       await page.waitForFunction(() => /didn't/.test(document.querySelector("#agentsUpdates .ag-updates-say")?.textContent || ""), null, { timeout: 4000 });
       assert.deepEqual(log.posts, ["codex", "gemini", "crush"]);
       assert.equal(log.most, 1, "two updates ran at once");
@@ -169,18 +182,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
 
     await t.test("a row's own pill leaves the line where it is", async () => {
-      const page = await open("en", { clis: { codex: CLIS.codex, crush: CLIS.crush } });
+      const updates = holds();
+      const page = await open("en", { clis: { codex: CLIS.codex, crush: CLIS.crush }, hold: updates.hold });
       const bar = page.locator("#agentsUpdates");
       await bar.waitFor();
       await wheelTo(page, `${row("codex")} .ag-up`);
       const at = () => page.locator(`${row("codex")}`).evaluate((r) => r.getBoundingClientRect().top);
       const was = await at();
       await page.locator(`${row("codex")} .ag-up`).click();
-      await page.waitForTimeout(150);
+      await page.locator(`${row("codex")} .ag-up.busy`).waitFor();
       // one is being updated: the other alone is left to Update all's button
       assert.equal(await bar.locator("button").count(), 0);
-      await page.waitForTimeout(700);
-      assert.equal(await page.locator(`${row("codex")} .ag-up`).count(), 0);
+      updates.end("codex");
+      await page.locator(`${row("codex")} .ag-up`).waitFor({ state: "detached" });
       // one left: no button, but the line stays, so the list doesn't jump
       assert.equal(await bar.locator(".ag-updates-say").textContent(), "Crush has an update");
       assert.equal(await bar.locator("button").count(), 0);
