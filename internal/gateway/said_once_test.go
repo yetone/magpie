@@ -342,19 +342,12 @@ func TestKeptSignatureIsReadOnce(t *testing.T) {
 		chat = append(chat, fmt.Sprintf(`{"role":"assistant","tool_calls":[{"id":%q,"type":"function","function":{"name":"","arguments":"{}"}},{"id":%q,"type":"function","function":{"name":"f","arguments":"{}"}}]}`, signed, signed))
 		items = append(items, onceCall(provider.Responses, signed, ""), onceCall(provider.Responses, signed, "f"))
 	}
-	most := time.Second
-	if raceOn {
-		most *= 10
-	}
 	for what, f := range map[string]func() []byte{
 		"chat":      func() []byte { return namelessChatCallsOut([]byte(`{"messages":[` + strings.Join(chat, ",") + `]}`)) },
 		"responses": func() []byte { return namelessItemsOut([]byte(`{"input":[` + strings.Join(items, ",") + `]}`)) },
 	} {
-		at := time.Now()
-		out := f()
-		if took := time.Since(at); took > most {
-			t.Errorf("%s: %d calls of one signature took %v", what, 2*n, took)
-		}
+		var out []byte
+		inOneGo(t, fmt.Sprintf("%s: %d calls of one signature", what, 2*n), func() { out = f() })
 		if got := bytes.Count(out, []byte(signed)); got != n {
 			t.Errorf("%s: %d calls are left, want %d", what, got, n)
 		}
@@ -382,19 +375,17 @@ func TestLoopGuardReadsResultsOnce(t *testing.T) {
 	}{{"of its calls", own, ok}, {"of no call", other, ok}, {"refused", own, refused}, {"refused, of no call", other, refused}} {
 		t.Run(x.name, func(t *testing.T) {
 			calls, said := turn(x.id, x.text)
-			most := time.Second
-			if raceOn {
-				most *= 10
-			}
-			at := time.Now()
-			if _, ok := exchangeOf(calls, said); !ok {
+			var found bool
+			var refusal string
+			inOneGo(t, fmt.Sprintf("%d results", n), func() {
+				_, found = exchangeOf(calls, said)
+				refusal = toolRefusal(calls, said)
+			})
+			if !found {
 				t.Error("no exchange")
 			}
-			if s := toolRefusal(calls, said); s != "" {
-				t.Errorf("a refusal of a tool never called was read: %q", s)
-			}
-			if took := time.Since(at); took > most {
-				t.Errorf("%d results took %v", n, took)
+			if refusal != "" {
+				t.Errorf("a refusal of a tool never called was read: %q", refusal)
 			}
 		})
 	}
