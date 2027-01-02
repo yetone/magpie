@@ -3255,6 +3255,16 @@ answers by switching to its own fallback model, as it does on Anthropic's
 API. Codex and Chat clients get a 400 saying the model refused the request,
 which they don't ask again for. Any other 400 is never asked again.
 
+**When a model answers with nothing.** A reply that ends with no text and no
+tool call is asked of the routing group's next member, until one answers or
+none is left. In a group where many providers serve one model, each may end
+the same conversation the same way, and each reads it whole. Write
+`"emptyMemberLimit": 2` into magpie's `settings.json`
+(`~/.config/magpie/settings.json`) to stop after two providers in a row: the
+agent gets the second one's empty reply, and a later member that might have
+answered isn't asked. It counts providers, not their keys, holds for groups
+whose members all serve one model, and is off unless it is written (#11019).
+
 **How long an agent is told to wait.** When a limit has every account
 resting, the agent is told when to ask again, which can be hours away.
 Settings › Models › Routing › *Longest wait an agent is told* makes that 1, 5

@@ -296,6 +296,27 @@ func TestQuitNoAskKeptUnlessSent(t *testing.T) {
 	}
 }
 
+// emptyMemberLimit is written into settings.json by hand (#11019): no page
+// sends it, so a save of any other setting, from the window or by `magpie
+// settings set`, keeps it.
+func TestEmptyMemberLimitKept(t *testing.T) {
+	cur := settings.Defaults()
+	cur.EmptyMemberLimit = 2
+	body, err := Body(cur, "theme", []byte(`"dark"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{`{"theme":"dark"}`, string(body)} {
+		in, err := Merge([]byte(b), cur, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.EmptyMemberLimit != 2 {
+			t.Errorf("a save of the theme left emptyMemberLimit %d, want 2", in.EmptyMemberLimit)
+		}
+	}
+}
+
 // Sync and backup's proxy is sent by its own row alone, so a save from
 // any other row, or from a page that predates it, keeps it (yue_chen_0218
 // on X).
