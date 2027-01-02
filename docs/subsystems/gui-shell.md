@@ -105,6 +105,15 @@ again. The value is centred in the row and moves inside it as the field
 opens, so holding the value itself scrolled a Settings page that was
 already scrolled (#6739; `update-mirror.test.cjs`).
 
+### Busy models last keeps its strip in place
+
+`renderBusyLoad` in [`gateway/settings.js`](../../internal/gui/assets/plugins/gateway/settings.js)
+marks Off `data-unrolls`: the strip's thumb stands next to it, outlives the
+redraw and can go up a line to it, and the page went along with it. Its
+field takes the keys only after it is laid out (`focusBusyField`): WebKit
+brings a field not laid out yet that stands over the view's edge to the
+middle, in spite of `preventScroll`.
+
 ### Styles kept of pages shown before
 
 Every page stays in the document and is shown by its `hidden` attribute.

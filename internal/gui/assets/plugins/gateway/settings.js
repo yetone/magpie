@@ -163,6 +163,9 @@ function renderBusyLoad(s) {
     renderBusyLoad(s);
     focusBusyField();
   }));
+  // next to Off stands the thumb, which outlives the redraw and can go up a
+  // line to it: the click hold keeps the strip's place instead (#11556)
+  $("#busyLoadSegs [data-seg='0']").dataset.unrolls = "";
 }
 
 // renderContextCap: one longest context for every model (settings.ContextCap,

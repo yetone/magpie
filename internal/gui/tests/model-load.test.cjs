@@ -178,15 +178,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         await wheelTo(page, segs.nth(3), 200);
         const before = await view(page);
-        await segs.nth(3).click();
-        await page.locator("#busyLoadSegs .opt.on", { hasText: w.over(80) }).waitFor();
-        await page.waitForTimeout(400);
-        assert.equal(await view(page), before, "the click scrolled the page");
+        // a picked choice lights up before its save is answered: what is
+        // looked at is the strip drawn after it (#11556)
+        const pick = async (choice, text) => {
+          const old = await choice.elementHandle();
+          await choice.click();
+          await page.waitForFunction((b) => !b.isConnected, old);
+          await page.locator("#busyLoadSegs .opt.on", { hasText: text }).waitFor();
+          await page.waitForTimeout(150);
+          assert.equal(await view(page), before, `a click on ${text} scrolled the page`);
+        };
+        await pick(segs.nth(3), w.over(80));
         assert.deepEqual(posted, [["busy-load", { at: 80 }]]);
-        await segs.nth(0).click();
-        await page.locator("#busyLoadSegs .opt.on", { hasText: w.off }).waitFor();
+        await pick(segs.nth(0), w.off);
         assert.deepEqual(posted, [["busy-load", { at: 80 }], ["busy-load", { at: 0 }]]);
-        assert.equal(await view(page), before, "the click scrolled the page");
         assert.deepEqual(errors, []);
       });
 
