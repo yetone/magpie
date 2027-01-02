@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await shot("wide");
         const m = await page.evaluate(measure);
         assert(m.row, "the facts sit beside the calendar");
-        assert(m.used > 0.9, `the calendar and its facts take ${(100 * m.used).toFixed(0)}% of the card`);
+        assert(m.used > 0.9, `the calendar and its facts take ${m.used.toFixed(3)} of the card`);
         assert(m.past <= 1, `${m.past}px past the card`);
         assert.equal(m.days, N);
         assert.equal(m.titled, N);
@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => { const w = document.querySelector("#sessChart .sess-cal-wrap"), c = w.querySelector(".sess-cal"); return c.getBoundingClientRect().right <= w.getBoundingClientRect().right; });
         await shot("medium");
         const m = await page.evaluate(measure);
-        assert(m.used > 0.9, `the calendar and its facts take ${(100 * m.used).toFixed(0)}% of the card`);
+        assert(m.used > 0.9, `the calendar and its facts take ${m.used.toFixed(3)} of the card`);
         assert(m.past <= 1, `${m.past}px past the card`);
         assert.equal(m.days, N);
         assert(m.square);
@@ -131,7 +131,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await shot("narrow");
         const m = await page.evaluate(measure);
         assert(!m.row, "the facts sit under the calendar");
-        assert(m.used > 0.9, `the calendar takes ${(100 * m.used).toFixed(0)}% of the card`);
+        // the ratio itself, not a rounded one: 89.96% reads as "90% of the
+        // card" and hides why it is short of the bar (#1314)
+        assert(m.used > 0.9, `the calendar takes ${m.used.toFixed(3)} of the card`);
         assert(m.past <= 1, `${m.past}px past the card`);
         assert.equal(m.days, N);
         assert(m.square);
@@ -155,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.setViewportSize({ width: 1400, height: 820 });
         await page.waitForFunction(() => document.querySelectorAll("#sessChart .sess-cal > s").length > 0);
         const m = await page.evaluate(measure);
-        assert(m.used > 0.9, `${(100 * m.used).toFixed(0)}%`);
+        assert(m.used > 0.9, `${m.used.toFixed(3)} of the card`);
         assert.deepEqual(errors, []);
       });
     });
