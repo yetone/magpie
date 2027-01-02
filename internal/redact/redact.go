@@ -1723,7 +1723,12 @@ func ruleSpans(s string, o Options) []span {
 			if r.may != nil && !r.may(s) {
 				continue
 			}
-			if len(r.fold) > 0 && !words.anyFold(r.fold) {
+			if len(r.fold) > 0 && r.ahead > 0 {
+				// matches looks for each of them again: for those it has only
+				if r.fold = words.ofFold(r.fold); r.fold == nil {
+					continue
+				}
+			} else if len(r.fold) > 0 && !words.anyFold(r.fold) {
 				continue
 			}
 			for _, m := range r.matches(s, words.lower) {
@@ -1746,21 +1751,21 @@ func ruleSpans(s string, o Options) []span {
 			}
 		}
 		if o.Secrets {
-			found = append(found, vendorKeySpans(s)...)           // vendorkeys.go
-			found = append(found, keyFormSpans(s)...)             // keyforms.go
-			found = append(found, proxyLinkSpans(s)...)           // proxylinks.go
-			found = append(found, nodeIDSpans(s)...)              // the same
-			found = append(found, harSpans(s)...)                 // har.go
-			found = append(found, markedSpans(s, words.lower)...) // marked.go
-			found = append(found, boldSpans(s)...)                // boldlabel.go
-			found = append(found, anchoredSpans(s)...)            // yamlanchor.go
-			found = append(found, codeSpans(s)...)                // mdvalue.go
-			found = append(found, codeValueSpans(s)...)           // codevalue.go
-			found = append(found, cellSpans(s)...)                // mdvalue.go
-			found = append(found, apartSpans(s)...)               // apartvalue.go
+			found = append(found, vendorKeySpans(s)...)         // vendorkeys.go
+			found = append(found, keyFormSpans(s)...)           // keyforms.go
+			found = append(found, proxyLinkSpans(s)...)         // proxylinks.go
+			found = append(found, nodeIDSpans(s)...)            // the same
+			found = append(found, harSpans(s)...)               // har.go
+			found = append(found, markedSpans(s, &words)...)    // marked.go
+			found = append(found, boldSpans(s)...)              // boldlabel.go
+			found = append(found, anchoredSpans(s)...)          // yamlanchor.go
+			found = append(found, codeSpans(s)...)              // mdvalue.go
+			found = append(found, codeValueSpans(s, &words)...) // codevalue.go
+			found = append(found, cellSpans(s)...)              // mdvalue.go
+			found = append(found, apartSpans(s)...)             // apartvalue.go
 		}
 		if words.anyFold(saidWords()) {
-			found = append(found, boldPersonal(s, words.lowered(), o)...) // boldperson.go
+			found = append(found, boldPersonal(s, &words, o)...) // boldperson.go
 		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {

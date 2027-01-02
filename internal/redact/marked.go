@@ -76,22 +76,19 @@ var assignFold = append(secretNames.fold(), "key")
 // markedSpans are the values after a secret's name that start with one of
 // markSigns or have a $ in them. lower is lowerASCII(s), or "" where no one
 // has needed it yet.
-func markedSpans(s, lower string) []span {
+func markedSpans(s string, words *textWords) []span {
 	if !strings.ContainsAny(s, markSigns) {
 		return nil
 	}
 	var found []span
-	if lower == "" {
-		lower = lowerASCII(s)
-	}
-	if hasAssign(s) && containsAny(lower, assignFold) {
+	if hasAssign(s) && words.anyFold(assignFold) {
 		found = assignedSpans(s)
 	}
 	for _, l := range markLabels {
-		if !containsAny(lower, l.fold) {
+		if !words.anyFold(l.fold) {
 			continue
 		}
-		for _, m := range l.matches(s, lower) {
+		for _, m := range l.matches(s, words.lower) {
 			a, b, ok := markedValue(s, m[1])
 			if !ok || b-a < 4 || nextField(s, a, b) {
 				continue

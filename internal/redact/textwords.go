@@ -5,26 +5,44 @@ import "strings"
 // textWords are a text and what it takes to say which of the rules' words it
 // has. Each rule asks for its own few, over a hundred in all, and next to no
 // text has any: looked for one by one, they were a third of what the rules
-// cost. So the text is read once for the pairs of bytes it has, and a word is
-// looked for only where each of its own pairs is among them.
+// cost. So the text is read once for the threes of bytes it has, and a word is
+// looked for only where each of its own threes is among them. Twos let too many
+// through: a long text has most of them.
 type textWords struct {
 	s     string
-	lower string // lowerASCII(s), or "" until a word needs it
-	has   pairSet
-	low   pairSet // lower's
+	lower string  // lowerASCII(s), or "" until a word needs it
+	has   trioSet // lower's
 }
 
-// pairSet has a bit for each two bytes that stand one after the other in a
-// text, the top bit of each left out: two characters of ASCII, or bytes of
-// others that can share theirs. It never says a word isn't there that is.
-type pairSet [1 << (2*pairBits - 6)]uint64
+// trioSet has a bit for each three bytes that stand one after the other in a
+// text in lower case. Others can share theirs: it never says a word isn't there
+// that is.
+type trioSet [1 << (trioBits - 6)]uint64
 
-const pairBits = 7
+const trioBits = 16
 
-func (p *pairSet) allOf(word string) bool {
-	for i := 1; i < len(word); i++ {
-		k := uint(word[i-1]&0x7f)<<pairBits | uint(word[i]&0x7f)
-		if p[k>>6]&(1<<(k&63)) == 0 {
+// trio is k, the bytes before, and c after them in lower case: the last three,
+// the top bit of each left out.
+func trio(k uint32, c byte) uint32 {
+	if c-'A' < 26 {
+		c += 'a' - 'A'
+	}
+	return (k<<7 | uint32(c&0x7f)) & (1<<21 - 1)
+}
+
+// bit is trio k's place in a set.
+func (g *trioSet) bit(k uint32) (*uint64, uint64) {
+	h := k * 0x9E3779B1 >> (32 - trioBits)
+	return &g[h>>6], 1 << (h & 63)
+}
+
+// allOf says each three of word's bytes, in any case, is among the text's. A
+// word of fewer has none to miss.
+func (g *trioSet) allOf(word string) bool {
+	var k uint32
+	for i := range len(word) {
+		k = trio(k, word[i])
+		if at, bit := g.bit(k); i > 1 && *at&bit == 0 {
 			return false
 		}
 	}
@@ -34,16 +52,11 @@ func (p *pairSet) allOf(word string) bool {
 // read makes w about s.
 func (w *textWords) read(s string) {
 	w.s = s
-	var k, l uint
+	var k uint32
 	for i := range len(s) {
-		c := uint(s[i])
-		k = (k<<pairBits | c&0x7f) & (1<<(2*pairBits) - 1)
-		if c-'A' < 26 {
-			c += 'a' - 'A'
-		}
-		l = (l<<pairBits | c&0x7f) & (1<<(2*pairBits) - 1)
-		w.has[k>>6] |= 1 << (k & 63)
-		w.low[l>>6] |= 1 << (l & 63)
+		k = trio(k, s[i])
+		at, bit := w.has.bit(k)
+		*at |= bit
 	}
 }
 
@@ -60,11 +73,22 @@ func (w *textWords) any(words []string) bool {
 // anyFold says the text has one of words, which are in lower case, in any.
 func (w *textWords) anyFold(words []string) bool {
 	for _, x := range words {
-		if w.low.allOf(x) && strings.Contains(w.lowered(), x) {
+		if w.has.allOf(x) && strings.Contains(w.lowered(), x) {
 			return true
 		}
 	}
 	return false
+}
+
+// ofFold are those of words, which are in lower case, that the text has in any.
+func (w *textWords) ofFold(words []string) []string {
+	var has []string
+	for _, x := range words {
+		if w.has.allOf(x) && strings.Contains(w.lowered(), x) {
+			has = append(has, x)
+		}
+	}
+	return has
 }
 
 // lowered is the text in lower case.

@@ -100,7 +100,9 @@ func TestAssignedTextLong(t *testing.T) {
 	for _, line := range []string{"password := \"hunter2pass9\"\n", `password=>`, `password := "`, `("password",`, `]="`, `password:a[= "`, "\\\"=\\\\\""} {
 		s := strings.Repeat(line, longText/len(line))
 		start := time.Now()
-		codeValueSpans(s)
+		var words textWords
+		words.read(s)
+		codeValueSpans(s, &words)
 		if took := time.Since(start); took > 20*time.Second {
 			t.Errorf("%d bytes of %q took %v", len(s), line, took)
 		} else {

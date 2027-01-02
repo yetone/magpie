@@ -83,10 +83,15 @@ func TestBoldPersonalLeft(t *testing.T) {
 func TestBoldPersonalLongLine(t *testing.T) {
 	const one = "- **SSN:** 536221847 "
 	on := Options{Personal: true}
-	if got := boldPersonal(strings.Repeat(one+"\n", 200), "", on); len(got) != 200 {
+	said := func(s string) []span {
+		var words textWords
+		words.read(s)
+		return boldPersonal(s, &words, on)
+	}
+	if got := said(strings.Repeat(one+"\n", 200)); len(got) != 200 {
 		t.Errorf("found %d in 200 lines", len(got))
 	}
-	if got := boldPersonal(strings.Repeat(one, 200), "", on); len(got) != 0 {
+	if got := said(strings.Repeat(one, 200)); len(got) != 0 {
 		t.Errorf("found %d in one long line", len(got))
 	}
 }

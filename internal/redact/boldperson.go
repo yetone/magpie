@@ -36,9 +36,9 @@ var saidWords = sync.OnceValue(func() (words []string) {
 // short, and a page on one line isn't read over again.
 const maxSaidLine = 1 << 10
 
-// boldPersonal are the values after such a label that marks hide. lower is s
-// in lower case, or "" where no rule has asked for it yet.
-func boldPersonal(s, lower string, o Options) []span {
+// boldPersonal are the values after such a label that marks hide. words are
+// s's.
+func boldPersonal(s string, words *textWords, o Options) []span {
 	var on []rule
 	for _, r := range saidRules() {
 		if o.covers(r.cat) {
@@ -48,13 +48,11 @@ func boldPersonal(s, lower string, o Options) []span {
 	if len(on) == 0 || strings.IndexByte(s, '*') < 0 && strings.IndexByte(s, '_') < 0 {
 		return nil
 	}
-	if lower == "" {
-		lower = lowerASCII(s)
-	}
-	on = slices.DeleteFunc(on, func(r rule) bool { return !containsAny(lower, r.fold) })
+	on = slices.DeleteFunc(on, func(r rule) bool { return !words.anyFold(r.fold) })
 	if len(on) == 0 {
 		return nil
 	}
+	lower := words.lowered()
 	var found []span
 	es := emphases(s)
 	for len(es) > 0 {

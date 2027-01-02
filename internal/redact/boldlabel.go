@@ -232,19 +232,20 @@ var (
 // labelled are what the rules that read a label, and markedSpans, find in s.
 func labelled(s string) []span {
 	labelledBytes.Add(uint64(len(s)))
-	lower := lowerASCII(s)
+	var words textWords
+	words.read(s)
 	var found []span
 	for _, r := range labelRules() {
-		if len(r.markers) > 0 && !containsAny(s, r.markers) || len(r.fold) > 0 && !containsAny(lower, r.fold) || r.may != nil && !r.may(s) {
+		if len(r.markers) > 0 && !words.any(r.markers) || len(r.fold) > 0 && !words.anyFold(r.fold) || r.may != nil && !r.may(s) {
 			continue
 		}
-		for _, m := range r.matches(s, lower) {
+		for _, m := range r.matches(s, words.lower) {
 			if r.takes(s, m[2], m[3], r.ok) {
 				found = append(found, span{m[2], m[3], r.kind, r.by(), 0, false, knownByUnknown, ""})
 			}
 		}
 	}
-	return append(found, markedSpans(s, lower)...)
+	return append(found, markedSpans(s, &words)...)
 }
 
 // unmark is s, the text before a value, without the mark that closes at
