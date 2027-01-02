@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // claudeTwoAccounts signs Claude Code in to a@example.com, then to
@@ -280,5 +282,47 @@ func TestClaudeAccountSavedProxy(t *testing.T) {
 	ProxyEdited()
 	if v := claudeEnvOf(t, settingsPath, "HTTPS_PROXY"); v != netproxy.DeadProxy {
 		t.Fatalf("with the saved proxy gone HTTPS_PROXY = %q, want a proxy that goes nowhere", v)
+	}
+}
+
+// The proxy's password is in Claude Code's settings then, so the file is
+// the user's alone to read, one an older magpie left open to the others of
+// the computer too. A proxy without one leaves the file's mode be.
+func TestClaudeAccountProxyFileIsTheUsersAlone(t *testing.T) {
+	settingsPath := claudeTwoAccounts(t)
+	d := testenv.OtherDrive(t)
+	moved := filepath.Join(d, "settings.json")
+	if err := os.WriteFile(moved, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(settingsPath)
+	if err := os.Symlink(moved, settingsPath); err != nil {
+		t.Skip(err) // Windows, without the right to make one
+	}
+	proxy := func(v string) {
+		t.Helper()
+		if err := Save(Provider{ID: "claude", AccountProxies: map[string]string{"b@example.com": v}}); err != nil {
+			t.Fatal(err)
+		}
+		claudeSwitch(t, "a@example.com")
+		claudeSwitch(t, "b@example.com")
+		if got := claudeEnvOf(t, settingsPath, "HTTPS_PROXY"); got != v {
+			t.Fatalf("HTTPS_PROXY = %q, want %q", got, v)
+		}
+	}
+	proxy("http://10.0.0.9:8080")
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(moved); st.Mode().Perm() != 0o644 {
+			t.Errorf("without a password the file is %v, want 644", st.Mode().Perm())
+		}
+	}
+	proxy("http://alice:s3cret@10.0.0.9:8080")
+	testenv.OnlyMine(t, moved)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(moved, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ProxyEdited()
+		testenv.OnlyMine(t, moved)
 	}
 }

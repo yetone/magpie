@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"github.com/yetone/magpie/internal/settings"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,6 +202,9 @@ func setClaudeProxyEnv(want string) (string, error) {
 	if len(set) > 0 {
 		if err := writeClaudeProxyRecord(set); err != nil {
 			return "", err
+		}
+		if u, err := url.Parse(want); err != nil || u.User != nil {
+			edit.HoldsSecret(path) // the proxy's password
 		}
 	}
 	if changed {

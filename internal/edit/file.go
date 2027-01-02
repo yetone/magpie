@@ -223,7 +223,7 @@ func writeAtomic(path string, data []byte, who privacy) (string, []byte, bool, e
 	// wakes every watcher of it, and a rename swaps the file under an
 	// agent reading it, for nothing (#3870).
 	st, statErr := os.Stat(path)
-	mine := who == mineOnly || holdsKey(data)
+	mine := who == mineOnly || keyed(path, data)
 	if mine && statErr == nil {
 		// before the new text is in it, and when it has that text already
 		tighten(path, st)
@@ -341,7 +341,7 @@ func tempPattern(path string) string { return "." + filepath.Base(path) + ".*.tm
 // its owner and all its names.
 func writeInPlace(f *os.File, data []byte) error {
 	path := f.Name()
-	tmp, err := createTemp(path, holdsKey(data))
+	tmp, err := createTemp(path, keyed(path, data))
 	if err != nil {
 		f.Close()
 		return err
@@ -448,10 +448,9 @@ func Remove(path string) error {
 // A file that can't be read beforehand is left to fn as it is.
 func Atomically(fn func() error, paths ...string) error {
 	type saved struct {
-		path   string
-		data   []byte
-		mode   fs.FileMode
-		exists bool
+		path string
+		data []byte
+		st   os.FileInfo // nil: wasn't there
 	}
 	var before []saved
 	for _, p := range paths {
@@ -470,7 +469,7 @@ func Atomically(fn func() error, paths ...string) error {
 		if err != nil {
 			continue
 		}
-		before = append(before, saved{p, b, ownModeOf(st, b), true})
+		before = append(before, saved{p, b, st})
 	}
 	err := fn()
 	if err == nil {
@@ -479,7 +478,7 @@ func Atomically(fn func() error, paths ...string) error {
 	for _, s := range before {
 		now, rerr := os.ReadFile(s.path)
 		switch {
-		case !s.exists:
+		case s.st == nil:
 			if !errors.Is(rerr, fs.ErrNotExist) {
 				if e := os.Remove(s.path); e != nil && !errors.Is(e, fs.ErrNotExist) {
 					err = errors.Join(err, fmt.Errorf("put %s back: %w", s.path, e))
@@ -488,7 +487,7 @@ func Atomically(fn func() error, paths ...string) error {
 		case rerr != nil || !bytes.Equal(now, s.data):
 			if e := WriteAtomic(s.path, s.data); e != nil {
 				err = errors.Join(err, fmt.Errorf("put %s back: %w", s.path, e))
-			} else if e := os.Chmod(s.path, s.mode); e != nil {
+			} else if e := os.Chmod(s.path, ownModeOf(s.path, s.st, s.data)); e != nil {
 				err = errors.Join(err, fmt.Errorf("put %s back: %w", s.path, e))
 			}
 		}

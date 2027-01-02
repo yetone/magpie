@@ -241,6 +241,9 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail, unfi
 				now[name] = was(name)
 			}
 		}
+		if slices.ContainsFunc(want[rel], func(s *Server) bool { return len(plainKeys(s)) > 0 }) {
+			edit.HoldsSecret(abs)
+		}
 		var keyKept *error // asked once for the file, and only for a key
 		for _, s := range want[rel] {
 			s := withWrote(f.withCmdVars(s), was(s.Name))

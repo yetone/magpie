@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 const aKey = "k7Qm2-vR9x-L4pT8w"
@@ -83,6 +85,9 @@ func TestProjectKeyStaysOutOfGit(t *testing.T) {
 			if c.wrote {
 				if !strings.Contains(string(b), c.value) || said != "" {
 					t.Fatalf("not written (%q):\n%s", said, b)
+				}
+				if c.value == aKey { // and no other account reads it there
+					testenv.OnlyMine(t, filepath.Join(proj, file))
 				}
 				return
 			}

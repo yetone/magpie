@@ -105,6 +105,12 @@ func TestKeyedFileOnAnotherDrive(t *testing.T) {
 			KeepKeyed(p)
 			return nil
 		},
+		"a secret, new": func(p string) error { HoldsSecret(p); return WriteAtomic(p, []byte("secret")) },
+		"a secret, there already": func(p string) error {
+			putFile(t, p, "secret")
+			HoldsSecret(p)
+			return nil
+		},
 	} {
 		p := file(strings.ReplaceAll(name, ",", "") + ".json")
 		if err := write(p); err != nil {

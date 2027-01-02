@@ -300,6 +300,9 @@ func (l *Library) syncEnv(t *Target, b *backups, res *Result) {
 		l.syncAlmaEnv(t, a, want, res)
 		return
 	}
+	if !t.Gone && len(want) > 0 {
+		edit.HoldsSecret(path)
+	}
 	failAll := func(err error) {
 		for _, n := range slices.Sorted(maps.Keys(want)) {
 			res.fail(id, "env:"+n, err)

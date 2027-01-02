@@ -253,6 +253,9 @@ type Agent struct {
 	// outside the folders of Path and files, which are looked in for it
 	// (keepKeysPrivate)
 	keyed []string
+	// secret tells edit of a file magpie wrote a vendor's key into
+	// (edit.HoldsSecret), when it is there still
+	secret func()
 	// Plugin is the spec of the plugin that adds this agent (plugged.go),
 	// "" for magpie's own
 	Plugin string

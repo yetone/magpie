@@ -220,6 +220,14 @@ func plainKeys(s *Server) []string {
 	return keys
 }
 
+// givesSecret says an agent's file that s is written to may hold a secret
+// of the user's then: an API token in a variable or a header, its account's
+// too, a password in its address or its arguments.
+func givesSecret(s *Server) bool {
+	s = s.live()
+	return len(s.Env) > 0 || len(s.Headers) > 0 || len(plainKeys(s)) > 0
+}
+
 var namedArg = lazyre.New(`(?s)^-*([A-Za-z_][\w.-]*)(?:=|:)(.*)$`)
 
 // plainKey is the key v holds in plain text, "" when it holds none: v's name

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mcpauth"
@@ -477,7 +478,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	if len(a.MCP) == 0 && len(a.ToolRules) == 0 && (t.Gone || !slices.ContainsFunc(l.MCP, func(s *Server) bool { return slices.Contains(s.Agents, id) && t.MCP.takes(s) })) {
 		return
 	}
-	if gateway.KeyHere() {
+	if agent.KeyIsSecret() {
 		// one an older magpie, or the agent, wrote with the key in it as
 		// anyone's to read
 		for _, p := range t.MCP.files() {
@@ -582,6 +583,11 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	for _, s := range l.MCP {
 		if slices.Contains(s.Agents, id) && !hubbed(s) && t.MCP.takes(s) {
 			given = append(given, s)
+		}
+	}
+	if !t.Gone && slices.ContainsFunc(given, givesSecret) {
+		for _, p := range t.MCP.files() {
+			edit.HoldsSecret(p)
 		}
 	}
 	if hub != nil {

@@ -184,6 +184,7 @@ func geminiOn(at place, dir, path, envPath string) *Agent {
 				return err
 			}
 			if k := magpieKey(); k != "" && envKey() != k {
+				edit.HoldsSecret(envPath)
 				if err := edit.SetEnvFile(envPath, edit.KV{Path: "GEMINI_API_KEY", Value: k}); err != nil {
 					return err
 				}
@@ -202,6 +203,11 @@ func geminiOn(at place, dir, path, envPath string) *Agent {
 		// its model's default forgets what it had before magpie, its
 		// sign-in's default forgets the sign-in: this puts both back
 		Unwire: unroute,
+		secret: func() {
+			if k := magpieKey(); k != "" && envKey() == k {
+				edit.HoldsSecret(envPath)
+			}
+		},
 		// Gemini CLI is its binary. What it leaves in ~/.gemini stays when it
 		// is uninstalled (#230), and Antigravity keeps its folders there too
 		// (antigravity, antigravity-cli, config) and reads GEMINI.md (#330),

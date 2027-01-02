@@ -190,6 +190,11 @@ func (l *Library) syncDesktopManaged(t *Target, b *backups, res *Result) {
 		return
 	}
 	a = l.applied(id)
+	if slices.ContainsFunc(given, givesSecret) {
+		for _, p := range paths {
+			edit.HoldsSecret(p)
+		}
+	}
 	lists := make([]map[string]map[string]any, len(paths))
 	for i, p := range paths {
 		e, err := desktopManagedEntries(p)

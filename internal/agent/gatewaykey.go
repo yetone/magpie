@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -36,6 +37,7 @@ func keyAt(gw string) string {
 			}
 		}
 		if k := access.LANSecret(); k != "" {
+			edit.KnowKey(k) // it may be one the user chose
 			return k
 		}
 		return gateway.Token
