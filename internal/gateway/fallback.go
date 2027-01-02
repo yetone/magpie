@@ -4359,6 +4359,18 @@ func (h *holdWriter) onceLast(f func()) {
 	h.last = append(h.last, f)
 }
 
+// tryOver is the try's end: what onceKept and onceLast were still to call goes
+// uncalled, for a reply through in one write never got to either, and both
+// hold the request's body, as the loop guard's language does. h is reached
+// for longer than its try, through the context of the vendor's request
+// (withReplySink): the runtime keeps a stopped timer, a deadline's under it
+// included, until its time or a sweep (#12182).
+func (h *holdWriter) tryOver() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.kept, h.last, h.loopLang = nil, nil, nil
+}
+
 // lastAsked is whether the try under way is the request's last: a Chat
 // stream can be followed by another try's until it says a word (mayReloop,
 // letGoVoid), any other can't once some of it went through.

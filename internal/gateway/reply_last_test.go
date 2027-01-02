@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,5 +247,77 @@ func TestVoidNotAskedAgainOnceTheRequestIsLetGo(t *testing.T) {
 		if again := h.letGoVoid(nil, "cut"); again == asked {
 			t.Errorf("request let go of %v: asked again %v", asked, again)
 		}
+	}
+}
+
+// The request a try sends its vendor has a context that reaches the try's reply
+// (withReplySink), and one made under it is kept long past the try: the runtime
+// keeps the timer of a deadline met in time until it is due or a sweep takes
+// it. So what the reply was still to call at its next write goes with the try,
+// for a reply through in one write has no next, and it holds the request's
+// body (#12182), as the language kept for a streamed one's loop guard does.
+func TestContextKeptPastItsTryHoldsNoBody(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
+	fresh(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if bytes.Contains(asked, []byte(`"stream":true`)) {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"message":"this model can't do that","type":"invalid_request_error"}}`)
+			return
+		}
+		io.WriteString(w, `{"id":"c1","object":"chat.completion","model":"m1","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "up", Name: "Up", Key: "k", Models: []string{"m1"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	var kept []context.Context
+	s := New()
+	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		ctx, over := context.WithTimeout(r.Context(), time.Hour)
+		over()
+		kept = append(kept, ctx)
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	h := s.Handler()
+	for _, c := range []struct {
+		path, stream string
+		code         int
+	}{
+		{"/v1/chat/completions", "false", http.StatusOK},
+		{"/v1/messages", "false", http.StatusOK},
+		{"/v1/chat/completions", "true", http.StatusBadRequest},
+		{"/v1/messages", "true", http.StatusBadRequest},
+	} {
+		path, size := c.path+" stream "+c.stream, 0
+		ask := func(i int) {
+			text := strings.Repeat(fmt.Sprintf("some text of conversation %d, ", i), 36_000)
+			body := fmt.Sprintf(`{"model":"up/m1","max_tokens":100,"stream":%s,"messages":[{"role":"user","content":%q}]}`, c.stream, text)
+			size = len(body)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("POST", c.path, strings.NewReader(body)))
+			if w.Code != c.code {
+				t.Fatalf("%s: status %d: %s", path, w.Code, w.Body)
+			}
+		}
+		const n = 8
+		ask(0) // what a first request leaves for good
+		was, asked := heapAtRest(), len(kept)
+		for i := range n {
+			ask(i + 1)
+		}
+		if got := len(kept) - asked; got < n {
+			t.Fatalf("%s: %d requests to the vendor, want %d or more", path, got, n)
+		}
+		held := heapAtRest() - was
+		t.Logf("%s: %d requests of %d KB over, %d KB held", path, n, size>>10, held>>10)
+		if held > int64(size) {
+			t.Errorf("%s: %d requests of %d KB that are over still hold %d KB", path, n, size>>10, held>>10)
+		}
+		runtime.KeepAlive(kept)
 	}
 }

@@ -7180,6 +7180,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				func() {
 					// the slot is the vendor's until the reply is read to
 					// its end or the agent has gone: attempt returns then
+					defer hw.tryOver()
 					defer release()
 					defer hw.watch()()
 					defer notePhase(ctx, "upstream")()
