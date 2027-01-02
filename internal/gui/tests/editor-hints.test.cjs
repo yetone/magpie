@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const vllm = {
@@ -170,7 +171,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(text.length > 20);
         assert.equal(await line.evaluate(inSight), false, `${label}'s explanation shows at rest`);
         assert.equal(await line.evaluate((h) => h.offsetParent === h.parentElement), true, `${label}'s explanation is placed outside its row`);
-        await row.scrollIntoViewIfNeeded();
+        // wheeled into sight: in ja and de at 420 the row starts below the
+        // window, and Playwright's hover scrolled .view to it, which took
+        // the card away again (#10692)
+        await reach(page, row.locator(".txt > b"));
         await page.mouse.move(1, 1);
         await page.locator(".set-hint").waitFor({ state: "hidden" });
         await row.locator(".txt > b").hover();
