@@ -49,15 +49,24 @@ func TestDiffLines(t *testing.T) {
 		t.Fatalf("from nothing, a lone brace left out: %v", d)
 	}
 	// a block of thousands taken out, past what is compared line by
-	// line: its lines, quickly
+	// line: its lines, the comparison given up at its cap. Held to what
+	// it allocates, not to the clock: its ~20ms went past 2s under a
+	// load of ~600 (#2766). It allocates ~135MB, ~400MB uncapped
 	var table strings.Builder
 	for i := 0; i < 7000; i++ {
 		fmt.Fprintf(&table, "  \"m%d\": {\"name\": \"M %d\"},\n", i, i)
 	}
-	start = time.Now()
-	d := diffLines("{\n\"model\": \"magpie/x\",\n\"provider\": {\n"+table.String()+"}\n}\n", "{\n\"provider\": {\n}\n}\n")
-	if time.Since(start) > 2*time.Second || len(d) != 7001 || d[0] != (LineDiff{Op: "-", Text: `"model": "magpie/x",`}) {
-		t.Fatalf("a table taken out: %d lines in %s, first %v", len(d), time.Since(start), d[:min(len(d), 1)])
+	var d []LineDiff
+	limit := uint64(256 << 20)
+	if raceOn {
+		limit = 400 << 20 // ~260MB under -race, ~525MB uncapped
+	}
+	n := allocated(2, func() {
+		d = diffLines("{\n\"model\": \"magpie/x\",\n\"provider\": {\n"+table.String()+"}\n}\n", "{\n\"provider\": {\n}\n}\n")
+	})
+	t.Logf("a table of 7000 taken out: %dMB allocated", n>>20)
+	if n > limit || len(d) != 7001 || d[0] != (LineDiff{Op: "-", Text: `"model": "magpie/x",`}) {
+		t.Fatalf("a table taken out: %d lines, %dMB allocated, first %v", len(d), n>>20, d[:min(len(d), 1)])
 	}
 }
 
