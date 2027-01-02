@@ -151,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#addSheet .tile").first().waitFor();
           assert.equal(await page.locator(`#addSheet .tile[data-pick="${w.tile}"]`).count(), 0, "the plugin's to install");
           await page.locator("#addSheet input").first().fill(w.find);
-          await page.locator('#addSheet .tile[data-pick="plugins"]').waitFor();
+          await page.locator("#addSheet .plugins-ask").waitFor();
           assert.deepEqual(errors, []);
           await page.context().close();
         });

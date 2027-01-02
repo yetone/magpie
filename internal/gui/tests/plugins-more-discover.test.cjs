@@ -2,7 +2,7 @@
 // The add sheet's More in Plugins always opens Plugins on Discover, where
 // the subscriptions' plugins are, whichever tab of Plugins was open last:
 // after Built-in it opened Built-in (outloudvi on Discord). Its search's
-// "look for a plugin" too. From the tray panel, both ask the window to open
+// "Search Plugins for" row too. From the tray panel, both ask the window to open
 // on Discover, with what was looked for, and the window opened so does,
 // once (#3579). English and Chinese; the API is faked here.
 const assert = require("node:assert/strict");

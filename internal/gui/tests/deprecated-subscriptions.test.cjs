@@ -7,7 +7,7 @@
 // subscription with no plugin, carries no badge; Not now hides the notice
 // until another deprecated subscription signs in. One with no account isn't
 // in the Add sheet at all (yetone: 对于新用户来说，这里应该只显示内置的
-// provider): a search naming it offers More in Plugins, opened on that
+// provider): a search naming it ends in the way to Plugins, opened on that
 // search, where it is installed. In English and Chinese, Chromium and
 // WebKit; the API is faked here.
 const assert = require("node:assert/strict");
