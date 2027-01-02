@@ -11,6 +11,7 @@ package provider
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,37 @@ func TestClaudeKeychainHangHoldsNoRequest(t *testing.T) {
 	reads := f.claudeReads()
 	if len(reads) != 1 || !strings.Contains(reads[0], "-a ") {
 		t.Errorf("Claude Code's item read %d times, want once, under its account: %q", len(reads), reads)
+	}
+}
+
+// A read still waiting for one home's keychain is not taken for another
+// home's (#9878): that one is asked itself.
+func TestKeychainReadWaitingIsItsHomesOnly(t *testing.T) {
+	isolate(t)
+	f := newFakeSecurity(t, "the item")
+	f.mode(t, "hang")
+	t.Cleanup(func() { f.release(t) })
+	keychainHold = 100 * time.Millisecond // isolate puts it back
+	read := func() (string, error) {
+		out, err := keychainHeld(time.Minute, "find-generic-password", "-s", "a-service", "-w")
+		return string(out), err
+	}
+	if out, err := read(); !errors.Is(err, errKeychainWaiting) {
+		t.Fatalf("a read that hangs gave %q, %v", out, err)
+	}
+	for by := time.Now().Add(time.Minute); !f.has("started"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(by) {
+			t.Fatal("the keychain was never asked")
+		}
+	}
+	f.mode(t, "ok")
+	if out, err := read(); !errors.Is(err, errKeychainWaiting) {
+		t.Errorf("this home's read, which still waits, gave %q, %v: asked a second time", out, err)
+	}
+	keychainHold = time.Minute
+	t.Setenv("HOME", t.TempDir())
+	if out, err := read(); err != nil || out != "the item" {
+		t.Errorf("another home's read gave %q, %v", out, err)
 	}
 }
 

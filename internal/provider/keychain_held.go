@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -122,8 +123,10 @@ func securityOutput(ctx context.Context, cmd *exec.Cmd, byLine bool, secret stri
 }
 
 // keychainRuns are the reads of keychain items run apart from their
-// callers (keychainHeld), by what is run: one at a time for each, as two
-// would put up two prompts.
+// callers (keychainHeld), by what is run and for whose home, whose login
+// keychain `security` reads: one at a time for each, as two would put up
+// two prompts. Without the home a test took a read an earlier one had
+// left waiting, in another home, for its own (#9878).
 var keychainRuns = struct {
 	sync.Mutex
 	m map[string]*keychainRun
@@ -160,7 +163,8 @@ func keychainHeld(wait time.Duration, args ...string) ([]byte, error) {
 	if settings.KeychainOff() {
 		return nil, errKeychainOff
 	}
-	key := strings.Join(args, "\x00")
+	home, _ := os.UserHomeDir()
+	key := home + "\x00" + strings.Join(args, "\x00")
 	keychainRuns.Lock()
 	r := keychainRuns.m[key]
 	if r != nil && r.over() {
