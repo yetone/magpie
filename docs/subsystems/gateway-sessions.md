@@ -1471,7 +1471,9 @@ the Magpie config directory, using 0700 directories and 0600 files. Each line is
 one bounded turn; legacy per-turn JSON files remain readable until they expire.
 An incomplete final append is omitted from reads (marked truncated) and removed
 before the next append; complete earlier lines remain available. No headers are
-stored. Known secrets and secret-named JSON
+stored; a turn says whether it came from another computer (`From`) and the id
+of its gateway key (`Key`), which is what
+[memory](memory.md) learns from it by. Known secrets and secret-named JSON
 fields are scrubbed, but arbitrary sensitive text is not guaranteed removable.
 Response capture uses an 8 MiB temporary spool; input is bounded to 8 MiB too.
 Each direction of a turn keeps 64 KiB of parts

@@ -592,6 +592,7 @@ func due(st State, t time.Time) ([]sessions.Session, time.Time, map[string]bool)
 		}
 		out = append(out, s)
 	}
+	out = allowed(out)
 	slices.SortStableFunc(out, func(a, b sessions.Session) int { return b.Last.Compare(a.Last) })
 	return out, oldest, keys
 }

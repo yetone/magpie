@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
@@ -90,7 +91,16 @@ func recordConversation(w http.ResponseWriter, r *http.Request, proto provider.P
 			return
 		}
 		turn := conversationTurn(proto, input, output)
-		turn.Agent, turn.Session, turn.Time = usage.AgentOf(callerOf(r).agent), id, at
+		by := callerOf(r)
+		turn.Agent, turn.Session, turn.Time = usage.AgentOf(by.agent), id, at
+		// whose it is, for what reads conversations on its own: one from
+		// another computer is learnt from only as its key allows (#12244)
+		turn.From, turn.Key = sessions.FromHere, access.Caller(r.Context()).KeyID
+		if by.elsewhere || by.via == "" && by.hops > 0 {
+			// the second is a request a magpie passed on for an agent that
+			// gave no name, so neither did it say whose
+			turn.From = sessions.FromElsewhere
+		}
 		if turn.Kind == "" {
 			turn.Kind = conversationKind(r, proto, body)
 		}

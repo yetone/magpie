@@ -93,6 +93,52 @@ type GatewayTurn struct {
 	// History counts non-system parts retained before the new question
 	// when the input budget cut the replayed history short.
 	History int `json:"history,omitempty"`
+	// From is where the gateway judged the request to come from, FromHere
+	// or FromElsewhere; "" in a turn recorded before #12244. Key is the id
+	// of the gateway key it carried, "" for none.
+	From string `json:"from,omitempty"`
+	Key  string `json:"key,omitempty"`
+}
+
+// A turn's From: an agent on this computer, or one on another (another
+// magpie's, a proxy's, or a client there that called this gateway).
+const (
+	FromHere      = "here"
+	FromElsewhere = "elsewhere"
+)
+
+// GatewayOrigin is where the turns recorded of a session came from.
+type GatewayOrigin struct {
+	// Keys are the gateway keys the turns from another computer carried,
+	// each once, "" for a turn with none
+	Keys []string
+	// Unsaid is the oldest turn that doesn't say where it came from
+	// (recorded before GatewayTurn.From), zero when all do
+	Unsaid time.Time
+}
+
+// GatewayOriginOf reads where every turn recorded of agent's session id
+// came from, those past the retention and not yet swept too.
+func GatewayOriginOf(agent, id string) (GatewayOrigin, error) {
+	var o GatewayOrigin
+	if agent == "" || id == "" {
+		return o, errors.New("no such session")
+	}
+	gatewayMu.Lock()
+	defer gatewayMu.Unlock()
+	_, err := gatewayEach(agent, id, time.Time{}, func(turn GatewayTurn) bool {
+		switch {
+		case turn.From == FromHere:
+		case turn.From != "":
+			if !slices.Contains(o.Keys, turn.Key) {
+				o.Keys = append(o.Keys, turn.Key)
+			}
+		case o.Unsaid.IsZero() || turn.Time.Before(o.Unsaid):
+			o.Unsaid = turn.Time
+		}
+		return true
+	})
+	return o, err
 }
 
 func gatewayDir() string { return filepath.Join(settings.Dir(), "gateway-conversations") }

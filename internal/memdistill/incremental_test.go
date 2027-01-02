@@ -764,7 +764,7 @@ func TestGatewaySessionPastTranscriptMaxReadOn(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Hour)
 	const turns, size = 60, 7_990
 	for i := range turns {
-		turn := sessions.GatewayTurn{Agent: "codex", Session: "g", Time: at.Add(time.Duration(i) * time.Second),
+		turn := sessions.GatewayTurn{Agent: "codex", Session: "g", From: sessions.FromHere, Time: at.Add(time.Duration(i) * time.Second),
 			Input:  []sessions.Part{userSaid(fmt.Sprintf("gw %02d %s", i, strings.Repeat("b", size)))},
 			Output: []sessions.Part{{Role: "assistant", Kind: "text", Text: fmt.Sprintf("ok %02d", i)}}}
 		if err := sessions.SaveGatewayTurn(turn); err != nil {

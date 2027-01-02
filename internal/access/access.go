@@ -1470,6 +1470,24 @@ func memoryOf(k Key) bool {
 	return k.Memory && k.Issuer == "" && !k.ReadOnly && !k.Browser && k.Expires.IsZero() && !k.LAN
 }
 
+// MayRemember: the key with this id is on and may use Magpie Memory from
+// another computer, as the store says now; false for a key that is gone,
+// for none, and when the store can't be read.
+func MayRemember(id string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	keys, err := load()
+	if err != nil || id == "" {
+		return false
+	}
+	for _, k := range keys {
+		if k.ID == id {
+			return !k.Off && k.Secret != "" && memoryOf(k)
+		}
+	}
+	return false
+}
+
 // usageOf is whether a key really may show this computer's usage: never
 // one that can't hold it, whatever the file says.
 func usageOf(k Key) bool {

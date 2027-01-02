@@ -523,6 +523,26 @@ further (`State.Since`), unless a range is picked.
   the gateway was never learnt from (bxgz233 on X: 1000+ WorkBuddy
   sessions; `TestGatewayOnlySessionsRead`, `TestReadOnlySessionsRead`). A
   gateway session with nothing recorded has no turns and is passed over.
+- A conversation another computer had through this gateway is read only
+  when the gateway key it came with may use Magpie Memory (`allowed`,
+  `access.MayRemember`; #12244, yuushabu_buyinn on X): what memory keeps
+  is told to every agent here, and a key is let use it by the user alone.
+  The key is asked at the run, so its Memory switched on or off counts for
+  what was recorded before too, and a session left out gets no mark and
+  waits for it. A key turned off or removed, or no key, has none, and a
+  session another computer had any part in is left out whole. A turn says
+  where the gateway judged it to come from and under which key
+  (`GatewayTurn.From`, `Key`; `caller.elsewhere`); one recorded before it
+  did is judged by its calls in the usage log (`usage.KeysFromElsewhere`),
+  and waits while the log can't be read. Such an old turn that came through
+  the page port, or a proxy that named no client, looks like this
+  computer's: the log never had more. What memory already learnt from
+  other computers' conversations stays until the user removes it.
+  Sessions with a file of their agent's here, and this computer's own
+  under whatever key, are read as before. Tests:
+  `TestAnotherComputersSessionsNeedTheirKeysMemory`,
+  `TestAKeysMemoryIsAskedAtTheRun`, `TestOldTurnsAreJudgedByTheLog`,
+  `TestKeysFromElsewhere`, `TestGatewayConversationSaysWhereItCameFrom`.
   A session counts only when its agent has a transcript reader
   (`sessions.HasTranscript`); `noTranscriptYet` in sessions' tests names
   the agents listed without one. Hermes Agent was one until its rows were

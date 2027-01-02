@@ -23,6 +23,9 @@ func TestMemoryKey(t *testing.T) {
 		if who, _ := Authenticate(plain); who.Memory != on {
 			t.Errorf("memory %v: Memory %v", on, who.Memory)
 		}
+		if MayRemember(plainID) != on {
+			t.Errorf("memory %v: MayRemember %v", on, !on)
+		}
 	}
 
 	// read-only takes it away, and is refused it
