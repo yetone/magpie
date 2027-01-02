@@ -38,7 +38,9 @@ import (
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/memory"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -832,18 +834,33 @@ const (
 	simMin = 8
 )
 
-// rejected are the newest of the memories the user threw away that are
-// everyone's or proj's (memory.DismissedFor), newest first, within
+// rejected are the newest rejectedMax of the memories the user threw away
+// that are everyone's or proj's (memory.DismissedFor), newest first, within
 // rejectedRunes. Another project's are never shown to a model reading
 // this one's conversation.
+//
+// Neither is one that holds a secret, personal data or what the user has
+// masked: it was thrown away, perhaps for that, and it is kept in lower
+// case, where the gateway's masking wouldn't know it (redact.HoldsAnyCase).
+// A finding alike one is still left out here (nearDismissed). With the
+// settings unreadable what the user has masked isn't known: none is shown.
 func rejected(proj *memory.Project) []string {
-	ds, err := memory.DismissedFor(proj, rejectedMax)
+	ds, err := memory.DismissedFor(proj, 0)
+	if err != nil || len(ds) == 0 {
+		return nil
+	}
+	st, err := settings.RefChecked()
 	if err != nil {
 		return nil
 	}
+	holds := redact.HoldsAnyCase(redact.Options{Words: st.RedactWords, Rules: st.RedactRules, Kinds: st.RedactKinds})
 	var out []string
 	n := 0
-	for i := len(ds) - 1; i >= 0; i-- {
+	for i, seen := len(ds)-1, 0; i >= 0 && seen < rejectedMax; i-- {
+		if holds(ds[i]) {
+			continue
+		}
+		seen++
 		l := "- " + oneLine(ds[i])
 		c := utf8.RuneCountInString(l) + 1
 		if n+c > rejectedRunes {
@@ -1406,11 +1423,14 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 				return n, skipped, err
 			}
 		}
-		if nearDismissed(text, dismissed) || nearDismissed(text, here) {
+		// a secret isn't in what is kept of one thrown away
+		clean := redact.Scrub(text)
+		if nearDismissed(text, dismissed) || nearDismissed(text, here) ||
+			clean != text && (nearDismissed(clean, dismissed) || nearDismissed(clean, here)) {
 			skipped++
 			continue
 		}
-		if sameAs(text, here) {
+		if sameAs(text, here) || sameAs(clean, here) {
 			// not in other words: not counted, as Save's own refusal isn't
 			continue
 		}

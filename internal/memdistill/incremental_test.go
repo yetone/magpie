@@ -14,7 +14,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/memory"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // goOn moves the clock an hour and has session id go on with parts, its
@@ -806,5 +808,77 @@ func TestGatewaySessionPastTranscriptMaxReadOn(t *testing.T) {
 	}
 	if len(*asked) < 2 {
 		t.Fatalf("read in %d ask: never past the first read", len(*asked))
+	}
+}
+
+// A memory the user threw away that holds a secret, personal data or what
+// they have masked isn't told to the model: it is kept in lower case, where
+// the gateway's masking wouldn't know it. The others still are, 40 of them,
+// and one found again is left out here all the same.
+func TestRejectedWithSecretsNotSent(t *testing.T) {
+	sb := newSandbox(t)
+	on(t, "")
+	// the tests share one settings file
+	was, err := os.ReadFile(settings.Path())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(settings.Path())
+		if was != nil {
+			if err := os.WriteFile(settings.Path(), was, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	st := settings.Load()
+	st.RedactWords = []string{"Nightjar"}
+	st.RedactRules = []redact.Rule{{Kind: "ticket", Regex: `PROJ-\d+`}}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	var plain []string
+	for i := range 40 {
+		plain = append(plain, fmt.Sprintf("plain number %02d", i))
+	}
+	dismissed(t, plain...)
+	dismissed(t, "The new product is called Nightjar and ships in May", "Ask about PROJ-4711 first",
+		"The user's mail is li.ming@qq.com",
+		// its key is taken out as it is thrown away, so the rest is listed
+		"The deploy key is AKIAIOSFODNN7EXAMPLE",
+		// as an earlier build kept one
+		"the old key is akiaiosfodnn7exbmple")
+	users := sb.users()
+	old := sb.reply
+	sb.reply = func(u string) (string, error) {
+		_, _ = old(u)
+		return `[{"text":"The new product is called Nightjar and ships in may","kind":"fact","scope":"global","quote":"one"},
+			{"text":"The deploy key is AKIAIOSFODNN7EXAMPLE now","kind":"fact","scope":"global","quote":"one"}]`, nil
+	}
+	sb.session("s", time.Hour, "one", "two")
+	if res := runOnce(t, sb); res.Added != 0 {
+		t.Errorf("found again and kept: %+v", res)
+	}
+	u := strings.ToLower((*users)[0])
+	for _, gone := range []string{"nightjar", "proj-4711", "li.ming", "akiaiosfodnn7", "the old key"} {
+		if strings.Contains(u, gone) {
+			t.Errorf("the request has %q", gone)
+		}
+	}
+	if n := strings.Count(u, "- plain number "); n != 39 || !strings.Contains(u, "- the deploy key is [redacted:") {
+		t.Errorf("%d of the 39 others, and the one whose key was taken out: %s", n, u)
+	}
+	// settings that can't be read don't say what the user has masked
+	if got := rejected(nil); len(got) != 40 {
+		t.Fatalf("%q", got)
+	}
+	if err := os.Remove(settings.Path()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(settings.Path(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := rejected(nil); len(got) != 0 {
+		t.Errorf("settings unreadable: %q", got)
 	}
 }

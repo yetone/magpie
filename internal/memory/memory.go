@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/gitdir"
+	"github.com/yetone/magpie/internal/redact"
 )
 
 // The kinds of memory. A kind decides how long a memory stays true and
@@ -217,11 +218,14 @@ const (
 // again: one the user threw away wherever it came from (#10452), and a
 // distilled one that only expired (Prune). An agent's own memory_forget
 // of what an agent saved says nothing of what the user wants.
+//
+// A key or password in it isn't kept (thrown): deleting the memory is how
+// the user gets rid of one.
 func dismiss(f *file, m *Memory, byUser bool) {
 	if m.Origin != FromInferred && !byUser {
 		return
 	}
-	n := norm(m.Text)
+	n := thrown(m.Text)
 	if sc := f.DismissedScoped[m.Scope]; m.Scope != "" && !slices.Contains(sc, n) {
 		if f.DismissedScoped == nil {
 			f.DismissedScoped = map[string][]string{}
@@ -457,6 +461,10 @@ func norm(s string) string {
 	return strings.TrimRight(s, ".。!！ ")
 }
 
+// thrown is s as a text thrown away is kept: norm's, with each secret in it
+// taken out first, while it still is as it was written.
+func thrown(s string) string { return norm(redact.Scrub(s)) }
+
 // Save adds a memory from origin, with src where it came from (nil for
 // none). A memory with the same text in the same scope, not archived, is
 // not added again: it gets the source, the tags it lacked and the newer
@@ -489,7 +497,7 @@ func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added
 	err = change(func(f *file) error {
 		if origin == FromInferred {
 			n := norm(m.Text)
-			if slices.Contains(f.Dismissed, n) {
+			if slices.Contains(f.Dismissed, n) || slices.Contains(f.Dismissed, thrown(m.Text)) {
 				m = nil
 				return errSkip
 			}

@@ -446,12 +446,23 @@ further (`State.Since`), unless a range is picked.
   wasn't distilled. Only the distilling is held back: the user or an
   agent may save the same text again. Memories deleted before #10452 that
   weren't distilled were never noted.
+- What is noted has each key and password taken out first
+  (`memory.thrown`, `redact.Scrub`): deleting the memory is how the user
+  gets rid of one, and `dismissed` is synced
+  (`TestThrownAwaySecretIsNotKept`). A text noted by an earlier build stays
+  on disk as it was: taking it out of one computer's list would have the
+  next sync bring it back.
 - The request lists the newest 40 memories the user threw away that are
   everyone's or the conversation's project's (`memory.DismissedFor`, kept
   by scope in `dismissedScoped`, 200 a scope, this computer's alone: a
   sync carries `dismissed` only), newest first, within 3000 characters,
   and the instructions leave out what is in "Rejected" in any words
-  (`TestRequestNamesRejected`). Another project's are never shown to the
+  (`TestRequestNamesRejected`). They are kept in lower case, where the
+  gateway's masking would know neither the user's words and rules nor a
+  key told by its capitals, so one that holds a secret, personal data or
+  what the user has masked, in any case, isn't listed and the next takes
+  its place (`redact.HoldsAnyCase`, `TestRejectedWithSecretsNotSent`);
+  none is while settings.json can't be read. Another project's are never shown to the
   model (`TestRejectedOfAnotherProjectNotSent`,
   `TestDismissedForKeepsProjectsApart`). A proposal alike one in
   `memory.Dismissed`, whatever its scope, or in the conversation's own

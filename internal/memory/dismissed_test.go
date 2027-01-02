@@ -2,7 +2,11 @@ package memory
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -158,4 +162,53 @@ func TestThrownAwayByTheUserIsNotedWhoeverSavedIt(t *testing.T) {
 			t.Fatalf("Dismissed = %q %v", got, err)
 		}
 	})
+}
+
+// Deleting a memory deletes the key or password in it: what is kept of it,
+// for the same text not to be proposed again, has each taken out, and the
+// same text is still known.
+func TestThrownAwaySecretIsNotKept(t *testing.T) {
+	a := &Project{Key: "dir:/a", Name: "a"}
+	for _, origin := range []string{FromUser, FromInferred} {
+		for _, p := range []*Project{nil, a} {
+			t.Run(fmt.Sprint(origin, "/", p != nil), func(t *testing.T) {
+				fresh(t)
+				text, scope, kind := "The deploy key is AKIAIOSFODNN7EXAMPLE, the db password is hunter2swordfish", Global, Fact
+				if p != nil {
+					scope = "project:" + p.Key
+				}
+				in := Input{Text: &text, Kind: &kind, Scope: &scope}
+				m, _, err := Save(in, origin, nil, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := Remove(m.ID); err != nil {
+					t.Fatal(err)
+				}
+				got, err := DismissedFor(p, 0)
+				if err != nil || len(got) != 1 || !strings.HasPrefix(got[0], "the deploy key is [redacted:") {
+					t.Fatalf("DismissedFor = %q %v", got, err)
+				}
+				err = filepath.WalkDir(filepath.Dir(Path()), func(f string, d fs.DirEntry, err error) error {
+					if err != nil || d.IsDir() {
+						return err
+					}
+					b, err := os.ReadFile(f)
+					if l := strings.ToLower(string(b)); strings.Contains(l, "akiaiosfodnn7example") || strings.Contains(l, "hunter2swordfish") {
+						t.Errorf("%s still has the secret: %s", filepath.Base(f), b)
+					}
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if origin != FromInferred {
+					return
+				}
+				if again, _, err := Save(in, FromInferred, nil, p); err != nil || again != nil {
+					t.Errorf("proposed again: %+v %v", again, err)
+				}
+			})
+		}
+	}
 }
