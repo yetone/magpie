@@ -1,7 +1,7 @@
 // Settings › Privacy & Security's Models folder (MetalHqa on X: on Windows both local
 // models went onto the C: drive): where they are downloaded, under an
-// Advanced fold since it is set once. Move… picks a folder in the system's
-// picker and the models are moved there in the background, copied and
+// Advanced fold since it is set once. Move… picks a folder on the desktop
+// or asks for its path in the browser. The models are copied and
 // checked before the old ones go; Move back is magpie's cache.
 // Privacy Filter's GPU sits in the same fold (gunmu0721 on X: it ran on
 // his display's small card): Automatic, each GPU pf-serve lists, or the CPU.
@@ -22,11 +22,40 @@ window.pmFolder = function (row, score, m, act) {
   if (m.moveError && !m.moving) who.append(el("div", "sub wraps bad pm-folder-said", t("The move stopped: {error}", { error: m.moveError })));
   else if (m.moveLeft && !m.moving) who.append(el("div", "sub wraps pm-folder-said", t("Moved, but the old copy couldn't be deleted: {paths}", { paths: m.moveLeft })));
   const btn = (label, fn) => { const b = el("button", "text", label); b.type = "button"; b.disabled = !!m.moving; b.onclick = fn; return b; };
-  val.append(btn(t("Move…"), () => act("folder", "", 0, "")));
+  val.append(btn(t("Move…"), () => web ? pmFolderPath(act) : act("folder", "", 0, "")));
   if (m.folderSet) val.append(btn(t("Move back"), () => act("folder", "", 0, "default")));
   r.append(who, val);
   privacyFold("pm", [pmDevice(m, act), r, hold].filter(Boolean), held || !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
 };
+// A browser's file picker sees the wrong machine (#12100). Keep the field
+// outside the row so a model download's progress can't redraw it mid-word.
+function pmFolderPath(act) {
+  const ed = el("div", "editor"), head = el("div", "ehead");
+  head.append(el("b", "", t("Models folder")));
+  const path = input("", t("Enter a folder path"));
+  const bar = el("div", "bar"), cancel = el("button", "text", t("Cancel")), move = el("button", "text primary", t("Move"));
+  cancel.onclick = cancelAsk;
+  // An empty dir means the desktop picker and "default" means Move back.
+  move.disabled = true;
+  path.oninput = () => {
+    const dir = path.value.trim();
+    move.disabled = !dir || dir === "default";
+  };
+  path.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) move.click();
+  });
+  move.onclick = () => {
+    move.disabled = true;
+    closeConfirmAsk();
+    act("folder", "", 0, path.value.trim());
+  };
+  bar.append(el("span", "grow"), cancel, move);
+  ed.append(head, el("p", "lib-confirm", t("Enter the full folder path on the computer or container running magpie.")), ...field(t("Folder path"), path), bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  path.focus(NO_SCROLL);
+}
 // pmStrict holds a request back until the local model has read all of it
 // (redactModelStrict, #12019), for a model that is on; off, the default,
 // what it had no time for is left to the rules.

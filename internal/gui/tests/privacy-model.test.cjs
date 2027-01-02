@@ -27,20 +27,24 @@ const words = {
 
 // model is the page's /api/privacy-model: a POST is recorded and moves it
 // along, as magpie would (downloading, then on and running on the GPU)
-function serve(lang, masking, model, posts) {
+function serve(lang, masking, model, posts, web) {
   const settings = () => ({ lang, theme: "light", redact: masking, redactPersonal: false });
   const state = { agents: [], profiles: [], settings: settings() };
   return async (r) => {
     const url = new URL(r.request().url());
     const json = (data) => r.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web}};` });
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/settings") return json(settings());
     if (url.pathname === "/api/privacy-model") {
       if (r.request().method() === "POST") {
-        const { do: doing, model: id, score } = JSON.parse(r.request().postData());
-        posts.push([doing, id, score].filter((x) => x !== undefined && x !== "").join(" "));
+        const { do: doing, model: id, score, dir } = JSON.parse(r.request().postData());
+        if (doing === "folder") {
+          posts.push(dir);
+          model.folderSet = dir !== "default";
+          model.folder = model.folderSet ? dir || "/picked" : "/cache";
+        } else posts.push([doing, id, score].filter((x) => x !== undefined && x !== "").join(" "));
         if (doing === "score") model.minScore = score || model.defaultScore;
         if (doing === "on") Object.assign(model, { downloading: true, done: 0, total: size, ticks: 0 });
         if (doing === "cancel") Object.assign(model, { downloading: false, done: 0 });
@@ -65,14 +69,14 @@ function serve(lang, masking, model, posts) {
   };
 }
 
-async function open(engine, lang, width, masking, model, posts, context = {}) {
+async function open(engine, lang, width, masking, model, posts, { web = true, ...context } = {}) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 1400 }, ...context })).newPage();
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, masking, model, posts));
+  await page.route("**/*", serve(lang, masking, model, posts, web));
   await watchSettingsReads(page);
   await page.goto("http://magpie.test/?view=settings&tab=privacy");
   await page.locator("#redactList .row").first().waitFor();
@@ -167,6 +171,46 @@ const look = (page) => page.evaluate(() => {
 });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  // #12100: an empty dir asks for a picker only the desktop has.
+  for (const [web, lang] of [[true, "zh"], [true, "en"], [false, "en"]]) {
+    test(`${engine} ${lang}: Models folder uses ${web ? "a path in the browser" : "the desktop picker"}`, async (t) => {
+      const posts = [], model = { ...guard, folder: "/cache" };
+      const { browser, page, errors } = await open(engine, lang, lang === "zh" ? 420 : 1100, true, model, posts, { web });
+      t.after(() => browser.close());
+      const buttons = page.locator(".pm-folder .val button"), move = buttons.first();
+      const target = "/config/本地 models";
+      await move.waitFor({ state: "attached" });
+      if (!await move.isVisible()) await page.locator("#privacyMore > summary").click();
+      await move.click();
+      if (web) {
+        const path = page.locator("#modal input"), submit = page.locator("#modal .bar .primary");
+        await path.waitFor();
+        assert.ok(await path.evaluate((i) => document.activeElement === i));
+        assert.ok(await submit.isDisabled());
+        assert.ok(await page.locator("#modal .editor").evaluate((e) => e.scrollWidth <= e.clientWidth));
+        for (const s of ["   ", "default"]) {
+          await path.fill(s);
+          assert.ok(await submit.isDisabled());
+        }
+        await path.fill(target);
+        await path.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+        await path.press("Escape");
+        await path.waitFor({ state: "hidden" });
+        assert.deepEqual(posts, [], "cancelling moves nothing");
+        await move.click();
+        await path.fill("  " + target + "  ");
+        if (lang === "zh") await path.press("Enter");
+        else await submit.click();
+      }
+      const shown = (dir) => page.locator(".pm-folder-dir", { hasText: dir }).waitFor();
+      await shown(web ? target : "/picked");
+      assert.deepEqual(posts, [web ? target : ""]);
+      await buttons.nth(1).click();
+      await shown("/cache");
+      assert.deepEqual(posts, [web ? target : "", "default"]);
+      assert.deepEqual(errors, []);
+    });
+  }
   for (const lang of Object.keys(words)) {
     for (const width of [1100, 640]) {
       const w = words[lang];
