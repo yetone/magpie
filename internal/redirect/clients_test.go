@@ -25,6 +25,7 @@ const (
 var apart = map[string]string{
 	"build/conpty/main.go fetch":                            public,
 	"internal/agent/alma.go almaClient":                     local,
+	"internal/agent/alma.go almaChangeClient":               local,
 	"internal/agent/avibe.go avibeAt":                       local,
 	"internal/agent/cliupdate.go channelVersion":            public,
 	"internal/agent/cliupdate.go manifestVersion":           public,

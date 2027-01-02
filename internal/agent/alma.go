@@ -37,12 +37,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
@@ -61,12 +63,29 @@ var almaAPI = func() string {
 	return "http://localhost:23001"
 }()
 
-// almaClient gives up quickly on a local app that doesn't answer.
+// almaClient gives up quickly on a local app that doesn't answer: for a
+// look, which the Agents page takes at every poll.
 var almaClient = &http.Client{Timeout: 1500 * time.Millisecond, Transport: liveTransport(nil)}
 
-// Alma can wait for its plugins to fetch models before it lists providers
-// (#6091). Only a change and its read back wait longer for that list.
-var almaListClient = &http.Client{Timeout: 5 * time.Second, Transport: liveTransport(nil)}
+// almaChangeClient waits longer, for a change and what it reads first. Alma
+// lists its providers once it has its plugins' models and models.dev's: one
+// that never reached models.dev, and can't now, tries it for ten seconds
+// (modelcaps' noCacheWait) at every list (#6091). An Alma that isn't
+// running turns the connection away long before this.
+var almaChangeClient = &http.Client{Timeout: 15 * time.Second, Transport: liveTransport(nil)}
+
+// almaSlow is an Alma that took the connection and didn't answer in time:
+// it runs, so it is never errAlmaDown.
+type almaSlow struct {
+	what  string // the method and path asked
+	after time.Duration
+}
+
+func (e almaSlow) Error() string {
+	return fmt.Sprintf("Alma is open but didn't answer within %s (%s) — try again in a moment", e.after, e.what)
+}
+
+func (e almaSlow) Unwrap() error { return context.DeadlineExceeded }
 
 // errAlmaDown is Alma not answering.
 var errAlmaDown = errors.New("Alma isn't running — open Alma and try again")
@@ -309,12 +328,10 @@ func almaSend(method, path string, body any, recent bool) ([]byte, error) {
 	return almaHere.send(method, path, body, recent)
 }
 
-// send is one request to the side's Alma; s.down when it isn't running.
+// send is one request to the side's Alma: s.down when it isn't running,
+// almaSlow when it runs and doesn't answer in time. recent is a look: it
+// waits less, and may be answered with what Alma said before.
 func (s *almaSide) send(method, path string, body any, recent bool) ([]byte, error) {
-	return s.request(method, path, body, recent, !recent)
-}
-
-func (s *almaSide) request(method, path string, body any, recent, change bool) ([]byte, error) {
 	api := s.api(recent && method == "GET")
 	if api == "" {
 		return nil, s.down
@@ -324,7 +341,14 @@ func (s *almaSide) request(method, path string, body any, recent, change bool) (
 	key := s.id + " " + api + path
 	almaRead.Lock()
 	if method != "GET" {
-		almaRead.at, almaRead.body = nil, nil
+		for k := range almaRead.at {
+			// the settings say nothing of the providers, whose list a
+			// slow Alma takes its time over: it stands after a pick
+			if path != "/api/settings" || strings.HasSuffix(k, path) {
+				delete(almaRead.at, k)
+				delete(almaRead.body, k)
+			}
+		}
 		almaRead.gen++
 	} else if at, ok := almaRead.at[key]; ok && recent && time.Since(at) < almaReadFor {
 		b := almaRead.body[key]
@@ -352,29 +376,38 @@ func (s *almaSide) request(method, path string, body any, recent, change bool) (
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	list := method == "GET" && path == "/api/providers"
-	client := almaClient
-	if list && change {
-		client = almaListClient
+	client := almaChangeClient
+	if recent {
+		client = almaClient
 	}
+	// Whether anything took the connection tells a slow Alma from none:
+	// Windows tries a port nobody listens on for about two seconds, longer
+	// than a look waits, so that runs out of time too.
+	var reached syncatomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { reached.Store(true) }}))
 	resp, err := client.Do(req)
 	var b []byte
 	if err == nil {
 		defer resp.Body.Close()
-		if list {
-			b, err = readAlmaBody(resp, prev)
-		} else {
-			b = almaBodyAgain(resp, prev)
-		}
+		b, err = readAlmaBody(resp, prev)
 	}
-	// A 200 can time out or break off before the list is complete.
-	// Don't keep it or let wire take it for no providers.
 	if err != nil {
-		if list && errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("Alma: GET /api/providers timed out after %s: %w", client.Timeout, context.DeadlineExceeded)
+		if reached.Load() && errors.Is(err, context.DeadlineExceeded) {
+			if recent && len(prev) > 0 {
+				// Alma is busy: what it said last stands, and is not asked
+				// for again at once by the page's other looks
+				almaRead.Lock()
+				if almaRead.gen == gen && almaRead.at != nil {
+					almaRead.at[key] = time.Now()
+				}
+				almaRead.Unlock()
+				return prev, nil
+			}
+			return nil, almaSlow{method + " " + path, client.Timeout}
 		}
-		if list && resp != nil {
-			return nil, errors.New("Alma: incomplete answer to GET /api/providers")
+		if resp != nil {
+			return nil, fmt.Errorf("Alma: %s %s: its answer broke off", method, path)
 		}
 		return nil, s.down
 	}
@@ -388,8 +421,10 @@ func (s *almaSide) request(method, path string, body any, recent, change bool) (
 		}
 		return nil, fmt.Errorf("Alma: %s %s: %d %s", method, path, resp.StatusCode, msg)
 	}
-	if list && len(bytes.TrimSpace(b)) == 0 {
-		return nil, errors.New("Alma: empty answer to GET /api/providers")
+	if method == "GET" && len(bytes.TrimSpace(b)) == 0 {
+		// read as no providers, or as settings with nothing in them, it
+		// would be written back so
+		return nil, fmt.Errorf("Alma: %s %s: an empty answer", method, path)
 	}
 	if method == "GET" {
 		almaRead.Lock()
@@ -1325,16 +1360,28 @@ func (s *almaSide) set(v string) (err error) {
 		if err := s.setImage(id, true); err != nil {
 			return err
 		}
-		// Apply reads the model back to record it. A write cleared the
-		// providers it needs, and a poll's short wait would lose the pick.
-		// Warming the cache is best effort: the write has succeeded.
-		_, _ = s.request("GET", "/api/providers", nil, true, true)
+		s.reread()
 		return nil
 	}
 	if _, _, ok := strings.Cut(v, ":"); !ok {
 		return fmt.Errorf("expected providerId:model or magpie/<model>, got %q", v)
 	}
-	return s.setDefault(v)
+	if err := s.setDefault(v); err != nil {
+		return err
+	}
+	s.reread()
+	return nil
+}
+
+// reread asks for the settings and the providers again after a change, which
+// forgot them, and waits as a change does. Apply looks at both next to
+// record the pick, and a look, which waits less, would miss a slow Alma's.
+// The change is made either way.
+func (s *almaSide) reread() {
+	_, _ = s.settingsOf(false)
+	if _, err := s.providersSeen(); err != nil {
+		_, _ = s.providers()
+	}
 }
 
 // own lists the models Alma reaches through its other providers.
@@ -1456,7 +1503,7 @@ func almaAgent(s *almaSide, dir string, there func() bool) *Agent {
 			}
 			ps, err := s.providers()
 			if err != nil {
-				return nil // not running: nothing to keep current
+				return nil // not running, or too busy: kept current the next time
 			}
 			if stashShared()[s.skey(almaTakeOut)] != "" {
 				// turned off while Alma was gone, and here again
