@@ -171,6 +171,14 @@ listed as not run, never left out.
    is not a reason to skip it: a change runs each package it touches
    whole, and a reviewer who reads "Not run" runs those packages before
    passing it.
+   On 01-02 967ee48013 (#11019) added Settings.EmptyMemberLimit and
+   ran 37 gateway tests by name, and 7cb1e930be, which keeps it on a
+   save, ran internal/gui's docs and budget guards alone.
+   TestSettingsSaveKeepsWhatItDoesNotSend, in internal/gui, wants
+   every field no page sends set in its fixture, and was red on main
+   until a555316f36; v0.1.8269 was tagged between them. A new
+   settings field runs internal/settings, settingsapi and internal/gui
+   whole: the guards that list its fields live in all three.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
    every package that uses what it changed: Windows CI only compiles
    the tests, so a Windows-only red shows nowhere else. On 12-11
