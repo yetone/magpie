@@ -612,6 +612,21 @@ further (`State.Since`), unless a range is picked.
   again (`memory.Dismissed`, `TestDeletedNotProposedAgain`). The
   instructions ask to keep the user's hedging ("for now", "maybe", "I
   think") instead of making a firm rule of a tentative remark.
+- What the user allowed for one time alone is not how they want it always
+  (#10451): "仅这次允许发出样稿，以后每次发送仍需我确认" gave the quote
+  "允许发出样稿", their own words, and a memory that they let drafts go
+  out. Two of those from two projects confirmed each other into use. So
+  `said` sets apart the clauses that say they hold once (`onceIn`:
+  仅这次, 仅此一次, 下不为例, "just this once", "only this time"; a
+  marker standing alone is about the clause before it in its sentence,
+  the next when it opens it, or the sentence before when it is one of
+  its own), and a proposal whose quote is only
+  there is dropped (`words.onceOnly`), so it is no source for a
+  confirmation either. "这次" alone is no such marker, nor is
+  "不仅这次", and a quote the user also wrote outside the clause, or that
+  runs past it, is kept (`TestOneTimePermissionIsNotKept`,
+  `TestTwoOneTimePermissionsAreNoStandingOne`). A one-time wish worded
+  otherwise is left to the instructions, which ask for the same.
 - A turn a program wrote is not the user's (#9006, ApocalypseYun:
   automation platforms' prompts became the user's profile and global
   facts). The agent's own file says what wrote each user turn

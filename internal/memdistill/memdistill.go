@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
@@ -1119,13 +1120,19 @@ func known(proj *memory.Project) []string {
 // words are what was written in a session's user turns, as letters and
 // digits alone (bare), for telling whose a quote is: the user's, the
 // program's that drove it (by, its sessions.Part.By), or no one's.
+//
+// once are the user's clauses that allow or ask something for one time
+// alone ("仅这次允许发出样稿"), and rest is what the user wrote without
+// them.
 type words struct {
 	user, program, by string
+	once              []string
+	rest              string
 }
 
 // said is what the user wrote in t, and apart, what a program did.
 func said(t sessions.Transcript) words {
-	var u, p strings.Builder
+	var u, p, rest strings.Builder
 	var w words
 	for _, x := range t.Parts {
 		if x.Kind != "text" || x.Role != "user" {
@@ -1133,6 +1140,9 @@ func said(t sessions.Transcript) words {
 		}
 		if x.By == "" {
 			u.WriteString(bare(x.Text))
+			once, other := onceIn(x.Text)
+			w.once = append(w.once, once...)
+			rest.WriteString(other)
 			continue
 		}
 		p.WriteString(bare(x.Text))
@@ -1140,8 +1150,86 @@ func said(t sessions.Transcript) words {
 			w.by = x.By
 		}
 	}
-	w.user, w.program = u.String(), p.String()
+	w.user, w.program, w.rest = u.String(), p.String(), rest.String()
 	return w
+}
+
+// onceOnly reports a quote (bare) the user wrote only of this one time: a
+// piece of "仅这次允许发出样稿" is the user's own words, and "the user
+// allows sending drafts" still isn't what they said (#10451). One the user
+// also wrote outside such a clause, or that runs on past it, is theirs to
+// keep.
+func (w words) onceOnly(q string) bool {
+	return !strings.Contains(w.rest, q) &&
+		slices.ContainsFunc(w.once, func(c string) bool { return strings.Contains(c, q) })
+}
+
+var (
+	// clauseEnd is where one clause ends and the next may say something
+	// else: "仅这次允许发出样稿，以后每次发送仍需我确认".
+	clauseEnd = lazyre.New(`[。！？!?；;，,：:\n]+|\.(?:\s|$)|但是?|不过|(?i:\s(?:but|however)\s)`)
+	// thisOnce says a clause holds for one time. "这次" alone doesn't:
+	// "这次我再强调一下，今后都先给结论" is a lasting wish.
+	thisOnce = lazyre.New(`[仅僅]{1,2}(?:限|限于|限於|在|有)?(?:这|這|本|此)一?次|只(?:限|在|有)?(?:这|這|本|此)一?次|就[这這]一次|下不为例|下不為例|今回(?:だけ|のみ|限り|に限り)|` +
+		`(?i:\b(?:just|only)\s+(?:for\s+)?this\s+once\b|\b(?:(?:just|only)\s+(?:for\s+)?this(?:\s+one)?\s+time|this(?:\s+one)?\s+time\s+only)\W*$)`)
+	// notOnce before it turns it round: "不仅这次", "not just this time".
+	notOnce = lazyre.New(`(?:不|不是|并非|並非|(?i:\bnot))\s*$`)
+)
+
+// onceIn are the clauses of s that hold for one time alone, those beside
+// each other as one, and the rest of s, each bare. One that says nothing
+// but that ("just this once") is about the clause before it in its
+// sentence, the next when it opens it, or the sentence before when it is
+// one of its own.
+func onceIn(s string) (once []string, rest string) {
+	type clause struct {
+		text string
+		// once: it holds for one time; alone: it says nothing but that;
+		// ends: it is the last of its sentence
+		once, alone, ends bool
+	}
+	var cs []clause
+	for from := 0; from < len(s); {
+		to, next := len(s), len(s)
+		if at := clauseEnd.FindStringIndex(s[from:]); at != nil {
+			to, next = from+at[0], from+at[1]
+		}
+		c := s[from:to]
+		if b := bare(c); b != "" {
+			at := thisOnce.FindStringIndex(c)
+			one := at != nil && !notOnce.MatchString(c[:at[0]])
+			cs = append(cs, clause{
+				text:  b,
+				once:  one,
+				alone: one && bare(c[at[0]:at[1]]) == b,
+				ends:  strings.ContainsAny(s[to:next], "。！？!?；;\n.") || next == len(s),
+			})
+		}
+		from = next
+	}
+	for i, c := range cs {
+		switch {
+		case !c.alone:
+		case i > 0 && !cs[i-1].ends:
+			cs[i-1].once = true
+		case !c.ends && i+1 < len(cs):
+			cs[i+1].once = true
+		case i > 0:
+			cs[i-1].once = true
+		}
+	}
+	var b strings.Builder
+	for i, c := range cs {
+		switch {
+		case !c.once:
+			b.WriteString(c.text)
+		case i > 0 && cs[i-1].once:
+			once[len(once)-1] += c.text
+		default:
+			once = append(once, c.text)
+		}
+	}
+	return once, b.String()
 }
 
 // whose is who wrote quote q (bare), "" the user; ok is false when no
@@ -1193,6 +1281,8 @@ Each item rests on words the user wrote in this conversation: quote them exactly
 Turns marked "Operator:" were written by a program that runs the assistant (a scheduler, an orchestrator, a script), not by the user. They never show who the user is, what the user prefers or the user's rules. From them keep only a fact, reference, procedure or episode of this project, with scope "project", quoting the operator's words.
 
 Keep the user's hedging in the text ("for now", "maybe", "I think") rather than turning a tentative remark into a firm rule.
+
+A permission or an exception given for one time ("just this once", "only this time") is never kept, however often one is given. Keep only the lasting rule said beside it, and never write that the user allows more than the whole sentence does.
 
 A rule or convention of one project belongs in the project's own instruction files and docs, which the user keeps up to date, not here: leave it out unless it is about how this user works everywhere. Never keep an item that disagrees with what the project's files say in the conversation.
 
@@ -1287,7 +1377,7 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 			continue
 		}
 		by, ok := their.whose(bare(f.Quote))
-		if !ok {
+		if !ok || by == "" && their.onceOnly(bare(f.Quote)) {
 			continue
 		}
 		if !loaded {

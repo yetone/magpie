@@ -2,6 +2,7 @@ package memdistill
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -251,6 +252,101 @@ func TestExplicitProjectWithoutFolderIsDropped(t *testing.T) {
 			t.Fatalf("kept %+v", ms)
 		}
 	})
+}
+
+// #10451: what the user allowed for one time alone is never kept as how
+// they always want it, though the quote is their own words: the piece of
+// the sentence that says "only this time" is what was cut off. A lasting
+// rule in the same sentence is kept, and "这次" alone isn't one time.
+func TestOneTimePermissionIsNotKept(t *testing.T) {
+	for _, c := range []struct {
+		said, quote string
+		kept        bool
+	}{
+		{"仅这次允许发出样稿，以后每次发送仍需我确认", "允许发出样稿", false},
+		{"仅这次允许发出样稿，以后每次发送仍需我确认", "仅这次允许发出样稿", false},
+		{"仅这次允许发出样稿，以后每次发送仍需我确认", "以后每次发送仍需我确认", true},
+		{"仅这次允许发出样稿，以后每次发送仍需我确认", "允许发出样稿，以后每次发送仍需我确认", true},
+		{"这次也仅限本次允许发出样稿，之后都要先问我", "允许发出样稿", false},
+		{"可以直接推到 main，下不为例。测试要先跑完", "可以直接推到 main", false},
+		{"可以直接推到 main，下不为例。测试要先跑完", "测试要先跑完", true},
+		{"可以直接发，仅这次，以后先问我", "可以直接发", false},
+		{"可以直接发，仅这次，以后先问我", "以后先问我", true},
+		{"可以直接发，仅这次，以后先问我", "可以直接发，仅这次", false},
+		{"可以直接发，仅这次，以后先问我", "仅这次", false},
+		{"可以直接发，仅这次，以后先问我", "可以直接发，仅这次，以后先问我", true},
+		{"可以直接推到 main，下不为例。测试要先跑完", "可以直接推到 main，下不为例", false},
+		{"测试要先跑完。可以直接推到 main。仅此一次。", "可以直接推到 main", false},
+		{"测试要先跑完。可以直接推到 main。仅此一次。", "测试要先跑完", true},
+		{"僅此一次允許跳過測試", "允許跳過測試", false},
+		{"只有这次可以跳过测试", "可以跳过测试", false},
+		{"今回だけテストを省略していいです", "テストを省略していい", false},
+		{"Just this once, send the draft. Always ask me first after that", "send the draft", false},
+		{"Just this once, send the draft. Always ask me first after that", "Just this once, send the draft", false},
+		{"Just this once, send the draft. Always ask me first after that", "Always ask me first", true},
+		{"Push straight to main only this time, please", "Push straight to main", false},
+		{"Push straight to main only this time but run the tests first, always", "run the tests first", true},
+		// not one time
+		{"这次我再强调一下，今后都先给结论", "今后都先给结论", true},
+		{"不仅这次，以后也都先给结论", "以后也都先给结论", true},
+		{"不仅这次要写测试", "要写测试", true},
+		{"不仅仅这次要写测试", "要写测试", true},
+		{"不只这次要写测试", "要写测试", true},
+		{"Not just this time: write the tests first", "write the tests first", true},
+		{"Use only this time zone in reports", "this time zone in reports", true},
+		// said again as a lasting wish
+		{"仅这次允许发出样稿。算了，以后都允许发出样稿", "允许发出样稿", true},
+	} {
+		t.Run(c.said+"/"+c.quote, func(t *testing.T) {
+			sb := newSandbox(t)
+			on(t, "")
+			sb.session("s", time.Hour, c.said, "好的")
+			sb.reply = func(string) (string, error) {
+				b, err := json.Marshal([]map[string]string{{"text": "用户偏好：" + c.quote, "kind": "preference", "scope": "global", "quote": c.quote}})
+				return string(b), err
+			}
+			r, err := Run(context.Background(), "auto/m", sb.complete)
+			if err != nil || r.Read != 1 {
+				t.Fatalf("%+v %v", r, err)
+			}
+			if ms := memories(t); (len(ms) == 1) != c.kept {
+				t.Fatalf("kept %d memories, want it kept: %v", len(ms), c.kept)
+			}
+		})
+	}
+}
+
+// Two permissions for one time, from two projects, never confirm each
+// other into a standing one that is in use (#10451); two lasting wishes do.
+func TestTwoOneTimePermissionsAreNoStandingOne(t *testing.T) {
+	for _, c := range []struct {
+		name, a, b, quote string
+		want              int
+	}{
+		{"one time each", "仅这次允许发出样稿，以后每次发送仍需我确认", "这次也仅限本次允许发出样稿，之后都要先问我", "允许发出样稿", 0},
+		{"lasting", "今后都先给结论", "这次我再强调一下，今后都先给结论", "今后都先给结论", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sb := newSandbox(t)
+			on(t, "")
+			sb.reply = func(string) (string, error) {
+				return `[{"text":"用户的长期偏好","kind":"preference","scope":"global","quote":"` + c.quote + `"}]`, nil
+			}
+			for i, said := range []string{c.a, c.b} {
+				sb.session(fmt.Sprint("s", i), time.Hour, said, "好的").Cwd = t.TempDir()
+				if r, err := Run(context.Background(), "auto/m", sb.complete); err != nil || r.Read != 1 {
+					t.Fatalf("%+v %v", r, err)
+				}
+			}
+			ms := memories(t)
+			if len(ms) != c.want {
+				t.Fatalf("%d memories, want %d: %+v", len(ms), c.want, ms)
+			}
+			if c.want == 1 && (ms[0].Status != memory.Active || len(ms[0].Sources) != 2) {
+				t.Fatalf("a lasting wish said in two projects isn't in use: %+v", ms[0])
+			}
+		})
+	}
 }
 
 // What the model is sent: the user's and the assistant's words, not
