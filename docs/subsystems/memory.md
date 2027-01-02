@@ -433,6 +433,19 @@ further (`State.Since`), unless a range is picked.
   written now reads in an older build (`TestOldStateReadsBothWays`); a
   cursor from before the 8-part hash doesn't match, and its conversation
   is read whole once.
+- What the user deletes or archives on the Memory page is noted as thrown
+  away wherever it came from: distilled, saved by an agent, written by
+  hand or imported (`memory.dismiss`, #10452,
+  `TestThrownAwayByTheUserIsNotedWhoeverSavedIt`). One of everyone's, and
+  a distilled one of a project, goes in `dismissed` and holds everywhere.
+  A project's that wasn't distilled goes only in that project's
+  `dismissedScoped`, so clearing one project leaves another's findings
+  alone, and, as no sync carries it, another computer may still find it
+  (`TestDeletedNotProposedAgainWhoeverSavedIt`). An agent's
+  `memory_forget` notes nothing, and neither does the expiry of one that
+  wasn't distilled. Only the distilling is held back: the user or an
+  agent may save the same text again. Memories deleted before #10452 that
+  weren't distilled were never noted.
 - The request lists the newest 40 memories the user threw away that are
   everyone's or the conversation's project's (`memory.DismissedFor`, kept
   by scope in `dismissedScoped`, 200 a scope, this computer's alone: a
@@ -440,8 +453,9 @@ further (`State.Since`), unless a range is picked.
   and the instructions leave out what is in "Rejected" in any words
   (`TestRequestNamesRejected`). Another project's are never shown to the
   model (`TestRejectedOfAnotherProjectNotSent`,
-  `TestDismissedForKeepsProjectsApart`). A proposal alike one of any
-  scope (`memory.Dismissed`; letters and digits, rune pairs' Jaccard of
+  `TestDismissedForKeepsProjectsApart`). A proposal alike one in
+  `memory.Dismissed`, whatever its scope, or in the conversation's own
+  `memory.DismissedFor` (`thrownAway`; letters and digits, rune pairs' Jaccard of
   0.6 or more, `dismissedSimThreshold`, each 8 or more long) isn't saved
   and is counted in `State.Skipped`, unless the two differ in how often
   they say no, in their numbers, or in the side of a pair of opposites
@@ -969,7 +983,8 @@ computer's memory over the other's.
 [sync.go](../../internal/memory/sync.go) owns it.
 
 - What goes (`memory.Bundle`, `Collect`): the memories in every state, the
-  projects, the dismissed distilled texts, the suggestions turned down and
+  projects, the dismissed texts (not `dismissedScoped`), the suggestions
+  turned down and
   the deletions. The digest published into the agents' instructions and the
   vectors (memembed) are this computer's own and are made again after a
   change. Memory that can't be read stops the backup or sync instead

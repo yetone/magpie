@@ -40,7 +40,7 @@ func Prune() (Pruned, error) {
 				m.Status, m.Updated = Archived, t
 				p.Archived++
 			case Archived, Superseded:
-				dismiss(f, m)
+				dismiss(f, m, false)
 				removed(f, m.ID)
 				p.Removed++
 				return true

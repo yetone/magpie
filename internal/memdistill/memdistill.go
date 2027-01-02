@@ -879,6 +879,26 @@ func alike(a, b map[string]bool) float64 {
 	return float64(both) / float64(len(a)+len(b)-both)
 }
 
+// thrownAway are the texts a finding of a conversation in proj (nil for
+// none) is held against: those the user threw away (memory.Dismissed),
+// and here, those of everyone's and of proj alone (memory.DismissedFor),
+// where what an agent saved for proj and the user deleted is (#10452).
+func thrownAway(proj *memory.Project) (all, here []string, err error) {
+	if all, err = memory.Dismissed(0); err != nil {
+		return nil, nil, err
+	}
+	here, err = memory.DismissedFor(proj, 0)
+	return all, here, err
+}
+
+// sameAs says text is one of dismissed letter for letter: one too short
+// for nearDismissed, which memory.Save knows only when it is in
+// memory.Dismissed.
+func sameAs(text string, dismissed []string) bool {
+	t := bare(text)
+	return t != "" && slices.ContainsFunc(dismissed, func(d string) bool { return bare(d) == t })
+}
+
 // nearDismissed says text says again, in other words, one of the
 // memories the user threw away (dismissed, as memory keeps them). Only
 // those: one alike a memory waiting or in use is proposed as before,
@@ -1366,7 +1386,7 @@ func parse(reply string) ([]found, error) {
 // one memory.Save turned away as no memory (memory.IsInvalid), which is
 // left out as the model's own mistake.
 func keep(fs []found, s sessions.Session, proj *memory.Project, their words, active bool) (n, skipped int, err error) {
-	var dismissed []string
+	var dismissed, here []string
 	loaded := false
 	for i, f := range fs {
 		if i >= MaxPerSession {
@@ -1382,12 +1402,16 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 		}
 		if !loaded {
 			loaded = true
-			if dismissed, err = memory.Dismissed(0); err != nil {
+			if dismissed, here, err = thrownAway(proj); err != nil {
 				return n, skipped, err
 			}
 		}
-		if nearDismissed(text, dismissed) {
+		if nearDismissed(text, dismissed) || nearDismissed(text, here) {
 			skipped++
+			continue
+		}
+		if sameAs(text, here) {
+			// not in other words: not counted, as Save's own refusal isn't
 			continue
 		}
 		kind := strings.ToLower(strings.TrimSpace(f.Kind))

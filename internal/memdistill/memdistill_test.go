@@ -469,6 +469,81 @@ func TestDeletedNotProposedAgain(t *testing.T) {
 	}
 }
 
+// What the user deletes isn't proposed again when it was an agent that
+// saved it, or the user who wrote it (#10452): everyone's nowhere, a
+// project's not from that project's conversations, still from another's,
+// short ones too. What an agent forgot itself may be found again, and the
+// user may have the deleted text saved again.
+func TestDeletedNotProposedAgainWhoeverSavedIt(t *testing.T) {
+	for _, origin := range []string{memory.FromAgent, memory.FromUser} {
+		for _, keep := range []bool{false, true} {
+			for _, text := range []string{"用户偏好用制表符缩进", "用中文回答"} {
+				t.Run(fmt.Sprintf("%s/keep %v/%s", origin, keep, text), func(t *testing.T) {
+					sb := newSandbox(t)
+					on(t, "")
+					if _, err := SetKeep(keep); err != nil {
+						t.Fatal(err)
+					}
+					here, other := t.TempDir(), t.TempDir()
+					scope := "global"
+					sb.reply = func(string) (string, error) {
+						return fmt.Sprintf(`[{"text":%q,"kind":"preference","scope":%q,"quote":%q}]`, text, scope, text), nil
+					}
+					n := 0
+					found := func(cwd string) int {
+						t.Helper()
+						n++
+						sb.session(fmt.Sprint("s", n), time.Hour, text, "好的").Cwd = cwd
+						res, err := Run(context.Background(), "a/m", sb.complete)
+						if err != nil || res.Read != 1 {
+							t.Fatalf("%+v %v", res, err)
+						}
+						return res.Added
+					}
+					put := func(scope string, p *memory.Project) string {
+						t.Helper()
+						kind := memory.Preference
+						m, added, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope}, origin, nil, p)
+						if err != nil || !added {
+							t.Fatalf("%+v %v %v", m, added, err)
+						}
+						return m.ID
+					}
+
+					p := memory.ProjectOf(here)
+					if err := memory.Remove(put("project:"+p.Key, p)); err != nil {
+						t.Fatal(err)
+					}
+					for _, scope = range []string{"project", "global"} {
+						if got := found(here); got != 0 {
+							t.Errorf("deleted from the project, found again there as %s", scope)
+						}
+					}
+					scope = "project"
+					if got := found(other); got != 1 {
+						t.Errorf("deleted from one project, left out of another: added %d", got)
+					}
+
+					scope = "global"
+					if _, err := memory.Forget(put(memory.Global, nil)); err != nil {
+						t.Fatal(err)
+					}
+					if got, err := memory.Dismissed(0); err != nil || len(got) != 0 {
+						t.Errorf("an agent's own forgetting noted: %q %v", got, err)
+					}
+					if err := memory.Remove(put(memory.Global, nil)); err != nil {
+						t.Fatal(err)
+					}
+					if got := found(t.TempDir()); got != 0 {
+						t.Errorf("deleted, found again")
+					}
+					put(memory.Global, nil)
+				})
+			}
+		}
+	}
+}
+
 // distill.json that can't be read is never written over, and nothing runs.
 func TestUnreadableStateRunsNothing(t *testing.T) {
 	sb := newSandbox(t)
