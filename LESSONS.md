@@ -2250,6 +2250,14 @@ names every file and owns none.
   MISE_DATA_DIR pointing at a pi. A test that goes red only on one
   machine reads something of that machine's; its output was on that
   machine alone, and now nobody can find it.
+- 01-02 again, in community patches landed that evening: 6abe13823b
+  (#12104, 1clipse) named TestClaudeTierNamesSetTheModel red on Windows
+  with "an extra line about open sessions", and ff308ecc5f (#12100)
+  had privacy-model-strict time out in WebKit en 420px, "passed when
+  run alone". Neither had an issue until the review filed #12251 and
+  #12252. The session that lands a contributor's patch checks that
+  each red its body names has an issue, and files the ones that
+  don't before the push.
 - Seen 2× (2027-01-01, 2027-01-02).
 
 **An issue number or a URL a command prints is read back before
