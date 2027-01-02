@@ -5699,6 +5699,8 @@ process.stdin.on("data", (chunk) => {
   for (let at = 0; at < chunk.length; ) {
     if (coming) {
       const n = chunk.copy(coming.body, coming.n, at)
+      // all of it was body: done with, and the next collection is far off
+      if (n === chunk.length && n === chunk.buffer.byteLength) chunk.buffer.transfer(0)
       at += n
       coming.n += n
       if (coming.n < coming.body.length) return

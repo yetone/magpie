@@ -147,12 +147,17 @@ async function main() {
       '{}',
     ]
     const wire = []
+    const within = [] // where each body stands in what is sent
+    const sent = () => wire.reduce((n, b) => n + b.length, 0)
     bodies.forEach((body, id) => {
       const b = body === undefined ? undefined : Buffer.from(body)
       const params = { window: 512 << 10, provider: 'test', model: 'test', url: id + ' \u4f60' }
       if (b) params.bytes = b.length
       wire.push(Buffer.from(JSON.stringify({ id, method: 'fetch', params }) + (id % 2 ? '\r\n' : '\n')))
-      if (b) wire.push(b, Buffer.from('\n'))
+      if (b) {
+        within.push([sent(), sent() + b.length])
+        wire.push(b, Buffer.from('\n'))
+      }
       if (id === 3) wire.push(Buffer.from('\n  \nnot a message\n'))
     })
     const all = Buffer.concat(wire)
@@ -165,7 +170,20 @@ async function main() {
         got[id] = init.body
         return context.reply
       } })
-      for (let at = 0; at < all.length; at += size) stdin.emit('data', Buffer.from(all.subarray(at, at + size)))
+      // a piece with bytes of its own, as Bun's are, is freed when a body took
+      // all of it, and no other: not one a line is in, nor one whose bytes
+      // are part of a larger buffer, which the next piece may be read from
+      for (let at = 0, k = 0; at < all.length; at += size, k++) {
+        const end = Math.min(at + size, all.length)
+        const own = k % 3 < 2
+        const buffer = new ArrayBuffer(own ? end - at : end - at + 1)
+        const piece = Buffer.from(buffer, 0, end - at)
+        all.copy(piece, 0, at, end)
+        stdin.emit('data', piece)
+        if (buffer.detached !== (own && within.some(([from, to]) => from <= at && end <= to))) {
+          assert.fail('bytes ' + at + ' to ' + end + (own ? ', a piece of their own' : ', part of a larger buffer') + ': freed is ' + buffer.detached)
+        }
+      }
       await until(idle, 'every fetch ends, in pieces of ' + size)
       assert.equal(got.length, bodies.length, 'every fetch is sent, in pieces of ' + size)
       assert.deepEqual(freed, bodies.filter(b => b !== undefined).map(b => typeof b === 'string' ? ['string', true] : ['object', false]),
