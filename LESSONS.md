@@ -1954,6 +1954,14 @@ cause:
     way in a whole internal/plugin run. f364d639f6 fixed all three,
     with a test red on the old answer. A red that only a whole-package
     run on a busy machine shows is still the patch scan's to find.
+  - 01-02: an eighth time, and longer again. joei4cm posted a fix
+    branch for #7628 (TestOrdinaryCallCancelTellsTheHost: admit() puts
+    a call in h.calls before enqueueLine queues it, so a cancel in
+    between owes the host no abort) on 11-24, 17 hours after it was
+    filed, with a hand-broken run red on the old test. It sat 39 days
+    with no reply, until macOS CI went red on it at 8f0933dd54 (run
+    53290296383), and landed as written in c3914920ee. The patch scan
+    reads every open red issue, the oldest too, not only the day's.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
