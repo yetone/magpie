@@ -364,6 +364,12 @@ and trusted only as far as who can write it.**
   `dist` branch. Its sha512 comes from the same branch, so it only guards
   against a bad mirror. The trust is in who can push `dist`: publish.yml
   on a push to main (pull_request runs get no write token).
+- Done right on 01-02: 0ef8ccb52b swapped the lodash and PapaParse that
+  agents' pages load for versions past three advisories, and said the
+  files were npm's own, checked against npm's sha512. The review fetched
+  both tarballs, matched their integrity and found the shipped files byte
+  for byte their `.min.js`. The same commit added a daily OSV check of the
+  JavaScript magpie ships, which govulncheck never read.
 - Seen 1× (2026-10-14).
 
 **Text magpie adds to a prompt that goes to a vendor names neither magpie
@@ -1998,6 +2004,10 @@ cause:
     found ggbdpq's patches on #2686 and #3476 and skygunner's on #2541
     and #1971 unanswered too. A red that only Windows shows has no CI
     run to press on it, so the patch scan is its only reader.
+    skygunner's two landed the same night (8380ede2c8, 11c2f5990a), and
+    ump45nose's #2388 patch from 10-15 (128588a218), which waited 79
+    days; a wait it left unbounded was given 30s and falls through to the
+    test's own assertions, so a missing save still says what is missing.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
