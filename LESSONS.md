@@ -1078,6 +1078,25 @@ skipped.**
   the project's minimums (testenv.MinBun, go.mod's go line).
 - Seen 1× (2027-01-01).
 
+**A new test is run by the runner CI runs it with, at that runner's
+defaults.**
+- e4134bcd7 (plugins, 01-02) added "a browser that will not leave is
+  killed", which takes over five seconds by design: the guard gives a
+  browser five after SIGINT. It had no timeout of its own, and CI runs
+  scripts/ under `bun test`, whose default is 5 s (`node --test` has
+  none). d2af71861's body named the red ("bun test 1.4.5 stops it at
+  5") and shipped past it unfiled. The test job gates dist and npm, so
+  publish runs 53244551283 and 53244945197 stopped at that one test,
+  and trae 0.2.126, inkstone, meoo and the guard's other bumps reached
+  neither npm nor dist until f86245c90 (#3242) gave it 60 s.
+- A fix outside packages/*/package.json doesn't start publish.yml. What
+  it held back goes out only with `gh workflow run publish.yml`
+  (53246161242 put all ten bumped plugins on dist and trae 0.2.126 on
+  npm).
+- Time a new test that waits, and give it a timeout past its own waits
+  when that is longer than the runner's default.
+- Seen 1× (2027-01-02).
+
 ## Concurrency and tests
 
 **A check that reads a value and then how much of the work that value
