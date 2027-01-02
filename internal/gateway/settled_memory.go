@@ -20,7 +20,8 @@ const (
 	longRequest = 1 << 20
 	// settleApart is how long apart memory is handed back at the least: a
 	// collection, and the pages the next burst asks for again, are paid once
-	// a minute at the most however many long requests come.
+	// a minute at the most however many long requests come, or twice when
+	// some were still held the first time.
 	settleApart = time.Minute
 	// settleWorth is how much the heap has to have grown for a collection.
 	settleWorth = 32 << 20
@@ -34,8 +35,15 @@ var settleAfter = 3 * time.Second
 type settledMemory struct {
 	mu   sync.Mutex
 	due  *time.Timer   // the look to come, or nil
-	read time.Duration // when a long request was last read, or its conversation let go (monoNow)
+	read time.Duration // when a long request was last read, its conversation let go or its reply spoke (monoNow)
 	gave time.Duration // when memory was last handed back; 0 never
+	// waits is the bytes of the long requests whose replies haven't spoken
+	// yet. Until then a request is held, to be asked with again.
+	waits uint64
+	looks int // how often the heap has been looked at
+	// again is that memory was handed back with such requests held: what
+	// their replies let go of is handed back too, without waiting the minute.
+	again bool
 	// base is the heap before the long requests came, or right after it was
 	// last handed back: what they left is what it has grown by. What the
 	// last collection found alive doesn't say it, since one in the middle of
@@ -63,6 +71,30 @@ func (s *Server) longRead(n int) {
 	}
 }
 
+// longWaits is told that a request of n bytes is held for its reply, and
+// gives what to call once the reply speaks or is over; called again, that
+// does nothing. A heap looked at in between, with the request still in it, is
+// looked at once more then.
+func (s *Server) longWaits(n int) (spoke func()) {
+	if n < longRequest {
+		return func() {}
+	}
+	m := &s.settled
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.waits += uint64(n)
+	looks := m.looks
+	return sync.OnceFunc(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.waits -= uint64(n)
+		if m.looks != looks && m.due == nil { // looked at while it was held
+			m.read = monoNow()
+			m.due = time.AfterFunc(m.wait(m.read), s.settle)
+		}
+	})
+}
+
 // longLet is told that the conversation read from a request of n bytes was
 // let go, by a reply that began at the time given. When memory has been handed
 // back since then, base counts the conversation: it is taken off, so that what
@@ -79,7 +111,9 @@ func (s *Server) longLet(n int, began time.Duration) {
 		return
 	}
 	m.read = monoNow()
-	m.base = max(m.base, uint64(n)+1) - uint64(n) // 0 is none yet
+	if !m.again { // base is still from before the request came
+		m.base = max(m.base, uint64(n)+1) - uint64(n) // 0 is none yet
+	}
 	if m.due == nil {
 		m.due = time.AfterFunc(m.wait(m.read), s.settle)
 	}
@@ -97,7 +131,7 @@ func (m *settledMemory) heap() uint64 {
 // with mu held.
 func (m *settledMemory) wait(now time.Duration) time.Duration {
 	wait := settleAfter - (now - m.read)
-	if m.gave != 0 {
+	if m.gave != 0 && !m.again {
 		wait = max(wait, settleApart-(now-m.gave))
 	}
 	return wait
@@ -105,6 +139,11 @@ func (m *settledMemory) wait(now time.Duration) time.Duration {
 
 // settle hands back what long requests left, when none has come for
 // settleAfter and the heap has grown enough, and waits out the rest otherwise.
+// With requests still held for their replies that is what reading them took,
+// and the second time within the minute is for what the replies let go of. It
+// isn't spent while most are held: one takes about three times its bytes, as it
+// came, as read and as it goes out. A reply that speaks has the heap looked at
+// once more (longWaits).
 func (s *Server) settle() {
 	defer contained("the handing back of what long requests left")
 	m := &s.settled
@@ -116,10 +155,17 @@ func (s *Server) settle() {
 		return
 	}
 	m.due = nil
-	if m.heap() < m.base+settleWorth {
+	m.looks++
+	first := m.gave == 0 || now-m.gave >= settleApart // within the minute
+	worth := m.base + settleWorth
+	if !first {
+		worth += 3 * m.waits
+	}
+	if m.heap() < worth {
 		m.mu.Unlock()
 		return
 	}
+	m.again = first && m.waits > 0
 	m.gave = now
 	release := m.release
 	if release == nil {
@@ -128,7 +174,9 @@ func (s *Server) settle() {
 	m.mu.Unlock()
 	release()
 	m.mu.Lock()
-	m.base = m.heap()
+	if !m.again {
+		m.base = m.heap()
+	}
 	m.mu.Unlock()
 }
 

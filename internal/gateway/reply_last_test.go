@@ -161,11 +161,13 @@ func TestBodyLetGoIsSettled(t *testing.T) {
 				m.due = nil
 			}
 			var armed atomic.Bool
+			var held, after atomic.Uint64 // for a reply yet to speak
 			rec := hearsEach("one there", "two there", "three there", "four there")
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				io.Copy(io.Discard, r.Body)
 				m.mu.Lock()
 				armed.Store(m.due != nil) // the request's own look
+				held.Store(m.waits)
 				unarm()
 				// as memory was handed back with the request still held:
 				// what is let go of is counted out of that heap
@@ -198,6 +200,9 @@ func TestBodyLetGoIsSettled(t *testing.T) {
 						return
 					}
 				}
+				m.mu.Lock()
+				after.Store(m.waits)
+				m.mu.Unlock()
 				io.WriteString(w, last)
 			}))
 			t.Cleanup(up.Close)
@@ -223,6 +228,9 @@ func TestBodyLetGoIsSettled(t *testing.T) {
 			s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", c.path, strings.NewReader(body)))
 			if rec.Code != http.StatusOK || !armed.Load() {
 				t.Fatalf("answered %d, its own look armed %v: %.200s", rec.Code, armed.Load(), rec.Body)
+			}
+			if held.Load() != uint64(len(body)) || after.Load() != 0 {
+				t.Errorf("%d bytes of %d held for the reply before it spoke, %d after", held.Load(), len(body), after.Load())
 			}
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -319,5 +327,24 @@ func TestContextKeptPastItsTryHoldsNoBody(t *testing.T) {
 			t.Errorf("%s: %d requests of %d KB that are over still hold %d KB", path, n, size>>10, held>>10)
 		}
 		runtime.KeepAlive(kept)
+	}
+}
+
+// A long request that ends with no reply is no longer waited for.
+func TestLongRequestRefusedIsWaitedForNoMore(t *testing.T) {
+	fresh(t)
+	settling(t, time.Hour)
+	s := New()
+	body := `{"model":"nobody/nothing","messages":[{"role":"user","content":"` + strings.Repeat("a", longRequest) + `"}]}`
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body)))
+	m := &s.settled
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.due != nil {
+		m.due.Stop()
+	}
+	if w.Code < 400 || m.waits != 0 {
+		t.Fatalf("answered %d, %d bytes still held for a reply", w.Code, m.waits)
 	}
 }

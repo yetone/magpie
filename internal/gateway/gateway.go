@@ -3906,6 +3906,8 @@ func estimate(req *Request) int {
 // serve routes one parsed-enough request to its provider.
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Protocol, body []byte) {
 	start, arrived := time.Now(), monoNow()
+	spoke := s.longWaits(len(body)) // its memory is looked at after that
+	defer spoke()
 	// the agent's request as it came, for the first serve alone: magpie's
 	// own asks in its name go as magpie makes them (plugin_as_sent.go)
 	r = takeAsSent(r)
@@ -7192,6 +7194,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					})
 					if len(body) >= validMemoMin { // a shorter one is no load
 						hw.onceLast(func() {
+							spoke()
 							if call.To == provider.Anthropic && !s.countsApart(c.p.ID, c.model) {
 								return // its input is counted from the body (cacheOnce)
 							}

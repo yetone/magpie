@@ -97,6 +97,11 @@ func TestShortRequestsSettleNothing(t *testing.T) {
 	if dueIn(s) {
 		t.Fatal("a short request has memory handed back")
 	}
+	if spoke := s.longWaits(longRequest - 1); s.settled.waits != 0 {
+		t.Fatalf("%d bytes are waited for with a short request held", s.settled.waits)
+	} else if spoke(); s.settled.waits != 0 {
+		t.Fatalf("%d bytes are waited for once a short request is over", s.settled.waits)
+	}
 	readLong(t, s, longRequest)
 	heap.Add(settleWorth - 1)
 	settleNow(s, 0)
@@ -193,5 +198,109 @@ func TestHeapHeldCountsWhatNothingHolds(t *testing.T) {
 	debug.FreeOSMemory()
 	if after := heapHeld(); after > before+8<<20 {
 		t.Fatalf("%d MB once they were handed back, %d before", after>>20, before>>20)
+	}
+}
+
+// Until a long request's reply speaks, the request is held, to be asked with
+// again: a look that would find little else waits for the reply, as it may
+// hand back once a minute only.
+func TestLongRequestsSettleOnceTheirRepliesSpeak(t *testing.T) {
+	s, heap, gave := settling(t, time.Hour)
+	readLong(t, s, 8<<20)
+	first, second := s.longWaits(8<<20), s.longWaits(8<<20)
+	heap.Add(50 << 20)
+	look := func(held string) {
+		t.Helper()
+		settleNow(s, 0)
+		if gave.Load() != 1 || dueIn(s) {
+			t.Fatalf("handed back %d times with %s held, want 1, and looks again: %v", gave.Load(), held, dueIn(s))
+		}
+		settleAfter = time.Hour
+	}
+	look("both") // what reading them took
+	heap.Add(50 << 20)
+	first()
+	if !dueIn(s) {
+		t.Fatal("no look once a reply spoke")
+	}
+	look("one")
+	first() // over, after it spoke
+	if dueIn(s) {
+		t.Fatal("looks again as a reply that has spoken is over")
+	}
+	second()
+	if settleNow(s, 0); gave.Load() != 2 {
+		t.Fatalf("handed back %d times once every reply had spoken, want 2", gave.Load())
+	}
+}
+
+// Memory handed back with a long request held is handed back once more when
+// its reply has spoken, not a minute later: a collection that came late has the
+// first look find enough to hand back beside it. Twice is all a minute has.
+func TestLongRequestsSettleAgainOnceTheHeldOneSpeaks(t *testing.T) {
+	s, heap, gave := settling(t, time.Hour)
+	const held = 40 << 20
+	s.settled.release = func() {
+		gave.Add(1)
+		heap.Store(100<<20 + held)
+	}
+	waits := func() time.Duration {
+		s.settled.mu.Lock()
+		defer s.settled.mu.Unlock()
+		return s.settled.wait(monoNow())
+	}
+	for minute := range int32(2) {
+		s.settled.mu.Lock()
+		settleAfter = time.Hour // only when the test says so
+		s.settled.mu.Unlock()
+		readLong(t, s, longRequest)
+		spoke := s.longWaits(longRequest)
+		heap.Store(100<<20 + held + settleWorth)
+		if settleNow(s, 0); gave.Load() != 3*minute+1 {
+			t.Fatalf("handed back %d times beside one held, want %d", gave.Load(), 3*minute+1)
+		}
+		settleAfter = time.Second
+		next := s.longWaits(longRequest) // held at the second one
+		spoke()
+		if wait := waits(); !dueIn(s) || wait > settleAfter {
+			t.Fatalf("looks again: %v, in %v", dueIn(s), wait)
+		}
+		s.longLet(longRequest, 0)
+		if s.settled.base != 100<<20 {
+			t.Fatalf("counts from %d KB, not from before the requests came", s.settled.base>>10)
+		}
+		if settleNow(s, 0); gave.Load() != 3*minute+2 {
+			t.Fatalf("handed back %d times once it had spoken, want %d", gave.Load(), 3*minute+2)
+		}
+		next()
+		if wait := waits(); !dueIn(s) || wait <= settleApart/2 {
+			t.Fatalf("looks a third time: %v, in %v", dueIn(s), wait)
+		}
+		// what it left, a minute on
+		s.settled.mu.Lock()
+		s.settled.gave -= settleApart
+		s.settled.mu.Unlock()
+		heap.Store(100<<20 + held + settleWorth)
+		if settleNow(s, 0); gave.Load() != 3*minute+3 {
+			t.Fatalf("handed back %d times a minute on, want %d", gave.Load(), 3*minute+3)
+		}
+		s.settled.mu.Lock()
+		s.settled.gave -= settleApart
+		s.settled.base = 100 << 20
+		s.settled.mu.Unlock()
+	}
+}
+
+// A request held for its reply keeps nobody else's memory from being handed
+// back.
+func TestLongRequestsSettleBesideOneHeld(t *testing.T) {
+	s, heap, gave := settling(t, time.Hour)
+	defer s.longWaits(4 << 20)()
+	readLong(t, s, 4<<20)
+	for n := range int32(2) {
+		heap.Add(100 << 20)
+		if settleNow(s, 0); gave.Load() != n+1 {
+			t.Fatalf("handed back %d times, want %d", gave.Load(), n+1)
+		}
 	}
 }
