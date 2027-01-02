@@ -68,10 +68,11 @@ var almaAPI = func() string {
 var almaClient = &http.Client{Timeout: 1500 * time.Millisecond, Transport: liveTransport(nil)}
 
 // almaChangeClient waits longer, for a change and what it reads first. Alma
-// lists its providers once it has its plugins' models and models.dev's: one
-// that never reached models.dev, and can't now, tries it for ten seconds
-// (modelcaps' noCacheWait) at every list (#6091). An Alma that isn't
-// running turns the connection away long before this.
+// lists its providers once it has its plugins' models and models.dev's:
+// before Alma 0.4.3279, one that had never stored models.dev's catalog and
+// couldn't reach it took ten seconds over a list for as long as it was
+// trying the download (#6091). An Alma that isn't running turns the
+// connection away long before this.
 var almaChangeClient = &http.Client{Timeout: 15 * time.Second, Transport: liveTransport(nil)}
 
 // almaSlow is an Alma that took the connection and didn't answer in time:

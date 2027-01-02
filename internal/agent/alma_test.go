@@ -460,8 +460,8 @@ func TestAlmaSlow(t *testing.T) {
 }
 
 // Another model picked asks such an Alma for its list once, not again after
-// Alma's settings are written: each list is ten seconds where it can't
-// reach models.dev.
+// Alma's settings are written: before Alma 0.4.3279 a list could take ten
+// seconds where models.dev is out of reach.
 func TestAlmaSlowPick(t *testing.T) {
 	syncHome(t)
 	f := startAlma(t)
