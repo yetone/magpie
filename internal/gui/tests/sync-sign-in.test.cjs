@@ -86,7 +86,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await openPart(page, "sync");
         const first = page.locator("#syncList .row.pref").first();
         await first.waitFor({ state: "visible" });
+        // syncfiles.js draws it once it is imported, after the row
         const line = first.locator(".sync-sign-in-stay");
+        await line.first().waitFor();
         assert.equal(await line.count(), 1, `${lang} ${width}px: the sync names the sign-ins that stayed`);
         const said = await line.textContent();
         assert.ok(said.startsWith(stayWords[lang]), `${lang}: ${said}`);
@@ -128,6 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             continue;
           }
           assert.deepEqual(errors, [], "no page errors");
+          await line.first().waitFor(); // drawn once syncfiles.js is imported
           assert.equal(await line.count(), 1, "the sync names what to sign in to");
           const said = await line.textContent();
           assert.ok(said.startsWith(w.sync), said);
