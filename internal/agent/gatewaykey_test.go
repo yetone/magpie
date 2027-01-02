@@ -320,3 +320,37 @@ func TestClientKeyOnlyForThisComputer(t *testing.T) {
 		}
 	}
 }
+
+// MAGPIE_REMOTE_KEY is the key of the magpie MAGPIE_GATEWAY names on another
+// computer, sent there and nowhere else: not to this computer's own gateway,
+// nor to an address MAGPIE_GATEWAY doesn't name. What the processes magpie
+// starts hold as MAGPIE_KEY and MAGPIE_GATEWAY_KEY is this computer's, and
+// never goes there.
+func TestRemoteKeyOnlyToTheGatewayNamed(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_KEY", "sk-here")
+	t.Setenv("MAGPIE_GATEWAY_KEY", "sk-here-too")
+	t.Setenv("MAGPIE_GATEWAY", "http://198.51.100.7:3425/")
+	if got := ClientKeyAt("http://198.51.100.7:3425"); got != gateway.Token {
+		t.Errorf("with no key given the other magpie was sent %q", got)
+	}
+	t.Setenv(RemoteKeyEnv, " sk-there ")
+	for base, want := range map[string]string{
+		"http://198.51.100.7:3425":               "sk-there",
+		"http://198.51.100.7:3425/":              "sk-there",
+		"http://198.51.100.7:3426":               gateway.Token,
+		"http://198.51.100.8:3425":               gateway.Token,
+		"http://198.51.100.7:3425@evil.example/": gateway.Token,
+		"http://127.0.0.1:3425":                  gateway.Token,
+	} {
+		if got := ClientKeyAt(base); got != want {
+			t.Errorf("ClientKeyAt(%q) = %q, want %q", base, got, want)
+		}
+	}
+	// named, this computer's own gateway still gets this computer's key
+	t.Setenv("MAGPIE_GATEWAY", "http://127.0.0.1:3425")
+	if got := ClientKeyAt("http://127.0.0.1:3425"); got != gateway.Token {
+		t.Errorf("this computer's gateway was sent %q", got)
+	}
+}

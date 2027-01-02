@@ -5781,7 +5781,12 @@ parameter is refused before anything is called. An image, video or sound it give
 saved at `-o` (a file or a folder) or in the current folder, never over a file
 that is there; `--json` prints the raw answer. It needs magpie running (the
 app, `magpie serve` or the service); `MAGPIE_GATEWAY=<url>` points it at
-another.
+another. For a magpie on another computer, give it a gateway key made there
+in `MAGPIE_REMOTE_KEY`. The same two variables point `magpie mcp memory`,
+`magpie mcp image` and the other `magpie mcp` servers at it. An app that
+takes an MCP server by its URL needs neither: give it
+`http://<address>:3425/mcp/magpie/memory`, or `/mcp/magpie/hub` for the MCP
+router, with that key as its Bearer token.
 
 In the app, click any value to open a filtered list; type to search or to
 enter something that is not listed; `esc` closes the panel. Profiles are the

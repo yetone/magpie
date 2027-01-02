@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -57,14 +58,27 @@ func KeyAt(gw string) string { return keyAt(gw) }
 // network cards has, Windows' on a WSL network, or a headless generation's
 // own. Any other address is another computer, which is never handed this
 // magpie's sharing key: with it, whoever runs that address could spend
-// every subscription this magpie shares. There it is the loopback token,
-// which another computer's gateway refuses and which spends nothing here.
+// every subscription this magpie shares. There it is RemoteKeyEnv's, a
+// gateway key of that computer's magpie, where the user gave one, or else
+// the loopback token, which another computer's gateway refuses and which
+// spends nothing here.
 func ClientKeyAt(base string) string {
 	if ownGateway(base) {
 		return keyAt(base)
 	}
+	if k := strings.TrimSpace(os.Getenv(RemoteKeyEnv)); k != "" && strings.TrimRight(base, "/") == strings.TrimRight(os.Getenv("MAGPIE_GATEWAY"), "/") {
+		return k
+	}
 	return gateway.Token
 }
+
+// RemoteKeyEnv is the variable a user gives the gateway key of the magpie on
+// another computer in that MAGPIE_GATEWAY names (weixinzhuyi on Discord:
+// `magpie mcp memory` pointed at a magpie on the LAN had no key it takes).
+// It is a name of its own: MAGPIE_KEY and MAGPIE_GATEWAY_KEY hold this
+// computer's key in the processes magpie gives them to (a plugin host, dsh),
+// and theirs would go to that address with it.
+const RemoteKeyEnv = "MAGPIE_REMOTE_KEY"
 
 // ownGateway says base names this computer's gateway (ClientKeyAt).
 func ownGateway(base string) bool {

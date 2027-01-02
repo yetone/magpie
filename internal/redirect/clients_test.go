@@ -15,7 +15,7 @@ import (
 // Why a client in apart needs no rule.
 const (
 	local  = "asks an app on this computer, at a loopback address or a socket"
-	own    = "asks this computer's own magpie, which alone is handed its key (agent.ClientKeyAt, SelfTransport, LocalKeyMade)"
+	own    = "asks this computer's own magpie, handed its key, or the one MAGPIE_GATEWAY names, handed MAGPIE_REMOTE_KEY, each at its own address alone (agent.ClientKeyAt, SelfTransport, LocalKeyMade)"
 	public = "asks for what anyone may read: no key, no header of the user's"
 	gitHub = "a GitHub token goes in Authorization to api.github.com alone (ghtoken.Do), and net/http drops that on the way to another domain"
 )

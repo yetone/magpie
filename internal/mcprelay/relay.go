@@ -232,7 +232,8 @@ func (s *Bridge) pass(ctx context.Context, m message, body []byte) {
 	// agent wired to that address. The built-in token is accepted only on
 	// loopback and made every stdio MCP call fail with 401 otherwise. Only
 	// this computer's own gateway gets the key: MAGPIE_GATEWAY naming
-	// another computer is never handed it (agent.ClientKeyAt)
+	// another computer is never handed it, only the key given for that one
+	// in MAGPIE_REMOTE_KEY (agent.ClientKeyAt)
 	h["Authorization"] = "Bearer " + s.Key(s.Base)
 	if s.Session != "" {
 		h[BrowserSessionHeader] = CallerSession(body, s.Session)
