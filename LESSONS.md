@@ -444,7 +444,12 @@ commit.**
   longer, and said "Not changed: the plugins repo's think-tags middleware"
   with the same rule. Nothing was filed until the review's plugins#176,
   fixed half an hour later.
-- Seen 1× (2026-10-17).
+- 86b10ce2e6 (#12178, 01-02) stopped the project-mask map dropping its
+  oldest by the clock, which can't order entries within one Windows
+  clock step, and said "Not changed: the gateway's other maps that drop
+  their oldest by time". There are 14, two of which can drop the entry
+  just stored; nothing was filed until the review's #12197.
+- Seen 2× (2026-10-17, 2027-01-02).
 
 **A fix that holds only for new data says what happens to the old, for
 every user.**
