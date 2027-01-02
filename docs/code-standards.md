@@ -179,6 +179,12 @@ listed as not run, never left out.
    until a555316f36; v0.1.8269 was tagged between them. A new
    settings field runs internal/settings, settingsapi and internal/gui
    whole: the guards that list its fields live in all three.
+   The same day dd5502f6a0 (MAGPIE_REMOTE_KEY, weixinzhuyi on Discord)
+   made internal/agent's gatewaykey.go read MAGPIE_GATEWAY and ran
+   "internal/agent's key tests". TestFolderVarsAreListed, in the same
+   package, wants every variable its sources read listed or excused, and
+   was red on ubuntu CI at f41eee9964 until 2fbd1ea8c9. A new Getenv in
+   internal/agent runs the package whole.
    A change to Windows behaviour runs, on the Windows box (`win-run`),
    every package that uses what it changed: Windows CI only compiles
    the tests, so a Windows-only red shows nowhere else. On 12-11
@@ -369,7 +375,11 @@ way goes in a commit of its own. 653cb8ee bundled ZCode sign-in with WSL
 session deletion, and 1e0829b1 hid a ja/de fix inside a Usage change. On
 10-28 6e080ca04 put psikent's /v1/models tools flag and windy's routing
 group Context hint, two reports in two layers (gateway, GUI), under one
-subject that names only the first.
+subject that names only the first. On 12-14 e27afc92f6 (a first key's
+note, marovole on X) also made openModal keep the editor body's `.holds`
+across a redraw. That fixed #4126 and half of #3476, but the commit
+named neither, so both stayed open for 19 days more with ggbdpq's patch
+for the same cause waiting on #3476.
 
 A checkout, a worktree and the logs in it belong to the session that made
 them. Work in a worktree of your own (`git worktree add --detach`), never

@@ -781,8 +781,14 @@ and what it grew by is in each body that grows it.**
   in the code standards" (ede028ae3c) wasn't so: no row there said to
   keep the log. It is now in "A record is written once its run has
   ended".
-- Seen 6× (2026-10-17, 2026-10-28, 2026-11-18, 2026-12-02,
-  2026-12-07, 2026-12-31); moved to the code standards.
+- 01-02: the review twice in one evening. Its whole internal/agent run
+  for #2766 went through `| tail -40` and its whole internal/library
+  run for #3045 through `| tail -5`. Each said FAIL and nothing else,
+  and each had to be run again. Knowing the rule didn't stop the pipe,
+  so the review's scripts now source one helper, `kept NAME cmd`, that
+  writes the log with `>|` and prints each failing test's own output.
+- Seen 7× (2026-10-17, 2026-10-28, 2026-11-18, 2026-12-02,
+  2026-12-07, 2026-12-31, 2027-01-02); moved to the code standards.
 
 **A red only CI's OS shows is probed on CI's runners, with the
 suspect switched on and off, not rerun.** Start from what changed in
@@ -1972,6 +1978,15 @@ cause:
     file ahead, since the branch's package clock no longer fit main.
     A patch that has gone stale is still answered, and its method is
     still used: the fix here used the patch's pause as its red check.
+  - 01-02: a tenth, the same evening. AnxForever and Totopo27 each
+    posted the same fix for #2425 on 10-15 (TestClaudeAsRootEnv expects
+    a root magpie on Windows, where root() is always false; the symlink
+    sweep needs a privilege there), each run on Windows 11. It waited
+    79 days while the test stayed red on Windows, which CI only
+    compiles, and landed as written in 5b2f36971b. The same scan
+    found ggbdpq's patches on #2686 and #3476 and skygunner's on #2541
+    and #1971 unanswered too. A red that only Windows shows has no CI
+    run to press on it, so the patch scan is its only reader.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
@@ -2251,7 +2266,16 @@ for a red's issue (in the code standards) covers bugs too.
 - Each tick lists open issues whose comments carry a diff or a branch
   from someone else, and reviews them the way a PR is: harm first, red
   on the old code, siblings, credit.
-- Seen 1× (2026-12-01).
+- 01-02: two fixes made a posted patch again without naming the issue.
+  7f2706e7fb (11-08) masked System One requests. That privacy hole,
+  #2389 (vianbara), had had ump45nose's patch since 10-15 and
+  skygunner's since 10-23, and it stayed open with no answer for 55
+  days after the fix. e6c3a625ea (12-23) let TestPluginSOCKSProxy take
+  either form for https, as skygunner's d5b15a6 on #2207 had done 17
+  days before, and #2207 stayed open, unanswered. Before writing a fix,
+  search the issues for its symptom (the test's name, the route). Take
+  the patch found there, with credit, and answer the issue.
+- Seen 2× (2026-12-01, 2027-01-02).
 
 **A change no user can undo gets a real run per vendor before its tag.**
 - 9fcf6a6e7, f9ceac162 and 7d7dba31a (10-16) moved every deprecated
