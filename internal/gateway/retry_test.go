@@ -23,6 +23,7 @@ type scripted struct {
 	hang    chan struct{} // when set, the first request waits on it
 	hanging chan struct{} // when set, closed as the first request begins to wait on hang
 	limited http.Header   // headers each 429 goes with
+	said    time.Time     // when the latest reply was written
 }
 
 type reply struct {
@@ -51,6 +52,7 @@ func (s *scripted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header()[k] = vs
 		}
 	}
+	s.said = time.Now()
 	if x.code != 0 {
 		w.WriteHeader(x.code)
 	}
@@ -413,13 +415,16 @@ func TestRateLimitIsWaitedOut(t *testing.T) {
 		}
 		a.replies = append(a.replies, reply{200, "", chatOK})
 		scriptedOn(t, "a", provider.Chat, a)
-		start := time.Now()
 		code, body := postAs(t, New(), "", `{"model":"a/m","messages":[{"role":"user","content":"hi"}]}`)
 		if code != x.code || a.n != x.n {
 			t.Errorf("%s: %d after %d tries: %s", x.name, code, a.n, body)
 		}
-		if x.n == 1 && time.Since(start) > time.Second {
-			t.Errorf("%s: passed on after %v", x.name, time.Since(start))
+		// one asked once is the agent's at once: timed from the vendor's
+		// 429, since the server's start and the route before it are the
+		// machine's, and a busy one took 1.9s over them (#1971). A wait
+		// it shouldn't take is longestPause or more
+		if took := time.Since(a.said); x.n == 1 && took > longestPause/2 {
+			t.Errorf("%s: passed on %v after the vendor's 429", x.name, took)
 		}
 	}
 }
