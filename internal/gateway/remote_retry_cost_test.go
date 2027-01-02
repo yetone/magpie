@@ -1,5 +1,3 @@
-//go:build retrycost
-
 package gateway
 
 import (
@@ -8,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,10 +15,16 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Run with go test -tags retrycost ./internal/gateway -run '^TestRemoteRetryCost$' -v -count=1.
+// TestRemoteRetryCost counts what one request through a remote magpie costs
+// its vendor: run it before and after a change to the retries, and compare
+// the answers first, then the calls. It takes about 70s, so it runs with
+// MAGPIE_RETRY_COST=1 only (-run '^TestRemoteRetryCost$' -v -count=1).
 // One client request per fresh pair. Keep the real waits: a keepalive can
 // commit HTTP 200 before the remote has an answer (#12065).
 func TestRemoteRetryCost(t *testing.T) {
+	if os.Getenv("MAGPIE_RETRY_COST") == "" {
+		t.Skip("MAGPIE_RETRY_COST=1 counts the vendor calls a retried request costs")
+	}
 	// retry_test.go shortens this for the ordinary suite.
 	old := retryPause
 	retryPause = time.Second
