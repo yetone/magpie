@@ -148,8 +148,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(rows.length >= 6, JSON.stringify(rows));
         assert.deepEqual(rows.filter((r) => !(oneColumn ? r.above : r.beside)), [],
           oneColumn ? "each label over its field, the editor in one column" : "each label beside its field");
+        // the save is waited for by its answer, not a fixed 2s: a WebKit on a
+        // busy machine posts later than that (#2388). Its answer comes after
+        // the fixture has kept the post; one that never comes is said by the
+        // assertions below, as before.
+        const saveAnswered = () => page.waitForResponse((r) => new URL(r.url()).pathname === "/api/groups/save", { timeout: 30000 }).catch(() => null);
+        const firstSave = saveAnswered();
         await clickAdd();
-        for (let i = 0; i < 40 && !posts.some((p) => p.path === "/api/groups/save"); i++) await page.waitForTimeout(50);
+        await firstSave;
         const saved = posts.find((p) => p.path === "/api/groups/save")?.body;
         assert.deepEqual(saved?.members, [MODEL], "the group is posted with its model");
         assert.deepEqual(saved.fast, [], "no member sent fast");
@@ -170,9 +176,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // and Add takes a second press, where it stayed busy and took none
         const saves = () => posts.filter((p) => p.path === "/api/groups/save").length;
         assert.equal(saves(), 1);
-        for (let i = 0; i < 40 && await ed.locator(".bar .primary.busy").count(); i++) await page.waitForTimeout(50);
+        await ed.locator(".bar .primary.busy").waitFor({ state: "detached", timeout: 30000 }).catch(() => {});
+        const secondSave = saveAnswered();
         await clickAdd();
-        for (let i = 0; i < 40 && saves() < 2; i++) await page.waitForTimeout(50);
+        await secondSave;
         assert.equal(saves(), 2, "a second Add is posted");
         assert.deepEqual(errors, [], "nothing throws");
       });
