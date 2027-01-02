@@ -31,8 +31,8 @@ func settling(t *testing.T, rest time.Duration) (s *Server, heap *atomic.Uint64,
 		if s.settled.due != nil {
 			s.settled.due.Stop()
 		}
-		s.settled.mu.Unlock()
 		settleAfter = was
+		s.settled.mu.Unlock()
 	})
 	return s, heap, gave
 }
@@ -60,9 +60,13 @@ func settleNow(s *Server, rest time.Duration) {
 	if s.settled.due != nil {
 		s.settled.due.Stop()
 	}
+	was := settleAfter
 	settleAfter = rest
 	s.settled.mu.Unlock()
 	s.settle()
+	s.settled.mu.Lock()
+	settleAfter = was // a look armed from here on doesn't run by itself
+	s.settled.mu.Unlock()
 }
 
 // What long requests left is handed back while their answers still stream:
@@ -157,7 +161,10 @@ func TestLongRequestsSettleOnceAMinute(t *testing.T) {
 		readLong(t, s, longRequest)
 		heap.Add(settleWorth)
 		s.settled.mu.Lock()
+		was := settleAfter
+		settleAfter = 0 // the minute alone
 		wait := s.settled.wait(monoNow())
+		settleAfter = was
 		s.settled.mu.Unlock()
 		if wait <= settleApart/2 || wait > settleApart {
 			t.Fatalf("waits %v within a minute of the last time, want about %v", wait, settleApart)
@@ -253,8 +260,8 @@ func TestLongRequestsSettleAgainOnceTheHeldOneSpeaks(t *testing.T) {
 		s.settled.mu.Lock()
 		settleAfter = time.Hour // only when the test says so
 		s.settled.mu.Unlock()
-		readLong(t, s, longRequest)
-		spoke := s.longWaits(longRequest)
+		readLong(t, s, held)
+		spoke := s.longWaits(held)
 		heap.Store(100<<20 + held + settleWorth)
 		if settleNow(s, 0); gave.Load() != 3*minute+1 {
 			t.Fatalf("handed back %d times beside one held, want %d", gave.Load(), 3*minute+1)
@@ -265,9 +272,9 @@ func TestLongRequestsSettleAgainOnceTheHeldOneSpeaks(t *testing.T) {
 		if wait := waits(); !dueIn(s) || wait > settleAfter {
 			t.Fatalf("looks again: %v, in %v", dueIn(s), wait)
 		}
-		s.longLet(longRequest, 0)
+		s.longLet(held, 0)
 		if s.settled.base != 100<<20 {
-			t.Fatalf("counts from %d KB, not from before the requests came", s.settled.base>>10)
+			t.Fatalf("counts from %d KB, with what it let go of", s.settled.base>>10)
 		}
 		if settleNow(s, 0); gave.Load() != 3*minute+2 {
 			t.Fatalf("handed back %d times once it had spoken, want %d", gave.Load(), 3*minute+2)
@@ -287,6 +294,62 @@ func TestLongRequestsSettleAgainOnceTheHeldOneSpeaks(t *testing.T) {
 		s.settled.mu.Lock()
 		s.settled.gave -= settleApart
 		s.settled.base = 100 << 20
+		s.settled.mu.Unlock()
+	}
+}
+
+// The second time is for the held requests themselves, a few MB each: it is
+// worth less than the first, and waits until most of them have been let go of.
+func TestLongRequestsSettleTheHeldOnesThemselves(t *testing.T) {
+	s, heap, gave := settling(t, time.Hour)
+	const each = 4 << 20
+	spoke := make([]func(), 5)
+	heap.Store(uint64(100<<20 + len(spoke)*each)) // read at the same time
+	for i := range spoke {
+		readLong(t, s, each)
+		spoke[i] = s.longWaits(each)
+	}
+	held := uint64(100<<20 + len(spoke)*each)
+	s.settled.release = func() { gave.Add(1); heap.Store(held) }
+	heap.Store(held + settleWorth)
+	if settleNow(s, 0); gave.Load() != 1 {
+		t.Fatalf("handed back %d times with all held, want 1", gave.Load())
+	}
+	for i, f := range spoke {
+		f()
+		s.longLet(each, 0)
+		want := int32(1)
+		if i == len(spoke)-1 {
+			want = 2
+		}
+		if settleNow(s, 0); gave.Load() != want {
+			t.Fatalf("handed back %d times once %d of %d had spoken, want %d", gave.Load(), i+1, len(spoke), want)
+		}
+	}
+}
+
+// What the requests held left is let be while it is little.
+func TestLongRequestsSettleLeavesLittle(t *testing.T) {
+	s, heap, gave := settling(t, time.Hour)
+	for _, left := range []int{settleLeft - 1, settleLeft} {
+		readLong(t, s, left)
+		f := s.longWaits(left)
+		n := gave.Load()
+		s.settled.release = func() { gave.Add(1); heap.Store(uint64(100<<20 + left)) }
+		heap.Store(100<<20 + settleWorth)
+		settleNow(s, 0)
+		f()
+		s.longLet(left, 0)
+		settleNow(s, 0)
+		want := n + 1
+		if left >= settleLeft {
+			want++
+		}
+		if gave.Load() != want {
+			t.Fatalf("handed back %d times with %d KB left, want %d", gave.Load()-n, left>>10, want-n)
+		}
+		s.settled.mu.Lock()
+		s.settled.gave, s.settled.again, s.settled.base = s.settled.gave-settleApart, false, 100<<20
 		s.settled.mu.Unlock()
 	}
 }

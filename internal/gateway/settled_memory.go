@@ -25,6 +25,9 @@ const (
 	settleApart = time.Minute
 	// settleWorth is how much the heap has to have grown for a collection.
 	settleWorth = 32 << 20
+	// settleLeft is the same for the second time within a minute: the first
+	// took the rest, and what is left is the held requests themselves.
+	settleLeft = 8 << 20
 )
 
 // settleAfter is how long after the last long request it is done. A variable
@@ -111,9 +114,7 @@ func (s *Server) longLet(n int, began time.Duration) {
 		return
 	}
 	m.read = monoNow()
-	if !m.again { // base is still from before the request came
-		m.base = max(m.base, uint64(n)+1) - uint64(n) // 0 is none yet
-	}
+	m.base = max(m.base, uint64(n)+1) - uint64(n) // 0 is none yet
 	if m.due == nil {
 		m.due = time.AfterFunc(m.wait(m.read), s.settle)
 	}
@@ -158,8 +159,8 @@ func (s *Server) settle() {
 	m.looks++
 	first := m.gave == 0 || now-m.gave >= settleApart // within the minute
 	worth := m.base + settleWorth
-	if !first {
-		worth += 3 * m.waits
+	if !first { // what those still waiting hold, and as much again let go of
+		worth = m.base + settleLeft + 6*m.waits
 	}
 	if m.heap() < worth {
 		m.mu.Unlock()
@@ -174,9 +175,7 @@ func (s *Server) settle() {
 	m.mu.Unlock()
 	release()
 	m.mu.Lock()
-	if !m.again {
-		m.base = m.heap()
-	}
+	m.base = m.heap()
 	m.mu.Unlock()
 }
 
