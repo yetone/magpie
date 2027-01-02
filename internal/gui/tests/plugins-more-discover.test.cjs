@@ -56,8 +56,8 @@ function server(lang, fetched, opened = null, updates = {}) {
 }
 
 const L = {
-  en: { builtin: "Built-in", discover: "Discover", installed: "Installed", lookFor: "look for a plugin" },
-  zh: { builtin: "内置", discover: "发现", installed: "已安装", lookFor: "找找插件" },
+  en: { builtin: "Built-in", discover: "Discover", installed: "Installed", lookFor: "Search Plugins for" },
+  zh: { builtin: "内置", discover: "发现", installed: "已安装", lookFor: "在插件里搜索" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -108,8 +108,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pick(name);
           await toProviders();
           await page.locator("#addSheet input.find").fill("fakeco");
-          await page.locator("#addSheet .none button", { hasText: w.lookFor }).click();
-          await expectDiscover("look for a plugin after " + last, "fakeco");
+          await page.locator("#addSheet .plugins-ask", { hasText: w.lookFor }).click();
+          await expectDiscover("Search Plugins after " + last, "fakeco");
           await view.locator(".pm-find input").fill("");
         }
 
@@ -127,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await panel.locator("#addSheet .tile.more-plugins").click();
         for (let i = 0; i < 250 && opened.length < 1; i++) await panel.waitForTimeout(20);
         await panel.locator("#addSheet input.find").fill("fake co&x");
-        await panel.locator("#addSheet .none button", { hasText: w.lookFor }).click();
+        await panel.locator("#addSheet .plugins-ask", { hasText: w.lookFor }).click();
         for (let i = 0; i < 250 && opened.length < 2; i++) await panel.waitForTimeout(20);
         assert.deepEqual(opened, ["?view=plugins&q=", "?view=plugins&q=fake%20co%26x"]);
         await panel.context().close();

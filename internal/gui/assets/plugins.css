@@ -501,6 +501,21 @@ body.window .pm-manual { --bleed-l: 16px; }
 .tile.more-plugins .puzzle { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
 .tile.more-plugins > svg { flex: none; opacity: .7; }
 .tile.more-plugins:hover { background: var(--accent-soft); }
+/* a search's last row there, a card as the lists' are, so it isn't read as
+   one more of what was found: the question, then the way in the accent, on
+   a line of its own where the two don't fit, the icon by the first line
+   (yetone: 图标靠右边文字的顶部对齐) */
+.plugins-ask {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; margin-top: 16px; padding: 9px 14px; flex: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--accent); font-size: 13px; line-height: 18px; text-align: left; transition: background .12s ease;
+}
+.plugins-ask svg { flex: none; }
+.plugins-ask > svg { opacity: .7; }
+.plugins-ask .lead { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
+.plugins-ask .lead > svg { margin-top: 1px; }
+.plugins-ask .say { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--fg); }
+.plugins-ask .act { min-width: 0; color: var(--accent); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+@media (hover: hover) and (pointer: fine) { .plugins-ask:hover { background: var(--accent-soft); } }
 
 /* a phone: the pill keeps its drawn height, and a finger's 44px is its
    ::before, reaching above and below it (as the segments' options do) */

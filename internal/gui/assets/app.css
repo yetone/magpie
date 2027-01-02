@@ -3554,7 +3554,7 @@ body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-
 #view-providers .pv-sel input, #view-providers .pv-pickbox { margin: 0; flex: none; accent-color: var(--fg); }
 #view-providers .row.pv-pick { cursor: default; user-select: none; -webkit-user-select: none; }
 #view-providers .row.pv-pick.picked { background: var(--card-2); }
-#view-providers.pv-picking .after-list, #view-providers.pv-picking :is(#addSheet, #pvBelow), #view-providers.pv-picking #providerDiscovery, #view-providers.pv-picking #addProvider { display: none; }
+#view-providers.pv-picking .after-list, #view-providers.pv-picking :is(#addSheet, #pvBelow, #pvAsk), #view-providers.pv-picking #providerDiscovery, #view-providers.pv-picking #addProvider { display: none; }
 /* a confirmation's list of what it removes, by name */
 .action-confirm .confirm-names { margin: 12px 0 0; padding: 8px 12px; max-height: 168px; overflow-y: auto; list-style: none; border-radius: 8px; background: var(--card-2); color: var(--fg); font-size: 12.5px; line-height: 1.7; white-space: normal; }
 .action-confirm .confirm-names li { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

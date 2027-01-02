@@ -56,9 +56,9 @@ function serve(lang, calls) {
 
 const L = {
   en: { badge: "Deprecated", why: "So that magpie itself isn't banned over them", head: "These built-in subscriptions are deprecated: Cursor, Kiro", later: "Not now",
-    more: "More in Plugins" },
+    more: "Search Plugins for “zed”" },
   zh: { badge: "已弃用", why: "为免 magpie 本体因此被封禁", head: "以下内置订阅已弃用：Cursor、Kiro", later: "暂不",
-    more: "插件中还有更多" },
+    more: "在插件里搜索「zed」" },
 };
 
 // The notice after a load is the page's own boot, not an action on a
@@ -111,12 +111,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator('.tile[data-pick="Grok"]').count(), 1, "Grok, on its plugin, isn't there");
       assert.equal(await page.locator('.tile[data-pick="Zed"]').count(), 0, "Zed, with no account, is offered");
       assert.equal(await sheet.locator(".deprecated").count(), 2, "more than Cursor's and Kiro's badges in the sheet");
-      // a search for Zed: More in Plugins, which opens Plugins on it
+      // a search for Zed: the way to Plugins alone, which opens it on that
       await sheet.locator("input.find").fill("zed");
-      const more = sheet.locator('.tile[data-pick="plugins"]');
+      const more = sheet.locator(".plugins-ask");
       await more.waitFor();
       assert.equal(await page.locator('.tile[data-pick="Zed"]').count(), 0, "the search offers Zed's built-in");
-      assert.equal((await more.innerText()).trim(), w.more);
+      assert.equal((await more.locator(".act").innerText()).trim(), w.more);
+      assert.equal(await sheet.locator(".tiles .none, .tiles .tile").count(), 0, "Zed is said to be nowhere, or the way is there twice");
       await more.click();
       await page.locator("#view-plugins").waitFor();
       assert.equal(await page.locator(".pm-find input").inputValue(), "zed", "Plugins isn't opened on the search");

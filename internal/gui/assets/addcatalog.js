@@ -62,7 +62,7 @@ function pickRow(ic, name, cls = "") {
 
 // morePluginsTile: the catalog's way to the Plugins tab, where more
 // subscriptions are, each signed in to by a plugin
-function morePluginsTile(q) {
+function morePluginsTile() {
   const b = el("button", "tile more-plugins");
   b.dataset.pick = "plugins";
   const nm = el("span", "nm");
@@ -71,6 +71,22 @@ function morePluginsTile(q) {
   ic.append(svg(PUZZLE, 15, 1.4));
   b.append(ic, nm, svg(CHEV_R, 11, 1.6));
   b.title = t("Subscriptions magpie doesn't sign in to itself: install a plugin for one in the Plugins tab");
+  b.onclick = () => openPlugins();
+  return b;
+}
+
+// pluginsAsk: a search's last row, whatever it found: what the reader wants
+// may be a plugin's (yetone: 如果没有找到满意的，那么让大家去插件里去搜索供应商),
+// so it opens Plugins on the same words
+function pluginsAsk(q) {
+  const b = el("button", "plugins-ask");
+  b.type = "button";
+  b.dataset.pick = "plugins";
+  const lead = el("span", "lead"), say = el("span", "say"), act = el("span", "act", t("Search Plugins for “{q}”", { q }));
+  say.append(el("span", "", t("Not what you're looking for?")), act);
+  act.title = act.textContent;
+  lead.append(svg(PUZZLE, 16, 1.4), say);
+  b.append(lead, svg(CHEV_R, 11, 1.6));
   b.onclick = () => openPlugins(q);
   return b;
 }
@@ -234,7 +250,6 @@ window.drawCatalog = function (tiles, query, at = sheetAt) {
   // (ARNO on Discord: Qoder CN twice), and one with no account isn't
   const named = (x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "subscription".includes(f);
   const subs = SUBS.filter((x) => !(replacedSub(x.agent) || unusedSub(x.agent)) || signing?.agent === x.agent).map((x) => subOf(x.agent)).filter(named);
-  const inPlugins = f && SUBS.some((x) => unusedSub(x.agent) && signing?.agent !== x.agent && named(subOf(x.agent)));
   // partners pay to be listed first, under a heading that says so; who
   // they are comes from usemagpie.ai (internal/provider/partners.go), and
   // each may name the languages it is shown in
@@ -271,11 +286,11 @@ window.drawCatalog = function (tiles, query, at = sheetAt) {
     tiles.append(more);
     tiles = more;
   }
-  if (subs.length || inPlugins) {
+  if (subs.length) {
     any = true;
     const grid = section("Subscriptions", "sign in, no key");
     for (const x of subs) grid.append(subTile(x));
-    if (!f || inPlugins) grid.append(morePluginsTile(f));
+    if (!f) grid.append(morePluginsTile());
     signIn(subs);
   }
   const plugged = pluginSubs().filter((x) => !(movedSub(x.agent) && SUBS.some((y) => y.agent === x.agent))).filter((x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "plugin".includes(f));
@@ -322,16 +337,16 @@ window.drawCatalog = function (tiles, query, at = sheetAt) {
     const grid = section(title, hint);
     for (const [pr, cn] of rows) grid.append(cn ? pairTile(pr, cn) : tile(pr));
   }
-  if (!any && !at.below) {
+  // one only a plugin signs in to has nothing to say here but the way there
+  if (!any && !at.below && !SUBS.some((x) => unusedSub(x.agent) && named(subOf(x.agent)))) {
     const none = el("div", "none");
     none.append(t("Nothing called “{q}”. ", { q: query.trim() }));
     const b = el("button", "link", t("Add it as a custom provider"));
     b.onclick = () => reEdit({ custom: true });
-    const pl = el("button", "link", t("look for a plugin"));
-    pl.onclick = () => openPlugins(query.trim());
-    none.append(b, t(", or "), pl);
+    none.append(b);
     tiles.append(none);
   }
+  if (f && !at.below) tiles.append(pluginsAsk(query.trim()));
   return any;
 };
 
@@ -386,10 +401,11 @@ function belowHead() {
 // while the sheet has the page, and where there is no list to be under (none
 // added yet is the sheet's; a providers.json that can't be read refuses
 // changes). It has no search of its own: the page's one above narrows it
-// with the list, and it goes when that finds nothing in it.
+// with the list, and it goes when that finds nothing in it. A search's way
+// to Plugins (pluginsAsk) is under it, and stays when it goes.
 let belowQuery = "";
 window.drawBelow = function () {
-  const box = $("#pvBelow"), active = document.activeElement;
+  const box = $("#pvBelow"), ask = $("#pvAsk"), active = document.activeElement, onAsk = ask.contains(active);
   // drawn again, it gives the focus back to the tile, or the head, that had it
   const pick = box.contains(active) && active.closest("[data-pick]")?.dataset.pick, onFold = active?.id === "foldBelow";
   if (dock.childElementCount && !dock.inert) fillDock();
@@ -397,8 +413,15 @@ window.drawBelow = function () {
   belowQuery = pvQuery;
   inSight.disconnect();
   box.replaceChildren();
-  box.hidden = true;
-  if (adding || !providers.providers.length || providers.fileError || !providers.presets?.length) return;
+  ask.replaceChildren();
+  box.hidden = ask.hidden = true;
+  if (adding || !providers.providers.length || providers.fileError) return;
+  if (pvQuery) {
+    ask.append(pluginsAsk($("#pvQ").value.trim()));
+    ask.hidden = false;
+    if (onAsk) ask.firstChild.focus(NO_SCROLL);
+  }
+  if (!providers.presets?.length) return;
   const head = el("div", "row-head"), tools = el("span", "add-tools"), tiles = el("div", "tiles");
   tools.append(...catalogTools());
   head.append(belowHead(), el("span", "grow"), tools);

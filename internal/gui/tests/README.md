@@ -1050,7 +1050,7 @@ while one npm said it doesn't have still reads Coming soon. Every
 language, Chromium and WebKit, wide and narrow, with the API faked.
 
 `plugins-more-discover.test.cjs` checks that the add sheet's "More in
-Plugins" row and its "look for a plugin" link open Plugins on Discover,
+Plugins" row and a search's "Search Plugins for" row open Plugins on Discover,
 after Built-in or Installed was the tab open last (outloudvi on Discord).
 From the tray panel they ask the window for Plugins with what was looked
 for (`window/main?view=plugins&q=`), and the window opened at the address
@@ -1974,6 +1974,13 @@ and it goes when nothing matches, while selecting, with the sheet open and
 with no provider added. Every language, at 1280px, 900px and 420px, in
 Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER` narrows a run.
+
+`plugins-ask.test.cjs` checks that a search of the Providers page ends in a
+row to Plugins on the same words, under the list and its catalog and last in
+the add sheet, whatever was found; that it is the only way there, keeps the
+focus over a redraw, cuts a long name short, and isn't there with nothing
+searched for or while selecting. Every language, Chromium and WebKit, at
+1280, 900 and 420px, with the API faked. `SHOTS` keeps screenshots.
 
 `add-below-fold.test.cjs` checks that the catalog under the list folds by its
 head: open at first, only what comes after the partners folded, the choice

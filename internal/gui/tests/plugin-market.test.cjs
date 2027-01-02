@@ -99,11 +99,11 @@ function server(lang, asked) {
 const L = {
   en: { tab: "Plugins", ours: "Subscriptions", install: "Install", soon: "Coming soon", signIn: "Sign in", onNpm: "On npm",
     installed: "Installed", failed: /Didn't load: Cannot find module/, update: "Update", remove: "Remove", moreTile: "More in Plugins",
-    lookFor: "look for a plugin", week: "48k/week", readme: "Install", signing: "GitHub Copilot",
+    lookFor: "Search Plugins for “fakeco”", week: "48k/week", readme: "Install", signing: "GitHub Copilot",
     replaces: "Replaces built-in", replacesWhy: /sign-in to this subscription is deprecated: this plugin takes its place/ },
   zh: { tab: "插件", ours: "订阅", install: "安装", soon: "即将上线", signIn: "登录", onNpm: "npm 上的插件",
     installed: "已安装", failed: /没有加载成功：Cannot find module/, update: "更新", remove: "移除", moreTile: "插件中还有更多",
-    lookFor: "找找插件", week: "48k/周", readme: "Install", signing: "GitHub Copilot",
+    lookFor: "在插件里搜索「fakeco」", week: "48k/周", readme: "Install", signing: "GitHub Copilot",
     replaces: "替代内置", replacesWhy: /此订阅登录已弃用：由此插件接替/ },
 };
 
@@ -215,7 +215,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await tile.waitFor();
         assert.equal((await tile.innerText()).trim(), w.moreTile);
         await page.locator("#addSheet input.find").fill("fakeco");
-        await page.locator("#addSheet .none button", { hasText: w.lookFor }).click();
+        await page.locator("#addSheet .plugins-ask", { hasText: w.lookFor }).click();
         await view.waitFor({ state: "visible" });
         assert.equal(await view.locator(".pm-find input").inputValue(), "fakeco");
 
