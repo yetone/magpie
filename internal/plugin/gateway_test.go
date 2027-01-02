@@ -15,8 +15,14 @@ import (
 
 func gatewayFixture(t *testing.T, source string) string {
 	t.Helper()
+	return gatewayPackage(t, `{"magpie":{"hooks":"./request.js"}}`, source)
+}
+
+// gatewayPackage is gatewayFixture with a package.json of its own.
+func gatewayPackage(t *testing.T, pkg, source string) string {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "request.js"), []byte(source), 0o644); err != nil {

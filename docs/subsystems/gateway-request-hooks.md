@@ -134,6 +134,32 @@ and request-hook I/O. Hooks run in
 plugin order. Failure keeps the last accepted request; diagnostics contain fixed
 outcome codes and byte counts rather than private content.
 
+## Hooks that read only the last item
+
+An agent sends its whole conversation with every request, megabytes late in
+a long one. A package whose hooks look at no more than its newest item says
+so beside them: `"magpie": {"hooks": "./x.hooks.mjs", "hooksRead": "last"}`.
+Its `onRequest` is given `body` with `messages`, `input` or `contents` cut to
+the last item and every other member as it came (`lastOf` in `host.js`), and
+may not return a body: one that does counts as failed, since the rest of the
+conversation would be lost. Its `onResponse` gets no `ctx.request`.
+`ctx.cwd`, `ctx.query` and the rest of the context are as for every hook.
+
+When every hook package that is on says this (`gatewaySeen.last`), the
+gateway sends the host the cut request only (`GatewayContext.Last`,
+`lastItemOnly` in `internal/gateway/gateway_hooks.go`), with `last: true` on
+the line, and takes the host's `unchanged` for its own whole bytes. Nothing of the
+request goes to the host again with the reply, and the run doesn't hold it
+until then (`GatewayRun.Forgets`; a hook without `onResponse` needs it no more
+than one that reads the last item). With one hook on that says nothing, the
+host gets the whole request and cuts it for those that do. A host still
+running a hook that says nothing, whose package.json was replaced since,
+answers a cut request `{whole: true}` without running any hook, and is asked
+again with all of it. An older magpie doesn't know the field and gives the
+hook everything. `TestHooksReadLast*`, `TestHookReadingLastWritesNoRequest`,
+`TestHookLoadedBeforeItReadLast`, `TestLastItemOnly` and
+`TestHookReadingLastThroughTheGateway` hold this.
+
 ## Completion notification
 
 `export async function onResponse(reply, ctx)` is optional. It observes the
@@ -142,7 +168,8 @@ bytes are forwarded immediately; a bounded copy is consolidated into that
 protocol's response shape only for this callback, through the same decoder,
 collector and renderer the gateway translates with (a Responses stream's
 `response.completed` response is the reply as it is). The callback cannot rewrite
-client output. `ctx.request` contains the accepted request, `ctx.success` reports
+client output. `ctx.request` contains the accepted request (not for a hook that
+reads only the last item), `ctx.success` reports
 completion, and the same per-hook `ctx.state` links recall with capture.
 
 Notification is fire-and-forget, with a fresh timeout signal independent of the

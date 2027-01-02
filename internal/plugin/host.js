@@ -2191,7 +2191,7 @@ async function loadPlugins(list, ahead) {
       continue
     }
     for (const x of r.got) hooks.push(x)
-    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, declared: declaredOptions(p.target), onRequest: r.gateway.onRequest,
+    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, declared: declaredOptions(p.target), last: readsLast(p.target), onRequest: r.gateway.onRequest,
       onResponse: r.gateway.onResponse, onSignIn: r.gateway.onSignIn,
       state: { calls: 0, failures: 0, totalMillis: 0, lastOutcome: "idle", lastBytes: 0 } })
     if (!isPi) loaded.push({ spec: p.spec })
@@ -2280,6 +2280,19 @@ function declaredOptions(target) {
   const o = readJSON(path.join(target, "package.json"))?.magpie?.options
   return o && typeof o === "object" && !Array.isArray(o) ? o : {}
 }
+// readsLast is whether a package says its request hooks read only the last
+// item of a request's conversation (magpie.hooksRead "last"). readsLast in
+// gateway.go mirrors it.
+function readsLast(target) {
+  return String(readJSON(path.join(target, "package.json"))?.magpie?.hooksRead ?? "").trim() === "last"
+}
+// lastOf is a request with only the last item of its conversation.
+function lastOf(body) {
+  const out = { ...body }
+  for (const key of ["messages", "input", "contents"])
+    if (Array.isArray(out[key])) out[key] = out[key].slice(-1)
+  return out
+}
 // The chain's budget: the hooks' timeouts summed within 2–10s, as before,
 // or the longest one's own timeout when that is longer, so a hook given
 // more than 10s gets it. gatewayBudget in gateway.go mirrors it.
@@ -2295,6 +2308,10 @@ function closeGateway(run) {
 }
 
 async function gatewayBegin(p, signal) {
+  // p.last: the body came with its conversation's last item only, as every
+  // hook said it reads no more. A hook this host runs that didn't say so
+  // (its package changed on the disk since) has the whole one asked for.
+  if (p.last && gatewayHooks.some((h) => typeof h.onRequest === "function" && !h.last)) return { whole: true }
   if (gatewayRuns.size >= GATEWAY_RUN_LIMIT) return null
   const run = { id: randomUUID(), token: randomUUID(), plugins: [], controller: new AbortController(), closed: false, finished: false }
   gatewayRuns.set(run.id, run)
@@ -2326,10 +2343,12 @@ async function gatewayBegin(p, signal) {
       // each hook its own copy: ctx.caller is an object, and one hook's
       // change to it reaches no other hook
       const ctx = { ...structuredClone(p.context), options: structuredClone(h.options), state: {}, signal: ownSignal, report }
-      const result = await bounded(Promise.resolve().then(() => h.onRequest(structuredClone(body), ctx)), ownSignal)
+      const given = h.last ? lastOf(body) : body
+      const result = await bounded(Promise.resolve().then(() => h.onRequest(structuredClone(given), ctx)), ownSignal)
       // A hook that returns undefined keeps the body it was given a copy
       // of, so there is nothing of it to check or take.
       if (result !== undefined) {
+        if (h.last) throw new Error("hook given only the last item returned a body")
         if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("invalid body")
         // Validate serialization before accepting a plugin's result.
         const next = JSON.parse(JSON.stringify(result))
@@ -2376,8 +2395,11 @@ async function gatewayBegin(p, signal) {
   // decodes the reply to send it here; it only closes the run when the
   // request ends, as a finish would
   const quiet = !run.plugins.some(({ h }) => typeof h.onResponse === "function")
-  if (!rewritten) return { id: run.id, token: run.token, unchanged: true, quiet }
-  return { id: run.id, token: run.token, body, quiet }
+  // forgets: none of them reads the request again either, so it isn't sent
+  // with the reply, and magpie doesn't hold it until then
+  const forgets = !run.plugins.some(({ h }) => typeof h.onResponse === "function" && !h.last)
+  if (!rewritten) return { id: run.id, token: run.token, unchanged: true, quiet, forgets }
+  return { id: run.id, token: run.token, body, quiet, forgets }
 }
 
 function lazyRequest(ctx, request) {
@@ -2404,7 +2426,7 @@ async function gatewayFinish(run, p, signal) {
       // each hook's own copy of the request, made when it reads it: a hook
       // that never does (most only read the reply) costs no clone of a
       // body that can be megabytes
-      if (p.request !== undefined) lazyRequest(ctx, p.request)
+      if (p.request !== undefined && !h.last) lazyRequest(ctx, p.request)
       try {
         await bounded(Promise.resolve().then(() => h.onResponse(structuredClone(p.reply), ctx)), ctx.signal)
       } catch {

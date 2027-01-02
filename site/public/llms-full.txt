@@ -12330,6 +12330,8 @@ m plugin logout acme
 
 A plugin can await I/O before an agent request is routed, for example to recall project context. Declare `"magpie": { "hooks": "./hooks.js" }` in package.json, or add a `*.hooks.js` / `.mjs` / `.ts` / `.mts` file (Bun runs TypeScript without a build step). Export a named async `onRequest(body, ctx)`. A gateway-only package needs no OpenCode main/exports.
 
+A hook that looks at no more than the newest item of the conversation can say so: `"magpie": { "hooks": "./hooks.js", "hooksRead": "last" }`. Its `body` then has only the last item of `messages`, `input` or `contents`, with everything else as it came; it may not return a body, and its `onResponse` gets no `ctx.request`. Long conversations then cost it next to nothing.
+
 Optional async `onResponse(reply, ctx)` receives a best-effort completion notification after output finishes. It cannot change the reply and never holds the live stream. Client tool declarations and tool loops stay with the client.
 
 Optional async `onSignIn(event, ctx)` hears of a subscription account that has to be signed in again: `event` is `{provider, providerName, account, state, endsAt?}`, `state` `signed-out`, or `ending` for a Claude sign-in within seven days of its end. It is told once until the account works again, and carries no token. A hooks file may export only `onSignIn`.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/plugin"
@@ -21,6 +22,9 @@ func gatewayResponse(w http.ResponseWriter, r *http.Request, proto provider.Prot
 	// asked while the request is served: once it is answered nothing is known
 	// of its body, and all of it was checked again for this one field
 	stream := streamOf(body)
+	if run != nil && run.Forgets {
+		body = nil
+	}
 	return capture, func() {
 		defer capture.full.discard()
 		if stream {
@@ -40,6 +44,40 @@ func gatewayResponse(w http.ResponseWriter, r *http.Request, proto provider.Prot
 		success := err == nil && (len(response["error"]) == 0 || string(response["error"]) == "null") && str(response, "status") != "failed" && str(response, "status") != "incomplete"
 		run.Finish(r.Context(), reply, success, body)
 	}
+}
+
+// lastItemOnly is a request with only the last item of its conversation and
+// the rest of it as it came: what request hooks that read no more of it are
+// sent. nil when body is no JSON object.
+func lastItemOnly(body []byte) []byte {
+	raw, members, ok := topMembers(body)
+	if !ok {
+		return nil
+	}
+	var parts [][]byte
+	at := 0
+	for _, m := range members {
+		if !talkKey(raw[m.k0:m.k1]) || raw[m.v0] != '[' {
+			continue
+		}
+		list := raw[m.v0:m.v1]
+		var last []byte
+		keep := func(el []byte) bool {
+			last = el
+			return true
+		}
+		if ends, ok := talkEndsOf(list); ok && ends.len() > 0 {
+			ends.each(list, ends.len()-1, keep)
+		} else {
+			eachElement(list, keep)
+		}
+		parts = append(parts, raw[at:m.v0+1], last)
+		at = m.v1 - 1
+	}
+	if parts == nil {
+		return raw
+	}
+	return slices.Concat(append(parts, raw[at:])...)
 }
 
 // spooledReply is gatewayReply of a reply kept in a spool. A stream is read a

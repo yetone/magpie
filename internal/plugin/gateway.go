@@ -57,6 +57,19 @@ func hooksIn(target string, b []byte) string {
 	return filepath.Join(target, filepath.FromSlash(strings.TrimSpace(pkg.Magpie.Hooks)))
 }
 
+// readsLast reports that b, a package.json, says its request hooks read
+// only the last item of a request's conversation ("hooksRead": "last" beside
+// "hooks"): host.js gives them no more of it, and neither their own request
+// back in onResponse nor a say in the one that is sent.
+func readsLast(b []byte) bool {
+	var pkg struct {
+		Magpie struct {
+			HooksRead string `json:"hooksRead"`
+		} `json:"magpie"`
+	}
+	return json.Unmarshal(b, &pkg) == nil && strings.TrimSpace(pkg.Magpie.HooksRead) == "last"
+}
+
 // GatewayOnly distinguishes request hooks from packages that also serve a
 // provider or add an agent. Keep the provider entry rules aligned with Bun.
 func GatewayOnly(target string) bool {
@@ -118,6 +131,10 @@ type GatewayContext struct {
 	// Valid says the caller has checked the body it hands GatewayBegin and
 	// found it valid JSON, so it isn't checked again. No hook is told.
 	Valid bool `json:"-"`
+	// Last, when set, is the body with only the last item of its
+	// conversation, or nil when that can't be told: what the hooks are sent
+	// when none of them reads more (readsLast).
+	Last func() []byte `json:"-"`
 }
 
 // GatewayKey names a gateway key to a hook: its id and its name, never its
@@ -226,6 +243,7 @@ type gatewayAsk struct {
 type gatewaySeen struct {
 	gatewayAsk
 	on     bool
+	last   bool // every one of them reads a conversation's last item only
 	budget time.Duration
 	until  int64
 	// packages are the package.json it went by, by plugin: the next look
@@ -239,6 +257,7 @@ type gatewaySeen struct {
 type hookPackage struct {
 	st      fs.FileInfo
 	hooks   string
+	last    bool // readsLast
 	options map[string]any
 }
 
@@ -276,7 +295,7 @@ func hookPackageOf(target string, kept map[string]hookPackage) (p hookPackage, k
 	}
 	p.st, p.hooks = st, hooksIn(target, b)
 	if p.hooks != "" {
-		p.options = optionsIn(b)
+		p.options, p.last = optionsIn(b), readsLast(b)
 	}
 	return p, now.Sub(st.ModTime()) > packageSettled
 }
@@ -314,6 +333,7 @@ func (w *gatewayWay) look() *gatewaySeen {
 		last = c.packages
 	}
 	var each []time.Duration
+	lastOnly := true
 	read := map[string]hookPackage{}
 	for _, e := range list().Plugins {
 		if e.Off {
@@ -326,9 +346,10 @@ func (w *gatewayWay) look() *gatewaySeen {
 		}
 		if p.hooks != "" {
 			each = append(each, gatewayTimeout(e.Options, p.options))
+			lastOnly = lastOnly && p.last
 		}
 	}
-	c := &gatewaySeen{gatewayAsk: w.gatewayAsk, on: len(each) > 0, budget: gatewayBudget(each), packages: read}
+	c := &gatewaySeen{gatewayAsk: w.gatewayAsk, on: len(each) > 0, last: lastOnly, budget: gatewayBudget(each), packages: read}
 	c.until = time.Now().Add(lookFor).UnixNano()
 	w.seen = c
 	return c
@@ -424,8 +445,12 @@ type GatewayRun struct {
 	// sent to the host and the caller needn't keep it. Finish only closes
 	// the run.
 	Quiet bool
+	// Forgets: no hook of the run reads the request again, so Finish is to
+	// be given none and the caller needn't keep it for the reply's end.
+	Forgets bool
 
-	// begun is Body as the run began with it, which is valid JSON
+	// begun is Body as the run began with it, which is valid JSON; nil for
+	// a run that forgets it
 	begun []byte
 	h     *host
 	id    string
@@ -444,7 +469,8 @@ type GatewayRun struct {
 // given up on the answer: nothing may change its bytes any more. The same holds
 // for the request given to Finish.
 func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *GatewayRun {
-	if !HasGateway() {
+	seen := gatewayLook()
+	if !seen.on {
 		return nil
 	}
 	// Starting the host (or waiting for one starting) is bounded by the
@@ -464,28 +490,52 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		Token     string          `json:"token"`
 		Unchanged bool            `json:"unchanged"`
 		Quiet     bool            `json:"quiet"`
+		Forgets   bool            `json:"forgets"`
+		Whole     bool            `json:"whole"`
 		Body      json.RawMessage `json:"body"`
-	}
-	var params *paramsBuf
-	if info.Valid && shareable(body) {
-		params = newParams(0)
-		params.share("body", body)
-	} else if params = newParams(len(body)); !params.raw("body", body) {
-		return nil
-	}
-	line, err := params.with(map[string]any{"operation": "begin", "context": info})
-	if err != nil {
-		return nil
 	}
 	var h *host
 	var wait time.Duration
-	err = onHost(func() (*host, error) { return gatewayHost(start) }, func(got *host) error {
-		h, wait = got, gatewayWait()
-		total, cancel := context.WithTimeout(ctx, wait)
-		defer cancel()
-		return h.call(total, "gatewayRequest", line, &out)
-	})
-	if err != nil || out.ID == "" || out.Token == "" {
+	// ask is the host's answer to asked, the whole body or, with last, the
+	// one that ends its conversation.
+	ask := func(asked []byte, last bool) bool {
+		small := map[string]any{"operation": "begin", "context": info}
+		if last {
+			small["last"] = true
+		}
+		var params *paramsBuf
+		if info.Valid && shareable(asked) {
+			params = newParams(0)
+			params.share("body", asked)
+		} else if params = newParams(len(asked)); !params.raw("body", asked) {
+			return false
+		}
+		line, err := params.with(small)
+		if err != nil {
+			return false
+		}
+		return onHost(func() (*host, error) { return gatewayHost(start) }, func(got *host) error {
+			h, wait = got, gatewayWait()
+			total, cancel := context.WithTimeout(ctx, wait)
+			defer cancel()
+			return h.call(total, "gatewayRequest", line, &out)
+		}) == nil
+	}
+	// An agent's request is its whole conversation, megabytes late in one.
+	// Hooks that read no more than its last item were sent all of it, parsed
+	// and copied in the host while the request waited, and again with the
+	// reply.
+	var short []byte
+	if seen.last && info.Last != nil {
+		short = info.Last()
+	}
+	ok := short != nil && ask(short, true)
+	if short == nil || ok && out.Whole {
+		// Whole: the host runs a hook that reads more than the package.json
+		// on the disk says, one that was replaced since the host loaded it
+		ok = ask(body, false)
+	}
+	if !ok || out.ID == "" || out.Token == "" {
 		return nil
 	}
 	if out.Unchanged {
@@ -493,15 +543,18 @@ func GatewayBegin(ctx context.Context, body []byte, info GatewayContext) *Gatewa
 		// run's identity only (#5699): the body is the caller's own bytes, as
 		// with no hook at all, and a request too big for one line of the
 		// host's no longer kills the host every plugin shares
-		return &GatewayRun{Body: body, begun: body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
-	}
-	if len(out.Body) == 0 || out.Body[0] != '{' || !json.Valid(out.Body) {
+		out.Body = body
+	} else if len(out.Body) == 0 || out.Body[0] != '{' || !json.Valid(out.Body) {
 		return nil
 	}
 	// the run ends when its owner finishes or closes it, never when the
 	// client goes: Codex hangs up on response.completed, and the reply it
 	// got is still the exchange to observe
-	return &GatewayRun{Body: out.Body, begun: out.Body, Quiet: out.Quiet, h: h, id: out.ID, token: out.Token, wait: wait}
+	run := &GatewayRun{Body: out.Body, Quiet: out.Quiet, Forgets: out.Forgets, h: h, id: out.ID, token: out.Token, wait: wait}
+	if !run.Forgets {
+		run.begun = run.Body
+	}
+	return run
 }
 
 // isOwn reports that body is the very bytes the run began with.

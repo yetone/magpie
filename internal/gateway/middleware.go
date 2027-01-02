@@ -181,6 +181,9 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	}
 	info := plugin.GatewayContext{Valid: jsonValid(body), Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context()), Key: hookKey(r)}
 	info.Cwd, info.Query = hookSaid(from, body)
+	if info.Valid {
+		info.Last = func() []byte { return lastItemOnly(body) }
+	}
 	// the plugin host, started for it if need be: a wait magpie knows of
 	// before a route is begun (unrouted.go), for as long as the user lets
 	// the hooks take
@@ -190,13 +193,20 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	if run == nil {
 		return w, body, func() {}
 	}
+	body = run.Body
+	if run.Forgets {
+		// the run lives until the reply's end, and no hook reads the request
+		// then: a long one is let go of when it has been sent, as it is
+		// without hooks
+		run.Body = nil
+	}
 	if run.Quiet {
 		// no hook reads the reply: it is neither kept nor decoded, and the
 		// run is closed when the request ends
-		return w, run.Body, func() { run.Finish(r.Context(), nil, false) }
+		return w, body, func() { run.Finish(r.Context(), nil, false) }
 	}
-	w, done := gatewayResponse(w, r, from, run.Body, run)
-	return w, run.Body, func() { done(); run.Close() }
+	w, done := gatewayResponse(w, r, from, body, run)
+	return w, body, func() { done(); run.Close() }
 }
 
 // hookSaid is the folder a request's agent works in and what the user said
