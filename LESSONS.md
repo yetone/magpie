@@ -1962,6 +1962,16 @@ cause:
     with no reply, until macOS CI went red on it at 8f0933dd54 (run
     53290296383), and landed as written in c3914920ee. The patch scan
     reads every open red issue, the oldest too, not only the day's.
+  - 01-02: a ninth time, and the longest yet. skygunner found #2761's
+    cause on 10-27 (filememo trusts a file's time and size once it is
+    2s old, and TestSummaryInvalidatesSameStampPrice then puts that
+    time back with a same-size rewrite), with a 2.5s pause that is red
+    on the old test, and left a fork branch. It sat 67 days under one
+    "seen again" comment, while 008197910e shipped past the same red
+    on 12-23. ba0328dad5 fixed it and its two siblings by dating the
+    file ahead, since the branch's package clock no longer fit main.
+    A patch that has gone stale is still answered, and its method is
+    still used: the fix here used the patch's pause as its red check.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
