@@ -3347,7 +3347,9 @@ function ledDetail(r) {
   // where it came from: kept by the gateway since this version; a row from
   // before, or one read from a session file or reported, has none
   // behind a proxy, the client it says it passed on, by the proxy's
-  // address, and that it is the proxy's word under the pointer
+  // address, and that it is the proxy's word under the pointer. Another
+  // computer's address is hidden with the accounts, as on Routing
+  window.noteAccounts?.({ account: r.client_ip && !ledFromHere(r.client_ip) ? r.client_ip : "", user: r.client_fwd });
   if (r.client_fwd && r.client_ip) add("Source IP", t("{client} via {proxy}", { client: r.client_fwd, proxy: ledSource(r.client_ip) }), "led-ip", t("{client}, as the proxy at {proxy} reported it", { client: r.client_fwd, proxy: r.client_ip }));
   else if (r.client_ip) add("Source IP", ledSource(r.client_ip), "led-ip");
   else if (!r.source && !r.computer && !r.via && r.agent !== "magpie") add("Source IP", t("Not recorded"), "muted led-ip");

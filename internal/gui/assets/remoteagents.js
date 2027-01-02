@@ -91,6 +91,10 @@ function paintRemote(sec, r) {
   const said = JSON.stringify([intlLang(), Math.floor(Date.now() / 60e3), r.unknown || "", r.devicesUnknown || "", list, devs]);
   if (sec._said === said) return;
   sec._said = said;
+  // Hide accounts hides these computers as the Routing page does
+  // (noteCallers there), and the account magpie runs as on one
+  window.noteAccounts?.([...list.map((c) => ({ account: /^(127\.|::1$)/.test(c.addr) ? "" : c.addr, providerAccount: c.device })),
+    ...devs.map((d) => ({ account: d.device, user: d.user }))]);
   const none = !list.length && !devs.length && !r.unknown && !r.devicesUnknown;
   sec.hidden = none && !tabbed;
   if (none) {

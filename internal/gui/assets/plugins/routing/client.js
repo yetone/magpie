@@ -956,6 +956,13 @@ function routingPage(part) {
   };
   const LONE = "Only one account or key is on for this, so routing has nothing to choose between. Turn on a second in the provider's editor, and how it routes is set under Several accounts or keys below.";
 
+  // Hide accounts hides the other computers requests came from as well,
+  // their addresses and names (Norharbor_ on X): noted as an account's name
+  // is, so the stage, the rows, the tray panel and every tooltip hide them
+  // alike. Not this computer's own 127.0.0.1, a proxy on it: the address of
+  // magpie itself, on many pages.
+  const abroad = (ip) => /^(127\.|::1$|::ffff:127\.)/.test(ip) ? "" : ip;
+  const noteCallers = (rs) => { for (const r of rs || []) if (r.client) noteAccounts({ account: abroad(r.client), user: r.clientName, providerAccount: r.clientFwd }); };
   // a client the user named on the Requests page (settings.clientLooks)
   // after the agents magpie knows, which it never stands over
   // In a list of agents (a rule's, its editor's picker) magpie's own
@@ -6281,6 +6288,7 @@ function routingPage(part) {
       if (!res.ok) throw new Error(await res.text());
       r = whole(await res.json());
       noteAccounts(r);
+      noteCallers([r]);
     }
     day = routes.has(id) ? "" : r.time.slice(0, 10);
     if (day) {
@@ -6578,6 +6586,7 @@ function routingPage(part) {
       const res = await got.json();
       days = res.days || [];
       noteAccounts(res.routes);
+      noteCallers(res.routes);
       if (d && d === day) { past = (res.routes || []).map(whole); pastCut = !!res.cut; }
       else if (!d) { tallies = res.tallies || null; provsNow = provsNowOf(res.serves); actsFold = { rs: [], by: null }; } // the fold memo holds the pre-tallies list: drop it, the next fold seeds from the day (#3351)
     } catch {}
@@ -9107,6 +9116,7 @@ function routingPage(part) {
         heard = true;
         owners = d.owners ?? null;
         noteAccounts(d);
+        noteCallers(d.routes);
         noteLifted(d.lifted);
         skew = at(d.now) - Date.now();
         mine = d.mine;
