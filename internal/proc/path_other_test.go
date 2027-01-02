@@ -505,12 +505,16 @@ func TestShellEnvRealFish(t *testing.T) {
 func TestAskShellProfileExecsOrHangs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	// asked with production's budget: the 1s this test had was less than
+	// a machine at load ~440 took to start the shell and print (#3049)
 	old := shellAsk
-	shellAsk = time.Second
+	shellAsk = 5 * time.Second
 	t.Cleanup(func() { shellAsk = old })
 	for name, interactive := range map[string]string{
+		// slower than the budget, as a profile too slow to come up
+		// interactively is: a sleep within it would answer the first ask
 		"exec": "exec /bin/cat",
-		"slow": "sleep 4",
+		"slow": "sleep 6",
 	} {
 		sh := filepath.Join(home, name)
 		testenv.Program(t, sh, "#!/bin/sh\ncase \"$1\" in -i*) "+interactive+";; esac\n"+
