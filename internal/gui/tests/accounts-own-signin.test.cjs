@@ -39,11 +39,11 @@ function serve(lang) {
 }
 
 const says = {
-  en: ["Only requests through magpie use them; Antigravity itself stays signed in as it is.", "The gateway uses the first."],
-  zh: ["只有经过 magpie 的请求会用这些账号；Antigravity 本身的登录不变。", "网关"],
-  "zh-TW": ["只有經過 magpie 的請求會用這些帳號；Antigravity 本身的登入不變。", "閘道"],
-  ja: ["これらのアカウントを使うのは magpie を通るリクエストだけです。Antigravity 自身のサインインはそのままです。", "ゲートウェイ"],
-  de: ["Nur Anfragen über magpie verwenden diese Konten; Antigravity selbst bleibt angemeldet wie bisher.", "Zugangspunkt"],
+  en: ["Only requests through magpie use them; Antigravity itself stays signed in as it is.", "Requests go to the accounts you tick;"],
+  zh: ["只有经过 magpie 的请求会用这些账号；Antigravity 本身的登录不变。", "请求会发给勾选的账号；"],
+  "zh-TW": ["只有經過 magpie 的請求會用這些帳號；Antigravity 本身的登入不變。", "請求會發給勾選的帳號；"],
+  ja: ["これらのアカウントを使うのは magpie を通るリクエストだけです。Antigravity 自身のサインインはそのままです。", "リクエストはチェックを入れたアカウントに送られます。"],
+  de: ["Nur Anfragen über magpie verwenden diese Konten; Antigravity selbst bleibt angemeldet wie bisher.", "Anfragen gehen an die angehakten Konten;"],
 };
 const signsIn = { en: "Antigravity signs in to the first" };
 
@@ -67,7 +67,7 @@ for (const engine of engines) {
           await page.locator(".editor .acc").first().waitFor();
           const text = await page.locator(".editor").innerText();
           if (routing) assert.ok(text.includes(says[lang][0]), `with Routing, Antigravity's editor doesn't say the app keeps its sign-in:\n${text}`);
-          else assert.ok(text.includes(says[lang][1]), `without Routing, Antigravity's editor doesn't name the gateway:\n${text}`);
+          else assert.ok(text.includes(says[lang][1]), `without Routing, Antigravity's editor doesn't say which accounts requests go to:\n${text}`);
           if (signsIn[lang]) assert.ok(!text.includes(signsIn[lang]), "Antigravity's editor says the app signs in to the first");
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "the editor is wider than the window");
           await page.goto("http://magpie.test/?view=providers");
