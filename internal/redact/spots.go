@@ -25,20 +25,22 @@ type spotsOf func(s string, from int) (a, b int)
 // ASCII is in the field's three: a pattern that takes its words in any case
 // has ſ for an s and the Kelvin sign for a k.
 const (
-	inName   uint16 = 1 << iota // a field's name
-	inValue                     // a field's value (secretCh)
-	inField                     // a field, from its name to its value
-	inMAC                       // a MAC address
-	inSSN                       // 123-45-6789
-	inPhone                     // a phone number
-	inCard                      // a card's number
-	inID                        // a Chinese ID
-	inIBAN                      // an IBAN
-	inEmail                     // an email address
-	inScheme                    // a URL's scheme
-	inWallet                    // a wallet's key in hex
-	inBase58                    // a key in base58
-	inBase32                    // a key in base32
+	inName     uint16 = 1 << iota // a field's name
+	inValue                       // a field's value (secretCh)
+	inField                       // a field, from its name to its value
+	inMAC                         // a MAC address
+	inSSN                         // 123-45-6789
+	inPhone                       // a phone number
+	inCard                        // a card's number
+	inID                          // a Chinese ID
+	inIBAN                        // an IBAN
+	inEmail                       // an email address
+	inScheme                      // a URL's scheme
+	inWallet                      // a wallet's key in hex
+	inBase58                      // a key in base58
+	inBase32                      // a key in base32
+	inDial                        // a phone number in groups
+	inSpacedID                    // a Chinese ID in groups
 )
 
 var byteIn = func() (t [256]uint16) {
@@ -60,6 +62,8 @@ var byteIn = func() (t [256]uint16) {
 	put(inIBAN, digits+"ABCDEFGHIJKLMNOPQRSTUVWXYZ ")
 	put(inEmail, "%+@")
 	put(inScheme, "+.-")
+	put(inDial, digits+"+- .()")
+	put(inSpacedID, digits+"- Xx")
 	put(inWallet, hex+"xX")
 	put(inBase58, b58Alphabet)
 	put(inBase32, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")

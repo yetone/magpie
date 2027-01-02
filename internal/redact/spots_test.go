@@ -138,8 +138,8 @@ func TestSpotsFindWhatTheTextHas(t *testing.T) {
 		}
 		t.Logf("rule %d %s: %d matches", i, r.kind, found)
 	}
-	if n != 25 {
-		t.Errorf("%d rules with spots looked at, want 25", n)
+	if n != 30 {
+		t.Errorf("%d rules with spots looked at, want 30", n)
 	}
 }
 

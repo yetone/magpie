@@ -370,9 +370,9 @@ var rules = slices.Concat([]rule{
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, spots: emailSpots, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, spots: runsOf(inID, 18, digitRun(17)), ok: chineseID, at: orderIDAt, cat: catPersonal},
-	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, spots: runsOf(inPhone, 11, digitRun(11)), at: phoneAt, cat: catPersonal},
+	{kind: "PHONE", re: lazyre.New(`(?:(?:\+|00)?86[- ]?)?1[3-9]\d{9}`), bound: alnum, spots: runsOf(inPhone, 11, digitRun(11)), at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, spots: runsOf(inCard, 12, spacedDigits(12)), ok: luhn, at: orderIDAt, cat: catPersonal},
-}, moreRules, cryptoRules, hookRules, keyFormRules, authRules, ownedKeyRules, cookieRules)
+}, moreRules, cryptoRules, hookRules, keyFormRules, authRules, ownedKeyRules, cookieRules, phoneFormRules)
 
 // The rules below have no word to look for, so each ran its pattern
 // over every text a request has: on a Claude Code turn, 1,307 strings too
