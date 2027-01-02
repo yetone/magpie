@@ -278,6 +278,7 @@ func envNamed(name string) bool {
 
 // keyNamed says a name can be key and no more.
 func keyNamed(name string) bool {
+	name = strings.TrimLeft(name, "-") // a diff's line taken out
 	return len(name) == len("key") && strings.EqualFold(name, "key") || beyondASCII(name)
 }
 

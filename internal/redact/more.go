@@ -106,7 +106,7 @@ var moreRules = []rule{
 
 	// a MAC address, aa:bb:cc:dd:ee:ff or aa-bb-cc-dd-ee-ff; not a piece of
 	// an IPv6 address or a certificate's fingerprint
-	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", spots: runsOf(inMAC, len("aa:bb:cc:dd:ee:ff"), macSeps), ok: macOK},
+	{kind: "MAC", cat: "mac", re: lazyre.New(`[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5,6}|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}`), bound: alnum + ":-", spots: runsOf(inMAC, len("aa:bb:cc:dd:ee:ff"), macSeps), fix: macAt},
 
 	// a serial number after S/N, Serial or 序列号, and a separator; not
 	// "serial port" or Serial.println
@@ -115,7 +115,7 @@ var moreRules = []rule{
 			`|(?:序列号|序列號|シリアル番号|(?i:seriennummer))[ \t]*[:：=]?[ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})`),
 		fold: []string{"serial", "s/n", "sn", "序列", "シリアル", "seriennummer"}, back: 8, ahead: 80, starts: serialStarts},
 
-	{kind: "USCC", cat: "uscc", re: usccText, bound: tokenCh, ok: usccOK,
+	{kind: "USCC", cat: "uscc", re: usccText, bound: numberCh, ok: usccOK,
 		fold: []string{"统一社会信用代码", "統一社會信用代碼", "unified", "uscc"}, back: 8, ahead: 96},
 
 	// the user's name in a home folder: /Users/<name>, /home/<name>,
@@ -298,6 +298,15 @@ func macOK(v string) bool {
 		return false
 	}
 	return strings.ContainsAny(l, "abcdef")
+}
+
+// macAt is the address s[a:b], without the first of seven pairs: grep's line
+// number, in 12:3c:22:fb:1a:9e:07. The rule's bound sees that it is one.
+func macAt(s string, a, b int) (int, int, bool) {
+	if b-a > len("aa:bb:cc:dd:ee:ff") {
+		a += len("12:")
+	}
+	return a, b, macOK(s[a:b])
 }
 
 // serialStarts is whether the SERIAL rule can match from one of its words on,

@@ -32,11 +32,12 @@ import (
 // noIDs is found without what is in an id of s, but for what the user
 // or a rule pack chose explicitly and the credentials named for one.
 func noIDs(s string, found []span) []span {
+	var run hexRun
 	return slices.DeleteFunc(found, func(f span) bool {
 		if f.by == ByWord || f.yours() || f.plugin() {
 			return false
 		}
-		l, r, ok := idAround(s, f.start, f.end)
+		l, r, ok := run.idAround(s, f.start, f.end)
 		if !ok {
 			return false
 		}
@@ -83,24 +84,40 @@ func noIDs(s string, found []span) []span {
 // s[a:b] when it is an element token. ok is false where s[a:b] reaches
 // past such a run.
 func idAround(s string, a, b int) (l, r int, ok bool) {
+	return new(hexRun).idAround(s, a, b)
+}
+
+// hexRun is the run of hex digits and hyphens last looked at: a text of
+// 12,000 phones with a hyphen between is one run, read once and not once for
+// each of them, which took seconds.
+type hexRun struct{ l, r int }
+
+func (n *hexRun) idAround(s string, a, b int) (l, r int, ok bool) {
 	if elementToken(s, a, b) {
 		return a, b, true
 	}
-	l, r = a, b
-	for l > 0 && hexOrHyphen(s[l-1]) {
-		l--
+	for i := a; i < b; i++ {
+		if !hexOrHyphen(s[i]) {
+			return 0, 0, false
+		}
 	}
-	for r < len(s) && hexOrHyphen(s[r]) {
-		r++
+	if a < n.l || b > n.r || n.l == n.r {
+		n.l, n.r = a, b
+		for n.l > 0 && hexOrHyphen(s[n.l-1]) {
+			n.l--
+		}
+		for n.r < len(s) && hexOrHyphen(s[n.r]) {
+			n.r++
+		}
 	}
+	l, r = n.l, n.r
 	for l < r && s[l] == '-' {
 		l++
 	}
 	for r > l && s[r-1] == '-' {
 		r--
 	}
-	if a < l || b > r || strings.IndexFunc(s[l:r], func(c rune) bool { return c > 0x7f || !hexOrHyphen(byte(c)) }) >= 0 ||
-		!idShaped(s[l:r]) {
+	if a < l || b > r || !idShaped(s[l:r]) {
 		return 0, 0, false
 	}
 	// a short digest is a word of its own, not the hex end of a longer

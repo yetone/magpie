@@ -35,9 +35,9 @@ var ownedKeyRules = []rule{
 		fold: []string{"=b'", "= b'", `=b"`, `= b"`, "=rb", "= rb", ": b'", `: b"`, "[]byte(", "buffer.from(", "secretstr("}, back: 24, ahead: 640, ok: literalSecret},
 	// the two keys of a cloud account as a message in Chinese has them: AK:
 	// … SK: …
-	{kind: "SECRET", re: lazyre.New(`(?:^|[^A-Za-z0-9_.-])(?:[AS]K|[as]k)` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
+	{kind: "SECRET", re: lazyre.New(`(?:^-{0,2}|\n--?|[^A-Za-z0-9_.-])(?:[AS]K|[as]k)` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
 		markers: []string{"AK", "SK", "ak", "sk"}, spots: fieldSpots(16, akNamed), ok: madeUpToken, field: true},
-	{kind: "SECRET", re: lazyre.New(`(?:^|[^A-Za-z0-9_.-])(?:[AS]K|[as]k)：[ \t]*` + quote + `(` + secretCh + `{16,})`),
+	{kind: "SECRET", re: lazyre.New(`(?:^-{0,2}|\n--?|[^A-Za-z0-9_.-])(?:[AS]K|[as]k)：[ \t]*` + quote + `(` + secretCh + `{16,})`),
 		markers: []string{"AK：", "SK：", "ak：", "sk："}, ok: madeUpToken},
 }
 
@@ -82,6 +82,7 @@ func ownedKeyAt(s string, a, b int) bool {
 }
 
 func akNamed(name string) bool {
+	name = strings.TrimLeft(name, "-")
 	return len(name) == 2 && (strings.EqualFold(name, "ak") || strings.EqualFold(name, "sk")) || beyondASCII(name)
 }
 

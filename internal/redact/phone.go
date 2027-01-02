@@ -108,6 +108,16 @@ func idWordBefore(s string, a int, numbers bool) bool {
 				continue
 			}
 			rest = strings.TrimRight(rest, " ")
+			if w == "#" && s[a-1] != '#' {
+				// # 13834465645 is a comment or a heading; order # 138… an order
+				hash := strings.LastIndexByte(s[:a], '#')
+				for hash > 0 && s[hash-1] == '#' {
+					hash--
+				}
+				if !idWordBefore(s, hash, true) {
+					continue
+				}
+			}
 			if phoneName(rest[nameStart(rest, len(rest)):]) {
 				return false
 			}
@@ -226,6 +236,9 @@ func fieldName(s string, a int) (name, prev string, ok bool) {
 		}) >= 0 {
 			return "", "", false
 		}
+		if layoutTags[strings.ToLower(tag)] {
+			return "", "", false
+		}
 		return tag, "", true
 	case i > 0 && (s[i-1] == ':' || s[i-1] == '='):
 		i--
@@ -242,6 +255,9 @@ func fieldName(s string, a int) (name, prev string, ok bool) {
 		return "", "", false
 	}
 	name = s[j:i]
+	if namesNothing(name) {
+		return "", "", false
+	}
 	if n := utf8.RuneCountInString(name); n > 6 && hasCJK(name) {
 		// a long run of CJK before a colon is a sentence's: its last few
 		// characters name the value (我的手机号是：…)

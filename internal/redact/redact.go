@@ -271,7 +271,7 @@ var rules = slices.Concat([]rule{
 	// Under a JSON field named access_token or refresh_token secretNames
 	// catches them already.
 	{kind: "TOKEN", re: lazyre.New(`ya29\.[A-Za-z0-9_.-]{19,}[A-Za-z0-9_-]`), markers: []string{"ya29."}, bound: tokenCh},
-	{kind: "TOKEN", re: lazyre.New(`(?:^|[^A-Za-z0-9_:/.-])(1//0[A-Za-z0-9_-]{20,})`), markers: []string{"1//0"}, bound: tokenCh},
+	{kind: "TOKEN", re: lazyre.New(`1//0[A-Za-z0-9_-]{20,}`), markers: []string{"1//0"}, at: refreshTokenAt},
 	// AWS IAM Identity Center (SSO) and Builder ID issue OIDC tokens a Kiro
 	// sign-in carries too: an access token begins aoaAAAA, a refresh token
 	// aorAAAA, then base64url (docs.aws.amazon.com/singlesignon/latest/OIDCAPIReference).
@@ -348,7 +348,7 @@ var rules = slices.Concat([]rule{
 	// a field called key and nothing more, as providers.json has one: "key":
 	// "oc_sk_…" (#195). Only a long value of letters and digits both, since
 	// code calls anything a key: a map's "key": "value", sort_key, keyboard.
-	{kind: "SECRET", re: lazyre.New(`(?i)(?:^|[^A-Za-z0-9_.-])` + quote + `key` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
+	{kind: "SECRET", re: lazyre.New(`(?i)(?:^-{0,2}|\n--?|[^A-Za-z0-9_.-])` + quote + `key` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{16,})`),
 		fold: []string{"key"}, spots: fieldSpots(16, keyNamed), ok: secretValue, at: bareKeyAt, field: true},
 	// a password after its name in Chinese, Japanese or Korean, as people
 	// write one into a message: 密码：786kih, 密碼是 hunter2, パスワード: … .
@@ -624,7 +624,25 @@ func notCode(s string, a, b int) bool {
 	if a > 0 && (s[a-1] == '"' || s[a-1] == '\'') || !strings.HasSuffix(strings.TrimRight(s[:a], " \t"), ":") {
 		return true
 	}
-	return rest == "" || strings.IndexByte(codeAfter, rest[0]) < 0
+	return rest == "" || strings.IndexByte(codeAfter, rest[0]) < 0 || strings.HasPrefix(rest, "</") || drawn(s[a:b])
+}
+
+// drawn says v, a run of letters and digits, is no name of code's by where
+// its digits are: among the letters as in no word (Passw0rd123, Lk8x9QmP2vR4),
+// or three and more at the end that are no size (Summer2027, not hash256). So
+// "admin (password: Summer2027)" is a password, "(key: Uint8Array)" a type.
+func drawn(v string) bool {
+	low := lowerASCII(v)
+	for _, curve := range []string{"256k1", "256r1", "25519"} {
+		if strings.Contains(low, curve) {
+			return false
+		}
+	}
+	if scattered(v) {
+		return true
+	}
+	n := len(v) - len(strings.TrimRight(v, digits))
+	return n > 2 && !strings.Contains(v, ".") && !nameNumbers[v[len(v)-n:]]
 }
 
 // codeAfter is what code goes on with after a type or a read (notCode).
@@ -2207,25 +2225,59 @@ func noCharClasses(s string, found []span) []span {
 // because its digits happen to check (willz on Discord). Nor is a number
 // that stands bare as a JSON value: "timestamp": 17929036837 in a session
 // file is a count or a time, and a phone, a card or an ID number in JSON
-// is a string (id.null on Discord). Only personal data's kinds, whoever
+// is a string (id.null on Discord), or has a field that says so
+// (namedNumber). Only personal data's kinds, whoever
 // found them (a rule, the model, a value known before): a secret is
 // masked wherever it is, and what the user chose (their words, their
 // rules) stays theirs.
 func noNumbers(s string, found []span) []span {
+	var in numberArray
 	return slices.DeleteFunc(found, func(f span) bool {
 		_, personal := kindCats[f.kind]
-		return personal && f.by != ByWord && !f.yours() && !f.plugin() && (inDecimal(s, f.start, f.end) || jsonNumber(s, f.start, f.end))
+		return personal && f.by != ByWord && !f.yours() && !f.plugin() && (inDecimal(s, f.start, f.end) || in.unnamed(s, f.start, f.end, f.kind))
 	})
+}
+
+// numberArray is where the last element asked about was, and its array's [ or
+// -1: an array of 40,000 numbers is gone back over once, not once for each of
+// them, which took 14 seconds.
+type numberArray struct{ at, open int }
+
+// opens is the [ of the array of numbers that s[i], a [ or a , is in, or -1.
+func (n *numberArray) opens(s string, i int) int {
+	open := -1
+	for j := i; j >= 0; j-- {
+		if s[j] == '[' {
+			open = j
+			break
+		}
+		if j > 0 && j == n.at {
+			open = n.open
+			break
+		}
+		if strings.IndexByte(digits+",.-+eE \t\r\n", s[j]) < 0 {
+			break
+		}
+	}
+	n.at, n.open = i, open
+	return open
+}
+
+// unnamed says s[a:b] is a JSON number whose field doesn't call it a kind.
+func (n *numberArray) unnamed(s string, a, b int, kind string) bool {
+	i, ok := n.jsonNumber(s, a, b)
+	return ok && !namedNumber(s, i, kind)
 }
 
 // jsonNumber says s[a:b] is all of a bare JSON number, by where it sits:
 // digits only, an object's value ("key": …) or an element of an array of
 // numbers ([…, …]), and nothing after it but the , } or ] that ends a
 // value. "phone": "13800138000" is a string, and phone:13800138000 and
-// "call 13800138000, thanks" are text, so each is still masked.
-func jsonNumber(s string, a, b int) bool {
+// "call 13800138000, thanks" are text, so each is still masked. at is the :
+// before it, or its array's [.
+func (n *numberArray) jsonNumber(s string, a, b int) (at int, ok bool) {
 	if a >= b || strings.Trim(s[a:b], digits) != "" {
-		return false
+		return 0, false
 	}
 	space := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 	k := b
@@ -2233,32 +2285,50 @@ func jsonNumber(s string, a, b int) bool {
 		k++
 	}
 	if k < len(s) && strings.IndexByte(",}]", s[k]) < 0 {
-		return false
+		return 0, false
 	}
 	i := a - 1
 	for i >= 0 && space(s[i]) {
 		i--
 	}
 	if i < 0 {
-		return false
+		return 0, false
 	}
 	switch s[i] {
 	case ':':
+		at = i
 		for i--; i >= 0 && space(s[i]); i-- {
 		}
-		return i >= 0 && s[i] == '"'
+		return at, i >= 0 && s[i] == '"'
 	case '[', ',':
-		// back over the numbers before it to the array's [
-		for ; i >= 0; i-- {
-			if s[i] == '[' {
-				return true
-			}
-			if strings.IndexByte(digits+",.-+eE", s[i]) < 0 && !space(s[i]) {
-				return false
-			}
-		}
+		at = n.opens(s, i)
+		return at, at >= 0
 	}
-	return false
+	return 0, false
+}
+
+// namedNumber says the JSON number whose field's : or whose array's [ is at
+// s[i] is of kind by that field's name: "phone": 13800138000, "mobiles":
+// [13800138000], as a table exported with its phones as numbers has them.
+func namedNumber(s string, i int, kind string) bool {
+	name := strings.TrimRight(s[max(0, i-80):i], ": \t\r\n")
+	if rest, quoted := strings.CutSuffix(name, `"`); quoted {
+		name = rest[strings.LastIndexByte(rest, '"')+1:]
+	} else {
+		name = name[nameStart(name, len(name)):]
+	}
+	name = strings.ReplaceAll(name, " ", "_")
+	words := nameWords(name)
+	if len(words) > 0 && slices.Contains([]string{"id", "ids", "count", "size", "total", "index", "at", "time", "ts", "timestamp", "version"}, words[len(words)-1]) {
+		return false // contact_id, sms_count, phone_verified_at
+	}
+	switch kind {
+	case "PHONE":
+		return phoneName(name)
+	case "ID_CARD", "BANK_CARD":
+		return cardName(name)
+	}
+	return kind == "SSN" || kind == "PASSPORT" // found by their names alone
 }
 
 // inDecimal says s[a:b] starts with a digit that is a decimal's fraction
@@ -2458,7 +2528,7 @@ func (r rule) takes(s string, a, b int, ok func(string) bool) bool {
 	if b <= a {
 		return false
 	}
-	if r.bound != "" && (a > 0 && strings.IndexByte(r.bound, s[a-1]) >= 0 || b < len(s) && strings.IndexByte(r.bound, s[b]) >= 0) {
+	if r.bound != "" && (boundBefore(s, a, r.bound) || boundAfter(s, b, r.bound)) {
 		return false
 	}
 	if ok != nil && !ok(s[a:b]) {

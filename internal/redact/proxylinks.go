@@ -67,6 +67,15 @@ func proxyLinkSpans(s string) (found []span) {
 		}
 		from = at
 		scheme, link := strings.ToLower(s[a:i]), s[at:end]
+		for !linkScheme(scheme) {
+			// what is before the link with nothing between, as a diff's -
+			// or grep's notes.txt-12-: a scheme has - . and + in it too
+			k := strings.IndexAny(scheme, "+-.")
+			if k < 0 {
+				break
+			}
+			scheme = scheme[k+1:]
+		}
 		switch {
 		case scheme == "http" || scheme == "https":
 			if x, y := subscriptionToken(link); y > x {
@@ -97,6 +106,15 @@ func proxyLinkSpans(s string) (found []span) {
 			}
 		}
 	}
+}
+
+// linkScheme says proxyLinkSpans reads the links of scheme.
+func linkScheme(scheme string) bool {
+	switch scheme {
+	case "http", "https", "sub", "ss", "ssr", "socks", "socks5":
+		return true
+	}
+	return clientScheme(scheme) || nodeScheme(scheme)
 }
 
 // nodeCredential is where link, without its scheme, has the credential

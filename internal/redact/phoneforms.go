@@ -280,7 +280,7 @@ func phoneFormAt(s string, a, b int) bool {
 // dashedPhoneAt is phoneFormAt of a number with nothing but dashes in it,
 // which a longer id can have too: 139-2759-4631-7.
 func dashedPhoneAt(s string, a, b int) bool {
-	return !(a > 0 && (s[a-1] == '-' || s[a-1] == '_')) && !(b < len(s) && (s[b] == '-' || s[b] == '_')) && phoneFormAt(s, a, b)
+	return !(a > 0 && (s[a-1] == '-' && !startsApart(s, a-1) && !lineNumberEnds(s, a-1) || s[a-1] == '_')) && !(b < len(s) && (s[b] == '-' || s[b] == '_')) && phoneFormAt(s, a, b)
 }
 
 // countryDigits are how many digits the numbers of each country's code have
@@ -298,7 +298,8 @@ const countryDigits = " 1:10-10 7:10-10 20:9-10 27:9-9 30:10-10 31:9-9 32:8-9 33
 // +1 (628) 274-9031. A + between two numbers is a sum's, and the line of a
 // diff that adds 1792903687 has no country's digits.
 func internationalPhone(s string, a, b int) (int, int, bool) {
-	if a > 0 && (alnumByte(s[a-1]) || strings.IndexByte("+/=_.", s[a-1]) >= 0) {
+	if a > 0 && (alnumByte(s[a-1]) || strings.IndexByte("/_.", s[a-1]) >= 0 || s[a-1] == '+' && !startsApart(s, a-1) ||
+		s[a-1] == '=' && a-1-nameStart(s, a-1) < len("to")) {
 		return a, b, false
 	}
 	v := strings.Replace(s[a:b], "(0)", "   ", 1)

@@ -58,8 +58,19 @@ func personField(s string, a int, name string) bool {
 	case "value", "val", "v":
 		return before == "" && phoneBeside(s, a)
 	}
-	return slices.Contains(fieldPersons, last)
+	return slices.Contains(fieldPersons, last) || len(words) == 1 && slices.Contains(sayNothing, last) ||
+		a > 0 && s[a-1] == '"' && slices.Contains(toolTexts, strings.Join(words, ""))
 }
+
+// sayNothing are names a value of any sort stands after, as a log's line has
+// them: INFO: 13834465645.
+var sayNothing = []string{"info", "warn", "warning", "error", "debug", "fatal", "notice", "stdout", "stderr", "body"}
+
+// toolTexts are the arguments and results of agents' tools that are a text of
+// any sort, so one that is a phone alone is a phone: an edit's old and new
+// text, a search's pattern, what an MCP server's tool answers.
+var toolTexts = []string{"oldstring", "newstring", "oldstr", "newstr", "oldtext", "newtext", "filetext", "insertline", "replacement", "contents",
+	"pattern", "regex", "command", "cmd", "prompt", "description", "summary", "question", "title", "label", "line", "output", "result"}
 
 // phoneBeside says a phone's word is just before the value at s[a], in its
 // own object or as that object's name: {"name":"phone","value":"…"},

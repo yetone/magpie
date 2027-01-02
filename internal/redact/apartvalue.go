@@ -238,6 +238,9 @@ func apartSpans(s string, first int) []span {
 		case i == len(s) || !apartEnd(run):
 			continue
 		default:
+			if run[0] == '-' && (a == 0 || s[a-1] == '\n') && apartAssignRe.MatchString(s[i:min(len(s), i+16)]) {
+				a++ // a diff's line taken out: -DB_PASSWORD := …
+			}
 			v, quoted, ok = apartFrom(s, a, i)
 		}
 		if !ok {
