@@ -377,6 +377,12 @@ for (const [ename, engine] of engines) {
         const h1 = await other.evaluate((el) => [el.offsetHeight, el.cells[0].offsetWidth, el.querySelector(".cw-who > div").innerHTML]);
         assert.equal(h1[0], h0, `the row pointed at changed height: ${h0} → ${JSON.stringify(h1)}`);
         assert.ok(before > 0);
+        // and it goes with the pointer; the row landed on keeps its own
+        const seen = (id) => page.$eval(`[id="${id}"] .cw-card`, (el) => getComputedStyle(el).opacity);
+        assert.equal(await seen(oid), "1", "the link of the row pointed at isn't shown");
+        await page.mouse.move(1, 1);
+        assert.equal(await seen(oid), "0", "a row the pointer has left keeps its link");
+        assert.equal(await seen(XP.id), "1", "the row landed on lost its link");
         await page.fill("#cw-q", GH.name);
         const shown = await page.locator("table.cw tbody tr:not([hidden])").count();
         assert.ok(shown >= 1 && shown <= 50);
