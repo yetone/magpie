@@ -363,6 +363,8 @@ func (x *saidIndex) opened() (*sql.DB, error) {
 			}
 		}
 	}
+	// it holds the words of every session
+	sqlitedb.KeepPrivate(file)
 	db, err := sql.Open("sqlite", sqliteURL(file, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"))
 	if err != nil {
 		return nil, err
@@ -382,7 +384,6 @@ func (x *saidIndex) opened() (*sql.DB, error) {
 	for _, q := range saidTuned {
 		db.Exec(q) // it is only slower without
 	}
-	os.Chmod(file, 0o600)
 	x.db, x.file = db, file
 	return db, nil
 }

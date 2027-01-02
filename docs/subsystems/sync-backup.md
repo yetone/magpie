@@ -1092,6 +1092,11 @@ moves magpie's own files and cache to another disk, and back.
   into place. The empty `magpie` folder on the disk is then removed. The
   config moves first: a cache that fails after it says so and leaves the
   config moved.
+- **Other accounts (macOS, Linux):** every start makes the cache folder when
+  it isn't there, and takes the config and cache folders from the other
+  accounts on the computer (`KeepPrivate`,
+  [`private.go`](../../internal/appdir/private.go): 0700; a group the user
+  gave one keeps it).
 - **Other accounts (Windows):** a drive other than the profile's lets every
   account on the computer read and change what is made on it.
   `makePrivate` makes the `magpie` folder there with permissions of its own

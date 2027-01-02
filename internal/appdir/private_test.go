@@ -8,11 +8,23 @@ import (
 	"testing"
 )
 
-// Another account on the computer can't open magpie's folder, whatever
-// mode a file in it was made with; nothing else about it changes.
+// Another account on the computer can't open magpie's folders, whatever
+// mode a file in them was made with; nothing else about them changes.
 func TestKeepPrivate(t *testing.T) {
+	for _, x := range []struct{ name, env, file string }{
+		{"config", "XDG_CONFIG_HOME", "library.json"},
+		{"cache", "XDG_CACHE_HOME", "sessions.json"},
+	} {
+		t.Run(x.name, func(t *testing.T) { testKeepPrivate(t, x.env, x.file) })
+	}
+}
+
+func testKeepPrivate(t *testing.T, env, file string) {
+	// the other folder is not the one looked at
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv(env, home)
 	dir := filepath.Join(home, "magpie")
 
 	KeepPrivate()
@@ -23,7 +35,7 @@ func TestKeepPrivate(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte("{}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, file), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mode := func(p string) os.FileMode {

@@ -1753,7 +1753,10 @@ Discord); `said-v3.db` said which session has the words but not where in
 it, so a search read the whole file of each, 11 GB of one, and it held the
 base64 of the pictures a Codex tool answered with (18 GB of an 18,181
 session history's words, 80 MB without). They are deleted when
-`said-v4.db` is opened (`saidOld`) and the new one is made again. It is made the first
+`said-v4.db` is opened (`saidOld`) and the new one is made again. The file
+is made 0600 before SQLite opens it (`sqlitedb.KeepPrivate`), so its `-wal`
+and `-shm`, which take its mode, are the user's alone too; so is an
+artifact's `data.db`. It is made the first
 time a search asks, in the background, the newest sessions first, from the
 sessions `sessions.json` already lists (`saidSessions`), and brought up to
 date by the next search more than 10 s on (`saidStale`): a Claude Code or

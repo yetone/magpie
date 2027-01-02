@@ -453,7 +453,10 @@ var startUp = func() {
 	if _, err := pluginrt.Settle(); err != nil {
 		fmt.Fprintf(os.Stderr, "magpie: plugins.yml: %v\n", err)
 	}
-	// the folder is there now: no other account may open it
+	// the config folder is there now, and the cache is made here, before
+	// what first writes to it makes it one every account may open: no other
+	// account may open either
+	_ = os.MkdirAll(appdir.Cache(), 0o700)
 	appdir.KeepPrivate()
 	// nor put another program in this one's place
 	update.KeepProgram()

@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "github.com/yetone/magpie/internal/sqlitedb"
+	"github.com/yetone/magpie/internal/sqlitedb"
 )
 
 // The db capability (docs/subsystems/artifacts.md, "Page runtime"): each
@@ -233,6 +233,7 @@ func handle(id string, create bool) (*sql.DB, error) {
 		slashed = "/" + slashed
 	}
 	u := url.URL{Scheme: "file", Path: slashed, RawQuery: "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"}
+	sqlitedb.KeepPrivate(p)
 	h, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
@@ -254,7 +255,6 @@ func handle(id string, create bool) (*sql.DB, error) {
 		h.Close()
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
-	os.Chmod(p, 0o600)
 	fi, err := os.Stat(p)
 	if err != nil {
 		h.Close()
