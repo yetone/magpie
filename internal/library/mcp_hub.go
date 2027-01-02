@@ -744,6 +744,12 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 		}
 	}
 	// a header its server takes an argument in too is made from args after
+	if v := gateway.HubVisitorOf(ctx); v.Key != "" && isMemory(s) {
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta[gateway.HubKeyMeta] = v.Key
+	}
 	args, _ = toolDefaultsOf(s).Fill(ctx, tool, args)
 	if s.Plugin != "" {
 		return pluginHubCall(ctx, gateway.HubAgentOf(agentID), s, tool, args)

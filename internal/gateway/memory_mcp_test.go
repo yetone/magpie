@@ -508,6 +508,60 @@ func TestMemoryMCPRemoteCallerNamesItsFolder(t *testing.T) {
 	}
 }
 
+// Behind the MCP router the call comes from this computer, whoever made it:
+// the router names the gateway key of a caller on another computer, and the
+// folder that caller names is kept under that key, as at this server's own
+// address (weixinzhuyi on Discord: a search with the project's folder was
+// refused through the router and answered without it). Only this computer's
+// own request is believed.
+func TestMemoryMCPRouterNamesTheKeyOfACallerAway(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	h := lanGuard(New().Handler())
+	keys, secrets := newCaller(t, "Remote memory")
+	if _, err := access.Update("memory-key", access.Change{Key: keys[0].ID, Memory: true}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(addr, tool, args, meta string, hdr ...string) (string, bool) {
+		m := readMCP(t, mcpPostTo(h, MemoryMCPPath, addr, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`,"_meta":`+meta+`}}`, hdr...))
+		if m.Error != nil || len(m.Result.Content) == 0 {
+			t.Fatalf("%+v", m)
+		}
+		return m.Result.Content[0].Text, m.Result.IsError
+	}
+	scopeOf := func(text string) string {
+		all, _, err := memory.All()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range all {
+			if m.Text == text {
+				return m.Scope
+			}
+		}
+		return ""
+	}
+	const here, there = "127.0.0.1:4000", "192.0.2.7:4000"
+	router := `{"magpie/client":"alma","magpie/roots":[],"magpie/key":"` + keys[0].ID + `"}`
+	want := "project:dir:remote:" + keys[0].ID + ":C:/work/app"
+	if said, failed := call(here, memorySaveTool, `{"text":"through the router","kind":"fact","scope":"project","project":"C:\\work\\app"}`, router); failed || scopeOf("through the router") != want {
+		t.Fatalf("router: kept under %q, want %q: %v %s", scopeOf("through the router"), want, failed, said)
+	}
+	if said, failed := call(here, memorySearchTool, `{"query":"router","project":"C:\\work\\app"}`, router); failed || !strings.Contains(said, "through the router") {
+		t.Fatalf("searched through the router: %v %s", failed, said)
+	}
+	// a caller on another computer names no key but its own
+	args := `{"text":"straight","kind":"fact","scope":"project","project":"C:\\work\\app"}`
+	if said, failed := call(there, memorySaveTool, args, `{"magpie/key":"another"}`, "Authorization", "Bearer "+secrets[0]); failed || scopeOf("straight") != want {
+		t.Fatalf("straight: kept under %q, want %q: %v %s", scopeOf("straight"), want, failed, said)
+	}
+	// an agent on this computer behind the router names folders here, as before
+	if said, failed := call(here, memorySaveTool, args, `{"magpie/client":"alma","magpie/roots":[]}`); !failed {
+		t.Fatalf("this computer: a folder it hasn't was taken: %s", said)
+	}
+}
+
 // The folder another computer's agent names is kept with its project and
 // looked at later, here or on a computer the memories are synced to, and
 // Windows signs in to the computer a path is on: one on a stranger's isn't

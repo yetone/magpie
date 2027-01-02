@@ -852,12 +852,27 @@ func TestHubTellsMagpieMemoryItsCaller(t *testing.T) {
 	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/client":"codex-mcp-client","magpie/roots":["file:///work/proj"]}`) {
 		t.Errorf("memory called as %q", got)
 	}
+	// a caller on another computer: the id of the gateway key it came with
+	// too, which a folder it names is kept under (weixinzhuyi on Discord)
+	away := gateway.WithHubVisitor(caller, gateway.HubVisitor{Away: true, Key: "k1", Memory: true})
+	if res, err = hub.Call(away, "", memoryServerName, "a", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/client":"codex-mcp-client","magpie/key":"k1","magpie/roots":["file:///work/proj"]}`) {
+		t.Errorf("memory called from another computer as %q", got)
+	}
 	res, err = hub.Call(caller, "claude", "fake", "a", json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := hubText(t, res); strings.Contains(got, "meta=") {
 		t.Errorf("another server was told the caller: %q", got)
+	}
+	if res, err = hub.Call(away, "", "fake", "a", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); strings.Contains(got, "meta=") {
+		t.Errorf("another server was told the caller's key: %q", got)
 	}
 }
 

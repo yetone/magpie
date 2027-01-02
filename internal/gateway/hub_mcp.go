@@ -124,6 +124,11 @@ const (
 	HubBaseMeta = "magpie/base"
 	// HubSentMeta is the one it carries HubCaller.Sent in
 	HubSentMeta = "magpie/sent"
+	// HubKeyMeta is the _meta key a call of Magpie Memory carries the id of
+	// the gateway key its caller on another computer came with (HubVisitor.Key)
+	// in, never the key itself: the call reaches the gateway as this
+	// computer's own, which would know none of that caller's folders
+	HubKeyMeta = "magpie/key"
 )
 
 type hubCallerKey struct{}

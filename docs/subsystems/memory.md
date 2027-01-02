@@ -135,6 +135,12 @@ still judges by `fromBrowser`.
   project when it is that folder or lies in its repository
   (`TestMemoryMCPRemoteCallerNamesItsFolder`). One this computer has too is
   still taken as the folder here.
+  Through the MCP router the call reaches this server as this computer's
+  own, so the router names the id of that key in `_meta["magpie/key"]`
+  (`HubKeyMeta`, set for Magpie Memory alone and never read from a request
+  that isn't this computer's), and a folder is kept under it just the same
+  (`TestMemoryMCPRouterNamesTheKeyOfACallerAway`,
+  `TestHubTellsMagpieMemoryItsCaller`; weixinzhuyi on Discord).
 
 - The Library offers it in the market as `magpie-memory`
   ([market.go](../../internal/library/market.go)), run as
