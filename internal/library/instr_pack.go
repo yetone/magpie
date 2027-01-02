@@ -599,6 +599,13 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 			if l.takesSub(s.ID, n) {
 				f.takes = `"magpie library instructions take ` + agent + `" puts it into the library`
 			}
+			if why := l.subClash[f.path]; why != "" {
+				f.clash = why + `; both are left as they are: `
+				if f.takes != "" {
+					f.clash += f.takes + `, `
+				}
+				f.clash += `"magpie library instructions rewrite ` + agent + `" writes the library's text over it, the file kept aside first`
+			}
 			p.subs[f.name] = x
 			p.files = append(p.files, f)
 		}

@@ -35,6 +35,15 @@ import (
 // that agent alone, and a sub-rule's file with no record that says something
 // else than the library's, which may be someone's own.
 
+// Why an agent's change to its file of a sub-rule isn't in the library
+// (Library.subClash).
+const (
+	clashLines  = "has changes in the same lines as the library's text has"
+	clashLost   = "was changed, and so was the library's text, and what both were before isn't kept any more"
+	clashLinked = "was changed, and the library's text is a file of your own, which magpie never changes from an agent's copy"
+	clashLocked = "was changed, and the library's text is locked"
+)
+
 // maxInstrEdit is the most of an agent's file read as an edit; a longer
 // one isn't a rule somebody wrote.
 const maxInstrEdit = 1 << 20
@@ -264,19 +273,16 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 	if l.instructionsLost() {
 		return
 	}
+	l.subClash = map[string]string{}
 	type taken struct {
 		agent string
 		path  string
 		hash  string
 		at    time.Time
+		base  string // the library's text the edits are of
 		edits []lineEdit
 	}
-	type text struct {
-		base  string // of the edits
-		first []lineEdit
-		all   []taken
-	}
-	texts := map[string]*text{}
+	texts := map[string][]taken{}
 	for _, t := range all {
 		if !l.instrReader(t, all) {
 			continue
@@ -292,7 +298,16 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 		for _, w := range p.files {
 			x := p.subs[w.name]
 			i := slices.IndexFunc(had, func(f SubagentFile) bool { return f.Path == w.path })
-			if x == nil || !l.takesSub(x.set, x.name) || i >= 0 && (had[i].Name != w.name || !changedFile(had[i])) {
+			if x == nil || i >= 0 && (had[i].Name != w.name || !changedFile(had[i])) {
+				continue
+			}
+			if !l.takesSub(x.set, x.name) {
+				if i >= 0 {
+					l.subClash[w.path] = clashLocked
+					if l.managed(x.set) {
+						l.subClash[w.path] = clashLinked
+					}
+				}
 				continue
 			}
 			lib := l.subText(x.set, x.name)
@@ -305,9 +320,13 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 					break
 				}
 			}
+			as := x.render(base) // as the agent's file had it
+			if base == "" && i >= 0 {
+				base, as = x.wroteLast(had[i].Hash, lib)
+			}
 			unsure := i < 0 || base == ""
 			if base == "" {
-				base = lib // both changed, and what it was is gone
+				base, as = lib, x.render(lib) // both changed, and what it was is gone
 			}
 			if base == "" {
 				continue
@@ -320,7 +339,7 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 			if err != nil || cleanText(string(cur)) == "" {
 				continue
 			}
-			edits, ok := editsOf(x.render(base), cleanText(string(cur)), x.back)
+			edits, ok := editsOf(as, cleanText(string(cur)), x.back)
 			if !ok {
 				continue
 			}
@@ -331,42 +350,49 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 					log.Printf("library: %s has an older copy of the sub-rule %s, written again from the library", t.Agent.ID, w.name)
 				}
 				if !takes {
+					if i >= 0 {
+						l.subClash[w.path] = clashLost
+					}
 					continue
 				}
 			}
-			g := texts[w.name]
-			if g == nil {
-				g = &text{base: base}
-				if base != lib {
-					g.first = lineEdits(strings.Split(base, "\n"), strings.Split(lib, "\n"))
-				}
-				texts[w.name] = g
-			}
-			if g.base != base {
-				continue
-			}
-			g.all = append(g.all, taken{t.Agent.ID, w.path, subagentHash(cur), fi.ModTime(), edits})
+			texts[w.name] = append(texts[w.name], taken{t.Agent.ID, w.path, subagentHash(cur), fi.ModTime(), base, edits})
 		}
 	}
 	for _, name := range sortedKeys(texts) {
-		g := texts[name]
-		slices.SortStableFunc(g.all, func(x, y taken) int { return x.at.Compare(y.at) })
-		edits, base := g.first, strings.Split(g.base, "\n")
+		id, n, _ := strings.Cut(name, "/")
+		all := texts[name]
+		slices.SortStableFunc(all, func(x, y taken) int { return x.at.Compare(y.at) })
+		// each agent's edits are of the library's text it had, which isn't
+		// always the same one: they go onto what the library says by now,
+		// those of the agents before them in it
+		now, base := l.subText(id, n), ""
+		var edits []lineEdit // from base to now
 		var took []taken
-		for _, e := range g.all {
+		for _, e := range all {
+			if len(took) == 0 || e.base != base {
+				edits, base = nil, e.base
+				if base != now {
+					edits = lineEdits(strings.Split(base, "\n"), strings.Split(now, "\n"))
+				}
+			}
 			m, ok := mergeEdits(edits, e.edits)
 			if !ok {
+				if theirs := strings.Join(withEdits(strings.Split(e.base, "\n"), e.edits), "\n"); onlyAdds(e.base, now, theirs) {
+					// put right by hand after a clash: an edit of the text of now
+					m, ok = lineEdits(strings.Split(now, "\n"), strings.Split(theirs, "\n")), true
+					base = now
+				}
+			}
+			if !ok {
+				l.subClash[e.path] = clashLines
 				log.Printf("library: %s changed the same lines of the sub-rule %s as another change did; its file is left as it is", e.agent, name)
 				continue
 			}
 			edits, took = m, append(took, e)
+			now = cleanText(strings.Join(withEdits(strings.Split(base, "\n"), edits), "\n"))
 		}
-		if len(took) == 0 {
-			continue
-		}
-		id, n, _ := strings.Cut(name, "/")
-		now := cleanText(strings.Join(withEdits(base, edits), "\n"))
-		if now == "" {
+		if len(took) == 0 || now == "" {
 			continue
 		}
 		if now != l.subText(id, n) {
@@ -387,6 +413,20 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 			log.Printf("library: %s changed the sub-rule %s in its file; the library takes it, and the other agents get it", e.agent, name)
 		}
 	}
+}
+
+// onlyAdds is whether theirs says all that now does and more, none of it a
+// line that was in base and is gone from now: those the library took out.
+func onlyAdds(base, now, theirs string) bool {
+	had, has := strings.Split(base, "\n"), strings.Split(now, "\n")
+	for _, e := range lineEdits(has, strings.Split(theirs, "\n")) {
+		if e.end > e.at || slices.ContainsFunc(e.lines, func(s string) bool {
+			return strings.TrimSpace(s) != "" && slices.Contains(had, s) && !slices.Contains(has, s)
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // lacksRecord is whether magpie has written the agent fewer sub-rules' files

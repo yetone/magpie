@@ -1,6 +1,7 @@
 package library
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,19 +93,35 @@ func TestALeftSubRuleIsTakenLater(t *testing.T) {
 		}
 	})
 	// the line an agent took out isn't put back because the library's text
-	// has moved on: with a record, an older copy isn't just an older copy
-	t.Run("a line taken out", func(t *testing.T) {
-		claude, _ := editSet(t, "- one\n- two")
-		write(t, claude, "- one\n")
-		aged(t, claude, time.Minute)
-		write(t, subPath(defaultSet, "LESSONS.md"), "- one\n- two\n- three\n")
-		if res := synced(t); !hasProblem(res, "claude") {
-			t.Errorf("problems: %+v", res.Problems)
-		}
-		if got := read(t, claude); got != "- one\n" {
-			t.Errorf("Claude's file was written over: %q", got)
-		}
-	})
+	// has moved on: it goes from the library too, or, with the text both
+	// were before not kept, the file stays as it is
+	for _, kept := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a line taken out, the text before kept %v", kept), func(t *testing.T) {
+			claude, codex := editSet(t, "- one\n- two")
+			if !kept {
+				if err := os.RemoveAll(writtenDir()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, claude, "- one\n")
+			aged(t, claude, time.Minute)
+			write(t, subPath(defaultSet, "LESSONS.md"), "- one\n- two\n- three\n")
+			res := synced(t)
+			if kept {
+				if len(res.Problems) > 0 {
+					t.Errorf("problems: %+v", res.Problems)
+				}
+				allSay(t, "- one\n- three", claude, codex)
+				return
+			}
+			if !strings.Contains(subProblem(res, "claude"), "isn't kept any more") {
+				t.Errorf("problems: %+v", res.Problems)
+			}
+			if got := read(t, claude); got != "- one\n" {
+				t.Errorf("Claude's file was written over: %q", got)
+			}
+		})
+	}
 }
 
 // A file whose record was lost is read by its lines: what was added to the
@@ -207,11 +224,11 @@ func TestAFileWrittenMomentsAgoIsNoProblem(t *testing.T) {
 			dropRecords(t, "claude")
 		}
 		write(t, subPath(defaultSet, "LESSONS.md"), "- 1\n\n- two\n")
-		write(t, claude, "- one\n\n- by claude\n")
+		write(t, claude, "- one by claude\n")
 		if res := synced(t); len(res.Problems) > 0 {
 			t.Errorf("lost %v, just written: %+v", lost, res.Problems)
 		}
-		if got := read(t, claude); got != "- one\n\n- by claude\n" {
+		if got := read(t, claude); got != "- one by claude\n" {
 			t.Errorf("lost %v, Claude's file: %q", lost, got)
 		}
 		aged(t, claude, takeSettle+time.Minute)

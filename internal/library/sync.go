@@ -227,6 +227,8 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	// a skill whose app moved it is followed first, for every agent to
 	// get the moved one (skill_moved.go)
 	// an edit made in a subagent's own file too (subagent_file.go)
+	// clash is what the first step found, for the agents' own
+	var clash map[string]string
 	steps := []func(*Library){func(l *Library) {
 		l.carryCovered(all) // a plugin's agent that is a client listed already (one_client.go)
 		l.twinsWhole(all)   // agents reading one folder or file (twins.go)
@@ -236,6 +238,7 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 		l.followSubagentFiles()
 		l.putMainEdits(l.readMainEdits(all), b, res) // one in an agent's own instructions (instr_take.go)
 		l.takeInstrEdits(all, b, res)                // one in a sub-rule's file (instr_edits.go)
+		clash = l.subClash
 	}}
 	for _, t := range all {
 		steps = append(steps, func(l *Library) {
@@ -246,6 +249,7 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 			}
 			// nor one magpie installed in its own plugins (plugin_native.go)
 			defer l.nativeAside(t)()
+			l.subClash = clash
 			l.syncInstructions(t, all, b, res, true)
 			l.cindyLeftovers(t, b, res)
 			l.syncMCP(t, b, res)
@@ -317,7 +321,7 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	}
 	// magpie's copies in a WSL distro no agent there is linked to any more
 	steps = append(steps, func(l *Library) { l.sweepWSLStores(append(slices.Clone(all), gone...), res) })
-	return append(steps, func(l *Library) { l.syncProjectsWith(res, all, true) }, func(l *Library) { l.writeSubagentFiles() })
+	return append(steps, func(l *Library) { l.syncProjectsWith(res, all, true) }, func(l *Library) { l.writeSubagentFiles(); l.pruneWritten() })
 }
 
 // resyncs are the syncs resync started that haven't ended: a command

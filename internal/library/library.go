@@ -166,6 +166,10 @@ type Library struct {
 	// subsWere are the sub-rules' texts before the change being saved, by
 	// set and name (rememberSubs)
 	subsWere map[string]string
+	// subClash are the agents' files of sub-rules that changed in the same
+	// lines as the library's text did, by path, with which way it is
+	// (takeInstrEdits), for the sync to say so
+	subClash map[string]string
 	// blockedSkills are copies takeEdits couldn't scan, kept in place for
 	// this sync rather than replaced or removed. Keys are physical paths.
 	blockedSkills map[string]bool

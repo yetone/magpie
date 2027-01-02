@@ -201,11 +201,15 @@ func TestLinkedSubRuleTakesNoLesson(t *testing.T) {
 	}
 }
 
-// The library's file and an agent's copy both changed since the last sync:
-// which lines are the agent's isn't known, so its copy stays as it is. The
-// blank line is the only one the two texts share.
+// The library's file and an agent's copy both changed since the last sync,
+// and the text both were before isn't kept: which lines are the agent's
+// isn't known, so its copy stays as it is. The blank line is the only one
+// the two texts share.
 func TestBothChangedSinceTheSync(t *testing.T) {
 	claude, codex := editSet(t, "- one")
+	if err := os.RemoveAll(writtenDir()); err != nil {
+		t.Fatal(err)
+	}
 	write(t, subPath(defaultSet, "LESSONS.md"), "- 1\n\n- two\n")
 	write(t, claude, "- one\n\n- by claude\n")
 	aged(t, claude, time.Minute)
@@ -219,7 +223,7 @@ func TestBothChangedSinceTheSync(t *testing.T) {
 	if got := read(t, codex); got != "- 1\n\n- two\n" {
 		t.Errorf("Codex's file: %q", got)
 	}
-	if got := read(t, claude); got != "- one\n\n- by claude\n" || !hasProblem(res, "claude") {
+	if got := read(t, claude); got != "- one\n\n- by claude\n" || !strings.Contains(subProblem(res, "claude"), "isn't kept any more") {
 		t.Errorf("Claude's file: %q, problems %+v", got, res.Problems)
 	}
 }

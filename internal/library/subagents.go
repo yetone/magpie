@@ -484,6 +484,9 @@ type ownFile struct {
 	// takes is how the file's text is put into the library by hand, said
 	// of one left as it is; "": there is no way
 	takes string
+	// clash is why an agent's change to the file isn't in the library,
+	// and what there is to do about it; "" for none
+	clash string
 }
 
 // syncOwnFiles writes each file wanted, and takes out every one magpie
@@ -593,6 +596,10 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		case err == nil && noun == "subrule" && !settled(w.path):
 			// an agent may still be writing it
 			log.Printf("library: %s's sub-rule %s was written moments ago; it is left for the next sync", id, w.name)
+			leave(w.path)
+			continue
+		case err == nil && w.clash != "":
+			res.fail(id, noun+":"+w.name, fmt.Errorf("%s's %s at %s %s", t.Agent.Name, ownNoun[noun], w.path, w.clash))
 			leave(w.path)
 			continue
 		case err == nil:

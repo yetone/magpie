@@ -621,6 +621,7 @@ func (l *Library) syncInstructions(t *Target, all []*Target, b *backups, res *Re
 	defer func() {
 		if subs {
 			a.InstrFiles = syncSubFiles(t, a.InstrFiles, files, b, res)
+			keepWritten(a.InstrFiles, files)
 		}
 	}()
 	file := string(raw)
@@ -1084,6 +1085,7 @@ func changeInstructions(f func(l *Library) error) (*Result, error) {
 	for _, t := range all {
 		l.syncInstructions(t, all, b, res, false)
 	}
+	l.pruneWritten()
 	res.Backup = b.dir
 	if b.dir != "" {
 		pruneBackups()
