@@ -245,6 +245,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><td><code>MAGPIE_ADDR</code></td><td>ゲートウェイが待ち受けるアドレス。イメージでは <code>0.0.0.0:3425</code> に設定され、公開したポートから届きます。</td></tr>
       <tr><td><code>MAGPIE_PUBLIC_URL</code></td><td>ほかのマシンがゲートウェイに届くアドレス。例：<code>http://192.168.1.20:3425</code>（ホストや NAS のアドレスと公開ポート）、またはリバースプロキシのベース URL。コンテナ内の magpie には Docker 自身の <code>172.17.x</code> のアドレスしか見えません。これを設定すると、表示されるアドレスが使うべきものになります。</td></tr>
       <tr><td><code>MAGPIE_WEB_KEY</code></td><td>ブラウザ UI のキー。再起動しても変わりません（16 文字以上）</td></tr>
+      <tr><td><code>MAGPIE_WEB_KEY_FILE</code>、<code>MAGPIE_UPDATE_HOOK_FILE</code>、<code>MAGPIE_UPDATE_HOOK_TOKEN_FILE</code>、<code>MAGPIE_OTEL_HEADERS_FILE</code></td><td>変数の値を入れたファイルのパス（<a href="#secrets">Docker secret</a> など）。変数そのものの代わりに使います</td></tr>
       <tr><td><code>MAGPIE_NAME</code></td><td>この magpie の名前。ブラウザのタブのタイトルが <code>&lt;名前&gt; · magpie</code> になり、複数デプロイしたときに見分けられます。ページの <span class="ui">設定</span> → <span class="ui">ネットワークと共有</span> → <span class="ui">詳細設定</span> → <span class="ui">名前</span> で付けた名前が優先されます。</td></tr>
       <tr><td><code>MAGPIE_TLS_CERT</code>、<code>MAGPIE_TLS_KEY</code></td><td>コンテナにマウントした PEM の証明書（後ろにチェーン）と秘密鍵。ほかのマシンはゲートウェイとブラウザ UI に <code>https://</code> でだけ届き、平文の HTTP は 400 になります。ファイルが変わると読み直すので、更新に再起動はいりません。片方だけ、または読めないファイルでは magpie は起動しません。<code>MAGPIE_PUBLIC_URL</code> も <code>https://</code> にしてください。</td></tr>
       <tr><td><code>MAGPIE_ALLOW_IPS</code></td><td>ほかのマシンがゲートウェイとブラウザ UI に接続できるアドレス。IP または CIDR 範囲で書きます：<code>203.0.113.7,10.0.0.0/8,2001:db8::/32</code>。ほかのアドレスからは、ゲートウェイキーがあっても 403 になります。設定しなければすべてのアドレスから接続でき、それぞれキーが要ります。<a href="#allow">許可するアドレス</a>を参照。</td></tr>
@@ -302,6 +303,23 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
     command: [web, --addr, 0.0.0.0:3430, --no-open]</pre>
     </div>
     <p>続いて <code>sudo chown -R 65532:65532 ./config</code>、<code>docker compose up -d</code> を実行し、SSH トンネル経由で <code>http://127.0.0.1:3430/?k=&lt;random-key&gt;</code> を開いて、プロバイダを追加し、マシンごとにゲートウェイキーを作ります。ほかのマシンからゲートウェイに届くようにするには、その行を <code>"3425:3425"</code>（または NAS の LAN や VPN のアドレス）に変えて、もう一度 <code>docker compose up -d</code> を実行します。</p>
+
+    <h3 id="secrets"><a class="anchor" href="#secrets">Docker secret を使う</a></h3>
+    <p>キーを compose ファイルや <code>docker inspect</code> の出力に残したくない場合は、secret で渡します。キーを <code>web_key.txt</code> に書き、コンテナのユーザーが読めるようにして（<code>sudo chown 65532 web_key.txt</code>）、<code>MAGPIE_WEB_KEY</code> の代わりに <code>_FILE</code> の付いた変数で指定します。</p>
+    <div class="code">
+      <span class="lang">compose.yaml</span>
+      <button class="copy" data-copy="ex-secrets">コピー</button>
+      <pre id="ex-secrets">services:
+  magpie:
+    environment:
+      MAGPIE_WEB_KEY_FILE: /run/secrets/web_key
+    secrets: [web_key]
+
+secrets:
+  web_key:
+    file: ./web_key.txt</pre>
+    </div>
+    <p>magpie はこのファイルを起動時に一度だけ読むので、変更したらコンテナを再起動してください。末尾の改行は取り除かれます。ファイルが読めない、空である、または変数と <code>_FILE</code> の両方が設定されている場合、magpie はどれかを表示して起動しません。</p>
 
     <h2 id="ops"><a class="anchor" href="#ops">ヘルスチェック・ターミナル・更新</a></h2>
     <ul>

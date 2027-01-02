@@ -245,6 +245,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><td><code>MAGPIE_ADDR</code></td><td>网关监听的地址。镜像里设为 <code>0.0.0.0:3425</code>，发布的端口才能访问到它。</td></tr>
       <tr><td><code>MAGPIE_PUBLIC_URL</code></td><td>其他机器访问网关用的地址，例如 <code>http://192.168.1.20:3425</code>（宿主机或 NAS 的地址，加发布的端口），或反向代理的 base URL。容器里 magpie 只看得到 Docker 自己的 <code>172.17.x</code> 地址；设置后，它显示和打印的就是该用的地址。</td></tr>
       <tr><td><code>MAGPIE_WEB_KEY</code></td><td>Web 界面的 key，重启后不变（16 个字符以上）</td></tr>
+      <tr><td><code>MAGPIE_WEB_KEY_FILE</code>、<code>MAGPIE_UPDATE_HOOK_FILE</code>、<code>MAGPIE_UPDATE_HOOK_TOKEN_FILE</code>、<code>MAGPIE_OTEL_HEADERS_FILE</code></td><td>写一个文件的路径，变量的值放在文件里（比如 <a href="#secrets">Docker secret</a>），用来代替变量本身</td></tr>
       <tr><td><code>MAGPIE_NAME</code></td><td>这个 magpie 的名称：浏览器标签页的标题显示为 <code>&lt;名称&gt; · magpie</code>，部署了好几个时用来区分。在页面的 <span class="ui">设置</span> → <span class="ui">网络与共享</span> → <span class="ui">高级</span> → <span class="ui">名称</span> 里设置的名称优先。</td></tr>
       <tr><td><code>MAGPIE_TLS_CERT</code>、<code>MAGPIE_TLS_KEY</code></td><td>挂载进容器的 PEM 证书（后面跟着证书链）和私钥：其他机器只能用 <code>https://</code> 访问网关和 Web 界面，它们发来的明文 HTTP 返回 400。文件变了会重新读取，续期不用重启。只给一个，或文件读不出来，magpie 不会启动。<code>MAGPIE_PUBLIC_URL</code> 也写成 <code>https://</code>。</td></tr>
       <tr><td><code>MAGPIE_ALLOW_IPS</code></td><td>其他机器只能从这些地址访问网关和 Web 界面，写 IP 或 CIDR 网段：<code>203.0.113.7,10.0.0.0/8,2001:db8::/32</code>。其他地址即使带着网关密钥也会得到 403。不设置则所有地址都可访问，各自仍需密钥。见<a href="#allow">允许的地址</a>。</td></tr>
@@ -302,6 +303,23 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
     command: [web, --addr, 0.0.0.0:3430, --no-open]</pre>
     </div>
     <p>然后：<code>sudo chown -R 65532:65532 ./config</code>，<code>docker compose up -d</code>，通过 SSH 隧道打开 <code>http://127.0.0.1:3430/?k=&lt;random-key&gt;</code>，添加供应商，给每台机器生成一个网关密钥。要让其他机器访问网关，把它那一行改成 <code>"3425:3425"</code>（或 NAS 的局域网、VPN 地址），重新 <code>docker compose up -d</code>。</p>
+
+    <h3 id="secrets"><a class="anchor" href="#secrets">用 Docker secret</a></h3>
+    <p>不想让 key 出现在 compose 文件和 <code>docker inspect</code> 的输出里，可以用 secret：把 key 写进 <code>web_key.txt</code>，让容器里的用户能读这个文件（<code>sudo chown 65532 web_key.txt</code>），再用带 <code>_FILE</code> 的变量代替 <code>MAGPIE_WEB_KEY</code>。</p>
+    <div class="code">
+      <span class="lang">compose.yaml</span>
+      <button class="copy" data-copy="ex-secrets">复制</button>
+      <pre id="ex-secrets">services:
+  magpie:
+    environment:
+      MAGPIE_WEB_KEY_FILE: /run/secrets/web_key
+    secrets: [web_key]
+
+secrets:
+  web_key:
+    file: ./web_key.txt</pre>
+    </div>
+    <p>magpie 只在启动时读一次这个文件，改了之后要重启容器。文件末尾的换行会去掉。文件读不到、是空的，或者变量和它的 <code>_FILE</code> 同时设置了，magpie 会说明是哪一个，并且不启动。</p>
 
     <h2 id="ops"><a class="anchor" href="#ops">健康检查、终端与更新</a></h2>
     <ul>

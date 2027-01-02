@@ -245,6 +245,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><td><code>MAGPIE_ADDR</code></td><td>where the gateway listens. The image sets <code>0.0.0.0:3425</code>, so the published port reaches it.</td></tr>
       <tr><td><code>MAGPIE_PUBLIC_URL</code></td><td>the address other machines reach the gateway at, such as <code>http://192.168.1.20:3425</code> (the host’s or the NAS’s, on the published port), or a reverse proxy’s base URL. In the container magpie sees only Docker’s own <code>172.17.x</code> address; with this set, the address it shows and prints is the one to use.</td></tr>
       <tr><td><code>MAGPIE_WEB_KEY</code></td><td>the browser UI’s key, kept across restarts (16+ characters)</td></tr>
+      <tr><td><code>MAGPIE_WEB_KEY_FILE</code>, <code>MAGPIE_UPDATE_HOOK_FILE</code>, <code>MAGPIE_UPDATE_HOOK_TOKEN_FILE</code>, <code>MAGPIE_OTEL_HEADERS_FILE</code></td><td>a file that holds the variable’s value, such as a <a href="#secrets">Docker secret</a>, in place of the variable itself</td></tr>
       <tr><td><code>MAGPIE_NAME</code></td><td>what this magpie is called: the browser tab’s title reads <code>&lt;name&gt; · magpie</code>, to tell several deployments apart. A name set on the page, in <span class="ui">Settings</span> → <span class="ui">Network and sharing</span> → <span class="ui">Advanced</span> → <span class="ui">Name</span>, comes first.</td></tr>
       <tr><td><code>MAGPIE_TLS_CERT</code>, <code>MAGPIE_TLS_KEY</code></td><td>a PEM certificate (its chain after it) and its key, mounted into the container: other machines then reach the gateway and the browser UI over <code>https://</code> only, and plain HTTP from them gets 400. The files are read again when they change, so a renewal needs no restart. One without the other, or files that don’t load, stop magpie from starting. Use <code>https://</code> in <code>MAGPIE_PUBLIC_URL</code> too.</td></tr>
       <tr><td><code>MAGPIE_ALLOW_IPS</code></td><td>the only addresses other machines may reach the gateway and the browser UI from, as IPs and CIDR ranges: <code>203.0.113.7,10.0.0.0/8,2001:db8::/32</code>. Any other address gets 403, even with a gateway key. Unset lets every address in, each with a key. See <a href="#allow">Allowed addresses</a>.</td></tr>
@@ -302,6 +303,23 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
     command: [web, --addr, 0.0.0.0:3430, --no-open]</pre>
     </div>
     <p>Then: <code>sudo chown -R 65532:65532 ./config</code>, <code>docker compose up -d</code>, open <code>http://127.0.0.1:3430/?k=&lt;random-key&gt;</code> through an SSH tunnel, add your providers and make a gateway key for each machine. For other machines to reach the gateway, change its line to <code>"3425:3425"</code> (or the NAS’s LAN or VPN address) and run <code>docker compose up -d</code> again.</p>
+
+    <h3 id="secrets"><a class="anchor" href="#secrets">With a Docker secret</a></h3>
+    <p>To keep the key out of the compose file and out of what <code>docker inspect</code> prints, give it as a secret: put it in <code>web_key.txt</code>, make the file readable by the container’s user (<code>sudo chown 65532 web_key.txt</code>), and name it with <code>_FILE</code> in place of <code>MAGPIE_WEB_KEY</code>.</p>
+    <div class="code">
+      <span class="lang">compose.yaml</span>
+      <button class="copy" data-copy="ex-secrets">Copy</button>
+      <pre id="ex-secrets">services:
+  magpie:
+    environment:
+      MAGPIE_WEB_KEY_FILE: /run/secrets/web_key
+    secrets: [web_key]
+
+secrets:
+  web_key:
+    file: ./web_key.txt</pre>
+    </div>
+    <p>magpie reads the file once, as it starts, so restart the container after changing it. Line ends at its end are left off. When the file can’t be read or is empty, or the variable and its <code>_FILE</code> are both set, magpie says which one and doesn’t start.</p>
 
     <h2 id="ops"><a class="anchor" href="#ops">Health, terminal, updates</a></h2>
     <ul>

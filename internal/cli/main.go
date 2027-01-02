@@ -86,6 +86,7 @@ const usage = `magpie — one place to pick every agent's model
   magpie web [--addr host:port] [--lan] [--no-open] [--gateway] [--tls-cert <file> --tls-key <file>]
                                   the app's window in a browser, with the gateway (no desktop needed: WSL, a server over SSH)
                                   a new key each run, signed in until the next; MAGPIE_WEB_KEY (16+ letters, digits, - . _ ~) keeps one, signed in for 400 days
+                                  MAGPIE_WEB_KEY_FILE names a file that holds the key, as a Docker secret does
                                   behind a reverse proxy, MAGPIE_WEB_URL=https://<the page there> prints the link through it
                                   --gateway: gateway mode, no Agents, Sessions or Library (on by itself with no agents here; Settings › General turns it off)
                                   --tls-cert/--tls-key: the page and the gateway over https:// to other computers
@@ -294,7 +295,12 @@ var (
 func Main(v string) {
 	version, catalog.Build = v, v
 	// before anything is started: what it starts inherits its environment
-	ownenv.Take()
+	if err := ownenv.Take(); err != nil {
+		for _, line := range strings.Split(err.Error(), "\n") {
+			fmt.Fprintln(os.Stderr, "magpie:", termsafe.Text(line))
+		}
+		os.Exit(1)
+	}
 	log.SetOutput(applog.Stderr())
 	// before anything looks a name up: on Android, Go's resolver finds no
 	// resolv.conf and asks this machine's port 53, where nothing answers

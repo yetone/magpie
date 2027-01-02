@@ -5540,6 +5540,28 @@ container. For Internet access, prefer a
 VPN such as Tailscale or WireGuard; a reverse proxy or tunnel forwarding to
 Magpie over loopback needs a gateway key from its clients, as the network does.
 
+`MAGPIE_WEB_KEY`, `MAGPIE_UPDATE_HOOK`, `MAGPIE_UPDATE_HOOK_TOKEN` and
+`MAGPIE_OTEL_HEADERS` can each stand in a file instead, named by the variable
+with `_FILE` at its end, as Docker's secrets are given. The value is then
+neither in the compose file nor in what `docker inspect` prints:
+
+```yaml
+services:
+  magpie:
+    environment:
+      MAGPIE_WEB_KEY_FILE: /run/secrets/web_key
+    secrets: [web_key]
+
+secrets:
+  web_key:
+    file: ./web_key.txt   # readable by the container's user, 65532
+```
+
+magpie reads the file once, as it starts, without the line ends at its end.
+With a file it can't read, an empty one, or the variable and its `_FILE` both
+set, it says which and doesn't start: a page whose key couldn't be read would
+otherwise get a random one.
+
 The image's tags: `latest` is the newest release, and magpie releases
 several times a day. `daily` is the desktop app's Daily channel: once a
 day at 20:00 UTC, the newest release whose CI run passed, or an urgent one
@@ -5719,6 +5741,7 @@ magpie tray                     # menu bar icon only (use this in your login ite
 magpie tui                      # the same thing, in the terminal; serves the gateway while open when no other magpie does; --gateway
 magpie web                      # the app's window in a browser (WSL, a server over SSH); --lan, --addr, --no-open, --gateway, --tls-cert/--tls-key
                                 # (a new key each run; MAGPIE_WEB_KEY keeps one, for a page run as a service)
+                                # (MAGPIE_WEB_KEY_FILE names a file that holds the key, as a Docker secret does)
 magpie web link                 # the page's link with its key: with MAGPIE_WEB_KEY set, a log (docker logs, a service's) leaves the key out; --addr
                                 # (in a LazyCat app, MAGPIE_WEB_SIGN_IN=lazycat lets the box's administrators in without it)
                                 # (behind a reverse proxy, MAGPIE_WEB_URL=https://<the page there> prints the link through it)

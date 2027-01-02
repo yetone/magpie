@@ -14,6 +14,7 @@
 package ownenv
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -46,19 +47,36 @@ type value struct {
 var kept atomic.Pointer[[len(Names)]value]
 
 // Take takes the variables out of this process's environment and keeps
-// their values. It runs before magpie starts anything.
-func Take() {
+// their values. It runs before magpie starts anything. A value can stand
+// in a file that NAME_FILE names instead (file.go); WebRunKey, which one
+// magpie sets for the next, can't. What Take couldn't read is its error:
+// magpie doesn't start then, as going on without the key a page was to
+// have would make up another.
+func Take() error {
 	var now [len(Names)]value
 	if old := kept.Load(); old != nil {
 		now = *old
 	}
+	var errs []error
 	for i, name := range Names {
-		if v, ok := os.LookupEnv(name); ok {
+		v, ok := os.LookupEnv(name)
+		if ok {
 			now[i] = value{strings.Clone(v), true}
 			os.Unsetenv(name)
 		}
+		if name == WebRunKey {
+			continue
+		}
+		if v, ok, err := fromFile(name, v); err != nil {
+			errs = append(errs, err)
+		} else if ok {
+			now[i] = value{v, true}
+		}
+		// what magpie starts is told neither the value nor where it stands
+		os.Unsetenv(name + fileSuffix)
 	}
 	kept.Store(&now)
+	return errors.Join(errs...)
 }
 
 // Lookup is os.LookupEnv for one of Names: what the environment says now,
