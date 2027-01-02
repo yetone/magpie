@@ -4,6 +4,7 @@ package update
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -250,6 +252,135 @@ func TestRetiredKeptWhenUnknown(t *testing.T) {
 	if _, err := os.Stat(old); err != nil {
 		t.Errorf("a copy whose use couldn't be told was removed: %v", err)
 	}
+}
+
+// An app Install replaced and couldn't move to retiredDir, which is another
+// user's here, stays where the new one was staged, and may run on from
+// there. The next update leaves it there and is staged in this user's cache,
+// beside a download that waits there (#12224).
+func TestStageKeepsAnAppStillRunFrom(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("ditto and codesign")
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	stubUnregister(t)
+	cache := ownCache(t)
+	apps := filepath.Join(t.TempDir(), "Applications")
+	bundle := filepath.Join(apps, "magpie.app")
+	fakeApp(t, bundle, "1.0")
+	theirs := retiredDir(bundle)
+	if err := os.MkdirAll(theirs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(theirs, "kept"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(theirs, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(theirs, 0o755) })
+	waiting := filepath.Join(cache, "update", "0123456789ab", "magpie.new") // as binaryStage's
+	if err := os.MkdirAll(filepath.Dir(waiting), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(waiting, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	startFrom(t, bundle)
+	beside := filepath.Join(apps, ".magpie-update")
+	for _, u := range []struct{ version, in string }{{"2.0", beside}, {"3.0", filepath.Join(cache, "update-1")}} {
+		staged, err := Stage(context.Background(), zippedRelease(t, u.version), bundle)
+		if err != nil {
+			t.Fatalf("Stage %s: %v", u.version, err)
+		}
+		if want := filepath.Join(u.in, stagedName); staged != want {
+			t.Fatalf("%s is staged at %s, want %s", u.version, staged, want)
+		}
+		if err := Install(staged, bundle); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(beside, stagedName, "Contents", "MacOS", "magpie")); err != nil {
+			t.Fatalf("the program of the running app is gone after %s: %v", u.version, err)
+		}
+	}
+	if _, err := os.Stat(waiting); err != nil {
+		t.Errorf("another download in the cache was cleared: %v", err)
+	}
+}
+
+// An update is unpacked in the first place no app runs from, and every other
+// such place is cleared. Not being able to tell keeps the app; with every
+// place taken the update still goes on, beside the app (#12224).
+func TestStagePlaceIsTheFirstFreeOne(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only a Mac's app is left where it was staged")
+	}
+	defer func(e func() ([]string, error)) { exePaths = e }(exePaths)
+	for _, c := range []struct {
+		name          string
+		left, running []int // places an app was left in, and those one runs from
+		unknown       bool
+		want          int
+		kept          []int
+	}{
+		{name: "nothing left", want: 0},
+		{name: "nothing runs", left: []int{0, 1, 2, 3}, want: 0},
+		{name: "one runs", left: []int{0, 1, 2, 3}, running: []int{0}, want: 1, kept: []int{0}},
+		{name: "two run", left: []int{0, 1, 2, 3}, running: []int{0, 1}, want: 2, kept: []int{0, 1}},
+		{name: "one runs from the cache", left: []int{1, 2}, running: []int{2}, want: 0, kept: []int{2}},
+		{name: "can't be told", left: []int{0}, unknown: true, want: 1, kept: []int{0}},
+		{name: "all run", left: []int{0, 1, 2, 3}, running: []int{0, 1, 2, 3}, want: 0, kept: []int{1, 2, 3}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cache, apps := ownCache(t), t.TempDir()
+			places := []string{filepath.Join(apps, ".magpie-update"), filepath.Join(cache, "update-1"),
+				filepath.Join(cache, "update-2"), filepath.Join(cache, "update-3")}
+			exe := func(i int) string { return filepath.Join(places[i], stagedName, "Contents", "MacOS", "magpie") }
+			for _, i := range c.left {
+				if err := os.MkdirAll(filepath.Dir(exe(i)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(exe(i), nil, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exePaths = func() ([]string, error) {
+				if c.unknown {
+					return nil, errors.New("refused")
+				}
+				exes := []string{"/sbin/launchd"}
+				for _, i := range c.running {
+					exes = append(exes, exe(i))
+				}
+				return exes, nil
+			}
+			got, err := freshStageDir(apps)
+			if err != nil || got != places[c.want] {
+				t.Errorf("staged in %s (%v), want %s", got, err, places[c.want])
+			}
+			for i := range places {
+				_, err := os.Stat(exe(i))
+				if kept := err == nil; kept != slices.Contains(c.kept, i) {
+					t.Errorf("the app in %s: kept %v, want %v", places[i], kept, !kept)
+				}
+			}
+		})
+	}
+}
+
+// ownCache gives the test a home of its own, and is its cache folder.
+func ownCache(t *testing.T) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
+	cache, err := appdir.SystemCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cache
 }
 
 // Another user of the Mac (fast user switching) may run a copy an update

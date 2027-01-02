@@ -514,19 +514,48 @@ func stageDir(dir string) string {
 // computer downloaded there waits for their magpie to restart, and can't be
 // cleared: the download went on into their folder and every update of a
 // Mac's second user failed with "couldn't clear the earlier download …
-// permission denied" (#12222). It is this user's cache then, as where
-// magpie may not write beside the app, and what is theirs is left alone.
+// permission denied" (#12222). It goes to this user's cache then, and what
+// is theirs is left alone.
+//
+// An app there may still be running: the one an Install replaced and
+// couldn't move to retiredDir, when that is another user's. On macOS 13 a
+// process whose program is gone can't start another (retiredName), so it
+// stays until nothing runs from it (#12224).
+//
+// The download goes to the first of stagePlaces free of both, and what an
+// earlier one left in those after it goes, unless it is in use too.
 func freshStageDir(dir string) (string, error) {
-	d := stageDir(dir)
-	if err := os.RemoveAll(d); err != nil {
-		if cache, cerr := appdir.SystemCache(); cerr == nil {
-			if own := filepath.Join(cache, "update"); own != d && os.RemoveAll(own) == nil {
-				log.Println("update: what is beside the app can't be cleared, so the download goes to magpie's cache:", err)
-				d = own
-			}
+	places := stagePlaces(dir)
+	d := ""
+	for _, p := range places {
+		if stageInUse(p) {
+			log.Println("update: an app something still runs from is kept in", p)
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			log.Println("update: what an earlier update left can't be cleared:", err)
+		} else if d == "" {
+			d = p
 		}
 	}
+	if d == "" {
+		d = places[0]
+		os.RemoveAll(d)
+	}
 	return d, os.MkdirAll(d, 0o755)
+}
+
+// stagePlaces is where an update of the app in dir may be unpacked, in the
+// order they are tried: stageDir(dir), and three in this user's cache that
+// hold nothing else, as its "update" does (binaryStage).
+func stagePlaces(dir string) []string {
+	places := []string{stageDir(dir)}
+	if cache, err := appdir.SystemCache(); err == nil && cache != "" {
+		for _, n := range []string{"1", "2", "3"} {
+			places = append(places, filepath.Join(cache, "update-"+n))
+		}
+	}
+	return places
 }
 
 // Install swaps the staged app in for bundle. The running copy keeps going
@@ -554,8 +583,8 @@ func Install(staged, bundle string) error {
 	err := swapStep(staged, bundle)
 	if err == nil {
 		// the running copy is at staged now, and goes where it is kept
-		// while it runs; left there, the next Stage clears it, after
-		// this one has quit
+		// while it runs; left there, a Stage clears it once nothing
+		// runs from it (freshStageDir)
 		if err := renameFile(staged, old); err != nil {
 			log.Println("update: the app replaced stays in", filepath.Dir(staged)+":", err)
 			os.Remove(filepath.Dir(old))

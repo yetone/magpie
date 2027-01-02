@@ -199,6 +199,9 @@ func ownFiles() []string {
 		if cache, err := appdir.SystemCache(); err == nil && cache != "" {
 			out = append(out, filepath.Join(cache, "update", AppAsset()))
 		}
+		for _, d := range stagePlaces(filepath.Dir(b))[1:] {
+			out = append(out, filepath.Join(d, AppAsset()))
+		}
 		return out
 	}
 	exe, err := Executable()

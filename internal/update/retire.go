@@ -110,21 +110,35 @@ func unusedRetired(bundle string) []string {
 // exePaths is proc.ExePaths, a variable so tests can have it fail.
 var exePaths = proc.ExePaths
 
+// stageInUse says whether the app in the stage folder dir, one an Install
+// replaced and couldn't move away, has a process running from it, this
+// user's or another's; true when that can't be told.
+func stageInUse(dir string) bool {
+	app := filepath.Join(dir, stagedName)
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	if _, err := os.Lstat(app); errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	exes, err := exePaths()
+	return err != nil || anyIn(exes, app)
+}
+
 // anyIn says whether one of exes, files as the system names them, lies in
-// the retired copy app; true when app can't be looked at.
+// app, a retired or staged copy; true when app can't be looked at.
 func anyIn(exes []string, app string) bool {
 	want, err := os.Stat(app)
 	if err != nil {
 		return true
 	}
-	const in = "/" + retiredName + "/"
+	in := "/" + filepath.Base(filepath.Dir(app)) + "/" + filepath.Base(app) + "/"
 	for _, exe := range exes {
-		dir, rest, ok := strings.Cut(exe, in)
-		if !ok {
+		i := strings.LastIndex(exe, in)
+		if i < 0 {
 			continue
 		}
-		name, _, _ := strings.Cut(rest, "/")
-		if fi, err := os.Stat(dir + in + name); err == nil && os.SameFile(want, fi) {
+		if fi, err := os.Stat(exe[:i+len(in)-1]); err == nil && os.SameFile(want, fi) {
 			return true
 		}
 	}

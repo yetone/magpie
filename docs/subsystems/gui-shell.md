@@ -3224,6 +3224,15 @@ anything else (`startShell`). A shell that ends first, or says nothing in
 `TestRelaunchShellThatNeverRanIsAnError` in
 [`retire_test.go`](../../internal/update/retire_test.go)).
 
+When `.magpie-old` is another user's, the replaced app can't go there and
+stays where the new one was staged, `.magpie-update` beside the app. `Stage`
+clears that place only when no process, another user's included, runs from
+the app in it (`freshStageDir`, `stageInUse`). While one does, or when that
+can't be told, the download goes to the next of `stagePlaces`, `update-1` to
+`update-3` in the user's cache; with all four taken it clears the first, so
+an update never stops here (#12224, `TestStageKeepsAnAppStillRunFrom`,
+`TestStagePlaceIsTheFirstFreeOne`).
+
 A Mac takes no release whose app needs a newer macOS than it has
 ([`macos.go`](../../internal/update/macos.go)). The release says it in a
 comment line of its signed `SHA256SUMS`, with the last version for an older

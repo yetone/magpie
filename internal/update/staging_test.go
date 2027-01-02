@@ -247,7 +247,7 @@ func TestStageBesideAnotherUsersDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Stage %s: %v", v, err)
 		}
-		if want := filepath.Join(cache, "update", stagedName); staged != want {
+		if want := filepath.Join(cache, "update-1", stagedName); staged != want {
 			t.Fatalf("%s is staged at %s, want %s", v, staged, want)
 		}
 		if v == "3.0" {
