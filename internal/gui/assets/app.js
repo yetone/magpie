@@ -9782,22 +9782,28 @@ function drawEditor(p, presetID) {
   };
 
   if (p?.account) {
-    const a = p.account, sub = subOf(a.agent);
+    const a = p.account, agent = a.agentName, sub = subOf(a.agent), claude = a.agent === "claude", codex = a.agent === "codex";
     if (sub) {
-      if (a.agent === "claude" && !p.switchOnly) ed.append(claudeModeRow(p.models));
-      // switched connected or not (Greatrobbort on X)
-      const via = a.wsl ? t("Runs through WSL · {distro}: Claude Code there signs in and answers; Windows has none of its own.", { distro: a.wsl }) + " " : "", alone = /^c(laude|odex)$/.test(a.agent) ? " " + t("Just to switch accounts, {agent} needn't be connected to magpie: tick two or more and leave “{name}” on below.", { agent: a.agentName, name: t("Switch {agent}'s account automatically", { agent: a.agentName }) }) : "", ticked = (a.logins || []).filter((l) => l.active || l.on).length, only = p.switchOnly && p.id !== "agy-tui";
+      if (claude && !p.switchOnly) ed.append(claudeModeRow(p.models));
+      const via = a.wsl ? t("Runs through WSL · {distro}: Claude Code there signs in and answers; Windows has none of its own.", { distro: a.wsl }) + " " : "", ticked = (a.logins || []).filter((l) => l.active || l.on).length, only = p.switchOnly && p.id !== "agy-tui";
       // a subscription whose agent keeps a sign-in of its own says so,
       // moved onto its plugin too (#4393)
-      const ownSays = sub.own && (a.logins || []).some((l) => l.own) ? " " + t("{agent} itself stays signed in as it is.", { agent: a.agentName && a.agentName !== a.agent ? a.agentName : p.name }) : "";
-      ed.append(...field(t(sub.plugin?.keys ? "Keys" : "Accounts"), renderAccounts(a, p), via + (only && (p.routing || sub.own || sub.plugin) ? t("magpie only switches {agent}'s own sign-in between these accounts; no requests go through magpie.", { agent: a.agentName || p.name }) : sub.single ? t("{agent} keeps one account; the gateway runs it for every request. Signing in to another replaces it.", { agent: a.agentName }) : p.routing || ticked > 1 && !only ? sharedOut(t("Requests go to the accounts you tick; one that is out of quota or fails is passed over until it recovers."), ticked) + (p.routing ? sub.own ? " " + t("Only requests through magpie use them; {agent} itself stays signed in as it is.", { agent: a.agentName || p.name }) : "" : (sub.plugin ? " " + t("Accounts that list the model go first.") : "") + ownSays) + (a.agent === "codex" && !p.isolated ? " " + t("Sessions already running keep theirs until restarted.") : "") : sub.plugin ? t("The gateway tries the ticked accounts that list the model first, in order, and moves on to the next when one is out of quota or fails.") + ownSays : sub.own || p.isolated ? t("The gateway uses the first. Tick more and it moves on to the next when the one before it is out of quota.") + ownSays : a.agent === "claude" ? t("{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota.", { agent: a.agentName }) : t("{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota. Sessions already running keep theirs until restarted.", { agent: a.agentName })) + (a.agent === "claude" && p.signInMoves?.byMagpie ? " " + t("A session begun on another account may ask: Copy to … goes on in a copy; switch back to resume it.") : "") + (p.switchOnly || p.isolated ? "" : alone)));
+      const ownSays = sub.own && (a.logins || []).some((l) => l.own) ? " " + t("{agent} itself stays signed in as it is.", { agent: agent && agent !== a.agent ? agent : p.name }) : "";
+      const row = field(t(sub.plugin?.keys ? "Keys" : "Accounts"), renderAccounts(a, p), via + (only && (p.routing || sub.own || sub.plugin) ? t("magpie only switches {agent}'s own sign-in between these accounts; no requests go through magpie.", { agent: agent || p.name }) : sub.single ? t("{agent} keeps one account; the gateway runs it for every request. Signing in to another replaces it.", { agent }) : p.routing || ticked > 1 && !only ? sharedOut(t("Requests go to the accounts you tick; one that is out of quota or fails is passed over until it recovers."), ticked) + (p.routing ? sub.own ? " " + t("Only requests through magpie use them; {agent} itself stays signed in as it is.", { agent: agent || p.name }) : "" : (sub.plugin ? " " + t("Accounts that list the model go first.") : "") + ownSays) + (codex && !p.isolated ? " " + t("Sessions already running keep theirs until restarted.") : "") : sub.plugin ? t("The gateway tries the ticked accounts that list the model first, in order, and moves on to the next when one is out of quota or fails.") + ownSays : sub.own || p.isolated ? t("The gateway uses the first. Tick more and it moves on to the next when the one before it is out of quota.") + ownSays : claude ? t("{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota.", { agent }) : t("{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota. Sessions already running keep theirs until restarted.", { agent })) + (claude && p.signInMoves?.byMagpie ? " " + t("A session begun on another account may ask: Copy to … goes on in a copy; switch back to resume it.") : ""));
+      // switched connected or not (Greatrobbort on X)
+      if (!p.switchOnly && !p.isolated && (claude || codex)) {
+        // The switch's name is magpie's own, even inside the hint (#12212).
+        const name = t("Switch {agent}'s account automatically", { agent });
+        row[1].lastElementChild.append(" ", tEl("span", "", t("Just to switch accounts, {agent} needn't be connected to magpie: tick two or more and leave “{name}” on below.", { agent, name })));
+      }
+      ed.append(...row);
       ed.append(...pluginOptionsField(sub, true));
       if (ticked > 1) advIn.append(...routingAdvanced(p));
       if (p.move) ed.append(...renderMove(p));
     } else {
       const acct = el("div", "acct");
       acct.append(icon(a.agentIcon), shownEl("span", "n", shownOf(p, a.user)), hideAccounts.eye(a.user, p.id), planChip(accountPlan(a)));
-      ed.append(...field(t("Account"), acct, t("{agent}'s sign-in, read from its own files. Sign out there and this provider goes away.", { agent: a.agentName })));
+      ed.append(...field(t("Account"), acct, t("{agent}'s sign-in, read from its own files. Sign out there and this provider goes away.", { agent })));
     }
     ed.append(...field(t("Models"), renderModels(p), pluginFilterNote(subOf(a.agent))));
     // OpenAI's Daybreak, as Codex's /daybreak, where an account's list
