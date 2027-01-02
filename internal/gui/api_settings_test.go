@@ -43,7 +43,7 @@ func TestSettingsSearchProviderOff(t *testing.T) {
 // written for, so a table added to the settings later is carried and checked
 // here without this test being changed.
 func TestSettingsPageSaveCarriesEveryPerModelTable(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -88,7 +88,7 @@ func TestSettingsPageSaveCarriesEveryPerModelTable(t *testing.T) {
 // later without a line here is dropped by a save; this says so rather than
 // leaving it to be found.
 func TestSettingsPageSaveKeepsWhichModelsAnAgentIsShown(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -176,7 +176,7 @@ func perModelValue(typ reflect.Type, table string) reflect.Value {
 // Settings page, null for every one left, and kept by a save from a page
 // that doesn't send it.
 func TestSettingsRefusalRetries(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -206,7 +206,7 @@ func TestSettingsRefusalRetries(t *testing.T) {
 // Settings page, 0 for the default 5 minutes, kept by a save from a page
 // that doesn't send it, and refused past 60 with the saved value kept.
 func TestSettingsImageTimeout(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -236,7 +236,7 @@ func TestSettingsImageTimeout(t *testing.T) {
 // the Settings page, "" for the model's own, kept by a save that doesn't
 // send it (the page's other saves don't), and refused when not a tier.
 func TestSettingsImageResolution(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -266,7 +266,7 @@ func TestSettingsImageResolution(t *testing.T) {
 // Settings page, 0 for the default 8 seconds, kept by a save from a page
 // that doesn't send it, and refused past 60 with the saved value kept.
 func TestSettingsClassifyTimeout(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -293,7 +293,7 @@ func TestSettingsClassifyTimeout(t *testing.T) {
 }
 
 func TestSettingsColorblindMode(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -412,7 +412,7 @@ func TestSettingsMaskingOffKept(t *testing.T) {
 // in boot.js so it is still from the first paint, and kept by a save from
 // a page from before it, which doesn't send it.
 func TestSettingsReduceMotion(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -456,7 +456,7 @@ func TestSettingsReduceMotion(t *testing.T) {
 // boot.js says noBird only when it is, a save that leaves it out keeps it,
 // and false brings the bird back.
 func TestSettingsNoBird(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -501,7 +501,7 @@ func TestSettingsNoBird(t *testing.T) {
 // in boot.js so nothing of it is drawn or read, and kept by a save that
 // doesn't say it.
 func TestSettingsNoSavings(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -556,7 +556,7 @@ func TestSettingsNoSavings(t *testing.T) {
 // savings route, clears it. A settings.json from before, whose × set
 // noSavings, keeps both away.
 func TestSettingsNoSavingsCard(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -619,7 +619,7 @@ func TestSettingsNoSavingsCard(t *testing.T) {
 // keeps the panel's choice, Routing savings turned Off keeps it, and On,
 // from Settings or the savings route, clears it with the card's.
 func TestSettingsNoSavingsPanel(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -681,7 +681,7 @@ func TestSettingsNoSavingsPanel(t *testing.T) {
 // with the panel and the cards: On shows everything Off hid (OnurBennm
 // on X, who turned it Off and On and the lines stayed away).
 func TestSettingsNoGroupSavings(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -737,7 +737,7 @@ func TestSettingsNoGroupSavings(t *testing.T) {
 // it back. A save of the Settings page keeps it, even one that sends it,
 // and so does Routing savings turned On, which is about the savings alone.
 func TestSettingsNoGroupTokens(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
@@ -791,7 +791,7 @@ func TestSettingsNoGroupTokens(t *testing.T) {
 // on (names open) by default; only its own route sets it, and a save of
 // the Settings page keeps it, even one that sends it.
 func TestSettingsNoNameLinks(t *testing.T) {
-	h := t.TempDir()
+	h := tempHome(t)
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
