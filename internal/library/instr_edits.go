@@ -21,12 +21,19 @@ import (
 // is, and written into the other agents' files by the same sync. Edits of
 // several agents, or one made while the library's text was changed too, are
 // joined by lines (mergeEdits). Two that change the same lines are not: the
-// newer stays in its file, and the sync says so.
+// newer stays in its file, and the sync says so. It stays on record too
+// (syncOwnFiles), for a later sync to take what it has once it can.
+//
+// A file there with no record of magpie writing it is read by what it says:
+// one that has the library's text and lines added to it is taken like the
+// others, and one that is only an older copy of it is written again
+// (unrecorded). Until then a file left once was never taken again, whatever
+// was added to it (AXmake110 on X).
 //
 // Two are taken only when asked for (InstructionsChange.Take): an edit inside
 // magpie's part of an agent's own file, which was always left there for
-// that agent alone, and a sub-rule's file magpie has no record of writing,
-// which may be someone's own.
+// that agent alone, and a sub-rule's file with no record that says something
+// else than the library's, which may be someone's own.
 
 // maxInstrEdit is the most of an agent's file read as an edit; a longer
 // one isn't a rule somebody wrote.
@@ -259,7 +266,7 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 	}
 	type taken struct {
 		agent string
-		file  *SubagentFile
+		path  string
 		hash  string
 		at    time.Time
 		edits []lineEdit
@@ -271,42 +278,61 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 	}
 	texts := map[string]*text{}
 	for _, t := range all {
-		a := l.Applied[t.Agent.ID]
-		if a == nil || !slices.ContainsFunc(a.InstrFiles, changedFile) || !l.instrReader(t, all) {
+		if !l.instrReader(t, all) {
+			continue
+		}
+		var had []SubagentFile
+		if a := l.Applied[t.Agent.ID]; a != nil {
+			had = a.InstrFiles
+		}
+		if !slices.ContainsFunc(had, changedFile) && !l.lacksRecord(t, had) {
 			continue
 		}
 		p := l.plan(t.Agent.ID, all)
 		for _, w := range p.files {
 			x := p.subs[w.name]
-			i := slices.IndexFunc(a.InstrFiles, func(f SubagentFile) bool { return f.Path == w.path && f.Name == w.name })
-			if x == nil || i < 0 || !changedFile(a.InstrFiles[i]) || !l.takesSub(x.set, x.name) {
+			i := slices.IndexFunc(had, func(f SubagentFile) bool { return f.Path == w.path })
+			if x == nil || !l.takesSub(x.set, x.name) || i >= 0 && (had[i].Name != w.name || !changedFile(had[i])) {
 				continue
 			}
-			f := &a.InstrFiles[i]
 			lib := l.subText(x.set, x.name)
 			// the text of the library's this agent changed: the one of
 			// now, or the one before the change being saved
 			base := ""
 			for _, was := range []string{lib, l.subsWere[w.name]} {
-				if was != "" && subagentHash([]byte(x.render(was)+"\n")) == f.Hash {
+				if was != "" && (i < 0 || subagentHash([]byte(x.render(was)+"\n")) == had[i].Hash) {
 					base = was
 					break
 				}
 			}
+			unsure := i < 0 || base == ""
 			if base == "" {
-				continue // both changed, and what it was is gone
+				base = lib // both changed, and what it was is gone
 			}
-			fi, err := os.Stat(f.Path)
+			if base == "" {
+				continue
+			}
+			fi, err := os.Stat(w.path)
 			if err != nil || fi.Size() > maxInstrEdit {
 				continue
 			}
-			cur, err := os.ReadFile(f.Path)
+			cur, err := os.ReadFile(w.path)
 			if err != nil || cleanText(string(cur)) == "" {
 				continue
 			}
 			edits, ok := editsOf(x.render(base), cleanText(string(cur)), x.back)
 			if !ok {
 				continue
+			}
+			if unsure {
+				takes, older := unrecorded(edits, fi.ModTime(), subPath(x.set, x.name))
+				if older && i < 0 {
+					l.ownFiles(t.Agent.ID, p, map[string][]byte{w.path: cur})
+					log.Printf("library: %s has an older copy of the sub-rule %s, written again from the library", t.Agent.ID, w.name)
+				}
+				if !takes {
+					continue
+				}
 			}
 			g := texts[w.name]
 			if g == nil {
@@ -319,7 +345,7 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 			if g.base != base {
 				continue
 			}
-			g.all = append(g.all, taken{t.Agent.ID, f, subagentHash(cur), fi.ModTime(), edits})
+			g.all = append(g.all, taken{t.Agent.ID, w.path, subagentHash(cur), fi.ModTime(), edits})
 		}
 	}
 	for _, name := range sortedKeys(texts) {
@@ -355,10 +381,46 @@ func (l *Library) takeInstrEdits(all []*Target, b *backups, res *Result) {
 		}
 		for _, e := range took {
 			// as magpie's again, to be written with the others' edits
-			e.file.Hash = e.hash
+			a := l.applied(e.agent)
+			a.InstrFiles = slices.DeleteFunc(slices.Clone(a.InstrFiles), func(f SubagentFile) bool { return f.Path == e.path })
+			a.InstrFiles = append(a.InstrFiles, SubagentFile{Name: name, Path: e.path, Hash: e.hash})
 			log.Printf("library: %s changed the sub-rule %s in its file; the library takes it, and the other agents get it", e.agent, name)
 		}
 	}
+}
+
+// lacksRecord is whether magpie has written the agent fewer sub-rules' files
+// than it reads, so one may be there with no record of it.
+func (l *Library) lacksRecord(t *Target, had []SubagentFile) bool {
+	if !filesBeside(t) {
+		return false
+	}
+	n := 0
+	for _, s := range l.onSets() {
+		if s.gives(t.Agent.ID) {
+			n += len(s.Subs)
+		}
+	}
+	return len(had) < n
+}
+
+// unrecorded is what to do with a sub-rule's file when what magpie last
+// wrote there isn't known, which differs from the library's text, in the
+// file lib, by edits: take them, when it is that text with lines added since
+// it was last changed, or write the file again, when it is older than the
+// text and has no line the text lacks (only with no record at all: with one,
+// the lines it lacks may be ones the agent took out). Any other is left:
+// which of its lines are older than the library's, and which are an
+// agent's, can't be told.
+func unrecorded(edits []lineEdit, at time.Time, lib string) (takes, older bool) {
+	fi, err := os.Stat(lib)
+	if err != nil || len(edits) == 0 {
+		return false, false
+	}
+	if at.Before(fi.ModTime()) {
+		return false, !slices.ContainsFunc(edits, func(e lineEdit) bool { return len(e.lines) > 0 })
+	}
+	return !slices.ContainsFunc(edits, func(e lineEdit) bool { return e.end > e.at }), false
 }
 
 // changedFile is whether a file magpie wrote is there and says something

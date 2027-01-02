@@ -306,13 +306,27 @@ func keepTaken() {
 		if have, ok := l.partChanged(t); ok && settled(t.Instructions) {
 			edited[t.Instructions] = hash(have) + l.Applied[id].InstrHash
 		}
+		var had []SubagentFile
 		if a := l.Applied[id]; a != nil {
-			for _, f := range a.InstrFiles {
-				if changedFile(f) && settled(f.Path) {
-					if b, err := os.ReadFile(f.Path); err == nil {
-						edited[f.Path] = subagentHash(b) + f.Hash
-					}
+			had = a.InstrFiles
+		}
+		for _, f := range had {
+			if changedFile(f) && settled(f.Path) {
+				if b, err := os.ReadFile(f.Path); err == nil {
+					edited[f.Path] = subagentHash(b) + f.Hash
 				}
+			}
+		}
+		if !l.lacksRecord(t, had) {
+			continue
+		}
+		p := l.plan(id, takeSeen.targets)
+		for _, w := range p.files {
+			if p.subs[w.name] == nil || slices.ContainsFunc(had, func(f SubagentFile) bool { return f.Path == w.path }) || !settled(w.path) {
+				continue
+			}
+			if b, err := os.ReadFile(w.path); err == nil {
+				edited[w.path] = subagentHash(b)
 			}
 		}
 	}

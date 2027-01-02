@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -480,6 +481,9 @@ type ownFile struct {
 	// ends and the like, for one magpie has no record of; nil: only the
 	// very same bytes do
 	same func(cur []byte) bool
+	// takes is how the file's text is put into the library by hand, said
+	// of one left as it is; "": there is no way
+	takes string
 }
 
 // syncOwnFiles writes each file wanted, and takes out every one magpie
@@ -488,7 +492,10 @@ type ownFile struct {
 // to rewrite or remove; one the user changed is theirs from then on; one
 // by that name magpie didn't write is never touched, and is a problem
 // under noun:name, unless it says what magpie would write, when it is
-// taken as magpie's. It returns what magpie wrote, sorted by path.
+// taken as magpie's. It returns what magpie wrote, sorted by path. A
+// sub-rule's file changed since stays among them as it was written: what
+// was changed in it goes into the library, by a later sync when this one
+// couldn't (takeInstrEdits), and one written moments ago is no problem yet.
 func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b *backups, res *Result) []SubagentFile {
 	id := t.Agent.ID
 	wanted := map[string]*ownFile{} // path → the file wanted there
@@ -496,6 +503,7 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		wanted[want[i].path] = &want[i]
 	}
 	done := map[string]bool{}
+	changed := map[string]SubagentFile{} // path → a sub-rule's record
 	var kept []SubagentFile
 	write := func(name, path string, body []byte) bool {
 		if err := b.keep(id, path); err != nil {
@@ -529,6 +537,9 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		case subagentHash(cur) != f.Hash:
 			// changed since magpie wrote it: the user's from now on, which
 			// the loop below says if the library still wants that name
+			if w := wanted[f.Path]; noun == "subrule" && w != nil && w.name == f.Name {
+				changed[f.Path] = f
+			}
 			continue
 		}
 		w := wanted[f.Path]
@@ -559,6 +570,11 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		}
 		kept = append(kept, SubagentFile{Name: w.name, Path: f.Path, Hash: subagentHash(body)})
 	}
+	leave := func(path string) {
+		if f, ok := changed[path]; ok {
+			kept = append(kept, f)
+		}
+	}
 	for _, w := range want {
 		if done[w.path] {
 			continue
@@ -571,13 +587,25 @@ func syncOwnFiles(t *Target, noun string, had []SubagentFile, want []ownFile, b 
 		case err == nil && w.same != nil && w.same(cur):
 			// the same text: magpie's as well, and written as magpie does
 			if !write(w.name, w.path, body) {
+				leave(w.path)
 				continue
 			}
+		case err == nil && noun == "subrule" && !settled(w.path):
+			// an agent may still be writing it
+			log.Printf("library: %s's sub-rule %s was written moments ago; it is left for the next sync", id, w.name)
+			leave(w.path)
+			continue
 		case err == nil:
-			res.fail(id, noun+":"+w.name, fmt.Errorf("%s has a %s of its own at %s, which magpie leaves as it is", t.Agent.Name, ownNoun[noun], w.path))
+			takes := ""
+			if w.takes != "" {
+				takes = "; " + w.takes
+			}
+			res.fail(id, noun+":"+w.name, fmt.Errorf("%s has a %s of its own at %s, which magpie leaves as it is%s", t.Agent.Name, ownNoun[noun], w.path, takes))
+			leave(w.path)
 			continue
 		case !os.IsNotExist(err):
 			res.fail(id, noun+":"+w.name, err)
+			leave(w.path)
 			continue
 		default:
 			if !write(w.name, w.path, body) {

@@ -43,6 +43,15 @@ func dropRecords(t *testing.T, agent string) {
 	}
 }
 
+// aged makes a file's last write that long ago.
+func aged(t *testing.T, p string, ago time.Duration) {
+	t.Helper()
+	at := time.Now().Add(-ago)
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func hasProblem(res *Result, agent string) bool {
 	return slices.ContainsFunc(res.Problems, func(p Problem) bool {
 		return p.Agent == agent && strings.HasPrefix(p.What, "subrule:")
@@ -101,10 +110,8 @@ func TestTwoAgentsOnOneLine(t *testing.T) {
 	claude, codex := editSet(t, "- one\n- two")
 	write(t, claude, "- one\n- 2 by claude\n")
 	write(t, codex, "- one\n- 2 by codex\n")
-	early := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(claude, early, early); err != nil {
-		t.Fatal(err)
-	}
+	aged(t, claude, time.Hour)
+	aged(t, codex, time.Minute)
 	res, err := Sync()
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +168,7 @@ func TestLockedSubRuleTakesNoLesson(t *testing.T) {
 	claude, _ := editSet(t, "- one")
 	ok(t)(SaveInstructions(InstructionsChange{SubLock: &SubLockChange{Set: defaultSet, Name: "LESSONS.md", Locked: true}}))
 	write(t, claude, "- one\n- two\n")
+	aged(t, claude, time.Minute)
 	res, err := Sync()
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +188,7 @@ func TestLinkedSubRuleTakesNoLesson(t *testing.T) {
 		t.Skip(err)
 	}
 	write(t, claude, "- one\n- two\n")
+	aged(t, claude, time.Minute)
 	res, err := Sync()
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +208,7 @@ func TestBothChangedSinceTheSync(t *testing.T) {
 	claude, codex := editSet(t, "- one")
 	write(t, subPath(defaultSet, "LESSONS.md"), "- 1\n\n- two\n")
 	write(t, claude, "- one\n\n- by claude\n")
+	aged(t, claude, time.Minute)
 	res, err := Sync()
 	if err != nil {
 		t.Fatal(err)
@@ -272,6 +282,7 @@ func TestSameSubRuleIsNoWarning(t *testing.T) {
 		claude, _ := editSet(t, "- one")
 		dropRecords(t, "claude")
 		write(t, claude, "- mine\n")
+		aged(t, claude, time.Minute)
 		res, err := Sync()
 		if err != nil {
 			t.Fatal(err)
@@ -301,11 +312,12 @@ func agentRow(t *testing.T, id string) AgentInstructions {
 }
 
 // Asked for, an agent's edits of both its own file and a sub-rule's one
-// magpie has no record of go into the library, for every agent.
+// magpie has no record of go into the library, for every agent. A line
+// changed there isn't taken before (TestASubRuleWithNoRecord).
 func TestTakeAnAgentsFiles(t *testing.T) {
 	claude, codex := editSet(t, "- one")
 	dropRecords(t, "claude")
-	write(t, claude, "- one\n- mine\n")
+	write(t, claude, "- 1\n- mine\n")
 	if _, err := Sync(); err != nil {
 		t.Fatal(err)
 	}
@@ -327,10 +339,10 @@ func TestTakeAnAgentsFiles(t *testing.T) {
 	if got := readText(setPath(defaultSet)); got != "Read [lessons](LESSONS.md) first.\nThen the tests." {
 		t.Errorf("the set's text: %q", got)
 	}
-	if got := inLibrary(t, "LESSONS.md"); got != "- one\n- mine" {
+	if got := inLibrary(t, "LESSONS.md"); got != "- 1\n- mine" {
 		t.Errorf("the sub-rule: %q", got)
 	}
-	if got := read(t, codex); got != "- one\n- mine\n" {
+	if got := read(t, codex); got != "- 1\n- mine\n" {
 		t.Errorf("Codex's sub-rule: %q", got)
 	}
 	if got := partOf(t, filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(codex))), "AGENTS.md")); !strings.Contains(got, "(magpie-rules/default/LESSONS.md) first.\nThen the tests.") {

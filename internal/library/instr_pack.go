@@ -596,6 +596,9 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 			out := []byte(body + "\n")
 			f := ownFile{name: s.ID + "/" + n, path: filepath.Join(dir, filepath.FromSlash(base+"/"+n)), body: func() []byte { return out },
 				same: func(cur []byte) bool { return x.sameSub(cur, lib) }}
+			if l.takesSub(s.ID, n) {
+				f.takes = `"magpie library instructions take ` + agent + `" puts it into the library`
+			}
 			p.subs[f.name] = x
 			p.files = append(p.files, f)
 		}

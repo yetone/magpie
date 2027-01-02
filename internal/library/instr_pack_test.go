@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 噜噜噜~ on Discord: a set of instructions is a main rule and sub-rules.
@@ -121,6 +122,7 @@ func TestSubRuleEditedInPlaceStays(t *testing.T) {
 	}))
 	mine := filepath.Join(h, ".claude", "magpie-rules", "default", "style.md")
 	write(t, mine, "Tabs, mine.\n")
+	aged(t, mine, time.Minute)
 	next := "Spaces."
 	res, err := SaveInstructions(InstructionsChange{SubTexts: map[string]map[string]*string{defaultSet: {"style.md": &next}}})
 	if err != nil {
