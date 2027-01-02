@@ -619,12 +619,11 @@ func (h *scienceHost) keepOnce() {
 // ScienceLaunch is the command that starts the daemon at bin on the
 // gateway at gw, in the shell of this system.
 func ScienceLaunch(bin, gw string) string {
-	if runtime.GOOS == "windows" {
-		q := proc.PowerShellQuote(bin)
-		return `& ` + q + ` stop; $env:` + scienceVar + `="` + gw + `"; & ` + q + ` serve --detached`
+	powershell, q := runtime.GOOS == "windows", proc.ShellQuote(bin)
+	if powershell {
+		q = "& " + proc.PowerShellQuote(bin)
 	}
-	q := proc.ShellQuote(bin)
-	return q + " stop; " + scienceVar + "=" + gw + " " + q + " serve --detached"
+	return q + " stop; " + envLine([]string{scienceVar + "=" + gw}, powershell) + q + " serve --detached"
 }
 
 func claudeScience() *Agent { return scienceAgent(scienceHere()) }

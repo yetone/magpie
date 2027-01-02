@@ -110,17 +110,7 @@ func dimLimits(model string) (ctx, out int) {
 // dimCommand is what starts dima on magpie's model in the shell of this
 // system. The variables are put as they are (none needs quoting).
 func dimCommand(gw, key, model string, powershell bool) string {
-	l := dimLaunch(gw, key, model)
-	var b strings.Builder
-	for _, kv := range l.vars(gw, key) {
-		k, v, _ := strings.Cut(kv, "=")
-		if powershell {
-			b.WriteString(`$env:` + k + "=" + proc.PowerShellQuote(v) + "; ")
-		} else {
-			b.WriteString(k + "=" + proc.ShellQuote(v) + " ")
-		}
-	}
-	return b.String() + "dima"
+	return envLine(dimLaunch(gw, key, model).vars(gw, key), powershell) + "dima"
 }
 
 func dim(home string) *Agent { return dimIn(here(home)) }

@@ -101,19 +101,28 @@ func fishQuote(v string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, "'", `\'`).Replace(v) + "'"
 }
 
+// envLine sets vars, each NAME=value, in front of a command the user runs in
+// PowerShell or their own shell, fish too. Every value is quoted: a gateway
+// key may be one the user chose, in any characters a shell acts on.
+func envLine(vars []string, powershell bool) string {
+	var b strings.Builder
+	for _, kv := range vars {
+		k, v, _ := strings.Cut(kv, "=")
+		if powershell {
+			b.WriteString("$env:" + k + "=" + proc.PowerShellQuote(v) + "; ")
+		} else {
+			b.WriteString(k + "=" + proc.ShellQuote(v) + " ")
+		}
+	}
+	return b.String()
+}
+
 // command is what starts the agent on the gateway at gw with key and
 // model, in PowerShell or the user's own shell, fish too: a relay names its
 // models as it likes.
 func (l *launchSpec) command(gw, key, model string, powershell bool) string {
 	var b strings.Builder
-	for _, kv := range l.vars(gw, key) {
-		k, v, _ := strings.Cut(kv, "=")
-		if powershell {
-			b.WriteString(`$env:` + k + `="` + v + `"; `)
-		} else {
-			b.WriteString(k + "=" + v + " ")
-		}
-	}
+	b.WriteString(envLine(l.vars(gw, key), powershell))
 	b.WriteString(l.bin)
 	quote := proc.ShellQuote
 	if powershell {

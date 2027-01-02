@@ -256,7 +256,7 @@ func TestAgyPlugin(t *testing.T) {
 	if a.Typed() != "agy" || !strings.HasPrefix(a.Notice(), "Type agy in a new terminal: magpie added it to ~/") {
 		t.Fatalf("typed %q, notice %q", a.Typed(), a.Notice())
 	}
-	if want := "GEMINI_API_KEY=" + gateway.TokenFor("agy") + " GOOGLE_GEMINI_BASE_URL=" + gateway.URL() + " agy --settings " + posixQuote(over) + " --model 'magpie/deepseek/pro'"; a.Launch() != want {
+	if want := "GEMINI_API_KEY='" + gateway.TokenFor("agy") + "' GOOGLE_GEMINI_BASE_URL='" + gateway.URL() + "' agy --settings " + posixQuote(over) + " --model 'magpie/deepseek/pro'"; a.Launch() != want {
 		t.Fatalf("launch %q, want %q", a.Launch(), want)
 	}
 	// another of magpie's models

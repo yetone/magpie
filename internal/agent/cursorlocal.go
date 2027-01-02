@@ -268,11 +268,17 @@ func plistExecutable(path string) string {
 // the app has the variables; opened from the Dock or Finder it has only
 // the login shell's.
 func CursorLocalLaunch(app, gw string) string {
-	key, base := agentKeyAt(CursorLocalID, gw), gw+"/v1"
-	if runtime.GOOS == "windows" {
-		return `$env:CURSOR_LOCAL_AGENT_BASE_URL="` + base + `"; $env:CURSOR_LOCAL_AGENT_API_KEY="` + key + `"; & ` + proc.PowerShellQuote(app)
+	return cursorLocalLaunchIn(app, gw, agentKeyAt(CursorLocalID, gw), runtime.GOOS == "windows")
+}
+
+// cursorLocalLaunchIn is CursorLocalLaunch with key, in PowerShell or the
+// user's own shell.
+func cursorLocalLaunchIn(app, gw, key string, powershell bool) string {
+	set := envLine([]string{"CURSOR_LOCAL_AGENT_BASE_URL=" + gw + "/v1", "CURSOR_LOCAL_AGENT_API_KEY=" + key}, powershell)
+	if powershell {
+		return set + "& " + proc.PowerShellQuote(app)
 	}
-	return "CURSOR_LOCAL_AGENT_BASE_URL=" + base + " CURSOR_LOCAL_AGENT_API_KEY=" + key + " " + proc.ShellQuote(app)
+	return set + proc.ShellQuote(app)
 }
 
 // cursorLocalVars are the variables the build reads its endpoint from.

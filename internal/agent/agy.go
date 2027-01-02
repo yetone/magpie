@@ -94,10 +94,12 @@ var agyPlain = []string{"remote-control", "--remote-control", "-remote-control"}
 // agyLaunchAt is AgyLaunch for agy reaching the gateway at gw with key and
 // magpie's settings file, in PowerShell or a POSIX shell.
 func agyLaunchAt(gw, key, settings, model string, powershell bool) string {
+	q := proc.ShellQuote
 	if powershell {
-		return `$env:GEMINI_API_KEY="` + key + `"; $env:GOOGLE_GEMINI_BASE_URL="` + gw + `"; agy --settings ` + proc.PowerShellQuote(settings) + ` --model ` + proc.PowerShellQuote(model)
+		q = proc.PowerShellQuote
 	}
-	return "GEMINI_API_KEY=" + key + " GOOGLE_GEMINI_BASE_URL=" + gw + " agy --settings " + proc.ShellQuote(settings) + " --model " + proc.ShellQuote(model)
+	return envLine([]string{"GEMINI_API_KEY=" + key, "GOOGLE_GEMINI_BASE_URL=" + gw}, powershell) +
+		"agy --settings " + q(settings) + " --model " + q(model)
 }
 
 // agyShell gives the user's shells the function agy, or takes it out of

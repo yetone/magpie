@@ -117,7 +117,7 @@ func TestClaudeScienceRestartsItsDaemon(t *testing.T) {
 	if err := field.Set(magpieID); err != nil || !slices.Equal(f.calls, []string{"status"}) {
 		t.Errorf("set again: %v, ran %q", err, f.calls)
 	}
-	if !strings.Contains(a.Launch(), scienceVar+"="+gateway.URL()) && !strings.Contains(a.Launch(), `$env:`+scienceVar+`="`+gateway.URL()) {
+	if !strings.Contains(a.Launch(), scienceVar+"='"+gateway.URL()+"'") {
 		t.Errorf("launch %q", a.Launch())
 	}
 
