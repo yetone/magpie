@@ -54,10 +54,12 @@ func TestMain(m *testing.M) {
 	appOfConn = func(netip.AddrPort, netip.AddrPort) string { return "" }
 	// a test's gateway doesn't rest once its test is over: that forgets what
 	// every other one knows of its conversations (promptPast, bodyPasts,
-	// factsPast), under a test that counts what is kept
-	idleRelease = time.Hour
+	// factsPast), under a test that counts what is kept. A day, as the
+	// whole suite on a busy machine takes more than an hour: the first
+	// tests' gateways then came to their rest under the last ones
+	idleRelease = 24 * time.Hour
 	// nor has the heap collected under a test that counts what it holds
-	settleAfter = time.Hour
+	settleAfter = 24 * time.Hour
 	code, err := isolatedTests(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
