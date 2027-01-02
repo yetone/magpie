@@ -127,6 +127,15 @@ async function main() {
     // and body is read whole wherever the pipe's pieces end
     context.TextDecoder = TextDecoder
     run(section('function bodyOf(', 'async function doFetch('))
+    // a text's bytes are freed as it is made, not at some later collection
+    const bodyOf = context.bodyOf
+    let freed = []
+    context.bodyOf = record => {
+      const b = record.sent
+      const body = bodyOf(record)
+      if (b) freed.push([typeof body, b.buffer.detached])
+      return body
+    }
     const bodies = [
       '{"x":"plain"}',
       'lines\n\n{"method":"abort","params":{"id":1}}\n',
@@ -159,6 +168,9 @@ async function main() {
       for (let at = 0; at < all.length; at += size) stdin.emit('data', Buffer.from(all.subarray(at, at + size)))
       await until(idle, 'every fetch ends, in pieces of ' + size)
       assert.equal(got.length, bodies.length, 'every fetch is sent, in pieces of ' + size)
+      assert.deepEqual(freed, bodies.filter(b => b !== undefined).map(b => typeof b === 'string' ? ['string', true] : ['object', false]),
+        'the bytes of each text are freed, and no others')
+      freed = []
       bodies.forEach((body, id) => assert.deepEqual(got[id], body, 'body ' + id + ' in pieces of ' + size))
     }
     // a host whose magpie went away in the middle of a body leaves

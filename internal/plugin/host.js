@@ -5299,16 +5299,22 @@ function sdkHeaders(npm, key) {
 // bodyOf is the body as OpenCode hands it to a plugin's fetch: the string
 // the AI SDK built, as the plugins reshape only a string body. One that
 // isn't UTF-8 text stays bytes. The record lets its bytes go here: kept on
-// it, they were there beside the text until the reply's end.
+// it, they were there beside the text until the reply's end. They are freed
+// at once, not at the next collection: until one came, each of several long
+// requests stood there twice. Nothing else holds them, as a body is read into
+// a buffer of its own.
 function bodyOf(record) {
   const b = record.sent
   if (!b) return undefined
   record.sent = undefined
+  let text
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b)
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b)
   } catch {
     return b
   }
+  b.buffer.transfer(0)
+  return text
 }
 
 async function doFetch(id, record, params) {
