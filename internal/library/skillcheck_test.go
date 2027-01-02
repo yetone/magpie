@@ -262,4 +262,25 @@ func TestAPIGetEmptyAnswer(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "GitHub answered nothing") {
 		t.Errorf("said: %v", err)
 	}
+	// with an ETag, as GitHub sends one: the next read still asks for
+	// the whole answer, and a 304 for the empty one would be taken as
+	// the 200 it had, nothing, with no error
+	var asked []string
+	tagged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == `"e"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"e"`)
+	}))
+	defer tagged.Close()
+	for i := 0; i < 2; i++ {
+		if body, _, _, err := apiGet(tagged.URL, 8<<20); err == nil || !strings.Contains(err.Error(), "GitHub answered nothing") {
+			t.Errorf("read %d of an empty answer with an ETag: %q, err %v", i+1, body, err)
+		}
+	}
+	if len(asked) != 2 || asked[1] != "" {
+		t.Errorf("the second read asked with If-None-Match %q, want none", asked)
+	}
 }
