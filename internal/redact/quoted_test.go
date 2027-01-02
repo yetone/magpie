@@ -2,8 +2,11 @@ package redact
 
 import (
 	"encoding/json"
+	"math/rand"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // besideNewlines are values of every kind as they stand at the start of a
@@ -193,5 +196,87 @@ func BenchmarkQuotedText(b *testing.B) {
 	b.SetBytes(int64(len(s)))
 	for i := range b.N {
 		Mask(s+strings.Repeat(" ", i%7), Options{Secrets: true, Personal: true})
+	}
+}
+
+// TestManyValuesInEscapedText: a text of four times the values takes about
+// four times as long, not sixteen. A tool that prints a megabyte of them held
+// the request for twenty seconds.
+func TestManyValuesInEscapedText(t *testing.T) {
+	took := func(n int) time.Duration {
+		defer Forget()
+		text := strings.Repeat(`-----BEGIN PRIVATE KEY----- MIIEvQIBADANBgkqhkiG\n`, n)
+		began := time.Now()
+		if _, found := Mask(text, Options{Secrets: true}); found != n {
+			t.Fatalf("%d of %d masked", found, n)
+		}
+		return time.Since(began)
+	}
+	var few, many time.Duration
+	for range 6 { // a busy computer holds one of them up, not all
+		few, many = took(5_000), took(20_000)
+		if many < 9*few {
+			return
+		}
+	}
+	t.Errorf("5,000 values took %v, 20,000 took %v", few, many)
+}
+
+// quotedSpansReference is quotedSpans as it was first written: every value
+// found held against every other.
+func quotedSpansReference(raw string, found []span, o Options, escaped bool) []span {
+	view, at := quotedView(raw)
+	if at == nil {
+		return found
+	}
+	more := at.inText(notSecrets(view, slices.Clone(ruleSpans(view, o))))
+	if len(more) == 0 {
+		return found
+	}
+	if escaped {
+		more = inStrings(raw, outsideEscapes(raw, more))
+	}
+	edge := func(p int) int {
+		if i, ok := slices.BinarySearch(at.raws, p); ok {
+			return at.heads[i] + 1
+		}
+		return p
+	}
+	more = slices.DeleteFunc(more, func(m span) bool {
+		return slices.ContainsFunc(found, func(f span) bool { return m.start == f.start && !slices.Contains(at.heads, f.end) })
+	})
+	found = slices.DeleteFunc(slices.Clone(found), func(f span) bool {
+		return slices.ContainsFunc(more, func(m span) bool { return m.start > f.start && m.end >= f.end && edge(m.start) <= f.start })
+	})
+	return append(found, more...)
+}
+
+func TestQuotedSpansMatchesReference(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	parts := []string{`\n`, `\\n`, `\t`, `\u0026`, `\u003c`, `\`, `"`, ` `, `n`, `jane@corp.cn`, `13912345678`, `ghp_16C7e42F292c6912E7710c838347Ae178B4a`, `password=Xk29fLmQ81`, `password=`, `Xk29fLmQ81`, `https://u:Xk29fLmQ81@h.cn/`, `-----BEGIN PRIVATE KEY-----`, `MIIEvQIBADANBgkqhkiG`, `-----END PRIVATE KEY-----`, `{"a":"`, `"}`, `\"`, `C:\Users\nick`, `token: `, `AKIAIOSFODNN7EXAMPLQ`, `,`, "\n"}
+	o := Options{Secrets: true, Personal: true}
+	added, replaced := 0, 0
+	for range 20_000 {
+		var b strings.Builder
+		for range 2 + r.Intn(9) {
+			b.WriteString(parts[r.Intn(len(parts))])
+		}
+		s := b.String()
+		for _, esc := range []bool{false, true} {
+			f := notSecrets(s, slices.Clone(ruleSpans(s, o)))
+			x, y := quotedSpans(s, slices.Clone(f), o, esc), quotedSpansReference(s, slices.Clone(f), o, esc)
+			if len(x) > len(f) {
+				added++
+			}
+			if len(f) > 0 && len(x) > 0 && !slices.Contains(x, f[0]) {
+				replaced++
+			}
+			if !slices.Equal(x, y) {
+				t.Fatalf("%q %v\nnew %v\nold %v", s, esc, x, y)
+			}
+		}
+	}
+	if added < 5_000 || replaced < 300 {
+		t.Errorf("only %d texts had a value added, %d one replaced", added, replaced)
 	}
 }

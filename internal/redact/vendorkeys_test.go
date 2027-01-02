@@ -208,7 +208,10 @@ func TestNamesLikeVendorKeysGoAsWritten(t *testing.T) {
 		"tskey-auth-xxxxx", "GOCSPX-xxxx", "ptr_to_the_first_element_of_the_array_2", "st.session_state.the_value_2",
 		"sl.example.com/2026", "1000.00", "1000.5.2", "cog_wheel_2", "dub_audio_track_2", "mint_condition_2", "msk_eu_1",
 		"ory_kratos_2", "waka_time_2", "ico-sprite-2024", "fk-users-organization-id-2", "lov_columns_2", "bu_id_2",
-		"oy2", "4b1dc0de" + hexKey(32), "EAAA" + strings.Repeat("A", 60), "MTIzNDU2", "NODE_OPTIONS.x.y", "OpenAI.ChatCompletion.create",
+		"oy2", "4b1dc0de" + hexKey(32), "EAAA" + strings.Repeat("A", 60),
+		// public keys that hold the heads of Brave's and crates.io's keys
+		"/BSACtIlpekte/sM9eQLS5L7o9lONDe/86c2emUj6tU=", "x/cioB4d9Kf2Lq7Xw+Zp3Rt8Vn5Ys1Gh6Jm=",
+		"MTIzNDU2", "NODE_OPTIONS.x.y", "OpenAI.ChatCompletion.create",
 		"call_" + wordKey(24), "msg_" + wordKey(24), "req_" + wordKey(24), "resp_" + hexKey(48), "toolu_" + wordKey(24),
 		"run_" + wordKey(24), "chatcmpl-" + wordKey(29), "org-" + wordKey(24), "user_" + wordKey(27), "cs_live_" + wordKey(60),
 		"pi_" + wordKey(24), "cus_" + wordKey(14), "price_" + wordKey(24),

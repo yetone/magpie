@@ -33,18 +33,23 @@ func quotedSpans(raw string, found []span, o Options, escaped bool) []span {
 	}
 	// a value both find ends where it does in raw as it stands, but for one
 	// raw's ends at an escape in the middle of: a\u0026b
-	more = slices.DeleteFunc(more, func(m span) bool {
-		return slices.ContainsFunc(found, func(f span) bool {
-			return m.start == f.start && !slices.Contains(at.heads, f.end)
-		})
-	})
+	whole := make(map[int]bool, len(found))
+	for _, f := range found {
+		if _, cut := slices.BinarySearch(at.heads, f.end); !cut {
+			whole[f.start] = true
+		}
+	}
+	more = slices.DeleteFunc(more, func(m span) bool { return whole[m.start] })
 	// njane@corp.cn as it stands is \n and jane@corp.cn: masked with the n,
 	// it is another address than the same one elsewhere, and its lone
 	// backslash would make the JSON around it none
+	reach := make(map[int]int, len(more)) // how far what begins there goes
+	for _, m := range more {
+		reach[m.start] = max(reach[m.start], m.end)
+	}
 	found = slices.DeleteFunc(slices.Clone(found), func(f span) bool {
-		return slices.ContainsFunc(more, func(m span) bool {
-			return m.start > f.start && m.end >= f.end && at.edge(m.start) <= f.start
-		})
+		end, in := at.escape(f.start)
+		return in && reach[end] >= f.end
 	})
 	return append(found, more...)
 }
@@ -76,13 +81,13 @@ func (v *viewPlaces) inText(found []span) []span {
 	return found
 }
 
-// edge is where the letter of the escape that ends at p in the text is:
-// after its backslashes; p itself where none ends there.
-func (v *viewPlaces) edge(p int) int {
-	if i, ok := slices.BinarySearch(v.raws, p); ok {
-		return v.heads[i] + 1
+// escape is where the escape that p is in ends, past its first character.
+func (v *viewPlaces) escape(p int) (end int, in bool) {
+	i, _ := slices.BinarySearch(v.raws, p+1)
+	if i == len(v.raws) || p <= v.heads[i] {
+		return 0, false
 	}
-	return p
+	return v.raws[i], true
 }
 
 // quotedView is s with its escapes read as what they stand for, however

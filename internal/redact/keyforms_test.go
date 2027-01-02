@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"hash/fnv"
 	"maps"
 	"math/rand"
 	"slices"
@@ -20,6 +21,15 @@ func (k keyMaker) bytes(n int) []byte {
 	k.r.Read(b)
 	return b
 }
+
+// keyMakerFor makes the same keys each time for the form called name, and
+// others for the next form: one more form changes no other's.
+func keyMakerFor(name string) keyMaker {
+	h := fnv.New64a()
+	h.Write([]byte(name))
+	return keyMaker{rand.New(rand.NewSource(int64(h.Sum64())))}
+}
+
 func (k keyMaker) b64(n int) string { return base64.StdEncoding.EncodeToString(k.bytes(n)) }
 func (k keyMaker) hex(n int) string { return hex.EncodeToString(k.bytes(n)) }
 
@@ -99,6 +109,53 @@ func keyFormTexts(k keyMaker) map[string]string {
 		"head in a string":        `{\"private_key\":\"-----BEGIN PRIVATE KEY-----\nL48\nL48`,
 		"tail of a key":           "L48\nL48\nL9\n-----END PRIVATE KEY-----\n",
 		"tail, numbered":          "    26\tL48\n    27\tL9\n    28\t-----END RSA PRIVATE KEY-----\n",
+		"key in one line":         "KEY=\"-----BEGIN PRIVATE KEY----- L48 L48 L48 L30",
+		"key in a comment":        "# -----BEGIN RSA PRIVATE KEY-----\n# L48\n# L48\n# L30",
+		"key behind //":           "  // -----BEGIN RSA PRIVATE KEY-----\n  // L48\n  // L48\n",
+		"key in strings":          "k := \"-----BEGIN PRIVATE KEY-----\\n\" +\n\t\"L48\\n\" +\n\t\"L48\\n\" +\n\t\"L17",
+		"key in a list":           `["-----BEGIN PRIVATE KEY-----", "L48", "L48", "L20`,
+		"key in a page":           "<p>-----BEGIN PRIVATE KEY-----<br>L48<br>\nL48<br>\nL48",
+		"key in a table":          "│ -----BEGIN PRIVATE KEY----- │\n│ L48 │\n│ L48 │\n",
+		"key numbered, commented": "9\t# -----BEGIN PRIVATE KEY-----\n10\t# L48\n11\t# L48\n12\t# L18",
+		"encrypted, commented":    "# -----BEGIN RSA PRIVATE KEY-----\n# Proc-Type: 4,ENCRYPTED\n# DEK-Info: AES-256-CBC,0A1B2C0A1B2C0A1B2C0A1B2C0A1B2C0A\n#\n# L48\n# L48\n# L22",
+		"tail in one line":        "… L30 L48 L48 L33 -----END PRIVATE KEY-----\"",
+		"tail in a comment":       "# L48\n# L48\n# L24\n# -----END RSA PRIVATE KEY-----\n",
+		"tail in strings":         "\t\"L48\\n\" +\n\t\"L48\\n\" +\n\t\"L24\\n\" +\n\t\"-----END PRIVATE KEY-----\")\n",
+		"tail in echoes":          "$ echo \"L48\" >> k\n$ echo \"L24\" >> k\n$ echo \"-----END PRIVATE KEY-----\" >> k\n",
+		"last line in a comment":  "# L24\n# -----END EC PRIVATE KEY-----\n",
+		"two lines in a comment":  "# L12\n# L26\n# -----END EC PRIVATE KEY-----\n",
+		"PGP tail in a comment":   "# L15\n# L48\n# L20\n# =L3\n# -----END PGP PRIVATE KEY BLOCK-----\n",
+		"PGP head in a comment":   "# -----BEGIN PGP PRIVATE KEY BLOCK-----\n#\n# L48\n# L15",
+		"encrypted, cut":          "# -----BEGIN RSA PRIVATE KEY-----\n# Proc-Type: 4,ENCRYPTED\n# DEK-Info: AES-256-CBC,0A1B2C0A1B2C0A1B2C0A1B2C0A1B2C0A\n#\n# L48\n# L15",
+		"PGP tail, PowerShell":    "`nL48`nL48`nL20`n=L3`n-----END PGP PRIVATE KEY BLOCK-----",
+		"encrypted, PowerShell":   "-----BEGIN RSA PRIVATE KEY-----`nProc-Type: 4,ENCRYPTED`nDEK-Info: AES-128-CBC,0A1B2C0A1B2C0A1B2C0A1B2C0A1B2C0A`n`nL48`nL48`nL20",
+		"last line, echoed":       "$ echo \"L24\" >> k\n$ echo \"-----END EC PRIVATE KEY-----\" >> k\n",
+		"cut, in a string":        "key := \"-----BEGIN PRIVATE KEY-----\\nL6\"\n",
+		"its end, in a string":    "key += 'L24\\n-----END PRIVATE KEY-----'\n",
+		"a variable in a string":  "$pem = \"-----BEGIN PRIVATE KEY-----\\n$privateKey\";\n",
+		"two strings of a list":   "for _, s := range []string{\"-----BEGIN PRIVATE KEY-----\", \"KeyID\", \"KeyID\"} {\n",
+		"cut in its first line":   "# -----BEGIN PRIVATE KEY-----\n# L21",
+		"letters alone in a line": "L24\" >> k\necho \"VquYtPzKcRwXbNfJhLmDgSaTeUiOpZxCvBnMqWeR\" >> k\necho \"=L3\" >> k\necho \"-----END PGP PRIVATE KEY BLOCK-----\" >> k\n",
+		"PGP head in echoes":      "echo \"-----BEGIN PGP PRIVATE KEY BLOCK-----\" >> k\necho \"\" >> k\necho \"L21",
+		"cut, and a word":         "# -----BEGIN PRIVATE KEY-----\n# L21\n# (cut here)\n",
+		"a break cut in two":      "nL48`nL48`nL20`n-----END PRIVATE KEY-----",
+		"cut at its beginning":    "# -----BEGIN PRIVATE KEY-----\n# L6",
+		"numbered, a short end":   "9\t# -----BEGIN PRIVATE KEY-----\n10\t# L48\n11\t# L48\n12\t# L9\n13\t#\n",
+		"a head, then a commit":   "# -----BEGIN PRIVATE KEY-----\n# L48\n# L20\n# G12 is the commit\n",
+		"a head, then a digest":   "# -----BEGIN PRIVATE KEY-----\n# L48\n# G72\n",
+		"a header, then a name":   "# -----BEGIN PRIVATE KEY-----\n# unlike WPA2PskTkipV1Key9Id\n",
+		"an END in code":          "if !strings.HasSuffix(text, \"-----END PRIVATE KEY-----\") || lines[len(lines)-1] != \"-----END PRIVATE KEY-----\" {\n",
+		"an END in prose":         "what TestPrivateKeyBlock2 reads, up to -----END PRIVATE KEY----- or the end",
+		"heads of two keys":       "==> a.pem <==\n-----BEGIN PRIVATE KEY-----\nL48\nL48\n\n==> b.pem <==\n-----BEGIN PRIVATE KEY-----\nL48\nL48\n",
+		"tails of two keys":       "==> a.pem <==\nL48\nL48\n-----END PRIVATE KEY-----\n\n==> b.pem <==\nL48\nL48\n-----END PRIVATE KEY-----\n",
+		"a key, a tail":           "-----BEGIN PRIVATE KEY-----\nL48\n-----END PRIVATE KEY-----\nL48\nL48\n-----END PRIVATE KEY-----\n",
+		"a head, another's key":   "-----BEGIN OpenVPN Static key V1-----\nX32\nX32\n-----BEGIN PRIVATE KEY-----\nL48\n-----END PRIVATE KEY-----\n",
+		"key in a form":           "a=1&text=-----BEGIN+PRIVATE+KEY-----%0AU48%0AU48%0AU20",
+		"key in a URL":            "https://a.example/?k=-----BEGIN%20RSA%20PRIVATE%20KEY-----%0AU48%0AU48%0AU24%0A-----END%20RSA%20PRIVATE%20KEY-----%0A&b=1",
+		"the last line alone":     "L24\n-----END PRIVATE KEY-----\n",
+		"a header, and far on":    "It looks for -----BEGIN PRIVATE KEY----- in what it is given and says so.\nintegrity=sha384-Q48\n",
+		"a header, then a path":   "# -----BEGIN PRIVATE KEY-----\n# see /usr/share/doc/openssl/examples/private/keys/of/a/server/README\n# and TestPrivateKeyInTheRequestBodyGoesAsWritten\n",
+		"a header, then a digest": "-----BEGIN PRIVATE KEY----- (sha1 G40, sha256 G64)\n",
 		"a header said in prose":  "It begins with -----BEGIN PRIVATE KEY----- and a line of base64.",
 		"a header in code":        "if strings.Contains(s, \"-----BEGIN PRIVATE KEY-----\") {\n\treturn errPrivateKeyInTheRequestBody\n}\n",
 		"a header, then its name": "-----BEGIN PRIVATE KEY-----\n...\nThat is where it starts.\n",
@@ -115,16 +172,20 @@ func (k keyMaker) fill(t string) (text string, secrets, stays []string) {
 		}
 		return n, end
 	}
-	edge := func(i int) bool { return i < 0 || i >= len(t) || !isLetter(t[i]) }
+	edge := func(i int) bool {
+		return strings.HasSuffix(t[:min(max(i, 0)+1, len(t))], "%0A") || i < 0 || i >= len(t) || !isLetter(t[i])
+	}
 	for i := 0; i < len(t); i++ {
 		c := t[i]
 		n, end := num(i + 1)
-		prev := edge(i-1) || i > 1 && t[i-2] == '\\' || strings.HasSuffix(t[:i], "RWRTY0Iy") || strings.HasSuffix(t[:i], "RWRCSwAA") || strings.HasSuffix(t[:i], "0s")
+		prev := edge(i-1) || i > 1 && (t[i-2] == '\\' || t[i-2] == '`') || i == 1 && c == 'L' || strings.HasSuffix(t[:i], "RWRTY0Iy") || strings.HasSuffix(t[:i], "RWRCSwAA") || strings.HasSuffix(t[:i], "0s")
 		v, secret := "", true
 		switch {
 		case !prev || !edge(end):
 		case n > 0 && c == 'L':
 			v = k.b64(n)
+		case n > 0 && c == 'U':
+			v = strings.NewReplacer("+", "%2B", "/", "%2F").Replace(k.b64(n))
 		case n > 0 && c == 'X':
 			v = k.hex(n)
 		case n > 0 && c == 'G':
@@ -161,11 +222,10 @@ func (k keyMaker) fill(t string) (text string, secrets, stays []string) {
 }
 
 func TestKeyForms(t *testing.T) {
-	k := keyMaker{rand.New(rand.NewSource(12133))}
 	o := Options{Secrets: true, Personal: true}
-	forms := keyFormTexts(k)
-	for _, name := range slices.Sorted(maps.Keys(forms)) { // so the same keys each time
-		form := forms[name]
+	forms := keyFormTexts(keyMakerFor(""))
+	for _, name := range slices.Sorted(maps.Keys(forms)) {
+		form, k := forms[name], keyMakerFor(name)
 		t.Run(name, func(t *testing.T) { testKeyForm(t, k, form, o) })
 	}
 }
@@ -175,7 +235,7 @@ func testKeyForm(t *testing.T, k keyMaker, form string, o Options) {
 		text, secrets, stays := k.fill(form)
 		out, _ := Mask(text, o)
 		for _, v := range secrets {
-			if strings.Contains(out, v) {
+			if strings.Contains(out, v) || len(v) >= 40 && (strings.Contains(out, v[:12]) || strings.Contains(out, v[len(v)-12:])) {
 				t.Fatalf("%s went as written:\n%s\n%s", v, text, out)
 			}
 		}
@@ -196,15 +256,33 @@ func testKeyForm(t *testing.T, k keyMaker, form string, o Options) {
 // The same in a request's body: in a message, and in the arguments of a tool
 // call, JSON inside JSON.
 func TestKeyFormsInABody(t *testing.T) {
-	k := keyMaker{rand.New(rand.NewSource(12134))}
 	o := Options{Secrets: true, Personal: true}
-	forms := keyFormTexts(k)
-	for _, name := range slices.Sorted(maps.Keys(forms)) { // so the same keys each time
-		form := forms[name]
+	forms := keyFormTexts(keyMakerFor(""))
+	for _, name := range slices.Sorted(maps.Keys(forms)) {
+		form, k := forms[name], keyMakerFor(name)
 		for _, nested := range []bool{false, true} {
 			t.Run(name+map[bool]string{true: " nested"}[nested], func(t *testing.T) { testKeyFormInABody(t, k, form, nested, o) })
 		}
 	}
+}
+
+// argsText is the text in the arguments of the tool call in body.
+func argsText(body []byte) []byte {
+	var b struct {
+		Messages []struct {
+			Calls []struct {
+				Function struct{ Arguments string }
+			} `json:"tool_calls"`
+		}
+	}
+	var args struct{ Text string }
+	if json.Unmarshal(body, &b) == nil {
+		json.Unmarshal([]byte(b.Messages[0].Calls[0].Function.Arguments), &args)
+	}
+	if args.Text == "" {
+		return body
+	}
+	return []byte(args.Text)
 }
 
 func testKeyFormInABody(t *testing.T, k keyMaker, form string, nested bool, o Options) {
@@ -240,6 +318,9 @@ func testKeyFormInABody(t *testing.T, k keyMaker, form string, nested bool, o Op
 		}
 		a, _ := json.Marshal(got)
 		b, _ := json.Marshal(want)
+		if nested { // < is \u003c in Go's JSON and < in what comes back
+			a, b = argsText(a), argsText(b)
+		}
 		if string(a) != string(b) {
 			t.Fatalf("came back as\n%s\nnot\n%s", a, b)
 		}

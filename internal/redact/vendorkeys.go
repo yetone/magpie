@@ -200,13 +200,13 @@ var vendorKeys = sync.OnceValue(func() *vendorHeads {
 	add(madeUp(22), "", "sq0atp-", "sq0csp-") // Square
 	// more of base64 than these keys begins as they do: its + / and = are
 	// read with it, for the key's own characters to rule it out
-	add(func(v string) bool { return len(v) == 60 && !strings.ContainsAny(v, base64Too) && madeUp(60)(v) }, base64Too, "EAAA")
+	add(both(noBase64(madeUp(60)), upTo(60)), base64Too, "EAAA")
 	add(unbroken(100), base64Too, "EAAM", "EAAC") // Meta
 	add(both(unbroken(60), upTo(90)), base64Too, "AKCp")
 	add(both(unbroken(50), upTo(64)), base64Too, "cmVmdGtu") // Artifactory's reference tokens
 	add(both(madeUp(70), upTo(400)), base64Too, "eyJrIjoi")  // Grafana's older keys
-	add(scrambled(24, 40), base64Too, "BSA")                 // Brave Search
-	add(scrambled(32, 32), base64Too, "cio")                 // crates.io
+	add(noBase64(scrambled(24, 40)), base64Too, "BSA")       // Brave Search
+	add(noBase64(scrambled(32, 32)), base64Too, "cio")       // crates.io
 	add(scrambled(38, 38), "", "4b1d")                       // ClickHouse Cloud
 	add(scrambled(32, 60), base64Too, "ptr_")                // Portainer
 	add(both(unbroken(43), upTo(43)), "", "oy2")             // NuGet
@@ -269,6 +269,11 @@ func mixed(n int) func(string) bool {
 	return func(v string) bool {
 		return madeUp(n)(v) || len(v) >= n && strings.ToUpper(v) != v && strings.ToLower(v) != v && notASlug(v)
 	}
+}
+
+// noBase64 is ok of a run with none of base64's own + / and = in it.
+func noBase64(ok func(string) bool) func(string) bool {
+	return func(v string) bool { return !strings.ContainsAny(v, base64Too) && ok(v) }
 }
 
 // scrambled is letters and digits, - and _ or + / and = among them, of least to most

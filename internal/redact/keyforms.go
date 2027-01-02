@@ -29,6 +29,8 @@ var keyFormRules = []rule{
 	// encrypted private key, which has four dashes and not five
 	{kind: "PRIVATE_KEY", re: lazyre.New(`-----BEGIN OpenVPN (?:Static key V1|tls-crypt-v2 (?:client|server) key)-----[\s\S]+?-----END OpenVPN [A-Za-z0-9 -]+?-----`), markers: []string{"BEGIN OpenVPN "}},
 	{kind: "PRIVATE_KEY", re: lazyre.New(`---- BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY ----[\s\S]+?---- END (?:[A-Z0-9]+ )*PRIVATE KEY ----`), markers: []string{"PRIVATE KEY ----"}},
+	// one in a form's body or a URL, whole or cut
+	{kind: "PRIVATE_KEY", re: lazyre.New(`-----BEGIN(?:(?:\+|%20)[A-Z0-9]+)*(?:\+|%20)PRIVATE(?:\+|%20)KEY(?:(?:\+|%20)BLOCK)?-----((?:[A-Za-z0-9+/=]|%[0-9A-Fa-f]{2}){20,})`), markers: []string{"PRIVATE+KEY", "PRIVATE%20KEY"}},
 	// minisign's and signify's secret key, which begins with its algorithm,
 	// EdScB2, Ed\0\0B2 or EdBK; a public key is 56 characters
 	{kind: "PRIVATE_KEY", re: lazyre.New(`RW(?:RTY0Iy|QAAEIy|RCSw)[A-Za-z0-9+/]{100,}={0,2}`), markers: []string{"RWRTY0Iy", "RWQAAEIy", "RWRCSw"}, bound: alnum + "+/"},
@@ -66,7 +68,11 @@ func signingSecret(v string) bool {
 // keyFormSpans are the keys no single pattern tells: the rest of a private
 // key's file that was cut, and the keys of 32 bytes nothing names.
 func keyFormSpans(s string) []span {
-	return append(cutKeySpans(s), key32Spans(s)...)
+	found := key32Spans(s)
+	if strings.Contains(s, "PRIVATE KEY") || strings.Contains(s, "OpenVPN ") {
+		found = append(cutKeys(s), found...)
+	}
+	return found
 }
 
 // fieldKeySpans is found, what the rules find in s, as the field s is in has
@@ -116,31 +122,6 @@ func key32Field(key string, args bool) bool {
 		return true
 	}
 	return false
-}
-
-// cutKeySpans are the lines of a private key whose file was cut: head -5 of
-// one has no END line, and tail -5 no BEGIN, so the rule for the whole block
-// finds neither.
-func cutKeySpans(s string) (found []span) {
-	if !strings.Contains(s, "PRIVATE KEY") && !strings.Contains(s, "OpenVPN ") {
-		return nil
-	}
-	heads, tails := keyBlockHead.FindAllStringIndex(s, -1), keyBlockTail.FindAllStringIndex(s, -1)
-	if n := len(heads); n > 0 {
-		// any but the last ends, for the rule of a whole block, at a later
-		// one's END
-		if h := heads[n-1]; len(tails) == 0 || tails[len(tails)-1][0] < h[1] {
-			if a, b := keyLinesAfter(s, h[1]); b > a {
-				found = append(found, span{a, b, "PRIVATE_KEY", ByRule, 0, false, knownByUnknown, ""})
-			}
-		}
-	}
-	if len(tails) > 0 && (len(heads) == 0 || heads[0][0] > tails[0][0]) {
-		if a, b := keyLinesBefore(s, tails[0][0]); b > a {
-			found = append(found, span{a, b, "PRIVATE_KEY", ByRule, 0, false, knownByUnknown, ""})
-		}
-	}
-	return found
 }
 
 // keyLinesAfter is from the first to the last of the lines of base64 that
@@ -195,32 +176,6 @@ func blockHeader(s string) int {
 	return max(n, 0)
 }
 
-// keyLinesBefore is the same of the lines that end before s[i].
-func keyLinesBefore(s string, i int) (from, to int) {
-	from = -1
-	for first := true; ; first = false {
-		end := i - len(linePrefixBefore(s[:i]))
-		end = len(strings.TrimRight(s[:end], "\r\n\\ \t"))
-		start := strings.LastIndexAny(s[:end], "\n\"") + 1
-		start += len(linePrefix(s[start:end]))
-		line := s[start:end]
-		if line == "" || len(line) < 16 && !first || !allBase64(line) {
-			break
-		}
-		if from < 0 {
-			to = end
-		}
-		from, i = start, strings.LastIndexAny(s[:start], "\n\"")+1
-		if i == 0 || s[i-1] == '"' {
-			break // the text's first line, or a JSON string's
-		}
-	}
-	if from < 0 || to-from < 16 {
-		return 0, 0
-	}
-	return from, to
-}
-
 // pastBreaks is i past the white space at s[i:], an escaped line break (\n)
 // as one.
 func pastBreaks(s string, i int) int {
@@ -263,15 +218,6 @@ func linePrefix(s string) string {
 	}
 	blanks()
 	return s[:i]
-}
-
-// linePrefixBefore is the linePrefix s ends with, after its last line break.
-func linePrefixBefore(s string) string {
-	line := s[strings.LastIndexByte(s, '\n')+1:]
-	if linePrefix(line) == line {
-		return line
-	}
-	return ""
 }
 
 // keyByte is a character of base64 in its standard alphabet.
