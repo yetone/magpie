@@ -2029,6 +2029,12 @@ cause:
     days with no owner, and #3104 (usage-ledger) has had none since
     10-20. A filed red is still a test that checks nothing after its
     first failure.
+  - 01-02: #10692 (editor-hints, ja and de at 420) was filed on 12-19
+    with its cause found, and then only named as "open before this"
+    in later records, c363a2f551's among them, which changed that
+    very form. The fix was one line, the same one c687dbdc6 made on
+    11-18 for the same class (13ce3bd6b9). A run that meets a filed
+    red with its cause in the issue takes it, or says who has it.
 - A cancelled run tests nothing. On 10-14 nine pushes in ten minutes
   cancelled each other's runs, and 3c4b4dc97 never had a run of its own;
   its red showed first at 84f14e555.
