@@ -948,9 +948,9 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		dropList()
 		return nil
 	}
-	// profileNamed are the provider tables a profile of config.toml names:
+	// inlineNamed are the provider tables a profile of config.toml names:
 	// the user's to pick, each left as it is
-	profileNamed := func(names []string) map[string]bool {
+	inlineNamed := func(names []string) map[string]bool {
 		named := map[string]bool{}
 		for _, n := range names {
 			if strings.HasPrefix(n, "profiles.") {
@@ -961,6 +961,24 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		}
 		return named
 	}
+	// profileNamed says whether a provider is one a profile names, in
+	// config.toml or in a <name>.config.toml beside it (`codex -p <name>`):
+	// neither its table nor its threads are magpie's to move (#12190)
+	profileNamed := func(names []string) func(id string) bool {
+		inline, files := inlineNamed(names), sessions.CodexProfilesIn(dir)
+		return func(id string) bool { return inline[id] || files.Names(id) }
+	}
+	// connectedOnce says whether magpie ever connected this Codex, by what
+	// that leaves in the stash, a Disconnect included
+	connectedOnce := func() bool {
+		kept := stashShared()
+		for _, k := range []string{"codex" + disconnectedKey, "codex.own_at", "codex.desk_at", "codex.model", "codex.provider", "codex.beside", "codex.joined", "codex.out", codexRelayKey, codexNameOnceKey + keySum(at.real(path))} {
+			if kept[at.key(k)] != "" {
+				return true
+			}
+		}
+		return false
+	}
 	// bringBack moves the threads started while magpie was Codex's
 	// provider (model_provider "magpie") onto the provider Codex is on now,
 	// once it is off magpie: Codex lists only the threads of its current
@@ -969,7 +987,12 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// ChatGPT sign-in, every thread started on magpie was gone from Codex
 	// (kaizaoji on X). Only magpie's own threads move, never those of a
 	// provider of the user's (CC Switch's, #887); none while a profile
-	// still names magpie, whose threads they are; and a copy of each is
+	// still names magpie, whose threads they are: one of config.toml, or a
+	// <name>.config.toml, which `codex -p <name>` runs on magpie while
+	// config.toml is on ChatGPT. Those went to openai at each Sync, and the
+	// next resume sent their history there (#12190). Nor any while magpie
+	// has never connected this Codex: whatever put them on magpie (a
+	// launcher's -c model_provider=…) isn't magpie's. And a copy of each is
 	// kept in magpie's trash (MoveCodexProvider). A thread Codex wrote to
 	// in the last minute, or one a Codex has open, waits for the next
 	// Sync. This machine's Codex only: a distro's state database isn't
@@ -983,7 +1006,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// 'codex-2/gpt-6.1-sol' model is not supported when using Codex with
 	// a ChatGPT account", xxxxpouqqs on X).
 	bringBack := func() {
-		if at.spell != nil || namesMagpie() {
+		if at.spell != nil || !connectedOnce() || namesMagpie() || sessions.CodexProfilesIn(dir).Names(magpieID) {
 			return
 		}
 		to := sessions.CodexProviderIn(dir)
@@ -1106,7 +1129,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			return
 		}
 		names, _ := edit.TOMLTables(path)
-		if from != "openai" && profileNamed(names)[from] {
+		if from != "openai" && profileNamed(names)(from) {
 			return
 		}
 		_, more := codexOnto(dir, from, magpieID)
@@ -1126,7 +1149,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		// the provider Codex goes back to, and giveLent gives these back
 		// to OpenAI once Codex is on it again. None while a profile names
 		// OpenAI, whose threads the user goes on with there.
-		if from != "openai" && !profileNamed(names)["openai"] {
+		if from != "openai" && !profileNamed(names)("openai") {
 			ids, m := codexOnto(dir, "openai", magpieID)
 			more = more || m
 			if len(ids) > 0 {
@@ -1210,7 +1233,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			}
 		}
 		for _, from := range ids {
-			if from == to || get("model_provider") == from || named[from] || from != ccSwitchOfficial && from == stashShared()[at.key("codex.provider")] {
+			if from == to || get("model_provider") == from || named(from) || from != ccSwitchOfficial && from == stashShared()[at.key("codex.provider")] {
 				continue
 			}
 			retagged, err := sessions.RetagPagedCodexThreads(dir, from, to)
@@ -1262,7 +1285,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			return
 		}
 		names, _ := edit.TOMLTables(path)
-		if profileNamed(names)[from] {
+		if profileNamed(names)(from) {
 			return
 		}
 		ids, more := codexOnto(dir, from, "openai")
@@ -1345,7 +1368,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		read := false
 		for _, n := range names {
 			id, ok := strings.CutPrefix(n, "model_providers.")
-			if !ok || id == magpieID || codexBuiltinProvider[id] || named[id] || isCCSwitchMirror(id) {
+			if !ok || id == magpieID || codexBuiltinProvider[id] || named(id) || isCCSwitchMirror(id) {
 				continue
 			}
 			t, _ := edit.GetTOMLTable(path, n)
@@ -1401,9 +1424,11 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// config.toml never had it. A table magpie wrote for it was merged
 	// with the app's -c one, and Codex refused the config: "provider auth
 	// cannot be combined with experimental_bearer_token" (JsonParser on
-	// X). Such an id is the app's, never magpie's to write.
+	// X). Such an id is the app's, never magpie's to write. Nor is one a
+	// <name>.config.toml names: that profile's table is laid over
+	// config.toml's, so magpie's key there went to the provider it names.
 	threadTableFor := func(id string) bool {
-		return ccSwitchProvider.MatchString(id) || slices.Contains(filedTables(), id)
+		return (ccSwitchProvider.MatchString(id) || slices.Contains(filedTables(), id)) && !sessions.CodexProfilesIn(dir).Names(id)
 	}
 	// the user disconnected Codex and hasn't connected it since: magpie
 	// writes nothing of its own back (paynezhuang on Discord: the base URL
@@ -1419,11 +1444,12 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// again (takeTables), for the threads that name it to open.
 	dropStrayTables := func(providers map[string]any) error {
 		names, _ := edit.TOMLTables(path)
-		named := profileNamed(names)
+		named, files := inlineNamed(names), sessions.CodexProfilesIn(dir)
 		off := disconnected()
 		for id, v := range providers {
-			// one Codex or a profile is on is the user's, however made
-			if threadTableFor(id) && !off || !codexThreadTableOurs(id, v) || !slices.Contains(names, "model_providers."+id) || named[id] || get("model_provider") == id {
+			// one Codex or a profile is on is the user's, however made; a
+			// profile file with a table of its own doesn't need it
+			if threadTableFor(id) && !off || !codexThreadTableOurs(id, v) || !slices.Contains(names, "model_providers."+id) || named[id] || files.LeansOn(id) || get("model_provider") == id {
 				continue
 			}
 			if slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "model_providers."+id+".") }) {
@@ -1514,7 +1540,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		taken := mirrorsTaken()
 		for _, n := range names {
 			id, ok := strings.CutPrefix(n, "model_providers.")
-			if !ok || named[id] || !isCCSwitchMirror(id) {
+			if !ok || named(id) || !isCCSwitchMirror(id) {
 				continue
 			}
 			if t, _ := edit.GetTOMLTable(path, n); t["base_url"] != "" {
@@ -1773,7 +1799,8 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	}
 	// dropOwnTable takes magpie's [model_providers.magpie] out of
 	// config.toml once the user disconnected Codex and nothing needs it:
-	// no model_provider names magpie, at the top or in a profile, and no
+	// no model_provider names magpie, at the top, in a profile or in a
+	// <name>.config.toml that has no table of its own for it, and no
 	// thread in Codex's state database is on magpie (bringBack moved
 	// them; one the Codex app holds open moves at a later Sync, and the
 	// table goes then). Left there, it kept the id: the provider the user
@@ -1784,7 +1811,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 	// is kept for the next one (codexNameKey). Not in a distro, whose
 	// state database isn't this machine's to read.
 	dropOwnTable := func() error {
-		if at.spell != nil || !disconnected() || namesMagpie() {
+		if at.spell != nil || !disconnected() || namesMagpie() || sessions.CodexProfilesIn(dir).LeansOn(magpieID) {
 			return nil
 		}
 		table := "model_providers." + magpieID
@@ -1863,7 +1890,7 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 			return
 		}
 		names, _ := edit.TOMLTables(path)
-		if profileNamed(names)["openai"] {
+		if profileNamed(names)("openai") {
 			return
 		}
 		ids, more := codexOnto(dir, "openai", to)
@@ -2330,8 +2357,37 @@ func codexOn(at place, path, catalogPath, deskPath string) (a *Agent, threads fu
 		return false, nil
 	}
 
+	// giveProfile gives magpie back, once, the threads of a
+	// <name>.config.toml on magpie that a magpie before #12190 moved to
+	// openai: left there, the next resume sends their history to OpenAI.
+	// They are known by their model, one of magpie's (an id with a /,
+	// which no ChatGPT or OpenAI model has), and only while openai is
+	// OpenAI itself: with an openai_base_url it may be a relay, whose
+	// models have one too. One the user has gone on with on OpenAI since
+	// is on a model of OpenAI's, and stays. Nor with a Codex magpie has
+	// ever connected: its threads on magpie's models are on openai by right,
+	// started beside the sign-in or brought back by a Disconnect, and the
+	// Sessions page moves one.
+	giveProfile := func() {
+		key := at.key("codex.profile_back")
+		if at.spell != nil || stashShared()[key] != "" || connectedOnce() || get("openai_base_url") != "" || sessions.CodexProviderIn(dir) != "openai" || !sessions.CodexProfilesIn(dir).On(magpieID) {
+			return
+		}
+		ids, ok := sessions.CodexThreadsOnModel(dir, "openai", "/")
+		if !ok {
+			return
+		}
+		t3Move(dir, "openai", magpieID, ids, "a profile of Codex's started on magpie")
+		// one that is open, or was written to this minute, moves later
+		if left, ok := sessions.CodexThreadsOnModel(dir, "openai", "/"); !ok || len(left) > 0 && sessions.CodexThreadsBusyOn(dir, "openai") {
+			return
+		}
+		stash(map[string]string{key: "1"})
+	}
+
 	threads = func() {
 		bringBack()
+		giveProfile()
 		bringOver()
 		bringOfficial()
 		bringBeside()
@@ -4264,7 +4320,8 @@ func t3Move(dir, from, to string, ids []string, what string) {
 func codexRetagOpenThreads(home string) {
 	now := sessions.CodexProviderIn(home)
 	for _, from := range []string{"openai", magpieID} {
-		if from == now {
+		// a profile of the user's on magpie goes on with its own (bringBack)
+		if from == now || from == magpieID && sessions.CodexProfileNames(home, magpieID) {
 			continue
 		}
 		// T3 Code's threads on magpie stay there, where T3 resumes them

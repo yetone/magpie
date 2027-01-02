@@ -3378,9 +3378,14 @@ resume go on another provider (codex-rs `config_manager.rs`
 `load_for_resume`). So a Codex thread saved on a provider other than the
 one Codex is on runs as `codex resume -c model_provider=<its provider> <id>`
 while config.toml has that table, or it is a built-in (`openai`, `ollama`,
-…), and Codex runs it embedded, on its own provider; when the provider is
-gone, `MoveCodexProvider` moves it to the one Codex is on first (its files
-in magpie's trash), and it resumes there (mrten_95615 on Discord). A WSL
+…), and Codex runs it embedded, on its own provider. A provider only a
+`<name>.config.toml` has (`codex -p <name>`, `CodexProfilesIn`) isn't gone:
+the thread runs as `codex resume -p <name> <id>` (tried with Codex 0.180.0),
+and is never moved, as it was, onto the provider config.toml is on, which
+was then sent all of it (#12190, `TestCodexResumeInItsProfileFile`). When
+the provider is gone, `MoveCodexProvider` moves it to the one Codex is on
+first (its files in magpie's trash), and it resumes there (mrten_95615 on
+Discord). A WSL
 distro's Codex session is as listed. `TestCodexResumeOnItsProvider`; both
 cases were resumed by a real Codex 0.166.0 in a sandbox `CODEX_HOME`.
 `codex resume <id>` looks only in its own home's `sessions`, so a

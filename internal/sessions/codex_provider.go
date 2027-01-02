@@ -651,6 +651,42 @@ func CodexThreadsBy(home, p string) (threads map[string]CodexThreadBy, ok bool) 
 	return threads, ok
 }
 
+// CodexThreadsOnModel are the ids of the threads a Codex folder's state
+// databases keep on the provider p whose model has part in it. ok is false
+// when one couldn't be read.
+func CodexThreadsOnModel(home, p, part string) (ids []string, ok bool) {
+	ok = true
+	for _, path := range codexStateDBs(home) {
+		u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
+		if len(u.Path) >= 2 && u.Path[1] == ':' {
+			u.Path = "/" + u.Path
+		}
+		db, err := sql.Open("sqlite", u.String())
+		if err != nil {
+			ok = false
+			continue
+		}
+		rows, err := db.Query(`SELECT id FROM threads WHERE model_provider = ? AND instr(COALESCE(model, ''), ?) > 0 ORDER BY id`, p, part)
+		if err != nil {
+			ok = false
+			db.Close()
+			continue
+		}
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil && safeID.MatchString(id) && !contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		if rows.Err() != nil {
+			ok = false
+		}
+		rows.Close()
+		db.Close()
+	}
+	return ids, ok
+}
+
 // CodexThreadBy is who started a Codex thread, and on what model.
 type CodexThreadBy struct {
 	Originator string

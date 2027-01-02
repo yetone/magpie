@@ -88,3 +88,49 @@ func TestCodexResumeOnItsProvider(t *testing.T) {
 		t.Fatal("a Claude session's line changed")
 	}
 }
+
+// #12190: a provider only a <name>.config.toml has isn't gone. The thread
+// is that profile's (`codex -p mg`): it resumes with it, and was moved to
+// the provider config.toml is on, which the resume then sent all of it to.
+// While a profile file can't be read nothing moves.
+func TestCodexResumeInItsProfileFile(t *testing.T) {
+	_, codex := manageSetup(t)
+	main := filepath.Join(codex, "sessions", "2026", "09", "20", "rollout-2026-09-20T15-48-28-"+mgCX+".jsonl")
+	b, err := os.ReadFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := bytes.Replace(b, []byte(`"model_provider":"openai"`), []byte(`"model_provider":"magpie"`), 1)
+	old := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
+	os.WriteFile(main, orig, 0o644)
+	os.Chtimes(main, old, old)
+	codexStateDB(t, codex, mgCX, "magpie")
+	os.WriteFile(filepath.Join(codex, "config.toml"), []byte("model = \"gpt-5.5\"\n"), 0o644)
+	profile := filepath.Join(codex, "mg.config.toml")
+	for _, c := range []struct{ text, args string }{
+		{"model_provider = \"magpie\"\n\n[model_providers.magpie]\nname = \"magpie\"\nbase_url = \"http://127.0.0.1:1/v1\"\n", "-p mg "},
+		{"[model_providers.magpie]\nname = \"magpie\"\nbase_url = \"http://127.0.0.1:1/v1\"\n", ""},
+		{"model_provider = \n", ""},
+	} {
+		os.WriteFile(profile, []byte(c.text), 0o644)
+		s, ok := Find("codex", mgCX)
+		if !ok {
+			t.Fatal("no session")
+		}
+		want := strings.TrimSuffix(s.Resume, mgCX) + c.args + mgCX
+		if got := ResumeNow(s); got != want {
+			t.Errorf("%q: resume %q, want %q", c.text, got, want)
+		}
+		if b, _ := os.ReadFile(main); !bytes.Equal(b, orig) {
+			t.Fatalf("%q: a profile file's thread was changed", c.text)
+		}
+	}
+	os.Remove(profile)
+	s, _ := Find("codex", mgCX)
+	if got := ResumeNow(s); got != s.Resume {
+		t.Fatalf("resume %q, want %q", got, s.Resume)
+	}
+	if b, _ := os.ReadFile(main); !bytes.Contains(b, []byte(`"model_provider":"openai"`)) {
+		t.Fatal("with its profile gone the thread stayed where Codex can't resume it")
+	}
+}

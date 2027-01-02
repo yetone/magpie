@@ -62,7 +62,8 @@ func codexProviderKnown(home, p string) bool {
 // made when the user opens it, not on each listing. For a Codex session
 // started on a provider other than the one Codex is on now, that is
 // `codex resume -c model_provider=<its provider> <id>` while config.toml
-// still has that provider, so it goes on where it was made; when the
+// still has that provider, so it goes on where it was made, or `codex
+// resume -p <profile> <id>` when a <profile>.config.toml has it; when the
 // provider is gone the thread is moved to the one Codex is on
 // (MoveCodexProvider, its files kept in magpie's trash first) and resumed
 // there, the only way Codex resumes it at all. Any other session, and a
@@ -80,14 +81,26 @@ func ResumeNow(s Session) string {
 	if was == "" || was == now || !codexProviderRe.MatchString(was) {
 		return s.Resume
 	}
-	if codexProviderKnown(home, was) {
+	with := func(args string) string {
 		// after "resume" whichever codex it is, the desktop app's with its
 		// --no-daemon too (codexResumeLine)
 		for _, run := range []string{" resume ", " resume --no-daemon "} {
 			if i := strings.LastIndex(s.Resume, run+s.ID); i >= 0 {
 				i += len(run)
-				return s.Resume[:i] + "-c model_provider=" + was + " " + s.Resume[i:]
+				return s.Resume[:i] + args + " " + s.Resume[i:]
 			}
+		}
+		return s.Resume
+	}
+	if codexProviderKnown(home, was) {
+		return with("-c model_provider=" + was)
+	}
+	// a provider only a <name>.config.toml has isn't gone: the thread is
+	// that profile's, and goes on there, never on the one Codex is on now,
+	// which would be sent all it says (#12190)
+	if ps := CodexProfilesIn(home); ps.Names(was) {
+		if name := ps.on(was); name != "" {
+			return with("-p " + name)
 		}
 		return s.Resume
 	}
