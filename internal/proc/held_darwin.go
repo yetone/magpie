@@ -101,13 +101,9 @@ func footprint(pid int) (int64, error) {
 // exeName is the file name of pid's executable, proc_pidpath's; "" when
 // it can't be read. The process table's name is cut at 16 bytes.
 func exeName(pid int) string {
-	var buf [4 * 1024]byte // PROC_PIDPATHINFO_MAXSIZE
-	_, _, errno := syscall.Syscall6(syscall.SYS_PROC_INFO, procInfoCallPidinfo, uintptr(pid), procPidPathInfo, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if errno != 0 {
+	p, err := exePath(pid)
+	if err != nil || p == "" {
 		return ""
 	}
-	if i := bytes.IndexByte(buf[:], 0); i > 0 {
-		return filepath.Base(string(buf[:i]))
-	}
-	return ""
+	return filepath.Base(p)
 }

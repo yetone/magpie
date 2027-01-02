@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
@@ -73,7 +75,8 @@ func RemoveRetired(bundle string) {
 	os.Remove(retiredDir(bundle)) // only when empty
 }
 
-// unusedRetired is the copies in bundle's retiredDir no process runs from.
+// unusedRetired is the copies in bundle's retiredDir no process runs from,
+// another user's (fast user switching) no more than this one's.
 func unusedRetired(bundle string) []string {
 	if runtime.GOOS != "darwin" || bundle == "" {
 		return nil
@@ -92,7 +95,40 @@ func unusedRetired(bundle string) []string {
 			unused = append(unused, p)
 		}
 	}
-	return unused
+	if len(unused) == 0 {
+		return nil
+	}
+	// lsof, asked as this user, doesn't see what another user's processes
+	// have open (#12222)
+	exes, err := exePaths()
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(unused, func(p string) bool { return anyIn(exes, p) })
+}
+
+// exePaths is proc.ExePaths, a variable so tests can have it fail.
+var exePaths = proc.ExePaths
+
+// anyIn says whether one of exes, files as the system names them, lies in
+// the retired copy app; true when app can't be looked at.
+func anyIn(exes []string, app string) bool {
+	want, err := os.Stat(app)
+	if err != nil {
+		return true
+	}
+	const in = "/" + retiredName + "/"
+	for _, exe := range exes {
+		dir, rest, ok := strings.Cut(exe, in)
+		if !ok {
+			continue
+		}
+		name, _, _ := strings.Cut(rest, "/")
+		if fi, err := os.Stat(dir + in + name); err == nil && os.SameFile(want, fi) {
+			return true
+		}
+	}
+	return false
 }
 
 // runFrom says whether a process may be running a program in app's

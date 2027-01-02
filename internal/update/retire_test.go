@@ -4,14 +4,18 @@ package update
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // #4983, #2362: on macOS 13 every update quit magpie for good. Install
@@ -165,17 +169,9 @@ func TestRetiredHelper(t *testing.T) {
 	time.Sleep(time.Minute)
 }
 
-// The copy an update replaced is removed once nothing runs from it, and
-// not before: a `magpie web` started from the app runs on as the old
-// version after the app updated (#4983's reporter runs one under launchd),
-// and it starts agents and plugin hosts as long as it lives.
-func TestRetiredKeptWhileRunFrom(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("lsof, and an app bundle")
-	}
-	apps := filepath.Join(t.TempDir(), "Applications")
-	bundle := filepath.Join(apps, "magpie.app")
-	app(t, bundle, "old")
+// startFrom starts TestRetiredHelper from bundle, as its magpie.
+func startFrom(t *testing.T, bundle string) *exec.Cmd {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -194,13 +190,28 @@ func TestRetiredKeptWhileRunFrom(t *testing.T) {
 	if err := web.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer web.Process.Kill()
+	t.Cleanup(func() { web.Process.Kill(); web.Wait() })
 	// Start returns before macOS has checked the program, and it kills one
 	// whose file is moved meanwhile: nothing then ran from the old app, and
 	// it was rightly removed (#8046)
 	if line, err := bufio.NewReader(said).ReadString('\n'); strings.TrimSpace(line) != helperUp {
 		t.Fatalf("the process to run from the old app said %q: %v", line, err)
 	}
+	return web
+}
+
+// The copy an update replaced is removed once nothing runs from it, and
+// not before: a `magpie web` started from the app runs on as the old
+// version after the app updated (#4983's reporter runs one under launchd),
+// and it starts agents and plugin hosts as long as it lives.
+func TestRetiredKeptWhileRunFrom(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("lsof, and an app bundle")
+	}
+	apps := filepath.Join(t.TempDir(), "Applications")
+	bundle := filepath.Join(apps, "magpie.app")
+	app(t, bundle, "old")
+	web := startFrom(t, bundle)
 	staged := filepath.Join(stageDir(apps), stagedName)
 	app(t, staged, "new")
 	if err := Install(staged, bundle); err != nil {
@@ -238,6 +249,80 @@ func TestRetiredKeptWhenUnknown(t *testing.T) {
 	RemoveRetired(bundle)
 	if _, err := os.Stat(old); err != nil {
 		t.Errorf("a copy whose use couldn't be told was removed: %v", err)
+	}
+}
+
+// Another user of the Mac (fast user switching) may run a copy an update
+// replaced, and lsof, asked as this user, doesn't say so (#12222). The copy
+// theirs runs from is kept, by this user's cleanup and by the
+// administrator's script, and the others go; theirs goes once it has quit.
+func TestCopyAnotherUserRunsIsKept(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the copies are removed on a Mac only (unusedRetired)")
+	}
+	defer func(r func(string) bool, e func() ([]string, error)) { runFrom, exePaths = r, e }(runFrom, exePaths)
+	defer func(r func(string, ...string) ([]byte, error)) { run = r }(run)
+	var script string
+	run = func(name string, args ...string) ([]byte, error) {
+		script = args[len(args)-1]
+		return nil, nil
+	}
+	apps := filepath.Join(t.TempDir(), "Applications")
+	bundle := filepath.Join(apps, "magpie.app")
+	install := func(v string) {
+		t.Helper()
+		staged := filepath.Join(stageDir(apps), stagedName)
+		app(t, staged, v)
+		if err := Install(staged, bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runFrom = func(string) bool { return true } // every copy stays while they are made
+	app(t, bundle, "v1")
+	install("v2")
+	theirs := startFrom(t, bundle)
+	install("v3")
+	install("v4")
+	copyOf := map[string]string{} // version: its copy
+	es, _ := os.ReadDir(retiredDir(bundle))
+	for _, e := range es {
+		p := filepath.Join(retiredDir(bundle), e.Name())
+		copyOf[version(t, p)] = p
+	}
+	if len(copyOf) != 3 {
+		t.Fatalf("after three updates the copies are %v, want v1 to v3", copyOf)
+	}
+	runFrom = func(string) bool { return false } // what lsof says of another user's
+
+	goes := func(name string, want ...string) {
+		t.Helper()
+		if err := InstallAsAdmin(filepath.Join(t.TempDir(), "update", stagedName), bundle); err != nil {
+			t.Fatal(err)
+		}
+		for v, p := range copyOf {
+			if got := strings.Contains(script, appleString(shellQuote(p))); got != slices.Contains(want, v) {
+				t.Errorf("%s: the administrator's script removes %s's copy: %v", name, v, got)
+			}
+		}
+	}
+	exePaths = func() ([]string, error) { return nil, errors.New("refused") }
+	goes("it can't be told")
+	RemoveRetired(bundle)
+	if es, _ := os.ReadDir(retiredDir(bundle)); len(es) != 3 {
+		t.Errorf("when it can't be told, %d of 3 copies are left", len(es))
+	}
+
+	exePaths = proc.ExePaths
+	goes("theirs runs v2", "v1", "v3")
+	RemoveRetired(bundle)
+	if es, _ := os.ReadDir(retiredDir(bundle)); len(es) != 1 || version(t, copyOf["v2"]) != "v2" {
+		t.Errorf("while theirs runs v2, %d copies are left, want v2's alone", len(es))
+	}
+	theirs.Process.Kill()
+	theirs.Wait()
+	RemoveRetired(bundle)
+	if _, err := os.Stat(retiredDir(bundle)); !os.IsNotExist(err) {
+		t.Errorf("once theirs has quit, the copies are left: %v", err)
 	}
 }
 
