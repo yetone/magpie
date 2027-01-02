@@ -518,11 +518,8 @@ func browserExtensionKey(r *http.Request) (access.Identity, bool) {
 		// a key lanGuard didn't read: the gateway isn't on the network,
 		// so this is a container's published port or a proxy on this
 		// computer
-		for _, k := range callerKeys(r) {
-			if c, err := access.Check(k); err == nil && c.KeyID != "" {
-				who = c
-				break
-			}
+		if c, err := callerBy(r); err == nil {
+			who = c
 		}
 	}
 	if who.KeyID == "" || (who.ReadOnly && !who.Browser) {

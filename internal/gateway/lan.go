@@ -920,6 +920,8 @@ func lanGuard(next http.Handler) http.Handler {
 			if remote {
 				r = r.WithContext(context.WithValue(r.Context(), lanKeyed{}, true))
 			}
+		} else if pageHeld(w, r) {
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -999,7 +1001,8 @@ func rebound(r *http.Request) bool {
 	if !fromBrowser(r) || ownHost(r.Host) {
 		return false
 	}
-	return !slices.ContainsFunc(callerKeys(r), func(k string) bool { _, ok := access.Authenticate(k); return ok })
+	_, err := callerBy(r)
+	return err != nil
 }
 
 // fromBrowser: the request carries what a browser puts on every request
@@ -1042,10 +1045,14 @@ func ownHost(host string) bool {
 // callerGuard also covers embedded handlers used by the web app and tests.
 func callerGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if access.Caller(r.Context()).KeyID == "" && managedKey(r) && (local(r) || keyedFrom(r)) {
-			var ok bool
-			r, ok = identifyCaller(w, r)
-			if !ok {
+		if access.Caller(r.Context()).KeyID == "" && (local(r) || keyedFrom(r)) {
+			if managedKey(r) {
+				var ok bool
+				r, ok = identifyCaller(w, r)
+				if !ok {
+					return
+				}
+			} else if pageHeld(w, r) {
 				return
 			}
 		}
@@ -1054,20 +1061,12 @@ func callerGuard(next http.Handler) http.Handler {
 }
 
 func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	var who access.Identity
-	ok := false
-	var refused *access.Refused
-	for _, k := range callerKeys(r) {
-		var err error
-		if who, err = access.Check(k); err == nil {
-			ok = true
-			break
-		}
-		if refused == nil {
-			errors.As(err, &refused)
-		}
+	who, err := callerBy(r)
+	ok := err == nil
+	if refuseGuess(w, err) {
+		return r, false
 	}
-	if !ok && refused != nil {
+	if refused := (*access.Refused)(nil); errors.As(err, &refused) {
 		// an expired key, or one its issuer no longer lets in, is told so
 		// on every route, from this computer too: a sandbox's agent on
 		// loopback holding a key that has run out is not let on as one
@@ -1078,9 +1077,9 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 	}
 	if !ok && !local(r) {
 		if over, retry := tooManyAuthFails(); over {
-			// A flood of wrong keys: stop answering each one (no 401 oracle,
-			// no unbounded work) until the bucket refills. A valid key never
-			// reaches here, so a real caller is not held.
+			// A flood of wrong keys: stop telling and logging each one until
+			// the bucket refills. A valid key never reaches here, so this
+			// stops nobody guessing: callerBy does (guesses.go).
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 			writeError(w, provider.Chat, http.StatusTooManyRequests, "too many failed authentications; slow down and send an enabled magpie gateway key")
 			return r, false

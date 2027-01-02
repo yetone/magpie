@@ -141,8 +141,11 @@ func corsAnswered(w http.ResponseWriter, r *http.Request) bool {
 // lanGuard recorded, or one in its own headers, which is where a handler
 // called without lanGuard finds it (the web app's embedded calls, tests).
 func keyedCaller(r *http.Request) bool {
-	return access.Caller(r.Context()).KeyID != "" ||
-		slices.ContainsFunc(callerKeys(r), func(k string) bool { _, ok := access.Authenticate(k); return ok })
+	if access.Caller(r.Context()).KeyID != "" {
+		return true
+	}
+	_, err := callerBy(r)
+	return err == nil
 }
 
 // foreignPage: origin is an http(s) web page that is neither on this

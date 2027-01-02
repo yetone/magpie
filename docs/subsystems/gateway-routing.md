@@ -2031,6 +2031,40 @@ there.
 `TestConnectWithEveryProviderKeptToOthers`, `TestProviderAgentsCommand`,
 `only-agents.test.cjs`.
 
+## Guessing a gateway key
+
+A key's own value (`access.Change.Secret`) may be eight characters of the
+user's choosing, which a word list finds. `tooManyAuthFails`
+([`auththrottle.go`](../../internal/gateway/auththrottle.go)) turns a flood
+of wrong keys into 429s and lets a right one in, so it locks nobody out and
+stops nobody guessing either: the right key was the one answer that wasn't a
+429. [`guesses.go`](../../internal/gateway/guesses.go) holds the tries.
+
+- Each address (an IPv6 one by its /56) has 20 different wrong keys and one
+  more every 10s, counted apart for another computer (`guessRemote`), a web
+  page in a browser here (`guessPage`), this computer while a key is asked
+  here (`guessHere`), and `magpie web`'s page (`guessWeb`). Past that the
+  right key is refused just as a wrong one is, 429 with `Retry-After`. The
+  same wrong key again costs nothing, nor does magpie's placeholder token.
+- Never held: a key magpie made, one of 32 characters or more, and a caller
+  let in with its key before (`knownID`: address, all the forwarding headers
+  say, Origin, Host, User-Agent and key).
+- Every place that tells a right key from a wrong one goes through it
+  (`callerBy`): `lanGuard`, `callerGuard`, `corsGuard`, the rebinding check,
+  the browser extension's key, `/v1/magpie/usage/requests`, and a magpie's
+  proof by its key's id. A page on this computer needs no key for most of
+  what it asks, so a wrong typed key of one is counted too (`pageHeld`).
+  A new reader of a caller's key uses `callerBy`, never `access.Check`.
+- What is left: a typed key used for the first time, or after a restart,
+  from an address that is guessing waits until it stops, and a guesser that
+  looks the same as a caller in use in all of the above (one TCP tunnel that
+  names nobody) still learns that caller's key when it hits on it. A key
+  nobody guesses has neither.
+
+Covered by `TestGuessedKeyIsNotToldApart`, `TestGuessesHoldTheGuesserAlone`,
+`TestGuessesAreBounded`, `TestGuessedBrowserKeyIsNotToldApart` and
+`TestWebKeyGuessesAreHeld`.
+
 ## A route group bound to chosen gateway keys
 
 A routing group may be bound to some gateway keys (`Group.Keys`, key ids;
@@ -4095,7 +4129,8 @@ enabled key has that id (`access.ProveSecret`). It carries no key, so
 only while magpie is shared and past the allow list, the rebinding check
 and the not-shared refusal still first; `corsGuard` still judges its
 Origin, and the handler refuses anything from a browser (`fromBrowser`). An
-unknown id from another machine counts against `tooManyAuthFails`. Only a
+unknown id from another machine counts against `tooManyAuthFails`, and as a
+guess at a typed key (Guessing a gateway key, above). Only a
 caller that already has the key's sha256 gets a proof, for a nonce and
 address of its own choosing under a key it doesn't hold. Covered by
 `TestRemoteProveAnswersOnlyTheKeysHolder`

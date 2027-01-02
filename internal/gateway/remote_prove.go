@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
@@ -64,6 +65,20 @@ func (s *Server) prove(w http.ResponseWriter, r *http.Request) {
 	}
 	at, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	key, ok := access.ProveSecret(in.KeyID)
+	// an id is a guess at a typed key as the key itself is (guesses.go), so
+	// one is held as the key is, whether or not there is such a key
+	if way := guessWayOf(r); way != guessFree && guessable(key) {
+		var wait time.Duration
+		if ok {
+			wait = guesses.right(r, way, "proof "+in.KeyID)
+		} else {
+			wait = guesses.wrong(r, way, []string{"proof " + in.KeyID})
+		}
+		if wait > 0 {
+			refuseGuess(w, &guessHold{wait})
+			return
+		}
+	}
 	if !ok || at == nil {
 		if !local(r) {
 			if over, retry := tooManyAuthFails(); over {

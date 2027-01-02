@@ -106,11 +106,8 @@ func (s *Server) usageIngest(w http.ResponseWriter, r *http.Request) {
 	if fromBrowser(r) && who.KeyID == "" {
 		// lanGuard identified only a remote or managed key; a page on this
 		// computer with a key is looked up here
-		for _, k := range callerKeys(r) {
-			if id, ok := access.Authenticate(k); ok {
-				who = id
-				break
-			}
+		if id, err := callerBy(r); err == nil {
+			who = id
 		}
 		if who.KeyID == "" {
 			writeError(w, provider.Chat, http.StatusForbidden, "a browser page may report usage only with an enabled magpie gateway key (Authorization: Bearer <key>): a page has no say in what this computer's usage counts")

@@ -6,12 +6,12 @@ import (
 )
 
 // A publicly reachable gateway turns every request away without a valid
-// gateway key, but nothing capped how fast a remote client could try keys:
-// no limit let a weak user-set key be guessed, and each try gave a yes/no
-// oracle on whether a key was valid. authFailThrottle caps *failed remote*
-// authentications. A request that carries a valid key, and any request from
-// this computer, never touch it, so flooding wrong keys can only turn later
-// wrong keys into 429s — it can never lock a real user out.
+// gateway key. authThrottle caps how many of those refusals are told and
+// logged one by one. A request that carries a valid key, and any request
+// from this computer, never touch it, so flooding wrong keys can only turn
+// later wrong keys into 429s — it can never lock a real user out. For the
+// same reason it slows nobody down who is guessing a key: the right one is
+// answered however many wrong ones came before it. guesses.go does that.
 //
 // It is one token bucket shared across all remote callers. Keying it per
 // client address would be pointless behind a reverse proxy, where every
@@ -63,4 +63,5 @@ func resetAuthThrottle() {
 	t.Lock()
 	t.tokens, t.last, t.now = authFailBurst, time.Time{}, time.Now
 	t.Unlock()
+	guesses.reset()
 }

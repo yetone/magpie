@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -16,6 +17,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -289,8 +291,18 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 	if where == "" {
 		where = "the k= in the link magpie printed when it started"
 	}
-	same := func(v string) bool { return subtle.ConstantTimeCompare([]byte(v), []byte(key)) == 1 }
+	// heldBack is what a browser is told while the key isn't read from
+	// where it is (webKeyTaken), "" when it was read
+	heldBack := func(rw http.ResponseWriter, held time.Duration) string {
+		if held == 0 {
+			return ""
+		}
+		secs := int(held.Seconds()) + 1
+		rw.Header().Set("Retry-After", strconv.Itoa(secs))
+		return fmt.Sprintf("Too many wrong keys came from this address, so no key is read from it for now, right or wrong: try again in %ds.", secs)
+	}
 	setCookie := func(rw http.ResponseWriter, r *http.Request) {
+		gateway.PageKeyIn(r, key)
 		// Priority=High (Chrome's): the page's host is often an address
 		// other services share on other ports, and a browser keeps a
 		// limited number of cookies for one host, all ports together;
@@ -322,10 +334,13 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 			q.Del("k")
 			u := *r.URL
 			u.RawQuery = q.Encode()
-			if !same(r.URL.Query().Get("k")) {
+			if ok, held := webKeyTaken(r, key, r.URL.Query().Get("k")); !ok {
 				// a browser gets the form, as without a key: a bare line
 				// of text read as a broken page (jenryai on X)
 				why := "This link's key is not this magpie web's: the key changed since the link was made, or the link is another magpie's."
+				if h := heldBack(rw, held); h != "" {
+					why = h
+				}
 				if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
 					webTurnedAwayAt(rw, r, u.RequestURI(), why, where, pk)
 					return
@@ -347,8 +362,8 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 		if r.URL.Path == webSignInPath && r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(rw, r.Body, 4096)
 			back := localPath(r.PostFormValue("back"))
-			if !same(r.PostFormValue("key")) {
-				webTurnedAwayAt(rw, r, back, "That key is not this magpie web's.", where, pk)
+			if ok, held := webKeyTaken(r, key, r.PostFormValue("key")); !ok {
+				webTurnedAwayAt(rw, r, back, cmp.Or(heldBack(rw, held), "That key is not this magpie web's."), where, pk)
 				return
 			}
 			signIn(rw, r, back)
@@ -383,31 +398,33 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 		// A browser can hold more than one cookie of this name (one set
 		// for another path or domain, an old run's): any that carries
 		// the key will do, not only the first sent.
-		sent := r.CookiesNamed(cookie)
-		for _, c := range sent {
-			if same(c.Value) {
-				if r.TLS != nil && r.Header.Get("Sec-Fetch-Mode") == "navigate" {
-					// a cookie set before it was Secure is set again as
-					// Secure, in its place, when the page is opened
-					setCookie(rw, r)
-				}
-				// the passkeys of the key it signed in with: a browser
-				// signed in with the key alone (not a box's sign-in)
-				if r.URL.Path == "/api/passkeys" || strings.HasPrefix(r.URL.Path, "/api/passkeys/") {
-					if err := own(r); err != nil {
-						http.Error(rw, "magpie's API answers magpie's own page only", http.StatusForbidden)
-						return
-					}
-					pk.routes().ServeHTTP(rw, r)
+		sent := webCookies(r, cookie)
+		signedIn, held := webKeyTaken(r, key, sent...)
+		if signedIn {
+			if r.TLS != nil && r.Header.Get("Sec-Fetch-Mode") == "navigate" {
+				// a cookie set before it was Secure is set again as
+				// Secure, in its place, when the page is opened
+				setCookie(rw, r)
+			}
+			// the passkeys of the key it signed in with: a browser
+			// signed in with the key alone (not a box's sign-in)
+			if r.URL.Path == "/api/passkeys" || strings.HasPrefix(r.URL.Path, "/api/passkeys/") {
+				if err := own(r); err != nil {
+					http.Error(rw, "magpie's API answers magpie's own page only", http.StatusForbidden)
 					return
 				}
-				next.ServeHTTP(rw, r)
+				pk.routes().ServeHTTP(rw, r)
 				return
 			}
+			next.ServeHTTP(rw, r)
+			return
 		}
 		why, short := "This browser isn't signed in at this address: it sent no sign-in cookie. Opening the link with the key once signs it in, at the address in the link (a name and an IP are two addresses, and a private window is a browser of its own). A browser keeps cookies per host, not per port, so another service on this host's other ports can take the sign-in away: by clearing its site data (a sign-out often does), or by filling the host's cookie limit.", "no cookie sent"
 		if len(sent) > 0 {
 			why, short = "This browser's sign-in cookie holds a key that isn't this magpie web's: the key changed after it signed in (MAGPIE_WEB_KEY changed, or a start without it made a new one).", "its cookie holds another key"
+		}
+		if h := heldBack(rw, held); h != "" {
+			why, short = h, "too many wrong keys came from its address"
 		}
 		lead := "the key is " + where + ". "
 		// on a LazyCat box the box's sign-in is the way in, with no
@@ -650,10 +667,8 @@ func webServed(port, key, where string, box boxSignIn, page http.Handler) http.H
 // the request again there.
 func webSignedIn(cookie, key string, box boxSignIn) func(*http.Request) bool {
 	return func(r *http.Request) bool {
-		for _, c := range r.CookiesNamed(cookie) {
-			if subtle.ConstantTimeCompare([]byte(c.Value), []byte(key)) == 1 {
-				return true
-			}
+		if ok, _ := webKeyTaken(r, key, webCookies(r, cookie)...); ok {
+			return true
 		}
 		if box != nil {
 			why, _ := box(r)
@@ -661,6 +676,38 @@ func webSignedIn(cookie, key string, box boxSignIn) func(*http.Request) bool {
 		}
 		return false
 	}
+}
+
+// webCookies is what r's cookies named name hold, the first few: a browser
+// holds one for each path and domain it was set at, and a request with more
+// is trying keys.
+func webCookies(r *http.Request, name string) []string {
+	var out []string
+	for _, c := range r.CookiesNamed(name) {
+		if len(out) == 8 {
+			break
+		}
+		out = append(out, c.Value)
+	}
+	return out
+}
+
+// webKeyTaken: key is among sent, what r carried as the page's key. held
+// isn't 0 when nothing was read from where r comes, a right key included,
+// as too many wrong ones came from there (gateway.PageKeyHeld): then ok is
+// false either way. A key made for one run is random, and never held, nor
+// is a long one.
+func webKeyTaken(r *http.Request, key string, sent ...string) (ok bool, held time.Duration) {
+	for _, v := range sent {
+		if subtle.ConstantTimeCompare([]byte(v), []byte(key)) == 1 {
+			ok = true
+		}
+	}
+	if _, run := webRunKeys.Load(key); run || len(sent) == 0 {
+		return ok, 0
+	}
+	held = gateway.PageKeyHeld(r, key, sent, ok)
+	return ok && held == 0, held
 }
 
 // closesWhenDraining has each reply the page port gives while this

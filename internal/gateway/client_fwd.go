@@ -23,7 +23,9 @@ var fwdHeaders = []string{"Cf-Connecting-Ip", "True-Client-Ip", "X-Real-Ip", "X-
 // tells callers apart reads it: the allow list, lanGuard, proxied and the
 // rate and dictionary keys judge the connection's own address (peerAddr),
 // and the address is never looked up (clientNames), so a request can't
-// make magpie ask the network about an address it chose.
+// make magpie ask the network about an address it chose. A caller known to
+// hold its key is told from a guesser behind the same proxy by all of these
+// headers together (fwdChain), never by this one address.
 //
 // "" when no header names an address, or it names peer itself (magpie
 // web's page port passes a loopback client on as X-Forwarded-For), or a
@@ -85,6 +87,34 @@ func fwdAddr(s string) (netip.Addr, bool) {
 		return a.WithZone("").Unmap(), true
 	}
 	return netip.Addr{}, false
+}
+
+// fwdChain is all the forwarding headers of r say, each address without the
+// port it came from, which changes from one connection to the next. A client
+// can write the start of a list and a header its proxy doesn't know, but not
+// what the proxy adds to the end, so two clients of a proxy that says
+// anything never read the same (knownID).
+func fwdChain(r *http.Request) string {
+	var b strings.Builder
+	for _, h := range fwdHeaders {
+		for _, v := range r.Header.Values(h) {
+			b.WriteString(h)
+			for e := range strings.SplitSeq(v, ",") {
+				a, ok := fwdAddr(e)
+				if h == "Forwarded" {
+					a, ok = forwardedParam(e)
+				}
+				b.WriteByte(0)
+				if ok {
+					b.WriteString(a.String())
+				} else {
+					b.WriteString(strings.TrimSpace(e))
+				}
+			}
+			b.WriteByte(1)
+		}
+	}
+	return b.String()
 }
 
 // clientFwd is forwardedFor for r's usage row and log lines: "" when r's
