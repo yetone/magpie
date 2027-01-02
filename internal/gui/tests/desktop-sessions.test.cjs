@@ -145,7 +145,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await said(page, w.open);
         assert.equal(await page.locator(sw).getAttribute("aria-checked"), "true", "off though nothing was taken back");
         fx.refuse = false;
-        await undo.click();
+        // by key: the line of the try before lies over the button for a while
+        await undo.press("Enter");
         await checked(page, false);
         await said(page, w.undone.replace("{n}", "12"));
         assert.equal(await more(page), 0, "more than the switch while it is off");
