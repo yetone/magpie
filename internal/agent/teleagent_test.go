@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -276,8 +277,8 @@ func TestTeleAgentSyncLeavesAnUnconnectedAccount(t *testing.T) {
 
 func TestTeleAgentDiscoversTheConfigHome(t *testing.T) {
 	home := syncHome(t)
-	cfg := home + "/xdg-config"
-	path := cfg + "/TeleAgent/users/uid/TeleAgent.jsonc"
+	cfg := filepath.Join(home, "xdg-config")
+	path := filepath.Join(cfg, "TeleAgent", "users", "uid", "TeleAgent.jsonc")
 	writeFile(t, path, `{}`)
 	for _, a := range onMachineAll(home, cfg) {
 		if a.ID == "teleagent#uid" {

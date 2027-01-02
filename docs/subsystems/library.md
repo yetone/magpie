@@ -19,7 +19,7 @@ Pi's extensions and packages.
 
 Each `teleagent#<uid>` target points into that account's own
 `$XDG_CONFIG_HOME/TeleAgent/users/<uid>` folder (`~/.config/TeleAgent/users/<uid>`
-by default): `AGENTS.md`, OpenCode-shaped MCP entries in `TeleAgent.jsonc`, and
+by default, on Windows too under `%USERPROFILE%`): `AGENTS.md`, OpenCode-shaped MCP entries in `TeleAgent.jsonc`, and
 `skills`. Skills are copies by default. An
 explicit `skill_how` setting for the full account id takes precedence, so
 `SetSkillHow("teleagent#<uid>", HowLink)` makes that account a link target;

@@ -17,7 +17,8 @@ For agents added through an import link, remove magpie inside the agent itself.
 ## TeleAgent accounts
 
 Every `$XDG_CONFIG_HOME/TeleAgent/users/<uid>/TeleAgent.jsonc` (by default
-`~/.config/TeleAgent/users/<uid>/TeleAgent.jsonc`) is a separate
+`~/.config/TeleAgent/users/<uid>/TeleAgent.jsonc`, on Windows too under
+`%USERPROFILE%`) is a separate
 `teleagent#<uid>` row with its own model choice, applied record, stash and
 Library target. A bare `teleagent` resolves only when one account makes it a
 unique prefix; with several accounts the full id is required. All accounts

@@ -974,7 +974,8 @@ Implementation: [`internal/usage/gateway_sessions.go`](../../internal/usage/gate
 ## Which agents' sessions magpie reads
 
 TeleAgent's native reader discovers `users/*/teleagent.db` under its data
-folder without opening a database for discovery. Each account is a separate
+folder (`$XDG_DATA_HOME/TeleAgent`, or `~/.local/share/TeleAgent` by default,
+on Windows too under `%USERPROFILE%`) without opening a database for discovery. Each account is a separate
 WAL store. A canonical database-path hash namespaces every public session ID,
 so equal raw IDs in two accounts cannot merge their roots, usage or transcripts;
 the raw ID remains the store query key. Message rows inject their database ID

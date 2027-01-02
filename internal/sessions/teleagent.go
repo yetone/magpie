@@ -20,7 +20,9 @@ import (
 )
 
 // TeleAgent keeps each account's sessions in the OpenCode-shaped
-// users/<account>/teleagent.db, in WAL mode. Its message and part JSON has no
+// users/<account>/teleagent.db, in WAL mode, under $XDG_DATA_HOME/TeleAgent
+// or ~/.local/share/TeleAgent — on Windows too, where TeleAgent keeps it
+// under %USERPROFILE%\.local\share\TeleAgent. Its message and part JSON has no
 // id of its own: those are columns, so messages are given their id before the
 // OpenCode parser sees them. Every account is a separate store, including when
 // two stores use the same session id.
