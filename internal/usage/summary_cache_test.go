@@ -43,6 +43,14 @@ func TestSummaryInvalidatesSameStampPrice(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
+	// An hour ahead: a file's time that young never settles (once it is 2s
+	// old, filememo trusts its time and size alone), so the rewrite put
+	// back to it below is looked for however long the reads between them
+	// take on a loaded machine (#2761).
+	ahead := time.Now().Add(time.Hour)
+	if err := os.Chtimes(settings.Path(), ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
 	Append(Record{Time: now, Agent: "codex", Provider: "relay", Model: "m", Input: 1000000, Status: 200})
 	first := Summarize(Today)
 	if first.Cost != 2 {

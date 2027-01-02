@@ -151,6 +151,13 @@ func TestUsagePriceCacheKeySeesSameSizeSameTickCatalogWrite(t *testing.T) {
 		}
 	}
 	write(`{"openai":{"id":"openai","models":{"gpt-6.1-sol":{"id":"gpt-6.1-sol","cost":{"input":2,"output":10}}}}}`)
+	// an hour ahead, so the file's time is still young when the first key
+	// is taken however slow the machine: a settled time (2s old) is
+	// trusted with the size alone (#2761)
+	ahead := time.Now().Add(time.Hour)
+	if err := os.Chtimes(p, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
 	st, err := os.Stat(p)
 	if err != nil {
 		t.Fatal(err)
