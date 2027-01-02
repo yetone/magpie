@@ -9,13 +9,19 @@
 // which opens the plugin's sign-in in the Providers add sheet. A GitHub
 // repository, as the owner's was, in every language, wide and narrow, both
 // engines; the API is faked.
+//
+// The same from the plugin's own sheet (the owner, 01-02: 「安装完供应商插件
+// 之后，这里为什么不会立即变成去登录啊？」): a dialog open held the page's asks
+// up, the plugin's sheet too, so its button said Installed for as long as
+// it was open. On the Plugins page, and over another page, as a plugin
+// page's magpie.openPlugin brings it up.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(__dirname, process.env.MAGPIE_ASSETS || "../assets");
 const SPEC = "github:someone/today-plugin";
 const repo = { spec: SPEC, repo: "someone/today-plugin", url: "https://github.com/someone/today-plugin", owner: "someone",
   description: "Today as a magpie provider.", stars: 2, kind: "provider" };
@@ -63,11 +69,11 @@ function server(lang, asked) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": a provider plugin installed from its card offers Sign in there once the plugins answer", async (t) => {
+  test(engine + ": a provider plugin installed from its card or its sheet offers Sign in there once the plugins answer", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1180, 440]) {
-      await t.test(`${lang} ${width}`, async () => {
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1180, 440]) for (const from of ["card", "sheet", "sheet over Providers"]) {
+      await t.test(`${lang} ${width} ${from}`, async () => {
         const asked = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         const page = await ctx.newPage();
@@ -79,16 +85,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", server(lang, asked));
         await page.goto("http://magpie.test/?view=plugins");
         const card = page.locator(`#view-plugins .pm-card[data-pkg="${SPEC}"]`).first();
-        await card.locator(".pm-act.get").click();
-        for (let i = 0; i < 100 && !asked.some(([k]) => k === "add"); i++) await new Promise((r) => setTimeout(r, 20));
-        assert.deepEqual(asked.find(([k]) => k === "add")[1], { spec: SPEC });
+        await card.waitFor();
+        if (from === "sheet") await card.locator(".pm-name").click();
+        if (from === "sheet over Providers") {
+          await page.evaluate(() => show("providers"));
+          await page.locator("#view-providers").waitFor();
+          await page.evaluate((spec) => pluginOpen(spec), SPEC);
+        }
+        const at = from === "card" ? card : page.locator("#modal .pm-detail .pm-dact");
+        await at.locator(".pm-act.get").click();
+        // what the server was asked, waited for: a busy machine took over 2s
+        const sent = async (what) => {
+          for (let i = 0; i < 750 && !asked.some(([k]) => k === what); i++) await new Promise((r) => setTimeout(r, 20));
+          return asked.find(([k]) => k === what)?.[1];
+        };
+        assert.deepEqual(await sent("add"), { spec: SPEC });
         // Installed while the plugins haven't answered, then Sign in by itself
-        await card.locator(".pm-act.go").waitFor({ timeout: 8000 });
-        assert.equal(await card.locator(".pm-act.done").count(), 0);
-        await card.locator(".pm-act.go").click();
-        for (let i = 0; i < 100 && !asked.some(([k]) => k === "signin"); i++) await new Promise((r) => setTimeout(r, 20));
+        await at.locator(".pm-act.go").waitFor({ timeout: 8000 });
+        assert.equal(await at.locator(".pm-act.done").count(), 0);
+        await at.locator(".pm-act.go").click();
         // the plugin's own sign-in, in the Providers add sheet
-        assert.equal(asked.find(([k]) => k === "signin")?.[1]?.provider, "today");
+        assert.equal((await sent("signin"))?.provider, "today");
         await page.locator("#view-providers #addSheet").waitFor();
         assert.deepEqual(errors, []);
         await ctx.close();

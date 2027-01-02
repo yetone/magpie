@@ -310,10 +310,20 @@
   // (ten minutes; Check for updates asks npm now), at most every 15 s, and
   // drawn only when something changed. Never while the reader is mid-way:
   // an action or a check running, an editor or a question open, a menu or
-  // a dialog up, a field of the page being typed in.
+  // a dialog up (sheet: a plugin's own, which awaitNamed reads under), a
+  // field of the page being typed in.
   let backAt = 0;
-  const midway = (f = document.activeElement) => busy.size || checking || editing || asking || idleAsk || !$("#modal").hidden ||
+  const midway = (sheet, f = document.activeElement) => busy.size || checking || editing || asking || idleAsk || !sheet && !$("#modal").hidden ||
     $(".pop:not([hidden])") || page.contains(f) && f.matches("input,textarea,[contenteditable]");
+  // a later read taken in: whether it changed anything
+  const take = (m, p) => {
+    const was = JSON.stringify([mine, providers?.plugins]);
+    changed("m", mine = m);
+    providers = p;
+    if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
+    merge();
+    return JSON.stringify([mine, providers?.plugins]) !== was;
+  };
   window.pluginsBack = async () => {
     if (!mine || performance.now() - backAt < 15e3 || midway()) return;
     const mark = backAt = performance.now();
@@ -324,13 +334,8 @@
     // read since (an action's, the page's own load): that one stands
     if (backAt !== mark) return;
     if (view !== "plugins" || midway()) { backAt = 0; return; }
-    const was = JSON.stringify([mine, providers?.plugins]);
-    changed("m", mine = m);
-    providers = p;
-    if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
     failed = "";
-    merge();
-    if (JSON.stringify([mine, providers?.plugins]) === was) return;
+    if (!take(m, p)) return;
     window.loadPluginPages?.();
     window.agentsStale?.();
     draw();
@@ -406,25 +411,24 @@
   // lists them in the background (plugin.Cached), so its card said
   // Installed where Sign in belongs until the page was opened again (the
   // owner, 11-27). The page asks again each second till the plugins have
-  // answered (named), a minute at most, and draws what changed.
+  // answered (named), a minute at most, and draws what changed. A plugin's
+  // own sheet holds none of it up, as another dialog does: its button waits
+  // for the same answer, and said Installed for as long as it was open (the
+  // owner, 01-02). It may be over another page (magpie.openPlugin).
+  const sheetUp = () => $("#modal:not([hidden]) .pm-detail");
   let namedTimer = 0;
   function awaitNamed(tries = 0) {
     clearTimeout(namedTimer);
     if (tries >= 60 || !mine?.plugins?.some((e) => !e.off && !e.named)) return;
     namedTimer = setTimeout(async () => {
-      if (view !== "plugins") return;
-      if (midway()) return awaitNamed(tries + 1);
+      if (view !== "plugins" && !sheetUp()) return;
+      if (midway(sheetUp())) return awaitNamed(tries + 1);
       const mark = backAt;
       let m, p;
       try { [m, p] = await Promise.all([api("plugins"), api("providers")]); } catch { return awaitNamed(tries + 1); }
       // a read made since (an action's, the page's own load) stands
-      if (backAt !== mark || view !== "plugins" || midway()) return awaitNamed(tries + 1);
-      const was = JSON.stringify([mine, providers?.plugins]);
-      changed("m", mine = m);
-      providers = p;
-      if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
-      merge();
-      if (JSON.stringify([mine, providers?.plugins]) !== was) {
+      if (backAt !== mark || view !== "plugins" && !sheetUp() || midway(sheetUp())) return awaitNamed(tries + 1);
+      if (take(m, p)) {
         draw();
         window.renderPluginDot?.();
       }
