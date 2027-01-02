@@ -1552,7 +1552,18 @@ package-global state they leave.**
   package state with the one that reads it, in one process
   (`-run '^(A|B)$'`), and clear the state in a t.Cleanup where it is
   made.
-- Seen 1× (2026-11-15).
+- 01-02, in the plugins repo: 0d5856fcb's new sliced-scan.test.mjs
+  imported agent-office's office.hooks.mjs for one pure function. The
+  module reads MAGPIE_AGENT_OFFICE_PAGE, and starts a host, when it
+  loads, and bun runs every test file in one process in no fixed order.
+  When bun ran sliced-scan first, agent-office.test.mjs got its instance
+  and wrote live.js into the package's own page/. Publish run
+  53308534615 went red, so workbuddy 0.2.106 stayed off npm. d2bf6b5cc
+  loads each in-process import under a specifier of its own
+  (`./office.hooks.mjs?agent-office-test`), with the variable set.
+  Bun sorts the files it is given: to force the other order, name a copy
+  to sort first.
+- Seen 2× (2026-11-15, 2027-01-02).
 
 **A value put in a request's context lives as long as anything that
 holds the context, a stopped timer included.**
