@@ -4546,7 +4546,9 @@ async function load(again) {
         tintPanel();
         tintTitleBar();
         renderAgents();
-        if (mode === "panel") { renderPanelQuota(true); window.panelArt?.(); }
+        if (early || (quotasKept && view === "usage")) renderQuotas(true);
+        // (only there: in the window the name is the element of that id)
+        if (early) window.panelArt?.();
       }
     }
     let next = await asked;
@@ -4600,7 +4602,8 @@ async function load(again) {
     // the Providers page made ready behind the one shown (#1519)
     if (mode !== "panel" && !(view === "providers" || providersPage(view))) prefetchProviders();
     // the panel's Artifacts tab, unless the settings hide it (panelart.js)
-    if (mode === "panel") { renderPanelQuota(true); if (!early) panelQuotasNow(again); panelAccounts(); window.panelArt?.(); }
+    if (mode === "panel") { renderQuotas(true); if (!early) panelQuotasNow(again); panelAccounts(); window.panelArt?.(); }
+    else if (quotasKept && view === "usage") renderQuotas(true);
     // an open provider editor is someone typing: coming back to the window
     // must not rebuild it under them
     if ((view === "providers" || providersPage(view)) && !(editing || adding)) await loadProviders();
@@ -15684,9 +15687,12 @@ function unrollInView(fold, button, e) {
 // never waits for them. They don't depend on the period either.
 let quotas = null;
 let quotasAt = 0; // when they came in
-// the panel's last read, drawn at once, turning, until the read lands (#3160)
+// the last read, drawn at once, turning, until the read lands (#3160): the
+// window too, its page made anew under Lightweight mode (煮酒 on Discord).
+// Not in a browser's tab, whose storage isn't magpie's: cards name accounts
 let quotasKept = false;
-if (mode === "panel") { const none = [], k = kept("panelQuotas", none); if (k !== none) { quotas = k; quotasKept = true; } }
+// ([0]: none kept; an empty list is a read that found no card)
+if (mode === "panel" || !web) { const k = kept("panelQuotas", [0]); if (quotasKept = k[0] !== 0) quotas = k; }
 let quotaHist = []; // each account's windows over time, for the curves (#651)
 // quotasOpened: the reader opened what shows the allowances (the Usage
 // page's Overview, the tray panel's Allowances tab, a menu bar cell, either
@@ -15734,15 +15740,15 @@ function loadQuotas(asked, again) {
     .then((q) => {
       // an answer that isn't a list of cards is a read that failed: what
       // was read before stays, as it does when the read is refused
-      if (q != null && !Array.isArray(q)) { quotas = quotas || []; quotasKept = reading = false; return; }
+      if (q != null && !Array.isArray(q)) { quotas ||= []; quotasKept = reading = false; return; }
       q = keepRefreshedQuotas(q || [], began);
       // Whole-page reads are serialized; no older one still needs these
       // markers. A card reply must not retire them while a GET is pending.
       for (const [key, version] of quotaRefreshVersions) if (version <= began) quotaRefreshVersions.delete(key);
       same = !!again && !!quotas && JSON.stringify(q || []) === JSON.stringify(quotas);
       quotas = q || []; quotasAt = Date.now(); quotasKept = false;
-      if (mode === "panel") try { localStorage.setItem("magpie.panelQuotas", JSON.stringify(quotas)); } catch {}
-    }, () => { quotas = quotas || []; quotasKept = reading = false; })
+      if (mode === "panel" || !web) keep("panelQuotas", quotas);
+    }, () => { quotas ||= []; quotasKept = reading = false; })
     .finally(() => {
       if (quotasLoading === p) quotasLoading = null;
       quotasReading = reading && quotasTries < 20;
@@ -15918,7 +15924,8 @@ function renderQuotas(lazy) {
   }
   renderQuotaTrend();
   renderQuotaHid();
-  if (!quotas) {
+  // kept cards wait for a state to say which are hidden
+  if (!quotas || (quotasKept && !(load.done || state.last))) {
     subscriptions.hidden = false;
     for (let i = 0; i < 2; i++) {
       const card = el("div", "subscription-card skeleton-card");

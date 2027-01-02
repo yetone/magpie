@@ -23,7 +23,9 @@ function page(m = "window") {
   vm.runInContext(`
     let quotas = [], quotasAt = 0, quotasKept = false, quotaHist = [], quotasAskedAt = 0, view = "usage", state = null; // no agents read: the panel asks for no account rows
     const mode = ${JSON.stringify(m)}; // the tray panel ("panel") also keeps each reading (#3160)
+    const web = mode === "web", usageOff = () => false; // magpie web keeps no reading; Refresh every isn't Off
     const saved = [], localStorage = { setItem: (k, v) => saved.push([k, v]), getItem: () => null };
+    const keep = (k, v) => localStorage.setItem("magpie." + k, JSON.stringify(v));
     const requests = [], errors = [];
     const usageAcctKey = q => q.provider + "\\n" + (q.user || "").toLowerCase();
     const quotaCycleHolds = new Map(); // past cycles' estimates (#2009), cleared by a refresh

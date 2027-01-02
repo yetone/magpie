@@ -113,7 +113,7 @@ window.trayWindowsRow = function trayWindowsRow(s, keep, ids, mac) {
   // Windows' tray icon draws the first one's figure (traynumber.go), so
   // which window it is matters there too
   $("#trayWindowsRow").hidden = !subs.length;
-  if (!quotas && ids.some((id) => trayVendor(id))) loadQuotas().then(() => box.isConnected && trayWindowsRow(s, keep, ids, mac));
+  if ((!quotas || quotasKept) && ids.some((id) => trayVendor(id))) loadQuotas().then(() => box.isConnected && trayWindowsRow(s, keep, ids, mac));
   box.replaceChildren(...subs.map(([pid, name, ws]) => {
     // a pick saved by name while the window's span wasn't told
     // ("name:month") is that window's kind now (gui.trayKindsNow, #8594)

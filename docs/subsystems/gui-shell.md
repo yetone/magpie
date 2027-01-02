@@ -415,6 +415,17 @@ or zone (`usageFor`); its tab pressed again while it shows that read reads
 quietly (`refreshUsage`), so no card leaves and the scroll stays put, and
 the refresh beside the period turns while it reads. Its lists keep their
 logos too. See `usage-quiet-refresh.test.cjs` (jiabubu on Discord).
+
+The allowances last read are kept in the page's storage
+(`magpie.panelQuotas`, `quotasKeep` in app.js) and drawn at once when the
+page is made anew, each card's refresh turning until the read lands
+(`quotasKept`). The tray panel did this first (#3160); the window does too,
+because Lightweight mode lets its page go when it closes, and opened again
+it stood on skeletons until every vendor had answered (煮酒 on Discord). The
+window draws the kept cards only once a state, the last one included, says
+which are hidden. A browser's tab (`magpie web`) keeps none: the cards name
+accounts, and its storage isn't magpie's. See `panel-quota-kept.test.cjs`
+and `window-quota-kept.test.cjs`.
 The reply updates the reading immediately; the icon then finishes its
 current full turn before stopping (no rotation under reduced motion).
 A manual refresh whose HTTP reply succeeds but whose requested card has
