@@ -200,10 +200,14 @@ func noteStreamRefusal(w http.ResponseWriter, p provider.Provider, code, msg str
 }
 
 // refusalFail is the failure a refused try is kept as: the safety filter's,
-// or a failure no one knows the why of.
+// the provider's own plugin holding the conversation back, or a failure no
+// one knows the why of.
 func refusalFail(note string) string {
 	if strings.HasPrefix(note, convRefused) {
 		return failOther
+	}
+	if strings.HasPrefix(note, heldNote) {
+		return failHeld
 	}
 	return failRefused
 }

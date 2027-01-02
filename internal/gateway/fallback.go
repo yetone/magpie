@@ -3389,12 +3389,33 @@ func legalRefused(status int, body []byte) bool {
 	return status == http.StatusUnavailableForLegalReasons && !regionRefused(status, wordsOf(body))
 }
 
+// conversationHeld says a 451 is a plugin's own, not its vendor's: the
+// conversation is sent to no account of the provider for some minutes
+// (failHeld). It goes the way a vendor's 451 does (legalRefused): the
+// group's next member is asked and nobody rests. Only what is said of it
+// differs, for no safety filter refused anything.
+func conversationHeld(status int, body []byte) bool {
+	if status != http.StatusUnavailableForLegalReasons {
+		return false
+	}
+	var e struct {
+		Error json.RawMessage `json:"error"`
+	}
+	return json.Unmarshal(body, &e) == nil && errorCode(e.Error) == failHeld
+}
+
+// heldNote starts the note of a conversation its plugin holds back.
+const heldNote = "held back by its plugin: "
+
 // legalNote is a 451's refusal note: its reason, and the vendor's words,
 // or the status's own when it said none.
 func legalNote(body []byte) string {
 	said := strings.TrimSpace(provider.APIError(body, http.StatusText(http.StatusUnavailableForLegalReasons)))
 	if len(said) > 1000 {
 		said = said[:1000] + "…"
+	}
+	if conversationHeld(http.StatusUnavailableForLegalReasons, body) {
+		return heldNote + said
 	}
 	return refusedNote("451") + " — " + said
 }

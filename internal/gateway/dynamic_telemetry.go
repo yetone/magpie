@@ -71,7 +71,7 @@ func dynDecay(rec dynTelemRec, now time.Time) dynTelemRec {
 // itself rather than provider/model health, so it must not penalize health.
 func isClientFault(status int, fail string) bool {
 	switch fail {
-	case failShape, failPrompt, failOverflow, failRefused, failRoom, failFloor, failUpdate, failForeign:
+	case failShape, failPrompt, failOverflow, failRefused, failRoom, failFloor, failUpdate, failForeign, failHeld:
 		return true
 	}
 	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity || status == http.StatusRequestEntityTooLarge {

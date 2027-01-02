@@ -159,8 +159,13 @@ func vendorRequestID(h http.Header, b []byte) string {
 // an error status), and magpie's line after them, which names the model
 // and the filter's reason (refusedError). why is the refusal's note,
 // "safety filter: <reason> — <the vendor's words>" (refusedNote) or the
-// reason with what Anthropic's stop_details said (refusedDetail).
+// reason with what Anthropic's stop_details said (refusedDetail). A
+// conversation the provider's plugin holds back (heldNote) is told in the
+// plugin's words alone: no model refused it, and no filter.
 func refusalTold(p provider.Provider, model string, status int, reqID, why string, plugin bool) string {
+	if words, ok := strings.CutPrefix(why, heldNote); ok {
+		return p.Name + ": " + strings.TrimPrefix(words, p.Name+": ")
+	}
 	reason, words, said := strings.Cut(why, " — ")
 	kind := "safety filter: "
 	if strings.HasPrefix(reason, convRefused) {

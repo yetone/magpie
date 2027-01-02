@@ -854,7 +854,7 @@ function routingPage(part) {
   const quota = (w, used, left, vars, model = "") => w.balance != null ? t(left, { n: balText(w), ...vars }) + lapses(w)
     : (w.usedWindow ? usedShort(w, model) + " " : "") + (w.limit > 0 ? quotaCount(w) + " · " : "") + t(quotaLeft ? left : used, { n: pct(share(w)), ...vars });
   const fill = (w) => Math.max(0, Math.min(100, share(w))) + "%";
-  const FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", canceled: "canceled", foreign: "another account's reasoning", floor: "reply too short", verify: "needs verification", refused: "refused (safety filter)", shape: "request not understood", sight: "images not taken", proxy: "proxy not reachable", unreached: "no reply from its host", offline: "network down", overloaded: "servers overloaded", local_capacity: "local plugin capacity", plugin_runtime: "Bun not ready", plugin_unsafe: "plugin update needed", plugin_not_loaded: "plugin not loaded", plugin_stuck: "plugin host restarted", effort: "reasoning effort not in its plan", overflow: "too long for its model", room: "reply limit didn't fit", slow: "slow to start", prompt: "agent's prompt turned away", restricted: "account restricted by the vendor", suspended: "suspended by the vendor" };
+  const FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", canceled: "canceled", foreign: "another account's reasoning", floor: "reply too short", verify: "needs verification", refused: "refused (safety filter)", shape: "request not understood", sight: "images not taken", proxy: "proxy not reachable", unreached: "no reply from its host", offline: "network down", overloaded: "servers overloaded", local_capacity: "local plugin capacity", plugin_runtime: "Bun not ready", plugin_unsafe: "plugin update needed", conversation_held: "conversation paused", plugin_not_loaded: "plugin not loaded", plugin_stuck: "plugin host restarted", effort: "reasoning effort not in its plan", overflow: "too long for its model", room: "reply limit didn't fit", slow: "slow to start", prompt: "agent's prompt turned away", restricted: "account restricted by the vendor", suspended: "suspended by the vendor" };
   // a refusal the vendor called a rate limit, resting as out of quota
   // until the time it named (Rest.Rate), says rate limited: WorkBuddy's
   // per-model "频率限制" read as the account's quota used up, its credits
@@ -2525,6 +2525,10 @@ function routingPage(part) {
       return r.tries[i + 1]
         ? t("{who}: a message sent to the installed version of its plugin can run commands on this computer, so magpie didn't send the request, and it moves to the next candidate. Nothing is wrong with {who}, so it doesn't rest.", { who: name })
         : t("{who}: a message sent to the installed version of its plugin can run commands on this computer, so magpie didn't send the request, and {agent} gets the error. Update the plugin on the Plugins page if magpie hasn't yet. Nothing is wrong with {who}, so it doesn't rest.", { who: name, agent });
+    if (tr.fail === "conversation_held")
+      return r.tries[i + 1]
+        ? t("{who}: its plugin paused this conversation for a while, so the request never reached the provider and moves to the next candidate. Other conversations still go to {who}, so it doesn't rest.", { who: name })
+        : t("{who}: its plugin paused this conversation for a while, so the request never reached the provider, and {agent} gets the error. Other conversations still go to {who}, so it doesn't rest.", { who: name, agent });
     if (tr.fail === "plugin_not_loaded")
       return r.tries[i + 1]
         ? t("{who}: its plugin isn't loaded, so magpie didn't send the request, and it moves to the next candidate. Nothing is wrong with {who}, so it doesn't rest.", { who: name })

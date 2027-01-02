@@ -10,7 +10,7 @@ var failWords = sync.OnceValue(func() map[string]string {
 		"other": "failed", "canceled": "the agent canceled it", "overloaded": "the vendor is overloaded", "unreached": "couldn't be reached",
 		"offline": "this computer is offline", "proxy": "the proxy failed", "overflow": "too long for the model", "slow": "too slow to start",
 		"restricted": "the account is restricted", "suspended": "the key is suspended", "cut": "the reply was cut off", "refused": "the vendor refused the request",
-		"local_capacity": "all its slots were taken", "plugin_runtime": "the Bun its plugin runs on is not ready", "plugin_unsafe": "its plugin has to be updated first", "plugin_not_loaded": "its plugin isn't loaded", "plugin_stuck": "a plugin held the plugin host", "effort": "refused the effort", "shape": "refused the request's form",
+		"local_capacity": "all its slots were taken", "plugin_runtime": "the Bun its plugin runs on is not ready", "plugin_unsafe": "its plugin has to be updated first", "plugin_not_loaded": "its plugin isn't loaded", "conversation_held": "its plugin paused this conversation", "plugin_stuck": "a plugin held the plugin host", "effort": "refused the effort", "shape": "refused the request's form",
 		// asked again of the same one, the request changed as it needs
 		"foreign": "another account sealed its reasoning", "floor": "gives no reply that short", "sight": "refused an image",
 		"toolimages": "refused an image in a tool's output", "update": "refused a change of effort", "room": "no room left for the reply",

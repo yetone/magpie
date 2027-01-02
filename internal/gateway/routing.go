@@ -715,6 +715,11 @@ const (
 	// command through (plugin.UnsafeError), and is sent nothing until it is
 	// updated — nothing reached the provider, so nobody rests
 	failUnsafe = "plugin_unsafe"
+	// failHeld: the provider's plugin holds this conversation back itself
+	// (conversationHeld): WorkBuddy's, once two accounts' sign-ins were
+	// ended in it within minutes (plugins#2156) — nothing reached the
+	// provider, so nobody rests
+	failHeld = "conversation_held"
 	// failNotLoaded: the plugin host runs without the provider's plugin,
 	// which failed as it loaded or couldn't be read (plugin.NotLoadedError,
 	// #11746) — nothing left this computer, so nobody rests
@@ -2622,6 +2627,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// and the failure counts nowhere; the next try goes out on a new
 		// connection (regionFresh)
 		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
+	if conversationHeld(status, body) {
+		return Rest{Why: failHeld, Status: status, By: "off", Until: now}
 	}
 	if legalRefused(status, body) {
 		// a 451: the vendor won't serve this request's content, which the

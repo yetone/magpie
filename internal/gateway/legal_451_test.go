@@ -255,3 +255,51 @@ func TestLegal451PluginMemberFailsOver(t *testing.T) {
 		t.Fatalf("tries %+v", r.Tries)
 	}
 }
+
+// A 451 a provider's plugin says itself, the conversation held back once
+// several accounts' sign-ins were ended in it (WorkBuddy's,
+// magpie-community/plugins#2156), goes to the group's next member and rests
+// nobody, as a vendor's 451 does, and is not called the safety filter's.
+func TestHeldConversationIsNoSafetyFilter(t *testing.T) {
+	const words = "WorkBuddy ended the sign-in of 2 accounts in this conversation within minutes, so it isn't sent to another account for 10 more min."
+	const held = `{"error":{"code":"conversation_held","type":"conversation_held","message":"` + words + `"}}`
+	send := func(t *testing.T, member http.Handler) (int, string) {
+		t.Helper()
+		fresh(t)
+		a := &scripted{replies: []reply{{http.StatusUnavailableForLegalReasons, "application/json", held}}}
+		scriptedOn(t, "a", provider.Chat, a)
+		members := []string{"a/m"}
+		if member != nil {
+			legalOKOn(t, "b", member)
+			members = append(members, "b/m")
+		}
+		if err := provider.SaveGroup(provider.Group{Name: "G", Members: members, Routing: provider.Ordered}); err != nil {
+			t.Fatal(err)
+		}
+		s := New()
+		code, body := sendTo(s, "/v1/chat/completions", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
+		if a.n != 1 || s.resting("a") {
+			t.Fatalf("a asked %d times, resting %v", a.n, s.resting("a"))
+		}
+		r := lastRoute(s)
+		if len(r.Tries) != len(members) || r.Tries[0].Fail != "conversation_held" || r.Tries[0].Rest != nil {
+			t.Fatalf("tries %+v", r.Tries)
+		}
+		if strings.Contains(r.Tries[0].Error, "safety filter") {
+			t.Fatalf("the try is called the safety filter's: %s", r.Tries[0].Error)
+		}
+		return code, body
+	}
+	t.Run("next member", func(t *testing.T) {
+		b := &legalOK{}
+		if code, body := send(t, b); code != http.StatusOK || b.asked() != 1 {
+			t.Fatalf("%d %s (b %d)", code, body, b.asked())
+		}
+	})
+	t.Run("nobody left", func(t *testing.T) {
+		code, body := send(t, nil)
+		if code != http.StatusUnavailableForLegalReasons || strings.Count(body, words) != 1 || strings.Contains(body, "safety filter") || strings.Contains(body, "refused") {
+			t.Fatalf("%d %s", code, body)
+		}
+	})
+}
