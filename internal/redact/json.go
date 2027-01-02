@@ -1953,6 +1953,12 @@ func jsonEscape(s string) string {
 // is the vendor's to read, and masked by its name, it would no longer
 // work.
 func namedSecret(key, s string) bool {
+	if passwordName(key) == anyPassword && (len(s) >= 8 || len(s) >= 6 && !strings.Contains(s, " ")) {
+		// a password can be a number or a short one (123456), and is called
+		// pwd or passcode too; a pwd that is a path is the folder a command
+		// runs in
+		return !variableLike(s) && !timestampValue(s) && !pathValue(s) && !charClassValue(s) && !keyOfCode(key, s)
+	}
 	return key != "" && len(s) >= 8 && !variableLike(s) && !timestampValue(s) && !mathValue(s) && !charClassValue(s) && SecretName(key) && !keyOfCode(key, s)
 }
 

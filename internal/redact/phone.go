@@ -19,7 +19,8 @@ import (
 //   - as a field's value (JSON, k=v, YAML, SQL's =, an XML element) it is
 //     one only when the field's name has a phone's word in it: phone,
 //     mobile, tel, cell, contact, 手机, 电话 (phone_number, mobileNo,
-//     <tel>); under order_id, uid or id it is that id;
+//     <tel>), or a person's: username, 微信, 收件人 (phonefield.go); under
+//     order_id, uid or id it is that id;
 //   - in prose it is one, unless an id's word is right before it: order,
 //     id, no., #, 订单号, 编号, 单号, 流水号, 工单 (我的手机号是 13800138000
 //     still masks, 订单号 13912345678 已发货 doesn't).
@@ -62,7 +63,8 @@ func phoneAt(s string, a, b int) bool {
 		return true // +86, 86
 	}
 	if name, prev, ok := fieldName(s, a); ok {
-		return phoneName(name) || prev != "" && phoneName(prev) || strings.EqualFold(name, "number")
+		return phoneName(name) || prev != "" && phoneName(prev) || strings.EqualFold(name, "number") ||
+			!amountOrCount(s, a, b) && personField(s, a, name)
 	}
 	if a > 0 && s[a-1] == '#' {
 		return false // #13912345678

@@ -134,10 +134,10 @@ func TestMaskUpperEnvNames(t *testing.T) {
 		{in: "FOO_KEY=Jw83hT6yQv2nRs9Xd5ke", gone: true},
 		{in: `DB_PASS="Mr4tQw9xZb7n"`, gone: true},
 		{in: "DB_PASS=Kp8vHs3wTn6j", gone: true},
+		{in: "db_pass=zz52Qx9vwR3n", gone: true},
 		{in: "sort_key: created_at_2024_rows"},
 		{in: "cache_key: lru_items_01"},
 		{in: "public_key = 04a1b2c3d4e5f6a7b8"},
-		{in: "db_pass=zz52Qx9vwR3n"},
 		{in: "SORT_KEY=created_at_2024"},
 		{in: "PUBLIC_KEY=04a1b2c3d4e5f6a7b8"},
 		{in: "PROMPT_CACHE_KEY=conv_12345678"},
@@ -152,7 +152,7 @@ func TestMaskUpperEnvNames(t *testing.T) {
 			continue
 		}
 		if n != 1 || strings.Contains(out, "Vt57wQx2") || strings.Contains(out, "Jw83hT6y") ||
-			strings.Contains(out, "Mr4tQw9x") || strings.Contains(out, "Kp8vHs3w") {
+			strings.Contains(out, "Mr4tQw9x") || strings.Contains(out, "Kp8vHs3w") || strings.Contains(out, "zz52Qx9v") {
 			t.Errorf("%q: %d masked: %q", c.in, n, out)
 			continue
 		}

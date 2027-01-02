@@ -323,6 +323,9 @@ var rules = append([]rule{
 	// upper-case ones of those away too).
 	{kind: "SECRET", re: lazyre.New(`(?:^|[^A-Za-z0-9_.-])[A-Za-z0-9_.-]*_(?:KEY|PASS)` + quote + `[ \t]*[:=][ \t]*` + quote + `(` + secretCh + `{8,})`),
 		markers: []string{"_KEY", "_PASS"}, spots: fieldSpots(8, envNamed), ok: secretValue, at: namedSecretAt, field: true},
+	// a password's name alone says what a value of any make is: digits only,
+	// six characters, pwd= in a connection string (passwordfield.go)
+	passwordField,
 	// an Authorization or Cookie header's value is a secret whatever it
 	// looks like: an opaque bearer token, a session value (#2946). The
 	// header is written at a line's start, as an HTTP dump has it, or
