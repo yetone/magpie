@@ -20,15 +20,17 @@ import (
 )
 
 // clsUp is a Chat vendor that classifies: it answers what answer says,
-// after wait, and keeps what it was asked.
+// after wait, and keeps what it was asked. cancelled counts the asks whose
+// caller gave up on them while they waited.
 type clsUp struct {
-	mu     sync.Mutex
-	answer string
-	fail   int
-	wait   time.Duration
-	hold   <-chan struct{}
-	asked  []string
-	agents []string
+	mu        sync.Mutex
+	answer    string
+	fail      int
+	wait      time.Duration
+	hold      <-chan struct{}
+	asked     []string
+	agents    []string
+	cancelled int
 }
 
 func (u *clsUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +50,9 @@ func (u *clsUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(wait):
 		case <-r.Context().Done():
+			u.mu.Lock()
+			u.cancelled++
+			u.mu.Unlock()
 			return
 		}
 	}
@@ -70,6 +75,13 @@ func (u *clsUp) last() string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.asked[len(u.asked)-1]
+}
+
+// gaveUp is how many asks their caller cancelled while they waited.
+func (u *clsUp) gaveUp() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.cancelled
 }
 
 func (u *clsUp) set(answer string, fail int) {
@@ -292,17 +304,25 @@ func TestIntentClassifierFails(t *testing.T) {
 	if !strings.Contains(out, "from kb") || r.Rule.N != 1 || r.Rule.Classified.Error != "" {
 		t.Fatalf("rested: %s %+v", out, r.Rule)
 	}
-	// slow: past the timeout it's no answer
+	// slow: past the timeout it's no answer, and the turn gave up on the
+	// classifier rather than wait its 2s out. That is counted, not timed:
+	// a bound of 1.5s on the whole turn went red at 1.58s on a busy
+	// machine with the classifier given up on (#1829, Niko-Wu).
 	was := classifyUnit
 	classifyUnit = 20 * time.Millisecond // the 15 seconds unset are 300ms
 	t.Cleanup(func() { classifyUnit = was })
 	c.mu.Lock()
 	c.wait = 2 * time.Second
 	c.mu.Unlock()
-	t0 := time.Now()
 	out, r = postOK(t, s, "f4", chat("rename everything", nil, 0, ""))
-	if !strings.Contains(out, "from ka") || !strings.Contains(r.Rule.Classified.Error, "no answer") || time.Since(t0) > 1500*time.Millisecond {
-		t.Fatalf("slow: %s %+v %s", out, r.Rule, time.Since(t0))
+	if !strings.Contains(out, "from ka") || !strings.Contains(r.Rule.Classified.Error, "no answer") {
+		t.Fatalf("slow: %s %+v", out, *r.Rule.Classified)
+	}
+	// the stub runs in the test server's goroutine, so it counts the
+	// cancel just after the turn has given up on it
+	within(t, "the turn giving up on the classifier", func() bool { return c.gaveUp() > 0 })
+	if n := c.gaveUp(); n != 1 {
+		t.Fatalf("slow: %d asks given up on, want 1", n)
 	}
 }
 
@@ -597,15 +617,17 @@ func TestIntentClassifierGroup(t *testing.T) {
 		t.Fatalf("a classifier loop was saved: %v", err)
 	}
 	// ...but one saved before that is still in the user's file: cls's own
-	// call for r asks nobody (#11965)
+	// call for r asks nobody (#11965). That is counted: c asked twice, no
+	// error. A loop that asked anyone would ask c again, and one that
+	// waited on itself would end in "no answer" (#1813: a 3s bound on the
+	// turn went red at 3.17s on a busy machine with the count right).
 	loopInFile(t, "cls", cg.Rules, "group/r")
 	if g, _, _ := provider.FindGroup("group/cls"); g.Classifier != "group/r" {
 		t.Fatalf("the loop isn't in the file: %+v", g)
 	}
-	t0 := time.Now()
 	out, r = postOK(t, s, "g2", chat("rename that package", nil, 0, ""))
-	if !strings.Contains(out, "from kb") || r.Rule.N != 1 || r.Rule.Classified.Error != "" || c.n() != 2 || time.Since(t0) > 3*time.Second {
-		t.Fatalf("loop: %s %+v %+v %d %s", out, r.Rule, r.Rule.Classified, c.n(), time.Since(t0))
+	if !strings.Contains(out, "from kb") || r.Rule.N != 1 || r.Rule.Classified.Error != "" || c.n() != 2 {
+		t.Fatalf("loop: %s %+v %+v %d", out, r.Rule, r.Rule.Classified, c.n())
 	}
 }
 
