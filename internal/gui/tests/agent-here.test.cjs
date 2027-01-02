@@ -92,11 +92,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await atPointer(page, page.locator(row), page.locator(".row-menu"));
         };
         const ticked = () => item().locator("path").getAttribute("d").then((d) => d === CHECK);
+        // the menu goes at the click, before the pick is posted: the answer
+        // is in once the page keeps it, and only then is the next menu's
+        // tick the new one (#11010)
+        const taken = (on) => page.waitForFunction((on) => (state.settings.agentsHere || []).includes("codex") === on, on);
 
         await open();
         assert.equal(await ticked(), false, "ticked before it was turned on");
         await item().click();
         await page.waitForFunction(() => !document.querySelector(".row-menu"));
+        await taken(true);
         assert.deepEqual(posts, [{ agent: "codex", on: true }]);
         const tag = page.locator(`${row} .ag-here`);
         if (where === "panel") assert.equal(await tag.count(), 0, "the panel's row has no room for it");
@@ -116,6 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // off again: the tick and the words go
         await item().click();
         await page.waitForFunction(() => !document.querySelector(".row-menu"));
+        await taken(false);
         assert.deepEqual(posts.at(-1), { agent: "codex", on: false });
         await page.waitForFunction((sel) => !document.querySelector(sel), `${row} .ag-here`);
         await open();
