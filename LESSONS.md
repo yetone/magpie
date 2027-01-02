@@ -2177,7 +2177,17 @@ names every file and owns none.
   gateway's tests without it.
 - "Known" cites the issue that knows it. A red with no issue gets one,
   with its output and the host's environment, in the same commit.
-- Seen 1× (2027-01-01).
+- 01-02: 64fb5c0973 (#12126) ran `go test ./...` on its author's Mac and
+  left four reds "as red on the untouched base here", each with a guess
+  or nothing: TestPiInstallersFoundOffPath ("this Mac has a pi"),
+  TestAppUpdateTakesThePatch ("this Mac's files carry attributes"),
+  TestEveryAgentFollowsContextCap and TestSkydiveWindowGround. None has
+  an issue. At a736d4ea41 the first three pass on mote, and so does the
+  pi test with BUN_INSTALL, PNPM_HOME, VOLTA_HOME, the npm prefix or
+  MISE_DATA_DIR pointing at a pi. A test that goes red only on one
+  machine reads something of that machine's; its output was on that
+  machine alone, and now nobody can find it.
+- Seen 2× (2027-01-01, 2027-01-02).
 
 **An issue number or a URL a command prints is read back before
 anything cites it.**
