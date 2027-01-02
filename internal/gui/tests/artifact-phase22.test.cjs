@@ -78,7 +78,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         import { chunk, sumBy } from "lodash";
         import { parse } from "papaparse";
         const parsed = parse("k,v\\na,3\\nb,7", { header: true, dynamicTyping: true }).data;
-        window.__esmResult = { chunks: chunk([1, 2, 3, 4], 2), total: sumBy(parsed, "v") };
+        // a path from data takes nothing off what every object shares
+        Object.prototype.shared = 1;
+        _.unset({}, ["__proto__", "shared"]);
+        _.omit({}, [["constructor", "prototype", "shared"]]);
+        const kept = {}.shared;
+        delete Object.prototype.shared;
+        window.__esmResult = { chunks: chunk([1, 2, 3, 4], 2), total: sumBy(parsed, "v"), kept };
       </script>
       <script>
         window.testEndpoints = async () => {
@@ -152,7 +158,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => window.__rechartsMounted && window.__esmResult, null, { timeout: 15000 });
     assert.ok((await page.locator("#root svg.recharts-surface").count()) >= 1, "expected Recharts SVG rendered");
     const esm = await page.evaluate(() => window.__esmResult);
-    assert.deepEqual(esm, { chunks: [[1, 2], [3, 4]], total: 10 });
+    assert.deepEqual(esm, { chunks: [[1, 2], [3, 4]], total: 10, kept: 1 });
 
     const epOut = await page.evaluate(() => window.testEndpoints());
     assert.equal(epOut.binCt, "image/png");

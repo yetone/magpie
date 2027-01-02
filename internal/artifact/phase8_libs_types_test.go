@@ -32,6 +32,10 @@ func TestPhase8UpstreamOfflineLibsAndFonts(t *testing.T) {
 		{"mermaid.js", 1_000_000, "text/javascript", "MagpieMermaid", "11.17.2"},
 		{"pele.js", 500_000, "text/javascript", "var pele=", "1.13.0"},
 		{"marked.js", 25_000, "text/javascript", "MagpieMarked", "15.0.12"},
+		// below these, data a page is given can empty Object.prototype
+		// (_.unset, _.omit) or hold the tab for minutes (Papa.parse)
+		{"lodash.js", 60_000, "text/javascript", `="4.18.1"`, "4.18.1"},
+		{"papaparse.js", 15_000, "text/javascript", "Papa Parse\nv5.7.2", "5.7.2"},
 		{"fonts.css", 200, "text/css", "@font-face", "1.0"},
 		{"inter.woff2", 100_000, "font/woff2", "wOF2", "4.0"},
 		{"dm-sans.woff2", 30_000, "font/woff2", "wOF2", "4.0"},

@@ -1,12 +1,14 @@
 name: Vulnerabilities
 
 # The Go toolchain and the modules magpie is built with, against Go's
-# vulnerability database: red when magpie's code reaches something with a
-# published advisory. Releases were built with Go 1.26.8 and x/net v0.56.0
-# for two months after #3208 named eleven such advisories (41 by the time
-# they were raised), and no check said so. Daily, because an advisory comes
-# out with no commit of ours, and in a workflow of its own, because a
-# release waits for Test and a new advisory must not hold a fix back.
+# vulnerability database, and the JavaScript libraries it ships, against
+# OSV's (internal/artifact/libvulns.mjs says how to mend that one): red
+# when magpie's code reaches something with a published advisory. Releases
+# were built with Go 1.26.8 and x/net v0.56.0 for two months after #3208
+# named eleven such advisories (41 by the time they were raised), and no
+# check said so. Daily, because an advisory comes out with no commit of
+# ours, and in a workflow of its own, because a release waits for Test and
+# a new advisory must not hold a fix back.
 #
 # To mend a red one: `go get` the version each finding is "Fixed in" (the
 # Go one as go@1.26.x; CI, the release and the Dockerfile follow go.mod),
@@ -17,7 +19,7 @@ on:
     - cron: '23 1 * * *'
   push:
     branches: [main]
-    paths: [go.mod, go.sum, .github/workflows/vuln.yml]
+    paths: [go.mod, go.sum, internal/artifact/libs.go, internal/artifact/libvulns.mjs, site/package-lock.json, .github/workflows/vuln.yml]
   workflow_dispatch:
 
 permissions:
@@ -53,3 +55,13 @@ jobs:
           GOOS: ${{ matrix.os }}
           CGO_ENABLED: '0'
           TAGS: ${{ matrix.tags }}
+
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node internal/artifact/libvulns.mjs
