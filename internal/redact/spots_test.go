@@ -62,6 +62,15 @@ func spotTexts(t *testing.T) []string {
 			}
 		}
 	}
+	// keys by what they are for, and a cloud account's two
+	for _, name := range []string{"AK", "sk", "Sk", "task", "encryption_key", "masterKey", "SIGNING-KEY", "task_key", "jwt_\u212aey", "sort_key"} {
+		for _, mid := range []string{"=", ": ", `": "`, `\": \"`, " = '", ":\n", "\t=\t"} {
+			for _, value := range []string{"Zq8vR2mT6wLpX4nB", "Zq8vR2mT6wLpX4n", "abcdefgh sk=Zq8vR2mT6wLpX4nB9s"} {
+				one := name + mid + value
+				texts = append(texts, one, "x"+one, `{"`+one+`", `+one, one+"\n"+one)
+			}
+		}
+	}
 	// keys in base58 and base32, a letter short and a letter long
 	rnd := rand.New(rand.NewPCG(7, 7))
 	for _, of := range []struct{ lead, in string }{{"", b58Alphabet}, {"xprv", b58Alphabet}, {"Zprv", b58Alphabet}, {"S", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"}} {
@@ -129,8 +138,8 @@ func TestSpotsFindWhatTheTextHas(t *testing.T) {
 		}
 		t.Logf("rule %d %s: %d matches", i, r.kind, found)
 	}
-	if n != 22 {
-		t.Errorf("%d rules with spots looked at, want 22", n)
+	if n != 25 {
+		t.Errorf("%d rules with spots looked at, want 25", n)
 	}
 }
 
