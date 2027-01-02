@@ -48,11 +48,19 @@ func init() {
 		fmt.Printf("panel space: "+format+"\n", a...)
 		os.Exit(1)
 	}
-	waitFor := func(what string, ok func() bool) {
+	// waitsFor gives the AppKit side its room: it polls until ok, up to
+	// five seconds, a loaded machine's share.
+	waitsFor := func(ok func() bool) bool {
 		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				fail("timed out waiting until %s", what)
+				return false
 			}
+		}
+		return true
+	}
+	waitFor := func(what string, ok func() bool) {
+		if !waitsFor(ok) {
+			fail("timed out waiting until %s", what)
 		}
 	}
 	check := func(how string) {
@@ -67,6 +75,10 @@ func init() {
 		if application.InvokeSyncWithResult(appFrontmost) {
 			fail("%s: magpie is frontmost before the icon is clicked; the test can't tell", how)
 		}
+		// whether this session makes such a panel key, asked while magpie
+		// isn't active and before the panel shows: the probe's own panel
+		// is gone again by then
+		keys := application.InvokeSyncWithResult(sessionKeysPanels)
 		application.InvokeSync(func() { h.placeByIcon(w); w.Show().Focus() }) // the icon clicked
 		if !application.InvokeSyncWithResult(func() bool { return panelLevelOK(w) }) {
 			fail("%s: placed by the icon, the panel is at level %d, not a menu bar extra's (NSStatusWindowLevel), so a screenshot tool's overlay can't cover it", how, application.InvokeSyncWithResult(func() int { return panelLevel(w) }))
@@ -89,10 +101,14 @@ func init() {
 		// active key, a plain titled one either (#2450). A click on the
 		// icon is input, which this test can't make, so where a plain one
 		// isn't made key the check can't tell.
-		if !application.InvokeSyncWithResult(w.IsFocused) {
-			if application.InvokeSyncWithResult(sessionKeysPanels) {
-				fail("%s: the panel shown doesn't take the keyboard", how)
-			}
+		// Where it does, a busy machine makes it key later than the wait
+		// above allows, so the key status is waited for, not read once
+		// (#2986); where it doesn't, nothing is waited for.
+		focused := func() bool { return application.InvokeSyncWithResult(w.IsFocused) }
+		if keys && !waitsFor(focused) {
+			fail("%s: the panel shown doesn't take the keyboard", how)
+		}
+		if !keys && !focused() {
 			fmt.Printf("panel space: %s: not checked that it takes the keyboard: this session makes no non-activating panel key\n", how)
 		}
 		if !application.InvokeSyncWithResult(func() bool { return joinsFullScreenSpaces(w) }) {
