@@ -88,7 +88,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await head.textContent()).trim(), w.btn);
       assert.equal(await head.getAttribute("title"), w.tip);
       // a plus, and the chevron of the menu it opens since 95ace455ce
-      // (Dynamic or Standard), whose second item is picked below
+      // (Smart or Standard), whose second item is picked below
       assert.equal(await head.locator("svg").count(), 2, "New group has a plus and a chevron");
       assert.equal(await head.getAttribute("aria-haspopup"), "menu");
       const standard = () => page.locator(".row-menu .rm-item").nth(1).click();

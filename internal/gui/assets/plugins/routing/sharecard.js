@@ -110,7 +110,7 @@
     // the left column: what was saved, large, and how much less
     const COL = 488;
     font(22, 500);
-    const label = t("Smart routing"), gap = 28;
+    const label = t("Routing"), gap = 28;
     text(label, L, 186, c.fg2);
     const labelBottom = 186 + ctx.measureText(label).actualBoundingBoxDescent;
     let size = 112;

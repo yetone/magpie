@@ -3013,11 +3013,11 @@ each of these groups ordered by the share used.
   model, else the model list's. The Routing page says why the first went
   first: "Composer 2.5's 200K context window is the smallest that holds
   this request".
-- **Dynamic** (routing groups only): as each new turn begins, the group's
-  classifier rates how hard it is (0 to 3) and what kind of task it is,
-  and the turn goes to the member that fits it best by speed, health,
-  quota pace and what the vendor has cached of the conversation, at a
-  reasoning effort picked for it. magpie sorts the members into three
+- **Smart routing** (`dynamic`, routing groups only): as each new turn
+  begins, the group's classifier rates how hard it is (0 to 3) and what
+  kind of task it is, and the turn goes to the member that fits it best by
+  speed, health, quota pace and what the vendor has cached of the
+  conversation, at a reasoning effort picked for it. magpie sorts the members into three
   tiers, Frontier, Workhorse and Fast, by how capable each one is: its
   score on Arena's public leaderboards, fetched once a day, with code and
   questions scored apart. A model with no score yet is placed by its
@@ -3032,11 +3032,11 @@ each of these groups ordered by the share used.
   then on is weighed by how fast it was. Only the start of a turn that is
   streamed, isn't a retry and has no cache to lose is used for it, and the
   Routing page says so on that turn.
-  The group needs a classifier; picking Dynamic in the editor picks a
+  The group needs a classifier; picking Smart routing in the editor picks a
   small one, which you can change. If the classifier fails or is slow,
   magpie judges the turn itself and the turn goes on. The agent's tool
   calls stay on the turn's model, which moves on when the conversation
-  outgrows its context window. Under **Dynamic policy** in the group's
+  outgrows its context window. Under **Smart routing policy** in the group's
   editor, or with `magpie group set`:
   - **Objective** (`goal=balanced|quality|saver|speed`): Balanced weighs
     fit, speed, quota and health alike; Quality first prefers the
@@ -3054,9 +3054,9 @@ each of these groups ordered by the share used.
   - **Side-call offload** (`offload=on|off`, on by default): compaction,
     titles and small subagents go to Fast without asking the classifier.
 
-  The group's rules wait while it is on Dynamic, and are kept for when it
+  The group's rules wait while it is on Smart routing, and are kept for when it
   isn't. A provider's own accounts and a gateway key's routing can't be
-  Dynamic. In the app, click **New group ▾ → Dynamic routing group** to create
+  Smart routing. In the app, click **New group ▾ → Smart routing group** to create
   one with **All models** pre-selected (no manual model picking required) and
   an optional **Model blocklist** (`exclude`) to keep specific models or entire
   providers (such as `ollama/*`) out of the pool — or switch to **Selected
@@ -3068,7 +3068,7 @@ each of these groups ordered by the share used.
   flow**: a task or a whole session as a timeline, a lane for each model,
   with where it changed and why.
 
-  **Dynamic routing configuration examples:**
+  **Smart routing configuration examples:**
 
   ```sh
   # 1. Zero-config pool of all chat models (no models= needed; auto-picks classifier)
@@ -6439,10 +6439,10 @@ The gateway and usage:
   conversation (its rule, reasoning and who answered it), so a turn after a
   restart keeps the member and reasoning its cache is under
 - `dynamic-learned.json` — how your turns went with each model on each kind
-  of task, for Dynamic routing: numbers and model names, nothing of what was
+  of task, for Smart routing: numbers and model names, nothing of what was
   said, sent nowhere
 - `speeds.json` — how fast each model at each account answered lately, for
-  Dynamic and Speed first: account ids, model names and numbers, sent nowhere
+  Smart routing and Speed first: account ids, model names and numbers, sent nowhere
 - `vision-cache.jsonl` — successful inline-image descriptions reused after a
   restart (0600); `vision-cache.jsonl.lock` serializes writers during handover
 - `served.json` — when each account and key last answered

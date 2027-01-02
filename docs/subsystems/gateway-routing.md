@@ -8378,13 +8378,16 @@ classifier) get none. `TestModelSystemAfterTheAgentsPrompt`,
 `TestModelSystemReachesAPluginsModel` in
 [`model_system_test.go`](../../internal/gateway/model_system_test.go).
 
-## Dynamic routing groups
+## Smart routing groups
 
-A routing group may route dynamically (`Group.Routing = provider.Dynamic`,
-`"dynamic"`). Dynamic routing is group-only: `Provider.Routing`, decision
+A routing group may route each turn by how hard it is (`Group.Routing =
+provider.Dynamic`, `"dynamic"`). The code, the stored value and the CLI say
+dynamic; what a user reads says Smart routing, a name nothing else has: the
+default routing is Quota first (`""`, `smart` in the CLI), and what every
+group saved together is Routing. It is group-only: `Provider.Routing`, decision
 groups (`cleanDecisionGroup`), and gateway key routing overrides
 (`access.CleanRouting`, `keyRouted`) refuse or never override it. A group on
-Dynamic routing requires a configured `Classifier` (`cleanGroup` checks for
+Smart routing requires a configured `Classifier` (`cleanGroup` checks for
 direct and indirect cycles via `classifierCycle`); `provider.SuggestedClassifier`
 auto-picks a lightweight classifier (Jev / System One / OpenAI Decisions /
 small chat model) when creating from `TemplateDynamic` (`"dynamic"`,
@@ -8491,7 +8494,7 @@ The runtime engine lives in `internal/gateway`:
 
 ### Model flow
 
-The button at a Dynamic group's name on the Routing page, and "Model flow"
+The button at a Smart routing group's name on the Routing page, and "Model flow"
 in the details of a request such a group routed, open one session as a
 performance trace: a lane for each model that served it, frontier first
 and fast last; a bar for each request, told apart as waiting for the
@@ -8562,9 +8565,9 @@ rename rewrite it (`excludeRef`; `TestBlocklistFollowsARename`,
 kept out differently aren't merged. A public share names its providers as it
 names the members' (`TestBlocklistInAPublicShare`); an import takes it over to
 the provider that stands in for the shared one, and is refused as unreadable
-when an entry can't be read (`TestBlocklistOfAnImportedGroup`). In the GUI, the **New group ▾** toolbar button opens a dropdown offering **Dynamic
+when an entry can't be read (`TestBlocklistOfAnImportedGroup`). In the GUI, the **New group ▾** toolbar button opens a dropdown offering **Smart
 routing group** (pre-selected to All models with an optional Model blocklist and
-top-level Dynamic policy) vs **Standard routing group**.
+top-level Smart routing policy) vs **Standard routing group**.
 
 CLI (`internal/cli/groups_cli.go`):
 

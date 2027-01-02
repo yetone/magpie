@@ -105,7 +105,7 @@ const zh = {
 
   "rt.eyebrow": "智能路由",
   "rt.h2": "每轮对话用对模型，额度永不断供。",
-  "rt.sub": "写下每个模型的用途——“简单提问”“编写或修复测试”——每轮对话开始时，一个小而快的模型告诉 magpie 这轮属于哪一类：这一轮就交给对应的模型，它的工具轮次也留在那里。<a href=\"/docs/zh/intent\">原理说明</a>。再把你所有的密钥和订阅都加进来——几个 Claude、ChatGPT、Copilot 或 Grok 账号，同一厂商的多个密钥——全部打开。每个请求由 magpie 挑选该答的账号；某个答不了，下一个会在你的 Agent 看到错误之前接上。",
+  "rt.sub": "把模型放进一个智能路由组，每轮对话开始时，magpie 先判断这一轮有多难：难的交给更强的模型，简单的交给更快或更便宜的，同时考虑速度、状态和剩余额度。<a href=\"/docs/zh/routing-groups#dynamic\">原理说明</a>。也可以自己定：写下每个模型的用途，比如“简单提问”“编写或修复测试”，<a href=\"/docs/zh/intent\">这一轮就交给对应的模型</a>。再把你所有的密钥和订阅都加进来，同一厂商的多个账号也可以。每个请求由 magpie 挑选该答的账号；某个答不了，下一个会在你的 Agent 看到错误之前接上。",
   "rt.intent": "按意图",
   "rt.smart": "额度优先",
   "rt.order": "按顺序",
@@ -289,7 +289,7 @@ const ja = {
 
   "rt.eyebrow": "スマートルーティング",
   "rt.h2": "ターンごとに最適なモデルを。枠切れで止まらない。",
-  "rt.sub": "各モデルの用途を書いておけば——「ちょっとした質問」「テストの作成や修正」——ターンの始めに小さく速いモデルがどれにあたるかを magpie に伝え、そのターンはそのモデルへ。ツールの往復もそこに留まります。<a href=\"/docs/ja/intent\">仕組み</a>。さらに、手持ちのキーとサブスクリプションをすべて追加して——複数の Claude、ChatGPT、Copilot、Grok アカウントや、同じベンダーの複数のキーも——全部オンに。リクエストごとに magpie が応答すべきアカウントを選び、応答できないときは、エージェントにエラーが届く前に次のアカウントが応答します。",
+  "rt.sub": "モデルをスマートルーティンググループにまとめておくと、ターンの始めに magpie がその難しさを判断します。難しいターンはより強いモデルへ、簡単なターンは速いモデルや安いモデルへ、速度・状態・残りの枠も見て送ります。<a href=\"/docs/ja/routing-groups#dynamic\">仕組み</a>。自分で決めることもできます。「ちょっとした質問」「テストの作成や修正」のように各モデルの用途を書いておけば、<a href=\"/docs/ja/intent\">そのターンは合うモデルへ</a>。さらに、手持ちのキーとサブスクリプションを、同じベンダーの複数アカウントも含めてすべて追加してください。リクエストごとに magpie が応答すべきアカウントを選び、応答できないときは、エージェントにエラーが届く前に次のアカウントが応答します。",
   "rt.intent": "インテント別",
   "rt.smart": "枠優先",
   "rt.order": "順番",
@@ -473,7 +473,7 @@ const de = {
 
   "rt.eyebrow": "Intelligente Weiterleitung",
   "rt.h2": "Für jede Runde das richtige Modell. Nie auf dem Trockenen.",
-  "rt.sub": "Beschreiben Sie, wofür jedes Modell da ist – „eine kurze Frage“, „Tests schreiben oder reparieren“ –, und zu Beginn jeder Runde sagt ein kleines, schnelles Modell magpie, worum es geht: Die Runde geht an dieses Modell, und ihre Tool-Runden bleiben dort. <a href=\"/docs/intent\">So funktioniert’s</a>. Fügen Sie außerdem jeden Schlüssel und jedes Abo hinzu, das Sie haben – mehrere Claude-, ChatGPT-, Copilot- oder Grok-Konten, mehrere Schlüssel für einen Anbieter –, und schalten Sie alle ein. Für jede Anfrage wählt magpie das Konto, das antworten soll, und wenn eines nicht kann, antwortet das nächste, bevor Ihr Agent überhaupt einen Fehler sieht.",
+  "rt.sub": "Legen Sie Ihre Modelle in eine Smart-Routing-Gruppe, und zu Beginn jeder Runde schätzt magpie ein, wie schwer sie ist: Eine schwere Runde geht an ein stärkeres Modell, eine leichte an ein schnelles oder günstiges, je nach Tempo, Zustand und übrigem Kontingent. <a href=\"/docs/routing-groups#dynamic\">So funktioniert’s</a>. Oder Sie entscheiden selbst: Beschreiben Sie, wofür jedes Modell da ist, etwa „eine kurze Frage“ oder „Tests schreiben oder reparieren“, und <a href=\"/docs/intent\">die Runde geht an dieses Modell</a>. Fügen Sie dann jeden Schlüssel und jedes Abo hinzu, das Sie haben, auch mehrere Konten bei einem Anbieter. Für jede Anfrage wählt magpie das Konto, das antworten soll, und wenn eines nicht kann, antwortet das nächste, bevor Ihr Agent überhaupt einen Fehler sieht.",
   "rt.intent": "Nach Intent",
   "rt.smart": "Kontingent zuerst",
   "rt.order": "Der Reihe nach",
@@ -650,7 +650,7 @@ const zhTW = {
   "data.sync": "<b>換電腦也帶得走。</b>用你自己的 WebDAV、S3 或 GitHub 私有儲存庫同步，上傳前先加密。<a href=\"/docs/zh/sync\">同步</a>",
   "rt.eyebrow": "智慧路由",
   "rt.h2": "每輪對話用對模型，額度永不斷供。",
-  "rt.sub": "寫下每個模型的用途——「簡單提問」「編寫或修復測試」——每輪對話開始時，一個小而快的模型告訴 magpie 這輪屬於哪一類：這一輪就交給對應的模型，它的工具輪次也留在那裡。<a href=\"/docs/zh/intent\">原理說明</a>。再把你所有的金鑰和訂閱都加進來——幾個 Claude、ChatGPT、Copilot 或 Grok 帳號，同一廠商的多個金鑰——全部開啟。每個請求由 magpie 挑選該答的帳號；某個答不了，下一個會在你的 Agent 看到錯誤之前接上。",
+  "rt.sub": "把模型放進一個智慧路由組，每輪對話開始時，magpie 先判斷這一輪有多難：難的交給更強的模型，簡單的交給更快或更便宜的，同時考慮速度、狀態和剩餘額度。<a href=\"/docs/zh/routing-groups#dynamic\">原理說明</a>。也可以自己決定：寫下每個模型的用途，例如「簡單提問」「編寫或修復測試」，<a href=\"/docs/zh/intent\">這一輪就交給對應的模型</a>。再把你所有的金鑰和訂閱都加進來，同一廠商的多個帳號也可以。每個請求由 magpie 挑選該答的帳號；某個答不了，下一個會在你的 Agent 看到錯誤之前接上。",
   "rt.intent": "按意圖",
   "rt.smart": "額度優先",
   "rt.order": "按順序",

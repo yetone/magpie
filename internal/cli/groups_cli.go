@@ -95,7 +95,7 @@ const groupUsage = `usage:
                                           them apart), thrifty (a cheap model first, the strongest for high
                                           reasoning or when the cheap ones fail), steady (the strongest model of
                                           each of up to three providers, each behind the other), dynamic (every
-                                          chat model in one pool, routed dynamically). A name or id in use is
+                                          chat model in one pool, on Smart routing). A name or id in use is
                                           numbered, never replaced
   magpie group share <id> [--title <t>] [--about <text>] [--by <name>] [--unlisted]
                                           share a group at a usemagpie.ai/g/… link: listed on usemagpie.ai/groups,
@@ -162,7 +162,8 @@ const groupUsage = `usage:
            match, in the order magpie models lists them; one both named and matched keeps its named place.
            A pattern never matches a group. models-=<pattern> drops the pattern; magpie group <id> shows
            how many models each matches now, and says when one matches nothing
-  routing  smart   (default) of the subscriptions with quota to spare, the one renewing soonest first
+  routing  smart   (default; Quota first in the app) of the subscriptions with quota to spare, the one
+                   renewing soonest first
            order   the first model until it can't answer, then the next
            drain   one account or key until it is used up, then the next, and stays there: an
                    earlier one that renews meanwhile doesn't take the requests back
@@ -178,8 +179,9 @@ const groupUsage = `usage:
                    model is the fallback, a group in it is one model, a model's keys go as its provider routes
            manual  only the model you pick (pick=, or click it on the group's card): the others and
                    the rules wait until you pick another or route it otherwise; no failover to them
-           dynamic pools its models into Frontier, Workhorse and Fast tiers; a classifier rates each
-                   turn and routes by difficulty, cache warmth, quota pace, speed and health
+           dynamic (Smart routing in the app) pools its models into Frontier, Workhorse and Fast tiers;
+                   a classifier rates each turn and routes by difficulty, cache warmth, quota pace,
+                   speed and health
                    (tune with goal=, floor=, escalate=, offload=, classifier=; rules wait while on)
   stays    auto    (default) with the account or key that answered, while its cache is worth keeping
            session for the whole session
@@ -212,7 +214,7 @@ const groupUsage = `usage:
        magpie group set checkins routing=expiring        # free quota first, the soonest to expire first; paid only when none is left
        magpie group set checkins routing=free-cheap      # free quota first, the soonest to expire first; then the cheapest paid
        magpie group set mixed routing=fit                # the smallest context window that holds the request first; the big ones kept for long requests
-       magpie group template dynamic                     # pool every chat model under Dynamic routing (group/dynamic-pool)
+       magpie group template dynamic                     # pool every chat model under Smart routing (group/dynamic-pool)
        magpie group add "Autopilot" routing=dynamic goal=saver floor=workhorse exclude='ollama/*'
        magpie group set autopilot exclude+=openai/gpt-3.5-turbo goal=quality classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
        magpie group pick opus-anywhere copilot/claude-opus-5.5
@@ -1833,7 +1835,7 @@ func showGroup(g provider.Group) error {
 		if g.Routing == provider.Manual {
 			line = faint.Render(line + "  (waits: routing is manual)")
 		} else if g.Routing == provider.Dynamic {
-			line = faint.Render(line + "  (waits: routing is dynamic)")
+			line = faint.Render(line + "  (waits: Smart routing is on)")
 		}
 		kv(k, line)
 	}
@@ -1846,7 +1848,7 @@ func showGroup(g provider.Group) error {
 	if g.Classifier != "" {
 		what := "  tells which intent a message is"
 		if g.Routing == provider.Dynamic {
-			what = "  rates each turn for dynamic routing"
+			what = "  rates each turn for Smart routing"
 		} else if !slices.ContainsFunc(g.Rules, func(r provider.Rule) bool { return r.Intent != "" }) {
 			what = "  rates how hard each turn is"
 		}

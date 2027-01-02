@@ -659,9 +659,9 @@ export async function prune(env, now = Date.now()) {
 // ROUTING is each routing by the name the app has for it (its routing
 // plugin's GROUP_ROUTE_OPTS; groups.test.mjs holds both to it)
 export const ROUTING = {
-  en: { "": "Quota first", order: "In order", drain: "Until used up", "pace-drain": "Before expiry, one by one", rotate: "In turn", usage: "Least used first", pace: "Use before expiry", free: "Free first", fast: "Speed first", cheap: "Cheapest first", expiring: "Free quota by expiry", "free-cheap": "Free, then cheapest", fit: "Small context first", weight: "By weight", manual: "Manual", dynamic: "Dynamic" },
-  zh: { "": "额度优先", order: "按顺序", drain: "用完再换", "pace-drain": "到期前逐个用完", rotate: "轮流", usage: "用量少的优先", pace: "到期前用完", free: "免费优先", fast: "速度优先", cheap: "最便宜优先", expiring: "免费额度先到期先用", "free-cheap": "先免费，再最便宜", fit: "小上下文优先", weight: "按权重", manual: "手动", dynamic: "动态路由" },
-  ja: { "": "枠優先", order: "順番", drain: "使い切ってから次へ", "pace-drain": "期限前に一つずつ使い切る", rotate: "交互", usage: "使用量が最少のものを優先", pace: "期限前に使い切る", free: "無料優先", fast: "速度優先", cheap: "最安優先", expiring: "無料枠を期限順に", "free-cheap": "無料枠、次に最安", fit: "小さいコンテキスト優先", weight: "重み付け", manual: "手動", dynamic: "動的ルーティング" },
+  en: { "": "Quota first", order: "In order", drain: "Until used up", "pace-drain": "Before expiry, one by one", rotate: "In turn", usage: "Least used first", pace: "Use before expiry", free: "Free first", fast: "Speed first", cheap: "Cheapest first", expiring: "Free quota by expiry", "free-cheap": "Free, then cheapest", fit: "Small context first", weight: "By weight", manual: "Manual", dynamic: "Smart routing" },
+  zh: { "": "额度优先", order: "按顺序", drain: "用完再换", "pace-drain": "到期前逐个用完", rotate: "轮流", usage: "用量少的优先", pace: "到期前用完", free: "免费优先", fast: "速度优先", cheap: "最便宜优先", expiring: "免费额度先到期先用", "free-cheap": "先免费，再最便宜", fit: "小上下文优先", weight: "按权重", manual: "手动", dynamic: "智能路由" },
+  ja: { "": "枠優先", order: "順番", drain: "使い切ってから次へ", "pace-drain": "期限前に一つずつ使い切る", rotate: "交互", usage: "使用量が最少のものを優先", pace: "期限前に使い切る", free: "無料優先", fast: "速度優先", cheap: "最安優先", expiring: "無料枠を期限順に", "free-cheap": "無料枠、次に最安", fit: "小さいコンテキスト優先", weight: "重み付け", manual: "手動", dynamic: "スマートルーティング" },
 };
 // wayOf is a group's routing in words. One this page doesn't know is never
 // shown by its id: a gateway plugin's ("<plugin>/<name>") is said to be a

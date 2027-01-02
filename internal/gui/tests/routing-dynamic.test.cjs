@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Dynamic routing mode on routing groups: live virtual lanes on cards,
+// Smart routing ("dynamic") on routing groups: live virtual lanes on cards,
 // policy controls (Objective / Minimum tier / Auto-escalate / Side-call
 // offload), "All models (*)" quick pattern button, auto-filled classifier on
 // mode switch, suspended rules notice, and explainable DynamicDecision trace
@@ -50,34 +50,34 @@ test("no group routing is without its name and line on the Routing page", async 
 
 const words = {
   en: {
-    edit: "Edit", save: "Save", add: "Add", routing: "Routing", dynamic: "Dynamic",
-    newGroup: "New group", dynMenuItem: "Dynamic routing group", stdMenuItem: "Standard routing group",
-    newDynHead: "New dynamic routing group", allModels: "All models", selectedModels: "Selected models",
+    edit: "Edit", save: "Save", add: "Add", routing: "Routing", dynamic: "Smart routing",
+    newGroup: "New group", dynMenuItem: "Smart routing group", dynMenuWhy: "Smartly and automatically picks the best model for each turn.", stdMenuItem: "Standard routing group",
+    newDynHead: "New smart routing group", allModels: "All models", selectedModels: "Selected models",
     allThree: "All 3 chat models included", exclSummary: "1 of 3 chat models included · 2 excluded",
     blocklist: "Model blocklist", exclPat: "Exclude pattern", exclTag: "2 excluded",
     balanced: "Balanced", saver: "Quota saver", workhorse: "Workhorse", frontier: "Frontier",
     floorTag: "Floor: Workhorse", allBtn: "All models (*)",
-    rulesWait: "The rules wait while Dynamic routing is active.",
-    policy: "Dynamic policy", off: "Off",
-    traceLead: "Dynamic routing (Balanced) classified this debug turn at 2.4/3",
+    rulesWait: "The rules wait while Smart routing is active.",
+    policy: "Smart routing policy", off: "Off",
+    traceLead: "Smart routing (Balanced) classified this debug turn at 2.4/3",
     traceEsc: "Escalated (classifier).",
-    traceTop: "Dynamic top candidates:",
+    traceTop: "Smart routing top candidates:",
     traceProbe: "Its speed wasn't measured lately, so it takes this turn to be timed.",
     stage: "Each turn goes to the model that suits it best.",
   },
   zh: {
-    edit: "编辑", save: "保存", add: "添加", routing: "路由", dynamic: "动态路由",
-    newGroup: "新建组", dynMenuItem: "动态路由组", stdMenuItem: "普通路由组",
-    newDynHead: "新建动态路由组", allModels: "全部模型", selectedModels: "指定模型",
+    edit: "编辑", save: "保存", add: "添加", routing: "路由", dynamic: "智能路由",
+    newGroup: "新建组", dynMenuItem: "智能路由组", dynMenuWhy: "每轮自动智能地选择最合适的模型。", stdMenuItem: "普通路由组",
+    newDynHead: "新建智能路由组", allModels: "全部模型", selectedModels: "指定模型",
     allThree: "已纳入全部 3 个对话模型", exclSummary: "已纳入 1/3 个对话模型 · 已排除 2 个",
     blocklist: "模型黑名单", exclPat: "添加排除模式", exclTag: "排除 2 项",
     balanced: "适中", saver: "省额优先", workhorse: "主力", frontier: "旗舰",
     floorTag: "保底：主力", allBtn: "全部模型 (*)",
-    rulesWait: "动态路由开启期间，规则暂不生效。",
-    policy: "动态策略", off: "关",
-    traceLead: "动态路由（适中）判定本轮 debug 难度为 2.4/3",
+    rulesWait: "智能路由开启期间，规则暂不生效。",
+    policy: "智能路由策略", off: "关",
+    traceLead: "智能路由（适中）判定本轮 debug 难度为 2.4/3",
     traceEsc: "已自动升级（classifier）。",
-    traceTop: "动态路由候选评分：",
+    traceTop: "智能路由候选评分：",
     traceProbe: "最近没有测过它的速度，这一轮用它来测。",
     stage: "每轮对话交给最合适的模型。",
   },
@@ -184,12 +184,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(posts[0].routing, "dynamic");
       assert.equal(posts[0].classifier, "c/mini");
 
-      // 3. New group dropdown offers Dynamic vs Standard routing group; Dynamic defaults to All models with optional blocklist.
+      // 3. New group dropdown offers Smart vs Standard routing group; Smart defaults to All models with optional blocklist.
       await page.locator("#view-groups .rt-gnew").click();
       const newMenu = page.locator(".row-menu");
       await newMenu.waitFor();
       assert.equal(await newMenu.locator(".rm-item", { hasText: w.dynMenuItem }).isVisible(), true);
       assert.equal(await newMenu.locator(".rm-item", { hasText: w.stdMenuItem }).isVisible(), true);
+      // what it does comes first (the owner, 01-02: it was the tail of the line)
+      assert.ok((await newMenu.locator(".rm-item", { hasText: w.dynMenuItem }).textContent()).includes(w.dynMenuItem + w.dynMenuWhy), "the menu says first what Smart routing does");
       await newMenu.locator(".rm-item", { hasText: w.dynMenuItem }).click();
       const newEd = page.locator(".rt-gedit");
       await newEd.waitFor();
@@ -197,7 +199,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok((await newEd.locator(".ehead b").textContent()).includes(w.newDynHead));
       assert.equal(await newEd.locator(".rt-dynall-say").textContent(), w.allThree);
       assert.equal(await newEd.locator(".rt-excl").isVisible(), true, "Model blocklist visible at top level");
-      assert.equal(await newEd.locator(".rt-dynbox").isVisible(), true, "Dynamic policy visible without opening Advanced");
+      assert.equal(await newEd.locator(".rt-dynbox").isVisible(), true, "Smart routing policy visible without opening Advanced");
       assert.equal(await newEd.locator(".rt-classifier").isVisible(), true, "classifier auto-filled and visible");
       await newEd.locator("input").first().fill("Zero Pick");
       // Exclude a provider wildcard (a/*) and an exact model (b/sonnet) via blocklist.
@@ -215,7 +217,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(created.classifier, "c/mini");
       assert.equal(await page.locator(".rt-group[data-id=zero-pick] .rt-excltag").textContent(), w.exclTag);
 
-      // 4. Editing an existing Dynamic group switches Selected models -> All models and updates Dynamic policy.
+      // 4. Editing an existing Dynamic group switches Selected models -> All models and updates Smart routing policy.
       await card.locator("button", { hasText: w.edit }).click();
       const ed = page.locator(".rt-gedit");
       await ed.waitFor();
@@ -259,10 +261,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
   // the stage in the other languages, and narrow: the line stays within it
   for (const [lang, chip, stage] of [
-    ["zh-TW", "動態路由", "每輪對話交給最合適的模型。"],
-    ["ja", "動的ルーティング", "ターンごとに最も合うモデルへ送ります。"],
-    ["de", "Dynamisch", "Jeder Zug geht an das Modell, das am besten passt."],
-    ["ko", "동적 라우팅", "턴마다 가장 알맞은 모델로 보냅니다."],
+    ["zh-TW", "智慧路由", "每輪對話交給最合適的模型。"],
+    ["ja", "スマートルーティング", "ターンごとに最も合うモデルへ送ります。"],
+    ["de", "Smartes Routing", "Jeder Zug geht an das Modell, das am besten passt."],
+    ["ko", "스마트 라우팅", "턴마다 가장 알맞은 모델로 보냅니다."],
   ]) test(`${engine} ${lang}: the Routing page's stage names a dynamic group's routing`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());

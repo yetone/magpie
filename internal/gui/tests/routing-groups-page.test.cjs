@@ -162,12 +162,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const border = await fresh.evaluate((e) => { const c = getComputedStyle(e); return c.borderLeftWidth !== c.borderRightWidth || c.borderLeftColor !== c.borderRightColor; });
         assert.equal(border, false, "no left-border accent");
 
-        // New group opens a dropdown offering Dynamic and Standard routing groups;
+        // New group opens a dropdown offering Smart and Standard routing groups;
         // picking Standard opens its editor at the list's top, on this page
         await fresh.click();
         const menu = page.locator(".row-menu");
         await menu.waitFor();
-        assert.equal(await menu.locator(".rm-item").count(), 2, "New group menu has Dynamic and Standard choices");
+        assert.equal(await menu.locator(".rm-item").count(), 2, "New group menu has Smart and Standard choices");
         await menu.locator(".rm-item").nth(1).click();
         await view.locator(".rt-gedit").first().waitFor();
         assert.equal(await page.locator("#view-routing .rt-gedit").count(), 0);

@@ -3272,7 +3272,7 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	case g.ClassifiesWith(GroupPrefix + g.ID):
 		return Group{}, fmt.Errorf("%s can't be its own classifier: asking it would ask it again", g.Name)
 	case dynamic && g.Classifier == "":
-		return Group{}, errors.New("dynamic routing needs the group's classifier: pick a decision model (such as Jev) or a small, fast model")
+		return Group{}, errors.New("Smart routing needs the group's classifier: pick a decision model (such as Jev) or a small, fast model")
 	case intents && g.Classifier == "":
 		return Group{}, errors.New("a rule with an intent needs the group's classifier: the model that tells which intent a message is")
 	case g.Effort == EffortAuto && g.Classifier == "":

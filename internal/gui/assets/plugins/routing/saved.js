@@ -397,7 +397,7 @@
       fitSum(sum);
       return;
     }
-    head.append(el("span", "sv-k", t("Smart routing")), sideChev);
+    head.append(el("span", "sv-k", t("Routing")), sideChev);
     const sub = el("span", "sv-sub");
     sub.append(...(some ? [pctTag("", s), " · "] : []), periodWord(period));
     side.replaceChildren(head, fitted(sum, "side"), sub, ...(some ? [spark(s.days || [])] : []), side.go);
@@ -438,7 +438,7 @@
     // the period in its tooltip: a tray panel is too narrow to say it whole
     strip.title = periodWord(period) + "\n" + why(s);
     const sum = fitted(roll(el("span", "sv-v"), "panel", worth(s) ? savedOf(s) : 0), "row");
-    strip.replaceChildren(el("span", "sv-k", t("Smart routing")), el("span", "grow"), sum, ...(worth(s) ? [el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) }))] : []), svg(CHEV_R, 12));
+    strip.replaceChildren(el("span", "sv-k", t("Routing")), el("span", "grow"), sum, ...(worth(s) ? [el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) }))] : []), svg(CHEV_R, 12));
     fitSum(sum);
     if (!was) window.fit?.();
   }
@@ -679,7 +679,7 @@
     const top = el("div", "sv-top");
     if (folded) {
       // one row: the sum and the percent, the period in its tooltip
-      top.append(el("span", "sv-k", t("Smart routing")));
+      top.append(el("span", "sv-k", t("Routing")));
       if (worth(s)) {
         const sum = roll(el("span", "sv-v"), "hero", savedOf(s));
         sum.dataset.m = "sum";
@@ -695,7 +695,7 @@
       fitSum(top.querySelector("[data-fit]"));
       return;
     }
-    top.append(el("span", "sv-k", t("Smart routing")), el("span", "grow"), periods());
+    top.append(el("span", "sv-k", t("Routing")), el("span", "grow"), periods());
     if (worth(s)) {
       const share = el("button", "text sv-share", t("Share"));
       share.type = "button";

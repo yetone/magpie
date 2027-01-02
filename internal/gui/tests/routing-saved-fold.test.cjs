@@ -42,12 +42,12 @@ const period = (p, cost, alone, n) => {
 const saved = { "7d": period("7d", 1.95, 8.25, 7), "30d": period("30d", 12.5, 63.8, 30), all: period("all", 40, 240, 9) };
 
 const words = {
-  en: { k: "Smart routing", s: "Saved $", pct: "80% less", fold: "Fold", unfold: "Unfold" },
-  zh: { k: "智能路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展开" },
-  "zh-TW": { k: "智慧路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展開" },
-  ja: { k: "スマートルーティング", s: "節約額 $", pct: "80% 削減", fold: "折りたたむ", unfold: "展開" },
-  de: { k: "Smartes Routing", s: "Gespart: $", pct: "80 % weniger", fold: "Einklappen", unfold: "Aufklappen" },
-  ko: { k: "스마트 라우팅", s: "절감액 $", pct: "80% 절감", fold: "접기", unfold: "펼치기" },
+  en: { k: "Routing", s: "Saved $", pct: "80% less", fold: "Fold", unfold: "Unfold" },
+  zh: { k: "路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展开" },
+  "zh-TW": { k: "路由", s: "已省 $", pct: "少花 80%", fold: "收起", unfold: "展開" },
+  ja: { k: "ルーティング", s: "節約額 $", pct: "80% 削減", fold: "折りたたむ", unfold: "展開" },
+  de: { k: "Weiterleitung", s: "Gespart: $", pct: "80 % weniger", fold: "Einklappen", unfold: "Aufklappen" },
+  ko: { k: "라우팅", s: "절감액 $", pct: "80% 절감", fold: "접기", unfold: "펼치기" },
 };
 
 function serve(lang, web) {

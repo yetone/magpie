@@ -174,7 +174,7 @@
     <a href="#stays">Stays</a>
     <a href="#groups">Routing groups</a>
     <a href="#cli">CLI</a>
-    <a href="#dynamic">Dynamic routing examples</a>
+    <a href="#dynamic">Smart routing examples</a>
     <a href="#templates">Ready-made groups</a>
   </aside>
 
@@ -195,7 +195,7 @@
     <ol class="steps">
       <li><b>magpie finds groups by itself</b>A model two or more of your providers serve becomes a group of them (auto-&lt;model&gt;), with nothing to set. Switch off <span class="ui">Find groups on their own</span> if you don't want them. For a group of a model only one provider serves, so agents keep the name when a second one comes, turn on <span class="ui">Groups of one provider</span> under Advanced.</li>
       <li><b>What goes in</b>Any model as provider/model, another group (up to 8 deep), or a pattern: <code>openrouter/*:free</code> takes in free models the vendor adds later too. <code>free:</code> before a pattern keeps only the models the last catalog marks free, as in <code>free:workbuddy/*</code>: the vendor's flag, not a promise of no charge.</li>
-      <li><b>A group's routing</b>Besides the ones above, a group can go <span class="ui">By weight</span> (each model's weight), <span class="ui">Manual</span> (only the model you pick, with no failover) or <span class="ui">Dynamic</span> (a classifier rates each turn as it begins, and it goes to the model that fits it; see <a href="/docs/start#routing">the routings</a>).</li>
+      <li><b>A group's routing</b>Besides the ones above, a group can go <span class="ui">By weight</span> (each model's weight), <span class="ui">Manual</span> (only the model you pick, with no failover) or <span class="ui">Smart routing</span> (a classifier rates each turn as it begins, and it goes to the model that fits it; see <a href="/docs/start#routing">the routings</a>).</li>
       <li><b>Rules</b>Which model a turn goes to first, by its length, an image, the reasoning asked for or the agent.</li>
     </ol>
     <p>A group can set reasoning too: a member can be fixed at <code>:high</code> and the like, or a classifier rates each turn as it begins and picks low to xhigh.</p>
@@ -208,8 +208,8 @@ magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' rou
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
     <p>Routings: smart, order, rotate, usage, pace, weight, manual, dynamic. Stays: auto, session, turn, off, strict. <code>magpie group help</code> lists every field.</p>
-    <h2 id="dynamic"><a class="anchor" href="#dynamic">Dynamic routing examples</a></h2>
-    <p>With <span class="ui">Dynamic</span>, you don't need to pick models up front: choose <span class="ui">New group ▾</span> → <span class="ui">Dynamic routing group</span> in the app (or omit <code>models=</code> in the CLI) to pool every chat model automatically, and add any model or provider (such as <code>ollama/*</code>) to the <span class="ui">Model blocklist</span> to keep it out. You can also switch to <span class="ui">Selected models</span> for a curated pool. magpie sorts the pool into Frontier, Workhorse and Fast tiers, picks a lightweight classifier automatically if you leave <code>classifier=</code> out, and tunes each turn by <code>goal</code> (<code>balanced</code>, <code>quality</code>, <code>saver</code>, <code>speed</code>), <code>floor</code> (<code>auto</code>, <code>fast</code>, <code>workhorse</code>, <code>frontier</code>), <code>escalate</code> and <code>offload</code>.</p>
+    <h2 id="dynamic"><a class="anchor" href="#dynamic">Smart routing examples</a></h2>
+    <p>With <span class="ui">Smart routing</span>, you don't need to pick models up front: choose <span class="ui">New group ▾</span> → <span class="ui">Smart routing group</span> in the app (or omit <code>models=</code> in the CLI) to pool every chat model automatically, and add any model or provider (such as <code>ollama/*</code>) to the <span class="ui">Model blocklist</span> to keep it out. You can also switch to <span class="ui">Selected models</span> for a curated pool. magpie sorts the pool into Frontier, Workhorse and Fast tiers, picks a lightweight classifier automatically if you leave <code>classifier=</code> out, and tunes each turn by <code>goal</code> (<code>balanced</code>, <code>quality</code>, <code>saver</code>, <code>speed</code>), <code>floor</code> (<code>auto</code>, <code>fast</code>, <code>workhorse</code>, <code>frontier</code>), <code>escalate</code> and <code>offload</code>.</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="rg-dyn-cli">Copy</button><pre id="rg-dyn-cli"># 1. Zero-config pool of every chat model (no models= needed; auto-picks classifier)
 magpie group add "Autopilot" routing=dynamic
 magpie group autopilot                        # inspect live frontier / workhorse / fast lanes
@@ -246,7 +246,7 @@ magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+
     <p>To see how the models took turns, open <span class="ui">Model flow</span> with the button at the group's name on the Routing page: one task or a whole session as a timeline, a lane for each model, with how long each request waited, thought and wrote, and where the model changed and why.</p>
     <h2 id="templates"><a class="anchor" href="#templates">Ready-made groups</a></h2>
     <p><code>magpie group template</code> makes a group for a common need from your own models in one go:</p>
-    <ul><li><b>smart</b>: hard turns to the strongest model, easy ones to a cheap one, a classifier telling them apart.</li><li><b>thrifty</b>: a cheap model first, the strongest for high reasoning or when the cheap ones fail.</li><li><b>steady</b>: the strongest model of each of up to three providers, each behind the other.</li><li><b>dynamic</b>: every chat model you have in one pool, routed by Dynamic.</li></ul>
+    <ul><li><b>smart</b>: hard turns to the strongest model, easy ones to a cheap one, a classifier telling them apart.</li><li><b>thrifty</b>: a cheap model first, the strongest for high reasoning or when the cheap ones fail.</li><li><b>steady</b>: the strongest model of each of up to three providers, each behind the other.</li><li><b>dynamic</b>: every chat model you have in one pool, on Smart routing.</li></ul>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="rg-tpl">Copy</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
 magpie group template dynamic
 magpie group template steady</pre></div>

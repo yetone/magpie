@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The line under a routing group's Tokens row, what its last 7 days saved
 // ("近 7 天 …，比全用 … 省 …"), put away on its own (chen on Discord,
-// 12-07, who wanted the line gone and the 智能路由已省 panel and sidebar
+// 12-07, who wanted the line gone and the 路由已省 panel and sidebar
 // card kept). A right-click on the line opens the app's own menu with Hide
 // this line alone, not the card's menu; it hides every group's line,
 // saves noGroupSavings through /api/settings/savings (a setting, so it
@@ -9,7 +9,7 @@
 // comes back: Settings › General › Advanced, whose fold is open while the
 // line is away. The panel and the sidebar card stay, the line stays away
 // after a reload and isn't asked for, and On there brings it back. So does
-// Settings › General's 智能路由已省 (Routing savings) turned Off and On:
+// Settings › General's 路由已省 (Routing savings) turned Off and On:
 // On shows everything Off hid (OnurBennm on X, whose lines stayed away).
 // Every language, Chromium and WebKit, at a phone's width and a window's.
 const assert = require("node:assert/strict");
@@ -156,7 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(st.noGroupSavings, true);
         assert.equal(await shown(page, ".row-menu"), false, "the menu closed");
         assert.equal(await shown(page, "#view-groups .rt-gsave"), false, "every group's line gone");
-        assert.equal(await shown(page, "#view-groups .sv-hero"), true, "the 智能路由已省 panel kept");
+        assert.equal(await shown(page, "#view-groups .sv-hero"), true, "the 路由已省 panel kept");
         assert.equal(await root(page), ",,,off", "Routing savings, the panel and the small cards kept");
         if (width > 800) assert.equal(await shown(page, "#side .sv-sidebox .sv-side"), true, "the sidebar card kept");
 
@@ -209,7 +209,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = page.locator("#savingsRow");
       // its choices are drawn by the lazy appearance.js
       await row.locator(".opt").nth(1).waitFor({ timeout: boot });
-      assert.equal(await row.locator(".name").innerText(), lang === "zh" ? "智能路由已省" : "Routing savings");
+      assert.equal(await row.locator(".name").innerText(), lang === "zh" ? "路由已省" : "Routing savings");
       await row.locator(".opt").nth(0).click();
       await page.waitForFunction(() => document.documentElement.dataset.savings === "off");
       await row.locator(".opt").nth(1).click();

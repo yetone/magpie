@@ -281,7 +281,7 @@ var TemplateNames = map[string]string{
 	TemplatePlan:    "Plan first",
 	TemplateFast:    "Fastest first",
 	TemplateEven:    "Spread evenly",
-	TemplateDynamic: "Dynamic pool",
+	TemplateDynamic: "Smart pool",
 }
 
 // TemplateIDs are the ids agents pick a template's group as, before a

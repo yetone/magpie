@@ -46,12 +46,12 @@ const none = { period: "30d", cost: 0, alone: 0, calls: 0, groups: [], days: day
 const level = (p) => ({ period: p, cost: 59.67, alone: 58.1, calls: 412, groups: [{ id: "mix", name: "Mix", cost: 59.67, alone: 58.1, member: "claude/claude-opus-5-5", calls: 412 }], days: days(p === "7d" ? 7 : 30, 59.67, 58.1) });
 const unknown = { ...none, unpriced: 3 };
 const nothing = {
-  en: { k: "Smart routing", s: "Saved $", aria: "Saved by routing", month: "Past 30 days", none: "Nothing saved in this period" },
-  zh: { k: "智能路由", s: "已省 $", aria: "智能路由已省", month: "近 30 天", none: "这段时间没有省下" },
-  "zh-TW": { k: "智慧路由", s: "已省 $", aria: "智慧路由已省", month: "近 30 天", none: "這段時間沒有省下" },
-  ja: { k: "スマートルーティング", s: "節約額 $", aria: "ルーティングで節約", month: "過去 30 日", none: "この期間の節約はありません" },
-  de: { k: "Smartes Routing", s: "Gespart: $", aria: "Durch Routing gespart", month: "Letzte 30 Tage", none: "In diesem Zeitraum nichts gespart" },
-  ko: { k: "스마트 라우팅", s: "절감액 $", aria: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
+  en: { k: "Routing", s: "Saved $", aria: "Saved by routing", month: "Past 30 days", none: "Nothing saved in this period" },
+  zh: { k: "路由", s: "已省 $", aria: "路由已省", month: "近 30 天", none: "这段时间没有省下" },
+  "zh-TW": { k: "路由", s: "已省 $", aria: "路由已省", month: "近 30 天", none: "這段時間沒有省下" },
+  ja: { k: "ルーティング", s: "節約額 $", aria: "ルーティングで節約", month: "過去 30 日", none: "この期間の節約はありません" },
+  de: { k: "Weiterleitung", s: "Gespart: $", aria: "Durch Routing gespart", month: "Letzte 30 Tage", none: "In diesem Zeitraum nichts gespart" },
+  ko: { k: "라우팅", s: "절감액 $", aria: "라우팅 절감액", month: "최근 30일", none: "이 기간에는 절감액이 없어요" },
 };
 
 // a day that cost $1.48 more than on the priciest member, for its cached
@@ -67,11 +67,11 @@ const lost = {
 };
 
 const words = {
-  en: { k: "Smart routing", s: "Saved $", sub: "80% less · Past 30 days", week: "Past 7 days" },
-  zh: { k: "智能路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
-  "zh-TW": { k: "智慧路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
-  ja: { k: "スマートルーティング", s: "節約額 $", sub: "80% 削減 · 過去 30 日", week: "過去 7 日" },
-  de: { k: "Smartes Routing", s: "Gespart: $", sub: "80 % weniger · Letzte 30 Tage", week: "Letzte 7 Tage" },
+  en: { k: "Routing", s: "Saved $", sub: "80% less · Past 30 days", week: "Past 7 days" },
+  zh: { k: "路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
+  "zh-TW": { k: "路由", s: "已省 $", sub: "少花 80% · 近 30 天", week: "近 7 天" },
+  ja: { k: "ルーティング", s: "節約額 $", sub: "80% 削減 · 過去 30 日", week: "過去 7 日" },
+  de: { k: "Weiterleitung", s: "Gespart: $", sub: "80 % weniger · Letzte 30 Tage", week: "Letzte 7 Tage" },
 };
 
 function serve(lang, web, answer, seen) {

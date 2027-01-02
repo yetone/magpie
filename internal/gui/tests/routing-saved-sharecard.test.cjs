@@ -36,12 +36,12 @@ const saved = {
 
 // what the card says in each language, beside the sum, the groups and usemagpie.ai
 const words = {
-  en: { k: "Smart routing", s: "Saved $51.30", pct: "80% less", when: "Past 30 days", spent: "Spent with routing" },
-  zh: { k: "智能路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由实际花费" },
-  "zh-TW": { k: "智慧路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由實際花費" },
-  ja: { k: "スマートルーティング", s: "節約額 $51.30", pct: "80% 削減", when: "過去 30 日", spent: "ルーティングでの支出" },
-  de: { k: "Smartes Routing", s: "Gespart: $51.30", pct: "80 % weniger", when: "Letzte 30 Tage", spent: "Mit Routing ausgegeben" },
-  ko: { k: "스마트 라우팅", s: "절감액 $51.30", pct: "80% 절감", when: "최근 30일", spent: "라우팅을 쓴 비용" },
+  en: { k: "Routing", s: "Saved $51.30", pct: "80% less", when: "Past 30 days", spent: "Spent with routing" },
+  zh: { k: "路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由实际花费" },
+  "zh-TW": { k: "路由", s: "已省 $51.30", pct: "少花 80%", when: "近 30 天", spent: "用路由實際花費" },
+  ja: { k: "ルーティング", s: "節約額 $51.30", pct: "80% 削減", when: "過去 30 日", spent: "ルーティングでの支出" },
+  de: { k: "Weiterleitung", s: "Gespart: $51.30", pct: "80 % weniger", when: "Letzte 30 Tage", spent: "Mit Routing ausgegeben" },
+  ko: { k: "라우팅", s: "절감액 $51.30", pct: "80% 절감", when: "최근 30일", spent: "라우팅을 쓴 비용" },
 };
 
 function serve(lang, theme, seen, answer) {
@@ -166,7 +166,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const want of [w.s, w.k, w.pct, w.when, w.spent, "Mix", "$39.66", "Even", "$11.64", "usemagpie.ai", "magpie"]) assert(said.includes(want), `${want} on the card: ${JSON.stringify(said)}`);
       for (const s of said) {
         assert(!/\{[a-z]+\}/.test(s), `a placeholder left in ${JSON.stringify(s)}`);
-        if (lang !== "en") assert(!/^(Smart routing|Saved .*|Spent with routing|Today)$/.test(s), `English on a ${lang} card: ${s}`);
+        if (lang !== "en") assert(!/^(Routing|Saved .*|Spent with routing|Today)$/.test(s), `English on a ${lang} card: ${s}`);
       }
       const sheet = page.locator("#modal .sv-sheet");
       if (lang !== "en") assert.notEqual(await sheet.locator(".sv-save").textContent(), "Save image");

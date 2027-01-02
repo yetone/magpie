@@ -39,11 +39,11 @@ func TestDynamicRoutingTUI(t *testing.T) {
 	if !ok {
 		t.Fatal("dynamic group missing from TUI")
 	}
-	if got := groupRouting(g); !strings.Contains(got, "dynamic") || !strings.Contains(got, "balanced") {
+	if got := groupRouting(g); !strings.Contains(got, "smart routing") || !strings.Contains(got, "balanced") {
 		t.Fatalf("groupRouting = %q", got)
 	}
 	view := m.viewGroup()
-	if !strings.Contains(view, "rates each turn for dynamic routing") || !strings.Contains(view, "waiting while dynamic routing is active") {
+	if !strings.Contains(view, "rates each turn for smart routing") || !strings.Contains(view, "waiting while smart routing is active") {
 		t.Fatalf("viewGroup missing dynamic notes:\n%s", view)
 	}
 
@@ -62,5 +62,22 @@ func TestDynamicRoutingTUI(t *testing.T) {
 	plain := provider.Group{ID: "plain", Name: "Plain", Members: []string{"a/claude-opus-4-6", "a/gpt-5-mini"}, Routing: provider.Manual}
 	if err := nextRouting(&plain); err != nil || plain.Routing != provider.Dynamic || plain.Classifier == "" {
 		t.Fatalf("nextRouting from manual -> dynamic: %+v, %v", plain, err)
+	}
+}
+
+// The default routing and the one that rates each turn are two things, so
+// they have two names, in either language: the default was still "smart"
+// (智能) here after the app called it Quota first, which is the name of the
+// other one now.
+func TestRoutingNamesApart(t *testing.T) {
+	defer func() { lang = "en" }()
+	for l, want := range map[string][2]string{
+		"en": {"quota first", "smart routing"},
+		"zh": {"额度优先", "智能路由"},
+	} {
+		lang = l
+		if got := [2]string{routingName(""), routingName(provider.Dynamic)}; got != want {
+			t.Errorf("%s: default and dynamic are named %q, want %q", l, got, want)
+		}
 	}
 }

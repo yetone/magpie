@@ -103,19 +103,19 @@ func routingName(v string) string {
 	case provider.Manual:
 		return tr("manual")
 	case provider.Dynamic:
-		return tr("dynamic")
+		return tr("smart routing")
 	}
-	return tr("smart")
+	return tr("quota first")
 }
 
 // groupRouting is how a group routes: a manual one names its pick, a
-// dynamic one its goal.
+// smart routing one its goal.
 func groupRouting(g provider.Group) string {
 	if g.Routing == provider.Manual {
 		return tr("manual") + " → " + g.Picked()
 	}
 	if g.Routing == provider.Dynamic {
-		return tr("dynamic") + " · " + g.Dynamic.EffectiveGoal()
+		return tr("smart routing") + " · " + g.Dynamic.EffectiveGoal()
 	}
 	return routingName(g.Routing)
 }
@@ -537,7 +537,7 @@ func (m model) updateGroup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if g.Routing != provider.Dynamic {
 			return m, nil
 		}
-		return m, saveGroup(g.ID, nextDynamicGoal, trf("%s dynamic goal changed", g.Name))
+		return m, saveGroup(g.ID, nextDynamicGoal, trf("%s smart routing goal changed", g.Name))
 	case "E", "F":
 		// the model's own effort and fast mode, whatever the agent asks
 		if onRule || n == 0 || key == "F" && provider.IsGroupRef(g.Members[m.gsel]) {
@@ -856,7 +856,7 @@ func (m model) viewGroup() string {
 		}
 	}
 	if g.Routing == provider.Dynamic {
-		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("rules · waiting while dynamic routing is active")) + "\n")
+		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("rules · waiting while smart routing is active")) + "\n")
 	} else {
 		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("rules · as a turn begins, the first that matches sends it to its model first; a pause leaves its model out while it holds")) + "\n")
 	}
@@ -880,7 +880,7 @@ func (m model) viewGroup() string {
 		b.WriteString(pad + marker + sFaint.Render(fmt.Sprintf("%d  ", i+1)) + sMuted.Render(strings.Join(r.Conditions(), " · ")+arrow) + use + "\n")
 	}
 	if g.Routing == provider.Dynamic {
-		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("classifier")+" ") + sText.Render(dash(strings.Join(g.Classifiers(), ", "))) + sFaint.Render(" · "+tr("rates each turn for dynamic routing")) + "\n")
+		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("classifier")+" ") + sText.Render(dash(strings.Join(g.Classifiers(), ", "))) + sFaint.Render(" · "+tr("rates each turn for smart routing")) + "\n")
 	} else if slices.ContainsFunc(g.Rules, func(r provider.Rule) bool { return r.Intent != "" }) {
 		b.WriteString("\n" + pad + "  " + sFaint.Render(tr("classifier")+" ") + sText.Render(dash(strings.Join(g.Classifiers(), ", "))) + sFaint.Render(" · "+tr("tells which intent a message is")) + "\n")
 	}

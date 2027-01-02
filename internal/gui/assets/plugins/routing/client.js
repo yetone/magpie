@@ -918,7 +918,7 @@ function routingPage(part) {
     fit: ["Small context first", "Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; one whose window it is longer than is left out."],
     fast: ["Speed first", "Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."],
     // a group's only, as manual is
-    dynamic: ["Dynamic", "Dynamic: Magpie compiles your model pool into live Frontier, Workhorse, and Fast lanes, classifies each new turn, and picks the best model and reasoning effort from task difficulty, live speed, health, quota pace, and prompt cache. Saved rules wait while Dynamic routing is active."],
+    dynamic: ["Smart routing", "Smart routing: Magpie compiles your model pool into live Frontier, Workhorse, and Fast lanes, classifies each new turn, and picks the best model and reasoning effort from task difficulty, live speed, health, quota pace, and prompt cache. Saved rules wait while Smart routing is active."],
   };
   // modeOf: a routing's name and what it does, a JS gateway plugin's
   // ("<plugin>/<name>", app.js jsRoutings) as it is named, served or not
@@ -1881,18 +1881,18 @@ function routingPage(part) {
     if (!d || !lead) return null;
     const goal = dynGoalWord(d.goal), model = d.pickedModel ? useName(r, d.pickedModel) : (r.order?.[0] ? who(r.order[0]) : "");
     switch (d.phase) {
-      case "offload_compact": return t("Dynamic routing ({goal}) offloaded compaction to {model}.", { goal, model });
-      case "offload_side": return t("Dynamic routing ({goal}) offloaded this side request to {model}.", { goal, model });
-      case "offload_subagent": return t("Dynamic routing ({goal}) offloaded this lightweight subagent to {model}.", { goal, model });
-      case "within_turn": return t("Dynamic routing kept {model} for this tool round within the turn.", { model });
-      case "outgrown": return t("Dynamic routing moved this turn to {model} after the conversation outgrew the previous model's context window.", { model });
-      case "strict": return t("Dynamic routing kept {model} because Stays is Strict.", { model });
+      case "offload_compact": return t("Smart routing ({goal}) offloaded compaction to {model}.", { goal, model });
+      case "offload_side": return t("Smart routing ({goal}) offloaded this side request to {model}.", { goal, model });
+      case "offload_subagent": return t("Smart routing ({goal}) offloaded this lightweight subagent to {model}.", { goal, model });
+      case "within_turn": return t("Smart routing kept {model} for this tool round within the turn.", { model });
+      case "outgrown": return t("Smart routing moved this turn to {model} after the conversation outgrew the previous model's context window.", { model });
+      case "strict": return t("Smart routing kept {model} because Stays is Strict.", { model });
     }
     const diff = Number.isFinite(d.difficulty) ? d.difficulty.toFixed(1) : "1.0";
     const tier = dynTierWord(d.pickedTier || d.targetTier);
     const bits = [d.pickedEffort
-      ? t("Dynamic routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}, {effort} reasoning).", { goal, task: d.task || "general", diff, tier, model, effort: d.pickedEffort })
-      : t("Dynamic routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}).", { goal, task: d.task || "general", diff, tier, model })];
+      ? t("Smart routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}, {effort} reasoning).", { goal, task: d.task || "general", diff, tier, model, effort: d.pickedEffort })
+      : t("Smart routing ({goal}) classified this {task} turn at {diff}/3 → {tier} ({model}).", { goal, task: d.task || "general", diff, tier, model })];
     if (d.escalated) bits.push(t("Escalated ({why}).", { why: d.escalateWhy || "auto" }));
     if (d.cacheKept && d.cacheTokens > 0) bits.push(t("Kept warm prompt cache ({tokens} tokens).", { tokens: tokens(d.cacheTokens) }));
     if (d.probe) bits.push(t("Its speed wasn't measured lately, so it takes this turn to be timed."));
@@ -1914,7 +1914,7 @@ function routingPage(part) {
         if (c.cache > 0) parts.push(`+${(c.cache).toFixed(2)}`);
         return `${useName(r, c.model)} (${(c.total || 0).toFixed(2)}: ${parts.join(" · ")})`;
       }).join(", ");
-      out.push(t("Dynamic top candidates: {list}", { list }));
+      out.push(t("Smart routing top candidates: {list}", { list }));
     }
     return out;
   }
@@ -9520,7 +9520,7 @@ function routingPage(part) {
   // a group may also be routed by hand: every request to the member the
   // user picks on its card (provider.Manual, #317) — a provider's keys can't
   // and by its members' weights, as a provider's keys are (#1910)
-  const GROUP_ROUTE_OPTS = [...ROUTE_OPTS, ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"], ["free-cheap", "Free, then cheapest"], ["fit", "Small context first"], ["weight", "By weight"], ["manual", "Manual"], ["dynamic", "Dynamic"]];
+  const GROUP_ROUTE_OPTS = [...ROUTE_OPTS, ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"], ["free-cheap", "Free, then cheapest"], ["fit", "Small context first"], ["weight", "By weight"], ["manual", "Manual"], ["dynamic", "Smart routing"]];
   // the group's own built-in plugin rotation routings (app.js ROTATION)
   for (const id of ["cheap", "expiring", "free-cheap", "fit"]) ROTATION.add(id);
   const AFF_OPTS = [["", "Auto"], ["session", "Session"], ["turn", "Within a turn"], ["off", "Off"], ["strict", "Strict"]];
@@ -11201,7 +11201,7 @@ function routingPage(part) {
         closeAgentMenu();
         if (again) return;
         openRowMenu(newBtn, [
-          { name: "Dynamic routing group", icon: SPARK, why: t("All models by default, with optional blocklist; auto-routes each turn"), run: (ev) => newDynamicGroup(gAway() ? ev : undefined) },
+          { name: "Smart routing group", icon: SPARK, why: t("Smartly and automatically picks the best model for each turn. All models by default, with an optional blocklist"), run: (ev) => newDynamicGroup(gAway() ? ev : undefined) },
           { name: "Standard routing group", icon: PLUS, why: t("Pick specific models and route by quota, order, weight, speed or rules"), run: (ev) => newGroup(gAway() ? ev : undefined) },
         ]);
       };
@@ -12320,7 +12320,7 @@ function routingPage(part) {
   const PLAN_DEPENDS = {
     fit: "The request's length decides: the smallest window that holds it goes first.",
     manual: "Every request goes to the member picked.",
-    dynamic: "Dynamic routing picks the tier and model on each turn from difficulty, live speed, health, quota pace, and prompt cache.",
+    dynamic: "Smart routing picks the tier and model on each turn from difficulty, live speed, health, quota pace, and prompt cache.",
     plugin: "The plugin orders each request as it comes.",
   };
   function planRow(g, r, i, routing, out, onRow) {
@@ -14160,7 +14160,7 @@ function routingPage(part) {
     plan: ["Plan first", "Subscriptions and token plans first, pay-as-you-go keys only after them"],
     fast: ["Fastest first", "Whichever provider has answered fastest lately goes first"],
     even: ["Spread evenly", "The strongest model, taken in turn over every provider and account that serves it"],
-    dynamic: ["Dynamic pool", "Put every chat model into one pool; Magpie classifies each turn and adapts live by difficulty, speed, health, and quota"],
+    dynamic: ["Smart pool", "Put every chat model into one pool; Magpie classifies each turn and adapts live by difficulty, speed, health, and quota"],
   };
   const tplName = (tp) => t(TPL[tp.kind]?.[0] || tp.group.name);
   // what a template that can't be made is missing (provider.Need*)
@@ -14618,7 +14618,7 @@ function routingPage(part) {
     if (g.rules?.length) {
       const wait = manual || dyn;
       const r = el("span", "tag" + (wait ? " idle" : ""), t(g.rules.length === 1 ? "1 rule" : "{n} rules", { n: g.rules.length }));
-      r.title = (manual ? t("The rules wait while you pick the model by hand.") + "\n" : dyn ? t("The rules wait while Dynamic routing is active.") + "\n" : "") + g.rules.map((x, i) => `${i + 1}. ${ruleLine(x, (u) => memberLabel(g, u))}`).join("\n");
+      r.title = (manual ? t("The rules wait while you pick the model by hand.") + "\n" : dyn ? t("The rules wait while Smart routing is active.") + "\n" : "") + g.rules.map((x, i) => `${i + 1}. ${ruleLine(x, (u) => memberLabel(g, u))}`).join("\n");
       tags.append(r);
     }
     const offs = manual ? [] : offIn(g);
@@ -14709,7 +14709,7 @@ function routingPage(part) {
                 gEdit.draft.routing = "dynamic";
                 gEdit.draft.dynamic ||= { goal: "balanced", floor: "", noEscalate: false, noOffload: false };
                 renderGroups();
-                status(t("Choose a classifier model before saving Dynamic routing"), "warn");
+                status(t("Choose a classifier model before saving Smart routing"), "warn");
               }
               return;
             }
@@ -14979,7 +14979,7 @@ function routingPage(part) {
     const ed = el("div", "editor rt-gedit");
     ed.dataset.gslot = g ? g.id : "";
     const h = el("div", "ehead");
-    h.append(el("b", "", g ? g.name : d.routing === "dynamic" ? t("New dynamic routing group") : t("New group")));
+    h.append(el("b", "", g ? g.name : d.routing === "dynamic" ? t("New smart routing group") : t("New group")));
     if (g?.auto) h.append(el("span", "note", t("found by magpie — saving a change makes it yours")));
     else if (g?.template) h.append(el("span", "note", t("picked by magpie from your models as they change — changing a pick makes it yours")));
     ed.append(h);
@@ -15807,7 +15807,7 @@ function routingPage(part) {
     const adds = el("div", "rt-madds");
     adds.append(addBtn, sortBtn);
     box.append(list, adds);
-    // For Dynamic routing groups, offer a top-level All models / Selected
+    // For Smart routing groups, offer a top-level All models / Selected
     // models switch so users need not hand-pick models upfront; in All models
     // mode, show a compact pool summary with an optional Show models toggle.
     const dynPoolBar = el("div", "rt-dynpool");
@@ -15857,7 +15857,7 @@ function routingPage(part) {
     ed.append(el("label", "", t("Models")), mw);
 
     // Model blocklist (Group.Exclude): models or patterns (e.g. ollama/*)
-    // kept out of the group's pool — shown for Dynamic groups, pattern pools,
+    // kept out of the group's pool — shown for Smart routing groups, pattern pools,
     // or any group with existing exclusions.
     const exclLab = el("label", "rt-excllab", t("Model blocklist"));
     const exclW = el("div", "rt-exclwrap");
@@ -16232,7 +16232,7 @@ function routingPage(part) {
       const cand = [groups?.suggestedClassifier, groups?.deciders?.[0]?.id].find((id) => id && id !== (g?.id ? "group/" + g.id : ""));
       if (cand) d.classifier = cand;
     };
-    const dynLab = el("label", "rt-dynlab", t("Dynamic policy")), dynBox = el("div", "rt-dynbox");
+    const dynLab = el("label", "rt-dynlab", t("Smart routing policy")), dynBox = el("div", "rt-dynbox");
     const drawDyn = () => {
       const on = d.routing === "dynamic";
       dynLab.hidden = dynBox.hidden = !on;
@@ -16706,7 +16706,7 @@ function routingPage(part) {
       rTry.hidden = !none;
       // only what holds the rules back is said in a line: how they work is
       // under the ⓘ beside Add a rule
-      rHint2.textContent = dyn ? t("The rules wait while Dynamic routing is active.")
+      rHint2.textContent = dyn ? t("The rules wait while Smart routing is active.")
         : d.members.length < 2 ? t("With two models or more, a rule can send some turns to one of them first.")
         : d.routing === "manual" ? t("The rules wait while you pick the model by hand.")
         : none ? (d.routing ? t("No rules: the members go by the routing set under Advanced, {mode}; if one fails, the next takes over.", { mode: t((GROUP_ROUTE_OPTS.find((o) => o[0] === d.routing) || ["", d.routing])[1]) })
@@ -17547,7 +17547,7 @@ function routingPage(part) {
         ...(list.length > 1 ? [t("If one fails or doesn't answer in time, the next is asked; one that answers but can't say isn't passed over.")] : []),
         // the first one asked: on System One, or in a chat request
         t(dyn
-          ? "As each new turn begins, {name} rates difficulty, task type, and whether to escalate once. If it fails or times out, Dynamic routing falls back to local heuristics so turns are never blocked."
+          ? "As each new turn begins, {name} rates difficulty, task type, and whether to escalate once. If it fails or times out, Smart routing falls back to local heuristics so turns are never blocked."
           : asksSO(d.classifier) && !intents
           ? "{name} is asked on System One once as each turn begins, with the message and what it said of the turn before. Its calls show in the usage as magpie’s own."
           : asksSO(d.classifier)
@@ -17718,7 +17718,7 @@ function routingPage(part) {
         drawRules();
         return status(t("Rule {n}: a token limit is a count above 0, as 500K, 100M or 2B", { n: unsaid + 1 }), "warn");
       }
-      if (d.routing === "dynamic" && !d.classifier) return status(t("Choose the classifier model for Dynamic routing"), "warn");
+      if (d.routing === "dynamic" && !d.classifier) return status(t("Choose the classifier model for Smart routing"), "warn");
       if (d.routing !== "dynamic" && d.rules.some((r) => r.intent) && !d.classifier) return status(t("Choose the model that tells which intent a message is"), "warn");
       if (d.effort === "auto" && !d.classifier) return status(t("Choose the model that rates how hard a turn is"), "warn");
       if (own && !d.levels.length) return status(t("Pick a level to offer, or leave them to its models"), "warn");
@@ -17922,7 +17922,7 @@ function routingPage(part) {
     if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "center", behavior: "smooth" });
     ed?.querySelector("input")?.focus({ preventScroll: true });
   }
-  // newDynamicGroup: a new Dynamic routing group's editor, defaulting to all
+  // newDynamicGroup: a new Smart routing group's editor, defaulting to all
   // chat models ("*") with an optional blocklist and auto-picked classifier.
   async function newDynamicGroup(ev) {
     if (groupDirty() && !(await confirmDiscard())) return;

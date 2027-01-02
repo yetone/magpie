@@ -74,7 +74,7 @@ func TestDynamicGroupValidationAndLive(t *testing.T) {
 		Classifier: "oa/gpt-6-mini",
 		Dynamic:    &DynamicConfig{Goal: "turbo"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "dynamic goal") {
+	if err == nil || !strings.Contains(err.Error(), "Smart routing's goal") {
 		t.Fatalf("expected dynamic goal error, got %v", err)
 	}
 	err = SaveGroup(Group{
@@ -85,7 +85,7 @@ func TestDynamicGroupValidationAndLive(t *testing.T) {
 		Classifier: "oa/gpt-6-mini",
 		Dynamic:    &DynamicConfig{Floor: "ultra"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "dynamic floor") {
+	if err == nil || !strings.Contains(err.Error(), "Smart routing's floor") {
 		t.Fatalf("expected dynamic floor error, got %v", err)
 	}
 

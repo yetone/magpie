@@ -174,7 +174,7 @@
     <a href="#stays">会话保持</a>
     <a href="#groups">路由组</a>
     <a href="#cli">命令行</a>
-    <a href="#dynamic">动态路由配置示例</a>
+    <a href="#dynamic">智能路由配置示例</a>
     <a href="#templates">现成的组</a>
   </aside>
 
@@ -195,7 +195,7 @@
     <ol class="steps">
       <li><b>magpie 自己会找组</b>两个及以上供应商都提供的模型，自动成为一个组（auto-&lt;模型&gt;），不用设置。不想要可以关掉 <span class="ui">自动创建路由组</span>。只有一个供应商提供的模型也想成组（以后加了供应商，Agent 用的名称不变），打开高级里的 <span class="ui">单个供应商也成组</span>。</li>
       <li><b>组里放什么</b>任意模型，用 provider/model 写；也可以放另一个组（最多 8 层），或者用通配符：<code>openrouter/*:free</code> 会把以后新出的免费模型也加进来。模式前加 <code>free:</code> 只保留最近一次目录标为免费的模型，如 <code>free:workbuddy/*</code>；这是厂商目录的标记，不保证不扣费。</li>
-      <li><b>组的路由方式</b>除了上面几种，组还有 <span class="ui">按权重</span>（按每个模型的权重）、<span class="ui">手动</span>（只用你选的那个，不切换）和 <span class="ui">动态路由</span>（每一轮开始时由分类器判断，交给最合适的模型；见<a href="/docs/zh/start#routing">各种路由方式</a>）。</li>
+      <li><b>组的路由方式</b>除了上面几种，组还有 <span class="ui">按权重</span>（按每个模型的权重）、<span class="ui">手动</span>（只用你选的那个，不切换）和 <span class="ui">智能路由</span>（每一轮开始时由分类器判断，交给最合适的模型；见<a href="/docs/zh/start#routing">各种路由方式</a>）。</li>
       <li><b>规则</b>可以按一轮的长度、是否带图、要求的推理强度或 Agent，决定一轮先交给哪个模型。</li>
     </ol>
     <p>组还能定推理强度：每个成员可以写死 <code>:high</code> 这类强度；或者让分类模型在每轮开始时判断难度，再决定 low 到 xhigh。</p>
@@ -208,8 +208,8 @@ magpie group add my-free-pool models='openrouter/*:free,opencode-zen/*-free' rou
 magpie group pick opus-anywhere copilot/claude-opus-5.5
 magpie claude group/opus-anywhere</pre></div>
     <p>路由方式写法：smart、order、rotate、usage、pace、weight、manual、dynamic；会话保持写法：auto、session、turn、off、strict。<code>magpie group help</code> 列出全部字段。</p>
-    <h2 id="dynamic"><a class="anchor" href="#dynamic">动态路由配置示例</a></h2>
-    <p>使用<span class="ui">动态路由</span>时不需要提前手选模型：在应用里点 <span class="ui">新建组 ▾</span> → <span class="ui">动态路由组</span>（或在终端省略 <code>models=</code>）即可默认纳入全部对话模型，并可通过<span class="ui">模型黑名单</span>（<code>exclude</code>）把不想用的模型或整家供应商（如 <code>ollama/*</code>）排除在外；也可以切回<span class="ui">指定模型</span>自行维护模型池。magpie 会自动将池内模型分成旗舰、主力、快速三档，未指定 <code>classifier=</code> 时自动选一个轻量分类器，并可通过 <code>goal</code>（<code>balanced</code>、<code>quality</code>、<code>saver</code>、<code>speed</code>）、<code>floor</code>（<code>auto</code>、<code>fast</code>、<code>workhorse</code>、<code>frontier</code>）、<code>escalate</code> 和 <code>offload</code> 微调策略。</p>
+    <h2 id="dynamic"><a class="anchor" href="#dynamic">智能路由配置示例</a></h2>
+    <p>使用<span class="ui">智能路由</span>时不需要提前手选模型：在应用里点 <span class="ui">新建组 ▾</span> → <span class="ui">智能路由组</span>（或在终端省略 <code>models=</code>）即可默认纳入全部对话模型，并可通过<span class="ui">模型黑名单</span>（<code>exclude</code>）把不想用的模型或整家供应商（如 <code>ollama/*</code>）排除在外；也可以切回<span class="ui">指定模型</span>自行维护模型池。magpie 会自动将池内模型分成旗舰、主力、快速三档，未指定 <code>classifier=</code> 时自动选一个轻量分类器，并可通过 <code>goal</code>（<code>balanced</code>、<code>quality</code>、<code>saver</code>、<code>speed</code>）、<code>floor</code>（<code>auto</code>、<code>fast</code>、<code>workhorse</code>、<code>frontier</code>）、<code>escalate</code> 和 <code>offload</code> 微调策略。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="rg-dyn-cli">复制</button><pre id="rg-dyn-cli"># 1. 零配置纳入全部对话模型（无需写 models=，自动挑选分类器）
 magpie group add "Autopilot" routing=dynamic
 magpie group autopilot                        # 查看当前旗舰 / 主力 / 快速各档位实时候选
@@ -225,7 +225,7 @@ magpie group add "Smart coder" \
   routing=dynamic goal=quality \
   classifier=typesafe/jev-latest,deepseek/deepseek-v4-flash
 
-# 4. 随时调整动态策略与黑名单
+# 4. 随时调整智能路由策略与黑名单
 magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+='*:free'</pre></div>
     <p>对应的 <code>~/.config/magpie/providers.json</code> 配置（位于 <code>"groups"</code> 数组中）：</p>
     <div class="code"><span class="lang">JSON</span><button class="copy" data-copy="rg-dyn-json">复制</button><pre id="rg-dyn-json">{
@@ -246,7 +246,7 @@ magpie group set autopilot goal=speed floor=auto escalate=on offload=on exclude+
     <p>想看模型是怎么换的，在「路由」页点组名旁的按钮打开<span class="ui">模型流转</span>：一轮任务或整个会话画成一条时间线，每个模型一行，能看到每个请求等了多久、想了多久、写了多久，以及在哪里换了模型、为什么换。</p>
     <h2 id="templates"><a class="anchor" href="#templates">现成的组</a></h2>
     <p><code>magpie group template</code> 用你自己的模型一次建好常用的组：</p>
-    <ul><li><b>smart</b>：难的一轮给最强的模型，简单的给便宜的，由分类模型区分。</li><li><b>thrifty</b>：先用便宜模型，要高推理或便宜的都失败时才用最强的。</li><li><b>steady</b>：最多三个供应商各自最强的模型，一个接一个兜底。</li><li><b>dynamic</b>：你所有的聊天模型放进一个池，用动态路由。</li></ul>
+    <ul><li><b>smart</b>：难的一轮给最强的模型，简单的给便宜的，由分类模型区分。</li><li><b>thrifty</b>：先用便宜模型，要高推理或便宜的都失败时才用最强的。</li><li><b>steady</b>：最多三个供应商各自最强的模型，一个接一个兜底。</li><li><b>dynamic</b>：你所有的聊天模型放进一个池，用智能路由。</li></ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="rg-tpl">复制</button><pre id="rg-tpl">magpie group template            # lists each kind and the models it would take
 magpie group template dynamic
 magpie group template steady</pre></div>

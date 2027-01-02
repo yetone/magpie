@@ -1585,7 +1585,7 @@ chart sweeps in from the left, and the group rows come in once, 28ms
 apart; with motion reduced (the system's or Settings') each only fades.
 The sum is always said with its word, in the same type and colour
 (`Saved {sum}`, one string, the amount alone rolling in its `.sv-n`),
-under the card's name, Smart routing: with the bare amount in large type
+under the card's name, Routing: with the bare amount in large type
 and "Saved by routing" in small grey letters over it, a glance read it as
 money spent (_yuchanns_ on X, 12-24). So do both folded rows, the tray
 panel's line and Share's picture. A sum too long for its card is made

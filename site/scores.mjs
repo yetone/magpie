@@ -1,4 +1,4 @@
-// How capable each model is, for magpie's Dynamic routing groups: scores
+// How capable each model is, for magpie's Smart routing groups: scores
 // from Arena's public leaderboards, one per kind of task, on one scale.
 //
 // magpie used to guess a model's ability from what its maker charges, which

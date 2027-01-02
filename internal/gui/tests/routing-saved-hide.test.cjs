@@ -46,8 +46,8 @@ const saved = (p) => {
 
 const words = {
   en: { label: "Routing savings", note: "Card hidden; Routing savings in Settings › General brings it back", hide: "Hide", panel: "Panel hidden; Routing savings in Settings › General brings it back" },
-  zh: { label: "智能路由已省", note: "已隐藏这张卡片，在 设置 › 常规 › 智能路由已省 选 开启 即可恢复", hide: "隐藏", panel: "已隐藏这个面板，在 设置 › 常规 › 智能路由已省 选 开启 即可恢复" },
-  "zh-TW": { label: "智慧路由已省", note: "已隱藏這張卡片，在 設定 › 常規 › 智慧路由已省 選 開啟 即可恢復", hide: "隱藏", panel: "已隱藏這個面板，在 設定 › 常規 › 智慧路由已省 選 開啟 即可恢復" },
+  zh: { label: "路由已省", note: "已隐藏这张卡片，在 设置 › 常规 › 路由已省 选 开启 即可恢复", hide: "隐藏", panel: "已隐藏这个面板，在 设置 › 常规 › 路由已省 选 开启 即可恢复" },
+  "zh-TW": { label: "路由已省", note: "已隱藏這張卡片，在 設定 › 常規 › 路由已省 選 開啟 即可恢復", hide: "隱藏", panel: "已隱藏這個面板，在 設定 › 常規 › 路由已省 選 開啟 即可恢復" },
   ja: { label: "ルーティングで節約", note: "カードを隠しました。設定 › 一般 › ルーティングで節約 を オン にすると戻ります", hide: "非表示", panel: "パネルを隠しました。設定 › 一般 › ルーティングで節約 を オン にすると戻ります" },
   de: { label: "Durch Routing gespart", note: "Karte ausgeblendet; „An“ bei Einstellungen › Allgemein › Durch Routing gespart holt sie zurück", hide: "Ausblenden", panel: "Bereich ausgeblendet; „An“ bei Einstellungen › Allgemein › Durch Routing gespart holt ihn zurück" },
   ko: { label: "라우팅 절감액", note: "카드를 숨겼어요. 설정 › 일반 › 라우팅 절감액에서 다시 표시할 수 있어요", hide: "숨기기", panel: "패널을 숨겼어요. 설정 › 일반 › 라우팅 절감액에서 다시 표시할 수 있어요" },

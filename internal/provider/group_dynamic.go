@@ -91,7 +91,7 @@ func cleanDynamic(d *DynamicConfig) (*DynamicConfig, error) {
 		out.Goal = ""
 	}
 	if out.Goal != "" && !slices.Contains(DynamicGoals, out.Goal) {
-		return nil, fmt.Errorf("dynamic goal is one of %s, not %q", strings.Join(DynamicGoals, ", "), d.Goal)
+		return nil, fmt.Errorf("Smart routing's goal is one of %s, not %q", strings.Join(DynamicGoals, ", "), d.Goal)
 	}
 	if out.Goal == DynamicGoalBalanced {
 		out.Goal = ""
@@ -101,7 +101,7 @@ func cleanDynamic(d *DynamicConfig) (*DynamicConfig, error) {
 		out.Floor = ""
 	}
 	if out.Floor != "" && !slices.Contains(DynamicTiers, out.Floor) {
-		return nil, fmt.Errorf("dynamic floor is auto or one of %s, not %q", strings.Join(DynamicTiers, ", "), d.Floor)
+		return nil, fmt.Errorf("Smart routing's floor is auto or one of %s, not %q", strings.Join(DynamicTiers, ", "), d.Floor)
 	}
 	if out.Goal == "" && out.Floor == "" && !out.NoEscalate && !out.NoOffload {
 		return nil, nil
