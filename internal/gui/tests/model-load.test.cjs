@@ -111,7 +111,7 @@ async function open(engine, width, t, name) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const width of [390, 900]) {
+  for (const width of [390, 560, 900]) {
     for (const lang of Object.keys(want)) {
       const w = want[lang];
       test(`${engine} ${width} ${lang}: a model's load shows by it`, async (t) => {
@@ -207,17 +207,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const req = response.request(), url = new URL(req.url());
           return url.pathname === "/api/settings/busy-load" && req.postDataJSON()?.at === at;
         }, { timeout: saveResponseTimeout });
-        // a press on what is in sight moves the page no more than the row
-        // grew or shrank by (its sub says more while the field is open):
-        // wheeled to first, so Playwright's own scrolling isn't counted
+        // what was pressed stays where it was on the screen, but for what the
+        // row grew or shrank by (its sub says more while the field is open):
+        // wheeled to first, so Playwright's own scrolling isn't counted. At
+        // 560 they stand under the sub, and the page scrolls to keep them in
+        // place; WebKit then took the field 142px down after a quick save
+        const segs = page.locator("#busyLoadSegs");
         const still = async (what, target, act, done) => {
           await wheelTo(page, target, 160);
-          const h0 = (await row.boundingBox()).height, v0 = await view(page);
+          const h0 = (await row.boundingBox()).height, y0 = (await segs.boundingBox()).y;
           await act();
           await done();
           await page.waitForTimeout(150);
-          const h1 = (await row.boundingBox()).height, v1 = await view(page);
-          assert(Math.abs(v1 - v0) <= Math.abs(h1 - h0) + 2, `${what} scrolled the page: ${v0} to ${v1}, the row ${h0} to ${h1}`);
+          const h1 = (await row.boundingBox()).height, y1 = (await segs.boundingBox()).y;
+          assert(Math.abs(y1 - y0) <= Math.abs(h1 - h0) + 2, `${what} moved from under the pointer: ${y0} to ${y1}, the row ${h0} to ${h1}`);
         };
         await still("Custom…", custom, () => custom.click(), () => field.waitFor());
         assert(await field.evaluate((f) => document.activeElement === f), "the field takes the keys");
