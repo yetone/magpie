@@ -578,6 +578,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		codebuddy(home),
 		pencil(home),
 		infinitary(home, cfg),
+		claudeOffice(home),
 		paseo(home),
 		openPencil(home, cfg),
 		openBot(home, cfg),

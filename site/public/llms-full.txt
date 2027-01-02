@@ -3968,7 +3968,7 @@ Desktop’s gateway-mode window has no translation of its own. Switching back br
 
 No. They stay in Desktop’s own profile and come back when you switch back, or you can import them with Settings → Import.
 
-The same models in the terminal: [Models in Claude Code](https://usemagpie.ai/docs/claude-code-models) and [ChatGPT in Claude Code](https://usemagpie.ai/docs/claude-code-chatgpt). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
+Claude in Excel, Word, PowerPoint and Outlook: [Claude for Microsoft 365](https://usemagpie.ai/docs/claude-office). The same models in the terminal: [Models in Claude Code](https://usemagpie.ai/docs/claude-code-models) and [ChatGPT in Claude Code](https://usemagpie.ai/docs/claude-code-chatgpt). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
 
 ---
 
@@ -8182,7 +8182,55 @@ Yes. Claude Science doesn't take API keys and needs a Claude sign-in, which magp
 
 Claude Science lists only ids that start with claude-, so magpie lists each model as claude-magpie-, named as its Agents page names it.
 
-More agents on the same models: [Claude Desktop on any model](https://usemagpie.ai/docs/claude-desktop), [mu on any model](https://usemagpie.ai/docs/mu), [Mister Morph on any model](https://usemagpie.ai/docs/mister-morph) and [VS Code on any model](https://usemagpie.ai/docs/vscode). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
+More agents on the same models: [Claude Desktop on any model](https://usemagpie.ai/docs/claude-desktop), [Claude for Microsoft 365](https://usemagpie.ai/docs/claude-office), [mu on any model](https://usemagpie.ai/docs/mu), [Mister Morph on any model](https://usemagpie.ai/docs/mister-morph) and [VS Code on any model](https://usemagpie.ai/docs/vscode). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
+
+---
+
+Source: https://usemagpie.ai/docs/claude-office
+
+# Claude for Microsoft 365 through magpie
+
+Claude for Microsoft 365 is Anthropic's add-in for Excel, Word, PowerPoint and Outlook. It is a web page, `https://pivot.claude.ai`, shown inside Office, and its sign-in can take a gateway of your own: an address and a token. magpie's gateway is one. Only you can type them into the add-in, so magpie gets both ready and its row on the Agents page copies them.
+
+## Set up the add-in
+
+1. **Add a provider with Claude models in magpie.** On the Providers page, add an API key that has them.
+2. **Connect Claude for Microsoft 365 on the Agents page.** magpie makes a gateway key for it and lets the add-in's page reach the gateway with a key.
+3. **Choose Cloud provider or gateway › Gateway in the add-in's sign-in.** Paste the address and the key from the row's Copy address and Copy key.
+
+The address is the gateway's own, with no `/v1` after it. The key is listed with your other gateway keys, where you can limit it or turn it off. The page is listed under Web pages in Settings › Network and sharing; without a gateway key it is refused, as every web page is.
+
+## Office on a Mac
+
+On a Mac, Office shows the add-in in WebKit, which doesn't let an https page reach an http address, not even `http://127.0.0.1`. Turn on HTTPS in Settings › Network and sharing, then Trust on this computer under it. Until both are on, the row says so instead of giving an address.
+
+## Office on Windows
+
+On Windows, Office shows the add-in in WebView2, and `http://127.0.0.1:3425` works as it is. If it asks whether the page may reach devices on your local network, allow it.
+
+## Which models it lists
+
+The add-in asks the gateway for its models at sign-in and each time its pane opens, and lists the Claude ones. Models of other makers, such as DeepSeek, aren't in its menu even when magpie has them. By [Anthropic's documentation](https://claude.com/docs/office-agents/third-party-platforms), when the gateway lists no Claude model the add-in usually asks for a model ID at sign-in, and Outlook takes only Claude Opus 4.7, Claude Sonnet 5 and later.
+
+## Disconnecting
+
+Disconnect it on the Agents page, and magpie removes the key it made and takes the add-in's page off the list, unless you had added the page yourself. Sign out in the add-in to use your Claude account there again.
+
+## FAQ
+
+### What do I type as the gateway's address?
+
+On Windows http://127.0.0.1:3425; on a Mac the https address the row copies, such as https://localhost:3425. Don't add /v1 or /v1/messages.
+
+### Why does the add-in say it can't connect?
+
+On a Mac, check that HTTPS and Trust on this computer are both on in Settings › Network and sharing. On either system, check that the row on the Agents page is connected and that its gateway key isn't turned off.
+
+### Can I use DeepSeek or GLM in Excel with it?
+
+Its model menu lists Claude models only, so a model of another maker isn't offered there.
+
+More agents on the same models: [Claude Desktop on any model](https://usemagpie.ai/docs/claude-desktop), [Claude Science on any model](https://usemagpie.ai/docs/claude-science) and [VS Code on any model](https://usemagpie.ai/docs/vscode). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
 
 ---
 

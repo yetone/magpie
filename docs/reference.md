@@ -1211,7 +1211,10 @@ agent it writes no key for, first in its address
 Codex is given through it, plugins (`MAGPIE_KEY`) and magpie's own
 commands send it too. Infinitary, whose key you paste in it yourself, has a
 random key of its own, set or not: **Copy key** on its row on the Agents
-page, ended by disconnecting it there. While the setting is on, the address
+page, ended by disconnecting it there. Claude for Microsoft 365 is a web
+page, so it gets a gateway key of its own, listed with the others; **Copy
+address** and **Copy key** on its row give what its sign-in asks for, and
+disconnecting it removes the key. While the setting is on, the address
 in Infinitary's file holds the local key as well. A request on loopback is
 then answered only with one of these keys or an enabled gateway key, on every
 route: the model APIs, `count_tokens`, `/v1/models`, quotas, the MCP

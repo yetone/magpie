@@ -1556,13 +1556,13 @@ function staleSaid(a) {
 
 // connectLine: the dot and the words under an agent's name
 function connectLine(a, kind) {
-  const line = el("div", "ag-st"), runs = a.runs && { agents: listNames(a.runs) };
+  const line = el("div", "ag-st"), id = kindOf(a), runs = a.runs && { agents: listNames(a.runs) };
   const dot = el("span", "ag-dot");
   const words = el("span", "ag-st-t");
   line.append(dot, words);
   const say = (s, cls) => { words.textContent = s; if (cls) line.classList.add(cls); };
   // the reason wraps, never cut short: it is the row's only words
-  if (kind === "no") { say(t(NATIVE_ONLY[kindOf(a)]), NATIVE_ONLY[kindOf(a)] ? "why" : ""); return line; }
+  if (kind === "no") { say(t(NATIVE_ONLY[id]), NATIVE_ONLY[id] ? "why" : ""); return line; }
   if (kind === "link") {
     if (a.added == null) say(t("Opens {name} to add magpie as a provider — confirm it there", { name: a.name }));
     else if (a.added) say(t("Added · magpie is a provider in {agent}", { agent: a.name }), "on");
@@ -1590,12 +1590,12 @@ function connectLine(a, kind) {
       words.title = t("magpie set openai_base_url in {agent}'s config.toml, so a request the ChatGPT account {agent} is signed in to has no allowance for goes on to your other ChatGPT accounts on in magpie. {agent} keeps to its own models. To stop it, tick Only switch {agent}'s sign-in under Providers › ChatGPT, or switch those accounts off; connecting {agent} adds magpie's models.", { agent: a.name });
     }
     else if (sw?.p.switchOnly) say(t("Switching accounts only"));
-    else if (kindOf(a) === "agy") say(t("Once connected, start it with magpie's command"));
+    else if (id === "agy") say(t("Once connected, start it with magpie's command"));
     // with Claude Magpie made, connecting wires it, not the user's own Desktop (desktopSets; xMopf7RF on X)
     else if (a.isolated?.on) say(t("Connecting puts Claude Magpie on magpie; your own Claude Desktop stays signed in with Anthropic"));
     // Claude Magpie's Code tab folder, the tab on magpie through Claude Magpie (agent.DesktopTwinCode; xMopf7RF on X)
     else if (a.twinCode) say(t("On magpie through Claude Magpie"), "on");
-    else if (CONNECT_BEFORE[kindOf(a)]) say(t(CONNECT_BEFORE[kindOf(a)]));
+    else if (CONNECT_BEFORE[id]) say(t(CONNECT_BEFORE[id]));
     else if (src === "sub") say(t("Now on its Claude subscription"));
     else if (src === "chatgpt") say(t("Now signed in with ChatGPT · OpenAI's models stay available once connected"));
     else if (src === "key") say(t("Now on an API key of its own"));
@@ -1632,7 +1632,7 @@ function connectLine(a, kind) {
     say(c.say ? tNotice(c.say) : t("Choose this file in {agent}'s {where} and approve it there", { agent: a.name, where: c.where }), c.mark);
     // in the words, so they wrap with them in a narrow window, both at once (ag-stale-copy)
     const b = words.appendChild(el("span", "ag-stale-copy"));
-    for (const [k, v, w] of [["Copy file path", c.path, "Path"], ["Copy key", c.key, "Key"]])
+    for (const [k, v, w] of [["Copy file path", c.path, "Path"], ["Copy address", c.address, "Address"], ["Copy key", c.key, "Key"]])
       if (v) b.appendChild(el("button", "ag-quiet", t(k))).onclick = (e) => { e.stopPropagation(); copy(v, t(w)); };
     return line;
   }
@@ -1669,7 +1669,7 @@ function connectLine(a, kind) {
     return line;
   }
   if (staleNow(a)) {
-    if (kindOf(a) === "claude") say(t("New sessions take it"));
+    if (id === "claude") say(t("New sessions take it"));
     else {
       const { text, title } = staleSaid(a);
       say(text, "wait");
@@ -1684,7 +1684,7 @@ function connectLine(a, kind) {
     return line;
   }
   if (runs) { say(t("Switches on and off with {agents}, which it runs", runs)); return line; }
-  const at = PICKS_IN[kindOf(a)];
+  const at = PICKS_IN[id];
   if (menuFromList(a)) {
     say(connectSaid(a), a.menuOff || a.menuConnect ? "wait" : "");
     // which menu, and what to do, wrap rather than being cut
@@ -1697,8 +1697,8 @@ function connectLine(a, kind) {
       go.onclick = (e) => { e.stopPropagation(); connectNow(o, go, e); };
       line.append(go);
     }
-  } else if (kindOf(a) === "claude") say(t("Switch the opus · sonnet · haiku tiers in /model"));
-  else if (NO_PICKER.has(kindOf(a).split("#")[0])) say(t("Starts on the model picked here")); else if (at && a.models) say(t("{n} models in {agent}'s {cmd}", { n: a.models.shown, agent: a.name, cmd: at }));
+  } else if (id === "claude") say(t("Switch the opus · sonnet · haiku tiers in /model"));
+  else if (NO_PICKER.has(id.split("#")[0])) say(t("Starts on the model picked here")); else if (at && a.models) say(t("{n} models in {agent}'s {cmd}", { n: a.models.shown, agent: a.name, cmd: at }));
   else say(connectSaid(a));
   return line;
 }

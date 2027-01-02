@@ -119,6 +119,11 @@ func agentOf(r *http.Request) string {
 		}
 		return agentKept(usage.AgentOf(id))
 	}
+	if r.Header.Get("Origin") == ClaudeOfficeOrigin {
+		// Claude for Microsoft 365's page in an Office app, with the
+		// browser's User-Agent and a gateway key (#2692)
+		return ClaudeOfficeID
+	}
 	if isClaudeDesktop(r) {
 		return "claude-desktop"
 	}

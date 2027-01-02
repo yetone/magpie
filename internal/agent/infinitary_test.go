@@ -356,7 +356,13 @@ func TestAppKeyForEveryPastedKey(t *testing.T) {
 		if a.ChosenIn != nil {
 			n++
 		}
-		if has := gateway.HasAppKey(a.ID); has != (a.ChosenIn != nil) {
+		if a.ID == gateway.ClaudeOfficeID {
+			// a web page, which no app key lets in: a gateway key
+			// (claudeoffice.go)
+			if gateway.HasAppKey(a.ID) {
+				t.Errorf("%s has an app key", a.ID)
+			}
+		} else if has := gateway.HasAppKey(a.ID); has != (a.ChosenIn != nil) {
 			t.Errorf("%s: a key of its own %v, pasted by the user %v (gateway's appKeyAgents)", a.ID, has, a.ChosenIn != nil)
 		}
 		if a.ChosenIn != nil && a.Left == nil {

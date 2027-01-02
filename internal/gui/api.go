@@ -255,13 +255,15 @@ type unservedJSON struct {
 // picker on Windows doesn't read), and the key typed there. Say: what is
 // wrong instead (agent.Chosen.Say), Mark how the row draws it, with no file
 // to choose again: the app still sends the plain word it was given before
-// ("wait"), or there is no key to give ("bad").
+// ("wait"), or there is no key to give ("bad"). Address is the gateway's,
+// for an app that takes that and the key instead of a file.
 type chosenInJSON struct {
-	Where string `json:"where"`
-	Path  string `json:"path"`
-	Key   string `json:"key"`
-	Say   string `json:"say,omitempty"`
-	Mark  string `json:"mark,omitempty"`
+	Where   string `json:"where"`
+	Path    string `json:"path"`
+	Address string `json:"address,omitempty"`
+	Key     string `json:"key"`
+	Say     string `json:"say,omitempty"`
+	Mark    string `json:"mark,omitempty"`
 }
 
 // chosenInOf is c of the agent whose file is at path, as the row has it.
@@ -271,6 +273,10 @@ func chosenInOf(path string, c agent.Chosen) *chosenInJSON {
 		return &chosenInJSON{Where: c.Where, Say: c.Say, Mark: "bad"}
 	case c.Old:
 		return &chosenInJSON{Where: c.Where, Key: c.Key, Say: c.Say, Mark: "wait"}
+	case c.Address != "":
+		return &chosenInJSON{Where: c.Where, Address: c.Address, Key: c.Key, Say: c.Say}
+	case c.Say != "":
+		return &chosenInJSON{Where: c.Where, Say: c.Say, Mark: "wait"}
 	}
 	return &chosenInJSON{Where: c.Where, Path: path, Key: c.Key}
 }

@@ -223,11 +223,16 @@ func (f Field) owns(v string) bool {
 type Chosen struct {
 	Where string // where in the app the file is chosen, in its own words
 	Key   string // the key to type there, "" when Err says why there is none
+	// Address is the gateway's, for an app that takes that and the key and
+	// no file (Claude for Microsoft 365)
+	Address string
 	// Old: the app still sends the key it was given before it had one of
 	// its own (gateway.AppKeyOld), a word its replies may have in them
 	Old bool
 	Err error
-	// Say is Old or Err in words for the user, one of Notices
+	// Say is Old or Err in words for the user, one of Notices; with neither,
+	// what to do with the Address and the key or, with no Address, what has
+	// to be done before there is one
 	Say string
 }
 

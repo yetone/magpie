@@ -53,6 +53,7 @@ var noLibrary = map[string]string{
 	"shelley":           "not looked at (#5897)",
 	"kun":               "not looked at (#5897)",
 	"nowledge-mem":      "a memory app: its own AI only, no skills or MCP servers of an agent's",
+	"claude-office":     "an add-in in Excel, Word, PowerPoint and Outlook: no skills or MCP servers of this computer's",
 	"open-code-review":  "a review CLI with its own fixed tools, not a coding agent; whether it reads skills or MCP not looked at",
 	"infinitary":        "with its Global instructions and skills switch on, reads ~/.agents/skills, ~/.claude/skills and ~/AGENTS.md, ~/.claude/CLAUDE.md or ~/.codex/AGENTS.md (its docs/personal-resources.md), which the Library's own rows write",
 }

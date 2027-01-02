@@ -127,6 +127,10 @@ func builtinAbouts() map[string]About {
 			Website:     "https://claude.ai/download",
 			Description: "Anthropic's desktop app for Claude chat, Cowork, and local Code sessions.",
 		},
+		"claude-office": {
+			Website:     "https://claude.com/claude-for-microsoft-365",
+			Description: "Anthropic's add-in that brings Claude into Excel, Word, PowerPoint, and Outlook.",
+		},
 		"claude-science": {
 			Website:     "https://claude.com/product/claude-science",
 			Description: "Anthropic's desktop research workbench for scientific analysis.",
