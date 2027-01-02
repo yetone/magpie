@@ -50,12 +50,13 @@
   const agentLabel = (id) => (id === "scripts" ? t("Scripts") : ownAgentName(id) || agentMeta(id)?.name || id || t("your agent"));
   const agentIcon = (id) => icon(agentMeta(id)?.icon || "generic");
   // the lab a model id is from, by its name after the provider's; none when
-  // it isn't known, so a wrong logo never stands for it
+  // it isn't known, so a wrong logo never stands for it. Routing's folded
+  // headings draw it too (ctxLab)
   const LABS = [[/claude/, "claude-color"], [/gpt|^o\d|codex/, "openai"], [/gemma/, "gemma-color"], [/gemini/, "gemini-color"],
     [/deepseek/, "deepseek-color"], [/qwen|qwq/, "qwen-color"], [/kimi|moonshot/, "kimi"], [/glm/, "zhipu-color"], [/grok/, "grok"],
-    [/minimax|abab/, "minimax-color"], [/doubao|seed/, "doubao-color"], [/stral/, "mistral-color"], [/llama/, "meta-color"],
-    [/mimo/, "xiaomimimo"], [/^step/, "stepfun-color"], [/hunyuan/, "hunyuan-color"]];
-  const labIcon = (model) => {
+    [/minimax|abab/, "minimax-color"], [/doubao|seed/, "doubao-color"], [/stral/, "mistral-color"], [/llama|^muse/, "meta-color"],
+    [/mimo/, "xiaomimimo"], [/^step/, "stepfun-color"], [/hunyuan|^hy[\d-]/, "hunyuan-color"]];
+  const labIcon = window.ctxLab = (model) => {
     const m = model.toLowerCase().split("/").pop();
     const hit = LABS.find(([re]) => re.test(m));
     return hit ? [icon(hit[1])] : [];
@@ -1006,8 +1007,7 @@
   // A part of the card clicked opens what the request sent there, read
   // from the request's body: an item alone (a tool, a file, a turn), or
   // the part's items, each opened to its text (ctxtext.js, loaded then)
-  const openCtxText = (...a) => import("./ctxtext.js").then((m) => m.open({ fmtK, partName, itemName, itemLabel, tagOf }, ...a)).catch(statusErr);
-  window.openCtxText = openCtxText;
+  window.openCtxText = (...a) => import("./ctxtext.js").then((m) => m.open({ fmtK, partName, itemName, itemLabel, tagOf }, ...a)).catch(statusErr);
   window.ctxFmt = fmtK;
 
   // ---------- the Usage page's Context tab ----------

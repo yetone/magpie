@@ -5240,15 +5240,24 @@ function routingPage(part) {
     // answered: its model, its provider and account, and what it did. A
     // group routes to many models, and the account alone ("yetone: answered
     // Pi") said nothing of which one it was (the owner). A provider's own
-    // route has its model in the heading, and says it for another only.
+    // route has its model in the heading, and says it for another only. The
+    // model and the provider each have their logo before them (the owner),
+    // a model of a lab magpie doesn't know none. What it did counts up
+    // about once a second while it answers, so the words alone are written
+    // then: a logo made anew blinks, and each is a document of its own
+    // (#909).
     const sayPicked = (f, on, did) => {
       const m = on?.w.model ? on.w.model + (on.w.fixed ? ":" + on.w.fixed : "") : "";
       const mdl = m && !`/${f.lone}:`.includes(`/${on.w.model}:`) ? m : "";
       const line = on ? (mdl ? where(on.w) : who(on.w)) + (did ? ": " + did : "") : "";
-      const sig = mdl + "\u0000" + line, had = !!f.pick.firstChild;
+      const logo = mdl && logoOf(on.w), of = line && mdl + "\u0000" + logo, sig = of + "\u0000" + line, had = !!f.pick.firstChild;
       if ((f.pick.dataset.sig || "\u0000") !== sig) {
         f.pick.dataset.sig = sig;
-        f.pick.replaceChildren(...(mdl ? [el("code", "", mdl), " · "] : []), ...(line ? [line] : []));
+        if ((f.pick.dataset.of || "") !== of) {
+          f.pick.dataset.of = of;
+          f.pick.replaceChildren(...(mdl ? [...(window.ctxLab?.(on.w.model) || []), el("code", "", mdl), " · ", icon(logo)] : []), ...(line ? [el("span")] : []));
+        }
+        if (line) f.pick.lastChild.textContent = line;
       }
       lineMoved(f.li, had, !!line, f.open);
       const tip = line && (on.pick?.title || on.st.title || f.pick.dataset.cut) ? (mdl ? mdl + " · " : "") + line : "";

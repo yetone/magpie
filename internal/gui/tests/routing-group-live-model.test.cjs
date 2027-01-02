@@ -6,7 +6,10 @@
 // left, then the provider, the account and what it did. With several at
 // once it is the newest request's. The line is one line whatever the model,
 // so the cards under it stay put from one model to the next. A heading of a
-// provider's own route names its model already and doesn't again.
+// provider's own route names its model already and doesn't again. The model
+// and the provider each have their logo before them, as the rows' have (the
+// owner), made once for as long as they are the ones answering: what it did
+// counts up beside them about once a second.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -20,13 +23,13 @@ const acct = (p, name, user, model, extra = {}) => ({ id: `${p}@${user}`, provid
 const LONG = "a-model-with-quite-a-long-name-of-its-own-preview-2026-12-31-thinking-high";
 // one account name at three vendors, as in the report, and a key
 const order = [
-  acct("zai", "Z.ai", "yetone", "glm-5.3"),
-  acct("workbuddy", "WorkBuddy", "yetone", "kimi-k3.2-flash"),
-  acct("chatgpt", "ChatGPT", "me@x.test", "gpt-6", { fixed: "high" }),
-  acct("claude", "Claude", "yetone", "claude-opus-5-6"),
+  acct("zai", "Z.ai", "yetone", "glm-5.3", { icon: "zai" }),
+  acct("workbuddy", "WorkBuddy", "yetone", "kimi-k3.2-flash", { icon: "workbuddy-color" }),
+  acct("chatgpt", "ChatGPT", "me@x.test", "gpt-6", { fixed: "high", icon: "openai" }),
+  acct("claude", "Claude", "yetone", "claude-opus-5-6", { preset: "claude-color" }),
   { id: "relay#k1", provider: "relay", name: "Relay", who: "relay-1", kind: "key", model: LONG },
-  acct("zai", "Z.ai", "yetone", "glm-5.3-air"),
-  acct("workbuddy", "WorkBuddy", "yetone", "hy-4"),
+  acct("zai", "Z.ai", "yetone", "glm-5.3-air", { icon: "zai" }),
+  acct("workbuddy", "WorkBuddy", "yetone", "hy-4", { icon: "workbuddy-color" }),
 ];
 const group = { id: "autopilot", name: "Autopilot", routing: "", members: order.map((w) => `${w.provider}/${w.model}${w.fixed ? ":" + w.fixed : ""}`), via: order.map(() => "") };
 const to = (i, extra = {}) => ({ id: order[i].id, model: order[i].model, fixed: order[i].fixed, start: ago(1), done: false, ...extra });
@@ -125,6 +128,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+  for (const width of [1300, 420]) {
+    test(`${engine} ${width}: the model and the provider each have their logo, kept while the words after them change`, async (t) => {
+      const { page, errors, heading, send, says } = await open(t, engine, "zh", { width, first: [jev(), ask(2, 1)] });
+      const line = heading("Autopilot").locator(":scope > .pick");
+      // what stands in the line, in order: a logo by its name, words as they are
+      const drawn = () => line.evaluate((e) => [...e.childNodes].map((n) => n.classList?.contains("ic") ? "<" + n.dataset.icon + ">" : n.textContent));
+      // each logo's picture is in, on the line, no taller than it
+      const sound = async () => {
+        await page.waitForFunction(() => [...document.querySelectorAll(".rt-accts li.rt-route > .pick .ic img")].every((i) => i.complete && i.naturalWidth));
+        const at = await line.evaluate((e) => ({ line: e.getBoundingClientRect().toJSON(), ics: [...e.querySelectorAll(".ic")].map((i) => i.getBoundingClientRect().toJSON()) }));
+        assert.equal(at.line.height, 16);
+        for (const i of at.ics) assert.ok(i.width === 12 && i.height === 12 && i.top >= at.line.top && i.bottom <= at.line.bottom, JSON.stringify(at));
+      };
+      await says("kimi-k3.2-flash · WorkBuddy · yetone: ");
+      const was = await drawn();
+      assert.deepEqual(was.slice(0, 4), ["<kimi>", "kimi-k3.2-flash", " · ", "<workbuddy-color>"]);
+      await sound();
+      if (process.env.SHOT) await page.locator(".rt-stage").screenshot({ path: `${process.env.SHOT}-logos-${engine}-${width}.png` });
+      // it answers: the words are others, the logos the same elements
+      await line.evaluate((e) => { for (const i of e.querySelectorAll(".ic")) i.kept = true; });
+      send(answered(ask(2, 1)));
+      await page.waitForFunction((w) => [...document.querySelectorAll(".rt-accts li.rt-route > .pick")].some((e) => e.textContent.startsWith("kimi-k3.2-flash") && e.lastChild.textContent !== w), was[4]);
+      assert.deepEqual(await line.evaluate((e) => [...e.querySelectorAll(".ic")].map((i) => i.kept)), [true, true]);
+      // another provider's model has both of its own; the preset's logo
+      // stands for a provider with none of its own
+      send(answered(ask(2, 1)), ask(3, 3));
+      await says("claude-opus-5-6 · Claude · yetone: ");
+      assert.deepEqual((await drawn()).slice(0, 4), ["<claude-color>", "claude-opus-5-6", " · ", "<claude-color>"]);
+      send(answered(ask(3, 3)), ask(4, 6));
+      await says("hy-4 · WorkBuddy · yetone: ");
+      assert.deepEqual((await drawn()).slice(0, 4), ["<hunyuan-color>", "hy-4", " · ", "<workbuddy-color>"]);
+      await sound();
+      // a model of no lab magpie knows has no logo, never a wrong one
+      send(answered(ask(4, 6)), ask(5, 4));
+      await says(`${LONG} · Relay · relay-1: `);
+      assert.deepEqual((await drawn()).slice(0, 3), [LONG, " · ", "<generic>"]);
+      await sound();
+      // Meta's Muse and Tencent's Hy go by names without the lab's in them
+      assert.deepEqual(await page.evaluate(() => ["muse-spark-1.1", "hy3-preview", "amuse-1", "hyper-1"].map((m) => window.ctxLab(m).map((i) => i.dataset.icon).join())), ["meta-color", "hunyuan-color", "", ""]);
+      assert.deepEqual(errors, []);
+    });
+  }
   test(`${engine}: two answering at once, it names the newest request's; that one done, the one still answering`, async (t) => {
     const { errors, send, says } = await open(t, engine, "en", { first: [jev(), ask(2, 5)] });
     await says("glm-5.3-air · Z.ai · yetone: ");
@@ -151,6 +196,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => [...document.querySelectorAll(".rt-accts li.rt-route:not(.open) > .pick")].some((e) => e.textContent.includes("jev-2")));
     assert.equal(await li.locator("code.mdl").textContent(), "typesafe/jev-latest");
     assert.equal((await li.locator(":scope > .pick").textContent()).trim(), `TypeSafe · jev-2: ${await say("answering…")}`);
+    // its logo is on the heading, above
+    assert.equal(await li.locator(":scope > .pick .ic").count(), 0);
     assert.deepEqual(errors, []);
   });
   test(`${engine}: at 420 px the line is cut short in the card, and read whole over it`, async (t) => {

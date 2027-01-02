@@ -183,6 +183,9 @@
 .rt-accts li.rt-sub em { flex: 1 0 100%; min-width: 0; white-space: normal; padding-left: 21px; text-align: left; }
 /* the model answering, its account and what it did, on a line under that */
 .rt-accts li.rt-sub > .pick { flex: 1 0 100%; padding-left: 21px; }
+/* its model's and its provider's logo, no taller than the line's words: the
+   line stays 16px, and is still cut short as one */
+.rt-accts li.rt-sub > .pick .ic { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
 .rt-accts li.rt-sub:focus { outline: none; }
 .rt-accts li.rt-sub:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 /* a Remote magpie's own routing, hung under its seat (client.js

@@ -4561,8 +4561,11 @@ line under its name, and under that, in the `.pick` line an account's fold
 has, the model answering or that answered last, its provider and account,
 and what it did (`sayPicked`): of several requests at once, the newest's.
 It is one line, cut short, so the cards under it hold still from one model
-to the next. A provider's own route names its model in the heading and
-doesn't again (`routing-group-live-model.test.cjs`).
+to the next. The model has its lab's logo before it (`ctxLab`, the context
+card's; none for a lab magpie doesn't know) and the provider its own, 12px
+on the line's 16px; while the same ones answer only the words are written
+again. A provider's own route names its model in the heading, with its
+logo, and doesn't again (`routing-group-live-model.test.cjs`).
 
 The requests and accounts below the stage (`#rtMore` in `routing.css`)
 contain layout and style, so a flight's frame need not lay out that list
