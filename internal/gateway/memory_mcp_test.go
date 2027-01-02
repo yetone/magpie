@@ -791,6 +791,33 @@ func TestMemorySavePointsProjectRulesToItsFiles(t *testing.T) {
 	}
 }
 
+// What the user asks for now goes before a preference memory holds, and the
+// agent is told so where it asks: the digest says it, but an agent that is
+// given only the tools never reads the digest (Iwassoobsessedwith, #10454:
+// "compare Python and Go" beside a remembered "prefers Python").
+func TestMemorySearchSaysTheRequestGoesFirst(t *testing.T) {
+	fresh(t)
+	w := mcpPostTo(New().Handler(), MemoryMCPPath, "127.0.0.1:50000", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "Accept", "application/json")
+	var list struct {
+		Result struct {
+			Tools []struct{ Name, Description string }
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range list.Result.Tools {
+		if tl.Name != memorySearchTool {
+			continue
+		}
+		if !strings.Contains(tl.Description, "What the user asks for now goes before a remembered preference") || !strings.Contains(tl.Description, "keep the memory as it is") {
+			t.Fatalf("memory_search's description: %s", tl.Description)
+		}
+		return
+	}
+	t.Fatalf("no memory_search listed: %s", w.Body)
+}
+
 // A memory the user wrote in several lines reaches an agent in them, the
 // lines after the first indented under it, so the next memory listed is
 // still told apart (_meouwu on X: the line breaks were run together).

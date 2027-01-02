@@ -271,6 +271,14 @@ Antigravity and agy list a server's tools only when searched for, and
 their agents never searched (af3g453f on X, `TestDigestSaysToSearchAtTheStart`).
 `memory_search` is also marked always loaded ([MCP router](mcp-router.md)).
 
+What the user asks for now goes before a remembered preference: the digest
+says so, and so does `memory_search`'s description, for an agent that has
+the tools and no digest (`TestMemorySearchSaysTheRequestGoesFirst`, #10454).
+Magpie doesn't judge it itself: the search has no argument for the task and
+leaves no memory out for it. The agent holds both the request and the
+memories, and a wrong guess here would hide a preference nobody knows is
+missing.
+
 The digest changes only when published, so an agent's instructions — and
 the prompt cache built on them — change mid-session only then
 (`TestDigestChangesOnlyWhenPublished`):

@@ -97,7 +97,8 @@ func memoryMCPTools() []any {
 			"name":  memorySearchTool,
 			"title": "Search memory",
 			"description": "Searches what is remembered from earlier conversations with the user, in any agent: their preferences, rules, facts about them and their projects, how things are done. " +
-				"Search before asking the user something they may have told you before, and when starting work in a project. With no query, lists the memories.",
+				"Search before asking the user something they may have told you before, and when starting work in a project. With no query, lists the memories. " +
+				"What the user asks for now goes before a remembered preference: for this task leave out the one it conflicts with, and keep the memory as it is.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
