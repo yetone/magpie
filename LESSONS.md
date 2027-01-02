@@ -2953,7 +2953,12 @@ each one.
       before the push, again after a rebase (92e760f3d, 5a0e0378c);
     - GUI files picked by grepping the tests for the selectors and
       words the change touches, not by file name; a layout change runs
-      every file of its page (2bb201162, 57246b381);
+      every file of its page (2bb201162, 57246b381). A control taken
+      out is grepped for by each thing a test finds it by: 2108baf380
+      (01-02) took the add sheet's "More in Plugins" tile out of a
+      search and mended the three files that name `.more-plugins`,
+      while plugin-pick-sub found it as `.tile[data-pick="plugins"]`
+      and was red in 22 tests until 3df3d7c1ef;
     - a new API the page calls: menu-scroll.test.cjs, whose fixture
       throws on any path it doesn't list, and every test that counts
       the page's requests. 95c893afd's /api/groups/savings left
