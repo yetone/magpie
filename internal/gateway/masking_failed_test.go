@@ -107,6 +107,9 @@ func TestRequestCanceledWhileMaskedIsShown(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the request never reached the masker")
 	}
+	// Left at once, masking ended within one step of Windows' clock, and
+	// its time read as 0 (#12189).
+	time.Sleep(50 * time.Millisecond)
 	leave()
 	if err := <-ended; !errors.Is(err, context.Canceled) {
 		t.Fatalf("the agent's request ended with %v", err)
