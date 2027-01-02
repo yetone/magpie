@@ -305,6 +305,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.goto("http://magpie.test" + at);
             if (act) await act(page);
             await page.locator(ready).first().waitFor().catch((e) => { throw new Error(view + ": " + ready + " never drew: " + e.message); });
+            // a fold's rows are measured as they are read, open: shut, they
+            // have a place but nothing drawn
+            await page.evaluate(() => { for (const d of document.querySelectorAll("details:not([open])")) d.open = true; });
             await page.evaluate(() => document.fonts.ready);
             await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
             await page.mouse.move(0, 0);

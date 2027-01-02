@@ -1476,6 +1476,10 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 /* as Instructions' own fold, whose switch says its whole name when narrow */
 .lib-instrmore { margin-bottom: 12px; }
 .lib-instrtake .name { white-space: normal; text-overflow: clip; text-wrap: pretty; }
+/* its words alone, no line under them: one line stands at the glyph's
+   middle, two meet its top with their first capitals (4.75px, as .row's) */
+.lib-instrtake > .lib-glyph { margin: 4.75px 0 -4.75px; }
+.lib-instrtake > .who { display: flex; flex-direction: column; justify-content: center; min-height: 35.5px; }
 .lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
 .lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
 .lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
