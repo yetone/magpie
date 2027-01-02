@@ -71,6 +71,14 @@ func spotTexts(t *testing.T) []string {
 			}
 		}
 	}
+	// a token alone before a URL's host, a letter short of one, and a sign-in
+	// with a name: the pieces below seldom make one
+	for _, scheme := range []string{"https://", "http://", "HTTPS://", "xhttp://", "ftp://", "s://", "://"} {
+		for _, user := range []string{"Zq8vR2mT6wLpX4nB", "Zq8vR2mT6wLpX4n", "ghp_Zq8vR2mT6wLpX4nB9s", "Zq8v.R2mT~6wLp%3DX4-nB+=", "u:Zq8vR2mT6wLpX4nB", "Zq8vR2mT/6wLpX4nB9s"} {
+			one := scheme + user + "@git.example.com/a/b"
+			texts = append(texts, one, "x"+one, one+" "+one, `"`+one+`",`+"\n"+one, scheme+one)
+		}
+	}
 	// keys in base58 and base32, a letter short and a letter long
 	rnd := rand.New(rand.NewPCG(7, 7))
 	for _, of := range []struct{ lead, in string }{{"", b58Alphabet}, {"xprv", b58Alphabet}, {"Zprv", b58Alphabet}, {"S", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"}} {
