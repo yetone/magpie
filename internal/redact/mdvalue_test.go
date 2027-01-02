@@ -344,11 +344,12 @@ func TestEndsInLabelMissesNone(t *testing.T) {
 func TestNamedBeforeMissesNone(t *testing.T) {
 	n := 0
 	for i, r := range append(append([]rule{}, rules...), markLabels...) {
-		if r.near == nil {
+		src := r.re.String()
+		copula := strings.Index(src, `[为為是]`)
+		if r.near == nil || copula < 0 { // drawnRules' near turns none away
 			continue
 		}
-		src := r.re.String()
-		names := labelPhrases(src[:strings.Index(src, `[为為是]`)])
+		names := labelPhrases(src[:copula])
 		long := []string{"key", "pin", "PIN code", "the pin", "spring.datasource.app2.password", strings.Repeat("a", 90) + "_token"}
 		for k, name := range append(long, names...) {
 			for _, joint := range []string{"为", " 是 ", "：", " 為：", "是 ： ", "\"：\"", `\"：\"`, "'：“", "\t：", "：为 "} {

@@ -708,14 +708,15 @@ func namedIn(s, signs string) int {
 
 // scattered says a run of letters and digits in v is random and no word: it
 // goes from letters to digits and back, as mPq2v1 and 9f8e7d do, and what is
-// between the numbers is no word (v1beta1, oauth2token2).
+// between the numbers is no word (v1beta1, oauth2token2), or its letters were
+// drawn (drawn.go).
 func scattered(v string) bool {
 	for i := 0; i < len(v); {
 		if !alnumByte(v[i]) {
 			i++
 			continue
 		}
-		turns, odd := 0, false
+		turns, odd, start := 0, false, i
 		for i < len(v) && alnumByte(v[i]) {
 			j := i
 			digit := v[i] <= '9'
@@ -728,7 +729,7 @@ func scattered(v string) bool {
 			turns++
 			i = j
 		}
-		if turns >= 4 && odd {
+		if turns >= 4 && odd || drawnLetters(v[start:i]) {
 			return true
 		}
 	}

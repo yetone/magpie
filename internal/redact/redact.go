@@ -372,7 +372,7 @@ var rules = slices.Concat([]rule{
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, spots: runsOf(inID, 18, digitRun(17)), ok: chineseID, at: orderIDAt, cat: catPersonal},
 	{kind: "PHONE", re: lazyre.New(`(?:(?:\+|00)?86[- ]?)?1[3-9]\d{9}`), bound: alnum, spots: runsOf(inPhone, 11, digitRun(11)), at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, spots: runsOf(inCard, 12, spacedDigits(12)), ok: luhn, at: orderIDAt, cat: catPersonal},
-}, moreRules, cryptoRules, hookRules, keyFormRules, authRules, ownedKeyRules, cookieRules, phoneFormRules)
+}, moreRules, cryptoRules, hookRules, keyFormRules, authRules, ownedKeyRules, cookieRules, phoneFormRules, drawnRules)
 
 // The rules below have no word to look for, so each ran its pattern
 // over every text a request has: on a Claude Code turn, 1,307 strings too
@@ -595,12 +595,13 @@ var keySeparators = []string{"为", "為", "是", "：", ":", "=", "は", "는"}
 var quantityUnits = []string{"位", "比特", "字节", "字節", "个", "個", "次", "秒", "毫秒", "分钟", "分鐘", "小时", "小時", "天", "年", "bit", "byte", "ms", "sec", "min", "ビット", "バイト", "비트", "바이트"}
 
 // secretValue is a value that looks like a secret, not code: letters and
-// digits both, and not a call, a reference or a placeholder of its own.
+// digits both, or letters that were drawn (drawn.go), and not a call, a
+// reference or a placeholder of its own.
 func secretValue(v string) bool {
 	if !notAVariable(v) || strings.HasPrefix(v, "process.env") || strings.HasPrefix(v, "os.") {
 		return false
 	}
-	return strings.ContainsAny(v, digits) && strings.IndexFunc(v, func(r rune) bool { return r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' }) >= 0
+	return letterAndDigit(v) || drawnLetters(v)
 }
 
 // identPath is a name in code, or a field read through one: Uint8Array,

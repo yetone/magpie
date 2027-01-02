@@ -538,7 +538,7 @@ func apartSaid(s string, a, b int, next string, v mdValue) (_ mdValue, quoted, o
 	if len(w) < 6 || apartSizeRe.MatchString(w) || apartMailRe.MatchString(w) || strings.HasSuffix(lowerASCII(w), "password") {
 		return v, false, false
 	}
-	if strong && !scatteredDigits(w) && !strings.ContainsAny(w[1:len(w)-1], "!@#$%^&") {
+	if strong && !scatteredDigits(w) && !drawnLetters(w) && !strings.ContainsAny(w[1:len(w)-1], "!@#$%^&") {
 		return v, false, false
 	}
 	return v, false, true

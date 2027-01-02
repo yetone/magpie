@@ -332,7 +332,7 @@ func docName(kind labelKind, v string) bool {
 	if kind == password {
 		return strings.Count(v, ".") > 1 && docPathRe.MatchString(v) && !scattered(v)
 	}
-	if !digit && !mixedCase(v) || docNumRe.MatchString(v) {
+	if !digit && !mixedCase(v) && !drawnLetters(v) || docNumRe.MatchString(v) {
 		return true
 	}
 	if scattered(v) {
@@ -729,8 +729,10 @@ func cellSecret(kind labelKind, v string) bool {
 			return n >= 6
 		}
 		i := strings.IndexAny(v, "!@#$%^&")
-		return n > 0 || len(v) >= 6 && i > 0 && i < len(v)-1 && alnumByte(v[i-1]) && alnumByte(v[i+1])
-	case n == 0 || n == len(v):
+		return n > 0 || drawnLetters(v) || len(v) >= 6 && i > 0 && i < len(v)-1 && alnumByte(v[i-1]) && alnumByte(v[i+1])
+	case n == 0:
+		return drawnLetters(v)
+	case n == len(v):
 		return false
 	case kind == oneKey:
 		return len(v) >= 8

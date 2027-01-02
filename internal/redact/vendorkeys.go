@@ -251,15 +251,15 @@ var vendorKeys = sync.OnceValue(func() *vendorHeads {
 // together with - and _.
 func madeUp(n int) func(string) bool {
 	return func(v string) bool {
-		return len(v) >= n && strings.ContainsAny(v, digits) && notASlug(v)
+		return len(v) >= n && (strings.ContainsAny(v, digits) || drawnLetters(v)) && notASlug(v)
 	}
 }
 
-// unbroken is n letters and digits or more, both of them there, with no -
-// or _ among them.
+// unbroken is n letters and digits or more, both of them there or letters
+// drawn at random, with no - or _ among them.
 func unbroken(n int) func(string) bool {
 	return func(v string) bool {
-		return len(v) >= n && strings.ContainsAny(v, digits) && strings.Trim(v, digits) != "" &&
+		return len(v) >= n && (letterAndDigit(v) || drawnLetters(v)) &&
 			!strings.ContainsFunc(v, func(r rune) bool { return r > 'z' || !alnumByte(byte(r)) })
 	}
 }

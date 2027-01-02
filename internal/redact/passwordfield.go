@@ -167,7 +167,7 @@ func passwordValue(s string, a, b int, inQuotes, assigned, loose bool) bool {
 		}
 		return !strings.HasPrefix(after, "char") // password: 100000 characters
 	}
-	return !loose && signedWord(v, inQuotes) && fieldAt(s, a, b)
+	return (drawnLetters(v) || !loose && signedWord(v, inQuotes)) && fieldAt(s, a, b)
 }
 
 // signedWord says v, letters with no digit, has a sign a password has where no
