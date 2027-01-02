@@ -791,7 +791,7 @@ var presets = []PresetDef{
 		// Decision) are served on System One under the same key, while its
 		// model list marks them "type": "decision"
 		Decide:  "https://opencode.ai/inference/go/systemone/v1",
-		Note:    "open coding models, $10/month",
+		Note:    "open coding models, $10/month, and Zen's free ones until you add OpenCode Zen",
 		Website: "https://opencode.ai/docs/go", KeysURL: "https://opencode.ai/auth"},
 	// Cline's plan for open models, at the Cline API with a Cline key: the
 	// API lists only its paid models, not the plan's; the plan's and

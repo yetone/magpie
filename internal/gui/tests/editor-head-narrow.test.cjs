@@ -25,8 +25,12 @@ const presets = [
   { id: "partner", name: "Partner Relay", icon: "generic", kind: "partner", notes: { en: "Every model on one key, billed as you go", "zh-TW": "一把金鑰用所有模型，按量計費" }, website: "https://partner.example.com", chat: "https://partner.example.com/v1", added: true },
   { id: "fresh", name: "Fresh Cloud", icon: "generic", kind: "vendor", note: "Pro, Team, Enterprise", website: "https://console.fresh-cloud.example.com", chat: "https://fresh.example.com/v1" },
 ];
+// OpenCode Go as magpie ships it, its note the longest a preset has: it says
+// where Zen's free models are listed (weixinzhuyi on Discord)
+const goNote = require("node:fs").readFileSync(path.resolve(__dirname, "../../provider/presets.go"), "utf8").match(/Note:\s+"(open coding models, \$10\/month[^"]*OpenCode Zen)"/)[1];
+presets.push({ id: "opencode-go", name: "OpenCode Go", icon: "opencode", kind: "relay", note: goNote, website: "https://opencode.ai/docs/go", chat: "https://opencode-go.example.com/v1", added: true });
 const LONG = "My-own-relay-for-the-whole-team-in-the-other-office";
-const providers = { providers: [own("nexus", "Nexus Auto", "nexus"), own("partner", "Partner Relay", "partner"), own("long", LONG, "")], presets, excluded: [], gateway: { running: true, window: true } };
+const providers = { providers: [own("nexus", "Nexus Auto", "nexus"), own("partner", "Partner Relay", "partner"), own("long", LONG, ""), own("opencode-go", "OpenCode Go", "opencode-go")], presets, excluded: [], gateway: { running: true, window: true } };
 
 function serve(lang) {
   return async (route) => {
@@ -67,7 +71,7 @@ const read = (page) => page.evaluate(() => {
 const middle = (x) => (x.top + x.bottom) / 2;
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh-TW", "de"]) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
     test(`${engine} ${lang}: a provider's head in a narrow window`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
@@ -79,7 +83,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang));
         await page.goto("http://magpie.test/?view=providers");
-        for (const name of ["Nexus Auto", "Partner Relay", LONG, "Fresh Cloud"]) {
+        for (const name of ["Nexus Auto", "Partner Relay", LONG, "OpenCode Go", "Fresh Cloud"]) {
           const at = `${width}px ${name}`;
           if (name === "Fresh Cloud") {
             await openAdd(page);
@@ -87,6 +91,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           } else await page.locator(".row.provider", { has: page.locator(".name", { hasText: name }) }).click();
           await page.locator("#modal .editor.roomy > .ehead b", { hasText: name }).waitFor();
           const g = await read(page);
+          if (name === "OpenCode Go") {
+            const said = await page.locator("#modal .ehead .note").textContent();
+            assert.ok(said.includes("OpenCode Zen") && (lang === "en") === (said === goNote), `${at}: the note says ${said}`);
+          }
           for (const k of g.kids) assert.ok(k.left >= g.dialog.left && k.right <= g.dialog.right - 8, `${at}: ${k.what} runs out of the dialog: ${JSON.stringify(k)} in ${JSON.stringify(g.dialog)}`);
           for (const k of g.kids) assert.ok(k.top >= g.head.top && k.bottom <= g.head.bottom, `${at}: ${k.what} runs out of the head`);
           if (g.sw) assert.ok(middle(g.sw) >= g.name.top && middle(g.sw) <= g.name.bottom, `${at}: the switch isn't beside the name`);
