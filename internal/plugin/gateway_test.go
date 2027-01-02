@@ -69,6 +69,11 @@ func TestHasGatewayLooksOnceASecond(t *testing.T) {
 func TestGatewayHookWaitsForStartingHost(t *testing.T) {
 	sandbox(t)
 	gatewayFixture(t, `export function onRequest(body){return {...body,note:"recalled"}}`)
+	// Bun's own start takes seconds on a busy machine, and this is about the
+	// wait, not about how long a start takes (#2871).
+	if _, err := get(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	// Provider discovery holds this lock while starting the shared host.
 	hostMu.Lock()
 	locked := true
@@ -77,10 +82,8 @@ func TestGatewayHookWaitsForStartingHost(t *testing.T) {
 			hostMu.Unlock()
 		}
 	}()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	done := make(chan *GatewayRun, 1)
-	go func() { done <- GatewayBegin(ctx, []byte(`{"note":"original"}`), GatewayContext{}) }()
+	go func() { done <- GatewayBegin(t.Context(), []byte(`{"note":"original"}`), GatewayContext{}) }()
 	select {
 	case run := <-done:
 		if run != nil {
@@ -100,7 +103,7 @@ func TestGatewayHookWaitsForStartingHost(t *testing.T) {
 		if !strings.Contains(string(run.Body), `"recalled"`) {
 			t.Fatalf("first request was not recalled: %s", run.Body)
 		}
-	case <-ctx.Done():
+	case <-time.After(2 * GatewayMost()):
 		t.Fatal("first request did not resume after host startup")
 	}
 }
