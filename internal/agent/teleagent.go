@@ -164,9 +164,6 @@ func teleAgentEnabled(path string) (items []string, present bool, err error) {
 	return items, true, nil
 }
 
-// teleAgentEnsure takes an account over once. It keeps the original provider
-// and enabled-list state, retains every current list member and appends magpie
-// only when it isn't already there.
 // teleAgentEnsure takes an account over once. An absent enabled_providers key
 // means every provider is allowed and is left absent. Only an existing list is
 // extended, with its original membership and ownership retained for Disconnect.

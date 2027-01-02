@@ -340,7 +340,7 @@ func TestTeleAgentSearchIndexSeesWALRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE part SET data = '{"type":"text","text":"newneedle"}' WHERE id = 'p1'`); err != nil {
+	if _, err := db.Exec(`UPDATE part SET data = '{"type":"text","text":"newneedle"}', time_updated = time_updated + 1 WHERE id = 'p1'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(path, oldInfo.ModTime(), oldInfo.ModTime()); err != nil {

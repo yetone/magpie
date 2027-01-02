@@ -983,10 +983,13 @@ part documents do not carry it themselves. The reader reuses OpenCode's v1
 aggregation and transcript decoding, including text, reasoning and tool parts.
 Rows are read-only: there is no Resume, Delete or direct use of TeleAgent's FTS.
 
-A store revision covers the database and its WAL. Per-session SHA256
-fingerprints cover the raw session, message and part rows, including same-length
-in-place rewrites; an unchanged session is not parsed again when another one
-changes. The same fingerprint participates in the search index signature, so
+A store revision covers the database and its WAL. A per-session fingerprint
+covers the whole session row and, for its messages and parts, how many there
+are, their `time_updated` and the size of their documents. The documents are
+not read for it, since the database changes with every step of a running
+session; a document rewritten at the same length with its `time_updated` left
+as it was goes unnoticed, as in the OpenCode reader. An unchanged session is
+not parsed again when another one changes. The same fingerprint participates in the search index signature, so
 new WAL text is indexed and replaced text does not remain searchable. All reads
 use the ordinary `teleagent` consent gate. Verification:
 `TestTeleAgentAccountsTranscriptAndSearch`,

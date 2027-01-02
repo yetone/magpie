@@ -177,10 +177,12 @@ func forgetTeleAgentPrints() {
 	teleAgentPrinted.Unlock()
 }
 
-// teleAgentFingerprints hashes the rows parseOpenCode can read, including the
-// JSON bytes, so an in-place same-length rewrite cannot leave a stale parse.
-// The tables are streamed once per changed database revision; documents are
-// not decoded, and unchanged sessions are not parsed again.
+// teleAgentFingerprints tells each session's state by its own row and by how
+// many messages and parts it has, their times and their sizes. TeleAgent's
+// store is OpenCode's: a changed row gets a new time_updated, which the
+// OpenCode reader goes by too. The documents themselves are not read: the
+// database changes with every step of a running session, and reading them all
+// each time took 13 times as long on a 300 MB store.
 func teleAgentFingerprints(db *sql.DB) map[string]string {
 	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -188,7 +190,7 @@ func teleAgentFingerprints(db *sql.DB) map[string]string {
 	}
 	defer tx.Rollback()
 	hashes := map[string]hash.Hash{}
-	read := func(kind byte, query string, n, sessionAt int) bool {
+	read := func(kind byte, query string, n int) bool {
 		rows, err := tx.Query(query)
 		if err != nil {
 			return false
@@ -203,7 +205,7 @@ func teleAgentFingerprints(db *sql.DB) map[string]string {
 			if rows.Scan(ptrs...) != nil {
 				return false
 			}
-			sid := values[sessionAt].String
+			sid := values[0].String
 			h := hashes[sid]
 			if h == nil {
 				h = sha256.New()
@@ -223,15 +225,16 @@ func teleAgentFingerprints(db *sql.DB) map[string]string {
 		}
 		return rows.Err() == nil
 	}
-	if !read('s', `SELECT id, COALESCE(parent_id, ''), COALESCE(directory, ''), COALESCE(title, ''), time_created, time_updated FROM session ORDER BY id`, 6, 0) ||
-		!read('m', `SELECT id, session_id, time_created, time_updated, data FROM message ORDER BY session_id, id`, 5, 1) ||
-		!read('p', `SELECT id, message_id, session_id, time_created, time_updated, data FROM part ORDER BY session_id, id`, 6, 2) {
+	const rowsOf = `SELECT session_id, count(*), max(time_updated), total(time_updated), total(octet_length(data)) FROM `
+	if !read('s', `SELECT id, COALESCE(parent_id, ''), COALESCE(directory, ''), COALESCE(title, ''), time_created, time_updated FROM session`, 6) ||
+		!read('m', rowsOf+`message GROUP BY session_id`, 5) ||
+		!read('p', rowsOf+`part GROUP BY session_id`, 5) {
 		return nil
 	}
 	out := make(map[string]string, len(hashes))
 	for sid, h := range hashes {
 		sum := h.Sum(nil)
-		out[sid] = "ta1:" + hex.EncodeToString(sum[:16])
+		out[sid] = "ta2:" + hex.EncodeToString(sum[:16])
 	}
 	return out
 }
