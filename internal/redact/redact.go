@@ -1713,23 +1713,31 @@ func ruleSpans(s string, o Options) []span {
 		// (rkato@box17 as a user and a host): what another rule found from
 		// the same place in them, an email, goes
 		var split []span
-		for _, r := range all {
+		own := len(all) - len(rules)
+		for i := range all {
+			r := &all[i]
 			if !o.covers(r.cat) {
 				continue
 			}
-			if len(r.markers) > 0 && !words.any(r.markers) {
+			var asked *wordList
+			if i >= own {
+				asked = words.book.rules[i-own]
+			}
+			if len(r.markers) > 0 && !words.anyIn(asked, r.markers, false) {
 				continue
 			}
 			if r.may != nil && !r.may(s) {
 				continue
 			}
+			if len(r.fold) > 0 && !words.anyIn(asked, r.fold, true) {
+				continue
+			}
 			if len(r.fold) > 0 && r.ahead > 0 {
 				// matches looks for each of them again: for those it has only
-				if r.fold = words.ofFold(r.fold); r.fold == nil {
-					continue
-				}
-			} else if len(r.fold) > 0 && !words.anyFold(r.fold) {
-				continue
+				few := *r
+				few.fold = words.ofFold(r.fold)
+				r = &few
+				words.lowered()
 			}
 			for _, m := range r.matches(s, words.lower) {
 				if len(r.groups) > 0 {

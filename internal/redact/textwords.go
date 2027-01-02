@@ -1,79 +1,219 @@
 package redact
 
-import "strings"
+import (
+	"slices"
+	"strings"
+	"sync"
+)
 
-// textWords are a text and what it takes to say which of the rules' words it
-// has. Each rule asks for its own few, over a hundred in all, and next to no
-// text has any: looked for one by one, they were a third of what the rules
-// cost. So the text is read once for the threes of bytes it has, and a word is
-// looked for only where each of its own threes is among them. Twos let too many
-// through: a long text has most of them.
+// textWords are a text and which of the rules' words it has. Each rule asks for
+// its own few, over two hundred in all, and next to no text has any: looked for
+// one by one, they were a third of what the rules cost. So the text is read
+// once, for all of them together (wordBook).
 type textWords struct {
 	s     string
-	lower string  // lowerASCII(s), or "" until a word needs it
-	has   trioSet // lower's
+	lower string // lowerASCII(s), or "" until a word needs it
+	book  *wordBook
+	has   bookSet
 }
 
-// trioSet has a bit for each three bytes that stand one after the other in a
-// text in lower case. Others can share theirs: it never says a word isn't there
-// that is.
-type trioSet [1 << (trioBits - 6)]uint64
+// bookSet has a bit for each word of a wordBook.
+type bookSet [4]uint64
 
-const trioBits = 16
+func (a *bookSet) anyOf(b *bookSet) bool {
+	return a[0]&b[0]|a[1]&b[1]|a[2]&b[2]|a[3]&b[3] != 0
+}
 
-// trio is k, the bytes before, and c after them in lower case: the last three,
-// the top bit of each left out.
-func trio(k uint32, c byte) uint32 {
-	if c-'A' < 26 {
-		c += 'a' - 'A'
+func (a *bookSet) of(id uint8) bool { return a[id>>6]>>(id&63)&1 != 0 }
+
+// wordBook is every word magpie's own rules ask a text for, by how each starts:
+// three bytes of the text say which of them, if any, can start there. One of
+// two bytes is there with every third.
+type wordBook struct {
+	// at is, by three bytes (bookAt), 0 where no word starts with them, or
+	// one more than the place in from of those that do. Others can share
+	// their place: a word is compared before it is taken as met.
+	at    [1 << bookBits]uint8
+	from  [][]bookWord
+	lists map[*string]*wordList // by a rule's markers or fold
+	rules []*wordList           // those of rules, in their order; nil for none
+}
+
+type bookWord struct {
+	text string
+	id   uint8 // its bit in a bookSet
+	fold bool  // in lower case here, and met in any
+}
+
+// wordList is a rule's words: those of the book, by place in the list and as
+// a set, and the signs of one byte (@), which are looked for one by one.
+type wordList struct {
+	ids   []uint8
+	set   bookSet
+	signs []string
+}
+
+const bookBits = 13
+
+// bookAt is the place in a book of the last three bytes of k, in any case.
+func bookAt(k uint32) uint32 { return k << 8 * 0x9E3779B1 >> (32 - bookBits) }
+
+// then is k and the byte after it.
+func then(k uint32, c byte) uint32 { return k<<8 | uint32(c|0x20) }
+
+var theBook = sync.OnceValue(func() *wordBook {
+	b := &wordBook{lists: map[*string]*wordList{}}
+	seen := map[bookWord]uint8{}
+	add := func(words []string, fold bool) *wordList {
+		if len(words) == 0 {
+			return nil
+		}
+		if l := b.lists[&words[0]]; l != nil {
+			return l
+		}
+		l := &wordList{ids: make([]uint8, len(words))}
+		b.lists[&words[0]] = l
+		for i, x := range words {
+			if len(x) < 2 {
+				l.signs = append(l.signs, x)
+				continue
+			}
+			w := bookWord{text: x, fold: fold}
+			id, ok := seen[w]
+			if !ok {
+				if len(seen) == 255 {
+					panic("redact: more words than a wordBook holds")
+				}
+				id = uint8(len(seen))
+				seen[w] = id
+				w.id = id
+				b.start(w)
+			}
+			l.ids[i] = id
+			l.set[id>>6] |= 1 << (id & 63)
+		}
+		return l
 	}
-	return (k<<7 | uint32(c&0x7f)) & (1<<21 - 1)
-}
+	for _, r := range rules {
+		l := add(r.markers, false)
+		if l == nil {
+			l = add(r.fold, true)
+		}
+		b.rules = append(b.rules, l)
+	}
+	for _, r := range markLabels {
+		add(r.fold, true)
+	}
+	add(assignFold, true)
+	add(saidWords(), true)
+	add(labelWords(), true)
+	return b
+})
 
-// bit is trio k's place in a set.
-func (g *trioSet) bit(k uint32) (*uint64, uint64) {
-	h := k * 0x9E3779B1 >> (32 - trioBits)
-	return &g[h>>6], 1 << (h & 63)
-}
-
-// allOf says each three of word's bytes, in any case, is among the text's. A
-// word of fewer has none to miss.
-func (g *trioSet) allOf(word string) bool {
-	var k uint32
-	for i := range len(word) {
-		k = trio(k, word[i])
-		if at, bit := g.bit(k); i > 1 && *at&bit == 0 {
-			return false
+// start puts w where a text's bytes find it.
+func (b *wordBook) start(w bookWord) {
+	two := then(then(0, w.text[0]), w.text[1])
+	if len(w.text) > 2 {
+		b.startAt(bookAt(then(two, w.text[2])), w)
+		return
+	}
+	b.from = append(b.from, []bookWord{w})
+	own := uint8(len(b.from))
+	for c := range 256 {
+		switch i := bookAt(then(two, byte(c))); b.at[i] {
+		case 0:
+			b.at[i] = own
+		case own:
+		default:
+			b.startAt(i, w)
 		}
 	}
-	return true
+}
+
+func (b *wordBook) startAt(i uint32, w bookWord) {
+	if b.at[i] == 0 {
+		b.from = append(b.from, nil)
+		b.at[i] = uint8(len(b.from))
+	}
+	if on := &b.from[b.at[i]-1]; !slices.Contains(*on, w) {
+		*on = append(*on, w)
+	}
+}
+
+// list is the book's list of words, or nil.
+func (b *wordBook) list(words []string) *wordList {
+	if len(words) == 0 {
+		return nil
+	}
+	return b.lists[&words[0]]
 }
 
 // read makes w about s.
 func (w *textWords) read(s string) {
-	w.s = s
-	var k uint32
-	for i := range len(s) {
-		k = trio(k, s[i])
-		at, bit := w.has.bit(k)
-		*at |= bit
+	b := theBook()
+	w.s, w.book = s, b
+	if len(s) < 2 {
+		return
+	}
+	k := then(then(0, s[0]), s[1])
+	for i := 2; i < len(s); i++ {
+		k = then(k, s[i])
+		if at := b.at[bookAt(k)]; at != 0 {
+			w.meet(b.from[at-1], i-2)
+		}
+	}
+	if at := b.at[bookAt(then(k, 0))]; at != 0 { // one of two bytes at its end
+		w.meet(b.from[at-1], len(s)-2)
 	}
 }
 
-// any says the text has one of words, as they are written.
-func (w *textWords) any(words []string) bool {
+// meet marks those of words that stand at s[i].
+func (w *textWords) meet(words []bookWord, i int) {
+next:
 	for _, x := range words {
-		if w.has.allOf(x) && strings.Contains(w.s, x) {
-			return true
+		if w.has.of(x.id) || len(x.text) > len(w.s)-i {
+			continue
 		}
+		at := w.s[i : i+len(x.text)]
+		for j := range len(at) {
+			c := at[j]
+			if x.fold && 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != x.text[j] {
+				continue next
+			}
+		}
+		w.has[x.id>>6] |= 1 << (x.id & 63)
 	}
-	return false
+}
+
+// any says the text has one of words, a list of the book's or of the user's, as
+// they are written.
+func (w *textWords) any(words []string) bool {
+	return w.anyIn(w.book.list(words), words, false)
 }
 
 // anyFold says the text has one of words, which are in lower case, in any.
 func (w *textWords) anyFold(words []string) bool {
+	return w.anyIn(w.book.list(words), words, true)
+}
+
+// anyIn says the text has one of words, as they are written or, with fold, in
+// any case. l is their list, or nil where the book has none, as for a rule the
+// user wrote.
+func (w *textWords) anyIn(l *wordList, words []string, fold bool) bool {
+	if l != nil {
+		if w.has.anyOf(&l.set) {
+			return true
+		}
+		words = l.signs
+	}
 	for _, x := range words {
-		if w.has.allOf(x) && strings.Contains(w.lowered(), x) {
+		if l != nil && strings.IndexByte(w.s, x[0]) >= 0 {
+			return true
+		}
+		if l == nil && (fold && strings.Contains(w.lowered(), x) || !fold && strings.Contains(w.s, x)) {
 			return true
 		}
 	}
@@ -83,8 +223,13 @@ func (w *textWords) anyFold(words []string) bool {
 // ofFold are those of words, which are in lower case, that the text has in any.
 func (w *textWords) ofFold(words []string) []string {
 	var has []string
-	for _, x := range words {
-		if w.has.allOf(x) && strings.Contains(w.lowered(), x) {
+	l := w.book.list(words)
+	for i, x := range words {
+		if l != nil && len(x) > 1 {
+			if w.has.of(l.ids[i]) {
+				has = append(has, x)
+			}
+		} else if strings.Contains(w.lowered(), x) {
 			has = append(has, x)
 		}
 	}

@@ -49,10 +49,30 @@ var apartFlags = func() map[string]apartFlag {
 	} {
 		for _, n := range strings.Fields(names) {
 			m[n] = f
+			apartLens[n[0]&0x7f] |= 1 << len(n)
 		}
 	}
 	return m
 }()
+
+// apartLens has a bit for each length of the names in apartFlags that start
+// with a letter: what most words of a text are told from them by.
+var apartLens [128]uint16
+
+// apartEnd says a run of a name's characters can end in a label or in a
+// passFlag.
+func apartEnd(run string) bool {
+	if endsInLabel(run) {
+		return true
+	}
+	if n := len(run); n > 5 {
+		switch uint16(run[n-2])<<8 | uint16(run[n-1]) | 0x2020 {
+		case 's'<<8 | 's', 't'<<8 | 'h', 'i'<<8 | 'n', 'u'<<8 | 't':
+			return passFlag(run[strings.LastIndexByte(run, '-')+1:])
+		}
+	}
+	return false
+}
 
 // passFlag says name is a flag or a setting for a password whose name labelKindOf
 // has no kind for: keytool's -storepass, redis' requirepass.
@@ -101,7 +121,7 @@ func apartSpans(s string) []span {
 	var vs []mdValue
 	cmd, has := apartFlag{}, false // the command this line runs
 	for i := 0; i < len(s); {
-		if !codeNamed(s[i]) {
+		if !codeNames[s[i]] {
 			switch s[i] {
 			case '|', ';', '&':
 				has = false
@@ -112,7 +132,7 @@ func apartSpans(s string) []span {
 			continue
 		}
 		a := i
-		for i < len(s) && codeNamed(s[i]) {
+		for i < len(s) && codeNames[s[i]] {
 			i++
 		}
 		if k := slashes(s, a); k > 0 && i-a > 1 && strings.IndexByte("nrt", s[a]) >= 0 {
@@ -120,7 +140,7 @@ func apartSpans(s string) []span {
 			has = has && k > 2
 		}
 		run := s[a:i]
-		if len(run) <= 13 {
+		if len(run) <= 13 && (has || apartLens[run[0]&0x7f]>>len(run)&1 != 0) {
 			if f, ok := apartFlags[run]; ok {
 				cmd, has = f, true
 				continue
@@ -141,6 +161,8 @@ func apartSpans(s string) []span {
 			v.name, v.kind = "password", password
 			v.a, v.b, quoted, ok = apartText(s, apartBlank(s, i))
 			ok = ok && quoted
+		case i == len(s) || !apartEnd(run):
+			continue
 		default:
 			v, quoted, ok = apartFrom(s, a, i)
 		}
@@ -272,9 +294,6 @@ func apartText(s string, i int) (a, b int, quoted, ok bool) {
 // apartFrom is the value of the name s[a:b], in any of the ways that need one.
 func apartFrom(s string, a, b int) (v mdValue, quoted, ok bool) {
 	run := s[a:b]
-	if b == len(s) || !endsInLabel(run) && !passFlag(run[strings.LastIndexByte(run, '-')+1:]) {
-		return v, false, false
-	}
 	v.name = strings.TrimLeft(run, "-")
 	flag := len(v.name) < len(run) && argument(s, a)
 	if v.kind = labelKindOf(v.name); v.kind == noLabel {

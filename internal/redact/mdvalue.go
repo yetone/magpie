@@ -129,21 +129,16 @@ func labelKindOf(name string) labelKind {
 	return noLabel
 }
 
-// labelEnds are the ends of an English label and of what stands between it and
-// its value (copulaRe), and labelLast the last letters of the others.
-var (
-	labelEnds = []string{"key", "token", "password", "secret", "pass", "passwd", "pwd", "passphrase", "passcode", "credential",
-		" is", " to", " was", " as", " of"}
-	labelLast = sync.OnceValue(func() string {
-		var last []rune
-		for _, name := range cjkLabels() {
-			if r, _ := utf8.DecodeLastRuneInString(name); !slices.Contains(last, r) {
-				last = append(last, r)
-			}
+// labelLast are the last letters of the labels that are not English.
+var labelLast = sync.OnceValue(func() string {
+	var last []rune
+	for _, name := range cjkLabels() {
+		if r, _ := utf8.DecodeLastRuneInString(name); !slices.Contains(last, r) {
+			last = append(last, r)
 		}
-		return string(last)
-	})
-)
+	}
+	return string(last)
+})
 
 // endsInLabel says s can end in a label: labelKindOf and copulaRe find none
 // at the end of any other. It is asked first, of every piece of code and every
@@ -155,6 +150,8 @@ func endsInLabel(s string) bool {
 	return endsInOne(s)
 }
 
+// endsInOne says s ends in an English label, in what stands between one and
+// its value (copulaRe), or in the last letter of another label.
 func endsInOne(s string) bool {
 	if s == "" {
 		return false
@@ -164,10 +161,38 @@ func endsInOne(s string) bool {
 		r, _ := utf8.DecodeLastRuneInString(s)
 		return strings.ContainsRune(labelLast(), r)
 	}
-	for _, w := range labelEnds {
-		if c|0x20 == w[len(w)-1] && len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w) {
-			return true
-		}
+	if len(s) < 3 {
+		return false
+	}
+	ends := func(w string) bool { return len(s) >= len(w) && strings.EqualFold(s[len(s)-len(w):], w) }
+	// by their last two letters, which most of a text's words haven't
+	switch uint16(s[len(s)-2])<<8 | uint16(c) | 0x2020 {
+	case 'e'<<8 | 'y':
+		return ends("key")
+	case 'e'<<8 | 'n':
+		return ends("token")
+	case 'r'<<8 | 'd':
+		return ends("password")
+	case 'e'<<8 | 't':
+		return ends("secret")
+	case 's'<<8 | 's':
+		return ends("pass")
+	case 'w'<<8 | 'd':
+		return ends("passwd") || ends("pwd")
+	case 's'<<8 | 'e':
+		return ends("passphrase")
+	case 'd'<<8 | 'e':
+		return ends("passcode")
+	case 'a'<<8 | 'l':
+		return ends("credential")
+	case 'i'<<8 | 's':
+		return ends(" is")
+	case 't'<<8 | 'o':
+		return ends(" to")
+	case 'a'<<8 | 's':
+		return ends(" was") || ends(" as")
+	case 'o'<<8 | 'f':
+		return ends(" of")
 	}
 	return false
 }

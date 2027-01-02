@@ -239,6 +239,9 @@ func labelled(s string) []span {
 		if len(r.markers) > 0 && !words.any(r.markers) || len(r.fold) > 0 && !words.anyFold(r.fold) || r.may != nil && !r.may(s) {
 			continue
 		}
+		if r.ahead > 0 {
+			words.lowered()
+		}
 		for _, m := range r.matches(s, words.lower) {
 			if r.takes(s, m[2], m[3], r.ok) {
 				found = append(found, span{m[2], m[3], r.kind, r.by(), 0, false, knownByUnknown, ""})

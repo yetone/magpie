@@ -88,7 +88,7 @@ func markedSpans(s string, words *textWords) []span {
 		if !words.anyFold(l.fold) {
 			continue
 		}
-		for _, m := range l.matches(s, words.lower) {
+		for _, m := range l.matches(s, words.lowered()) {
 			a, b, ok := markedValue(s, m[1])
 			if !ok || b-a < 4 || nextField(s, a, b) {
 				continue

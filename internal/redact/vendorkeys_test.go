@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,6 +253,71 @@ func TestScrubKeys(t *testing.T) {
 	}
 	if in := "nothing here: pplx-embed-v1"; ScrubKeys(in) != in {
 		t.Errorf("%q", ScrubKeys(in))
+	}
+}
+
+// vendorKeySpans walks a run of a key's characters at once, and asks each kind
+// of key only where its first characters can be. It finds what asking every
+// kind at every word does, whatever two keys stand side by side.
+func TestVendorKeysFoundWhereverTwoMeet(t *testing.T) {
+	eachWord := func(s string) (found []span) {
+		for i := 0; i < len(s); i++ {
+			if !alnumByte(s[i]) || i > 0 && tokenByte(s[i-1]) {
+				continue
+			}
+			n, kind := telegramToken(s[i:]), "TOKEN"
+			if n == 0 {
+				n, kind = zhipuKey(s[i:]), "API_KEY"
+			}
+			if n == 0 {
+				n, kind = discordToken(s[i:]), "TOKEN"
+			}
+			if n == 0 {
+				n, kind = privateKeyInBase64(s[i:]), "PRIVATE_KEY"
+			}
+			if n == 0 {
+				var runs [2]struct{ from, to int }
+				n, kind = max(vendorKeys().at(s, i, &runs)-i, 0), "API_KEY"
+			}
+			if n > 0 {
+				found = append(found, span{i, i + n, kind, ByRule, 0, false, knownByUnknown, ""})
+				i += n
+			}
+		}
+		return found
+	}
+	discord := func(id string) string {
+		return base64.RawURLEncoding.EncodeToString([]byte(id)) + "." + wordKey(6) + "." + wordKey(38)
+	}
+	keys := []string{
+		"7123456789:AA" + wordKey(33), "91234567:AA" + wordKey(33), hexKey(32) + "." + wordKey(16),
+		discord("1234567890123456789"), discord("4234567890123456789"), discord("9234567890123456789"),
+		base64.StdEncoding.EncodeToString([]byte("-----BEGIN " + "RSA PRIVATE KEY-----\n" + wordKey(64) + "\n" + wordKey(64) + "\n-----END RSA PRIVATE KEY-----\n")),
+	}
+	for _, k := range keys {
+		if len(vendorKeySpans(k)) != 1 {
+			t.Fatalf("%.12s… is no key alone", k)
+		}
+	}
+	for head, rest := range vendorSamples() {
+		keys = append(keys, head+rest)
+	}
+	had := 0
+	for _, a := range keys {
+		for _, b := range keys {
+			for _, by := range []string{"", " ", "-", "_", "x", "/", ".", ". ", "=", "é", "\n"} {
+				for _, s := range []string{by + a + by + b + by, a + by + b} {
+					got, want := vendorKeySpans(s), eachWord(s)
+					if !slices.Equal(got, want) {
+						t.Fatalf("%.12s… and %.12s… with %q: %v, want %v", a, b, by, got, want)
+					}
+					had += len(want)
+				}
+			}
+		}
+	}
+	if had < 20000 {
+		t.Errorf("only %d keys found", had)
 	}
 }
 
