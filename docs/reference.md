@@ -2594,6 +2594,7 @@ magpie groups                           # yours, then those magpie found
 magpie group add "Opus anywhere" models=claude/claude-opus-5-5,copilot/claude-opus-5.5 routing=order stays=session
 magpie group opus-anywhere              # one group, its models in order
 magpie group set opus-anywhere models+=openrouter/anthropic/claude-opus-5.5 routing=usage
+magpie group set opus-anywhere first-token=120  # allow up to two minutes to start streaming
 magpie group set opus-anywhere models-=copilot/claude-opus-5.5
 magpie group set opus-anywhere routing=weight weight=claude/claude-opus-5-5=3,copilot/claude-opus-5.5=1
 magpie group add "Autopilot" routing=dynamic goal=balanced floor=workhorse exclude='ollama/*'
@@ -2601,6 +2602,13 @@ magpie group copy opus-anywhere "Opus test"  # the same models, routing and rule
 magpie group rm opus-anywhere           # refused while a setting names it; one magpie found is hidden, magpie group restore <id> brings it back
 magpie claude group/opus-anywhere       # use it
 ```
+
+For streamed replies, `first-token` (also `firstToken`) sets how long the
+gateway waits for a member's first text, reasoning or tool call before
+trying the next member. Give whole seconds (`120` or `120s`), `wait` for
+no group timeout, or `default` (also `0` or empty) to follow the setting
+for all groups. A provider's own first-token timeout takes priority.
+The wait still fits within the time left for the group to try its members.
 
 A group can be shared as text or at a link (Share… in its menu, `magpie
 group share <id>`). To manage a link's share from another of your computers

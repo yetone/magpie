@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
@@ -32,6 +34,10 @@ const groupUsage = `usage:
                                           exclude=<m|pat>[,…] (model blocklist: models or patterns kept out of
                                           the pool; empty clears it), exclude+=<…> (append), exclude-=<…> (drop),
                                           routing, stays,
+                                          first-token=<seconds>|wait|default (also firstToken, the most time a member
+                                          gets to start a streamed reply before the next is asked. Use wait for no
+                                          group timeout or default, 0 or empty to inherit the setting for all groups.
+                                          A provider's own first-token timeout takes priority),
                                           context (how long a request agents are told it takes: 272k; smallest
                                           is its smallest model's; empty is its largest model's),
                                           compact (where Codex and Claude Code compact a conversation on it: 200k;
@@ -201,6 +207,7 @@ const groupUsage = `usage:
 
   e.g. magpie group add "Opus anywhere" models=claude/claude-opus-5-5,copilot/claude-opus-5.5 routing=order
        magpie group set opus-anywhere stays=session models+=openrouter/anthropic/claude-opus-5.5
+       magpie group set opus-anywhere first-token=120
        magpie group set auto-gpt-6-astra id=gpt-6-astra
        magpie group add Everything models=group/opus-anywhere,deepseek/deepseek-v4-flash routing=order
        magpie group set opus-anywhere effort=auto classifier=typesafe/jev-latest
@@ -757,6 +764,20 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			}
 		case "stays", "stay", "affinity":
 			g.Affinity, err = parseStays(v)
+		case "first-token", "firsttoken":
+			switch s := strings.ToLower(strings.TrimSpace(v)); s {
+			case "", "default":
+				g.FirstToken = 0
+			case "wait", "-1":
+				g.FirstToken = provider.FirstTokenWait
+			default:
+				// The gateway turns these seconds into a time.Duration.
+				n, e := strconv.Atoi(strings.TrimSuffix(s, "s"))
+				if e != nil || n < 0 || int64(n) > math.MaxInt64/int64(time.Second) {
+					return fmt.Errorf("first-token takes whole seconds, wait or default, not %q", v)
+				}
+				g.FirstToken = n
+			}
 		case "context":
 			// what agents are told the group takes; empty or 0 is its
 			// largest model's again
@@ -979,7 +1000,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				g.Review, err = pickMember(g.Members, v)
 			}
 		default:
-			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, exclude, exclude+, exclude-, routing, goal, floor, escalate, offload, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, rule-only, weight, cap, listed; magpie group help)", k)
+			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, exclude, exclude+, exclude-, routing, goal, floor, escalate, offload, pick, review, stays, first-token, context, levels, family, effort, classifier, intent-sure, classify-prompt, classify-image, wait-full, fast, ultra, speed, standard, rule-only, weight, cap, listed; magpie group help)", k)
 		}
 		if err != nil {
 			return err
@@ -1753,6 +1774,11 @@ func showGroup(g provider.Group) error {
 		kv("routing", routingName(g.Routing))
 	}
 	kv("stays", staysName(g.Affinity))
+	if g.FirstToken == provider.FirstTokenWait {
+		kv("first-token", "wait")
+	} else if g.FirstToken > 0 {
+		kv("first-token", fmt.Sprintf("%ds", g.FirstToken))
+	}
 	if g.Speed != "" {
 		kv("speed", strings.Replace(g.Speed, provider.SpeedFast, "fast", 1)+muted.Render("  each model with a fast mode and no speed of its own; speed=standard leaves it to the agent"))
 	}

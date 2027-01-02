@@ -368,6 +368,42 @@ func TestGroupHelpSaysManagedSelectionsFollowAnIDChange(t *testing.T) {
 	}
 }
 
+// #12104: a group's own wait, the default and a timeout are three choices.
+func TestGroupFirstTokenCLI(t *testing.T) {
+	groupsHome(t)
+	if _, err := addGroup("fast", []string{"models=a/m,b/vendor/m", "first-token=wait"}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		g, err := findGroup("fast")
+		if err != nil || g.FirstToken != want {
+			t.Fatalf("saved firstToken: %d, want %d, err %v", g.FirstToken, want, err)
+		}
+	}
+	check(provider.FirstTokenWait)
+	out, err := stdoutOf(t, func() error { return groupCmd([]string{"group", "set", "fast", "firstToken=120"}) })
+	if err != nil || !strings.Contains(out, "first-token") || !strings.Contains(out, "120s") {
+		t.Fatalf("set firstToken: %q, %v", out, err)
+	}
+	check(120)
+	for _, bad := range []string{"-2", "1.5", "soon", "s", "9223372037", "99999999999999999999"} {
+		if _, err := setGroup("fast", []string{"first-token=" + bad}); err == nil {
+			t.Errorf("accepted first-token=%q", bad)
+		}
+		check(120)
+	}
+	for _, c := range []struct {
+		value string
+		want  int
+	}{{"default", 0}, {"900s", 900}, {"0", 0}, {"-1", provider.FirstTokenWait}, {"", 0}} {
+		if _, err := setGroup("fast", []string{"first-token=" + c.value}); err != nil {
+			t.Fatalf("first-token=%q: %v", c.value, err)
+		}
+		check(c.want)
+	}
+}
+
 // magpie group set <id> name=… says the id stays, and what agents ask for,
 // so a renamed group isn't taken for one with a new id (MOMO on Discord).
 func TestGroupRenameSaysTheIDStays(t *testing.T) {
