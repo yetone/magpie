@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexrelay"
 	"github.com/yetone/magpie/internal/egress"
@@ -120,13 +121,11 @@ const gatewayWatch = 15 * time.Second
 // looking every so often until ctx ends: a watch that outlived it would
 // start a gateway after this one has stopped serving.
 func watchGateway(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-beat.Next(every):
 		}
 		gatewayMu.Lock()
 		if ctx.Err() == nil && served.Load() == nil {

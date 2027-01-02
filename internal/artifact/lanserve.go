@@ -29,6 +29,8 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/site"
+
+	"github.com/yetone/magpie/internal/beat"
 )
 
 // The listener that serves the pages shared on the local network (lan.go),
@@ -46,7 +48,10 @@ const (
 	// lanTick is how often another process's change to lan.json, or one of
 	// this computer's addresses, is looked for
 	lanTick = 3 * time.Second
-	lanLook = 9 * time.Second
+	// lanLook is how long the addresses looked up hold: to the third tick.
+	// It is half a tick less than three, as the ticks are on the beat and the
+	// look comes a moment after one
+	lanLook = 3*lanTick - lanTick/2
 	// lanRecheck is how long an answer under way goes on after its page is
 	// no longer shared
 	lanRecheck = 250 * time.Millisecond
@@ -97,15 +102,17 @@ func KeepLAN(ctx context.Context) {
 		lanUp.Store(nil)
 	}()
 	for {
-		t := time.NewTimer(s.sync())
+		wait := s.sync()
+		next := beat.Next(lanTick)
+		if wait < lanTick { // the port is due to close before the beat may be
+			next = time.After(wait)
+		}
 		select {
 		case <-ctx.Done():
-			t.Stop()
 			return
 		case <-lanKicked:
-			t.Stop()
 			s.looked = time.Time{}
-		case <-t.C:
+		case <-next:
 		}
 	}
 }

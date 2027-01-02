@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -83,14 +84,12 @@ func (f *settingsFollower) tellLocked(was *settings.Settings, note bool) {
 // keepSettingsFollowed looks every settingsLookEvery until ctx ends: with
 // the app, or as a handover begins (keepReaching), whose new magpie looks.
 func keepSettingsFollowed(ctx context.Context) {
-	t := time.NewTicker(settingsLookEvery)
-	defer t.Stop()
 	for ctx.Err() == nil {
 		settingsFollowed.look()
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-beat.Next(settingsLookEvery):
 		}
 	}
 }

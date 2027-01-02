@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -443,13 +444,11 @@ func scienceShown(gw string) string {
 // (wslScienceHosts), and never starts a stopped distro.
 func KeepClaudeScience(ctx context.Context) {
 	keepScienceOnce()
-	tick := time.NewTicker(scienceTick)
-	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-beat.Next(scienceTick):
 			keepScienceOnce()
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -158,8 +159,6 @@ func wakeTimedOff() bool {
 // woke: an agent goes through magpie again once more of its accounts are
 // on, and the catalog is built with this one's models.
 func KeepTimedOffWoken(ctx context.Context, woke func()) {
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
 	for {
 		accounts := wakeTimedOff()
 		keys := wakeTimedOffKeys()
@@ -170,7 +169,7 @@ func KeepTimedOffWoken(ctx context.Context, woke func()) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-beat.Next(time.Minute):
 		}
 	}
 }

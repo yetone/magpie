@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/update"
 )
@@ -101,13 +102,11 @@ var replacedTick = 5 * time.Second
 // isn't started again; never for what this one put in itself (installed),
 // nor in a build of its own, which a rebuild in place would restart.
 func (u *updater) followReplaced(ctx context.Context) {
-	t := time.NewTicker(replacedTick)
-	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-beat.Next(replacedTick):
 		}
 		if !update.Released(Version) {
 			continue

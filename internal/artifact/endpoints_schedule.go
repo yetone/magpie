@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -294,13 +295,11 @@ func KeepEndpointSchedules(ctx context.Context) {
 	if tick <= 0 {
 		tick = 30 * time.Second
 	}
-	t := time.NewTicker(tick)
-	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-t.C:
+		case now := <-beat.Next(tick):
 			RunDueEndpointSchedules(ctx, now)
 		}
 	}

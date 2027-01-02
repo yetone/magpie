@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -157,8 +158,6 @@ func hasOurs(st TelemetryState) bool { return st.Off && len(st.Own) < len(st.Key
 // turned off that couldn't be turned back on then (its WSL distro had
 // stopped) is, once it can be.
 func KeepTelemetryAllOff(ctx context.Context) {
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
 	for {
 		if TelemetryAllOff() {
 			for _, a := range Detected() {
@@ -170,7 +169,7 @@ func KeepTelemetryAllOff(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-beat.Next(time.Minute):
 		}
 	}
 }

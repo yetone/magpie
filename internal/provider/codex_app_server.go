@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -558,13 +559,11 @@ func KeepCodexAppOnItsProvider(ctx context.Context, busy func() (int, time.Time)
 		}
 		return n, last
 	}
-	t := time.NewTicker(codexAppEvery)
-	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-t.C:
+		case now := <-beat.Next(codexAppEvery):
 			codexAppStep(ctx, now, held)
 		}
 	}

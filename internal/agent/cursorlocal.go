@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
@@ -482,13 +483,11 @@ var cursorLocalEvery = time.Minute
 // has them follow the build installed (cursorLocalCheck).
 func KeepCursorLocalEnv(ctx context.Context) {
 	cursorLocalAgain()
-	t := time.NewTicker(cursorLocalEvery)
-	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-beat.Next(cursorLocalEvery):
 			cursorLocalCheck()
 		}
 	}

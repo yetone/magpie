@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/desktopdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
@@ -628,7 +629,7 @@ func KeepDesktopSessions(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-desk.wake:
-		case <-time.After(deskEvery):
+		case <-beat.Next(deskEvery):
 		}
 	}
 }

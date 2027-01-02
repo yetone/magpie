@@ -448,6 +448,39 @@ func TestLANConnectionsAreCounted(t *testing.T) {
 	}
 }
 
+// This computer's addresses are looked up at every third tick while a page is
+// shared. The ticks are on the beat and a look comes a moment after one, so the
+// third comes a moment less than three ticks later.
+func TestLANAddressesLookedUpEveryThirdTick(t *testing.T) {
+	sandbox(t)
+	hosts, ports, contained := lanHosts, lanPorts, LANContained
+	looks := 0
+	lanHosts = func() []netip.Prefix { looks++; return slices.Clone(lanLoop) }
+	lanPorts = func(had int) []int { return []int{had, 0, 0} }
+	LANContained = func() bool { return false }
+	s := &lanServer{}
+	t.Cleanup(func() {
+		s.close()
+		lanUp.Store(nil)
+		lanHosts, lanPorts, LANContained = hosts, ports, contained
+	})
+	if err := ShareLAN(lanPublish(t, "Plan", "<!doctype html><p>one").ID); err != nil {
+		t.Fatal(err)
+	}
+	s.sync()
+	if !s.up() {
+		t.Fatal("the shared page isn't served")
+	}
+	late := lanTick / 10 // the look's, after its tick
+	for tick, want := range []int{0, 0, 0, 1} {
+		looks = 0
+		s.looked = time.Now().Add(late - time.Duration(tick)*lanTick)
+		if s.sync(); looks != want {
+			t.Errorf("%d ticks after a look, the addresses were looked up %d times, want %d", tick, looks, want)
+		}
+	}
+}
+
 // The link opens the page, so it is in no log, whatever happens.
 func TestLANLinkIsNotLogged(t *testing.T) {
 	sandbox(t)

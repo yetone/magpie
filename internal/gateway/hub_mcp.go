@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/mcprelay"
 	"github.com/yetone/magpie/internal/sessions"
@@ -1621,13 +1622,11 @@ var hubPruneEvery = 5 * time.Second
 
 // keepHubPruned prunes the hub's servers while ctx lasts.
 func keepHubPruned(ctx context.Context) {
-	tick := time.NewTicker(hubPruneEvery)
-	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-beat.Next(hubPruneEvery):
 			if MCPHub != nil {
 				MCPHub.Prune()
 			}
