@@ -1124,9 +1124,26 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 .lib-vl > .row.lib-skill:is(.offhere, .calls) { min-height: 74px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
 /* when the skill was last used (client.js, paintSkillUse), before its
-   description; in use now has a dot */
+   description; in use now has a dot that pulses, and its whole row is
+   tinted. The pulse is a second dot growing from the first by transform and
+   opacity, in 5px of room the line keeps on its left (it cuts what leaves
+   it) */
 .lib-skill .sub[data-used]::before { content: attr(data-used); color: var(--fg-2); margin-right: 9px; }
 .lib-skill .sub.lib-usenow::before { color: var(--green); padding-left: 10px; background: radial-gradient(circle at 2.5px 50%, currentColor 2.5px, transparent 3px) no-repeat; }
+.lib-vl > .lib-skill .sub.lib-usenow { position: relative; margin-left: -5px; padding-left: 5px; max-width: calc(100% + 5px); }
+.lib-skill .sub.lib-usenow::after, .lib-livedot::after { content: ""; position: absolute; left: 5px; top: calc(50% - 2.5px); width: 5px; height: 5px; border-radius: 50%; background: var(--green); opacity: 0; pointer-events: none; animation: lib-live 1.8s infinite; }
+@keyframes lib-live { 0% { transform: scale(1); opacity: .7; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+.lib-vl > .row.lib-skill.usenow { --lib-row-bg: color-mix(in srgb, var(--green) 8%, var(--card)); background: var(--lib-row-bg); }
+.lib-vl > .row.lib-skill.usenow.click:hover { --lib-row-bg: color-mix(in srgb, var(--green) 9%, var(--card-2)); background: var(--lib-row-bg); }
+.lib-vl > .row.lib-skill.usenow > .lib-agents:not(.fanned) .lib-ag:not(:focus-visible) { outline-color: var(--lib-row-bg); }
+/* called a moment ago: lit, then back to its tint */
+.lib-vl > .row.lib-skill.justused { animation: lib-used .45s var(--ease); }
+@keyframes lib-used { from { background: color-mix(in srgb, var(--green) 30%, var(--card)); } }
+/* the same dot on a folded heading with one of them in it */
+.lib-livedot { position: relative; display: inline-block; flex: none; width: 5px; height: 5px; margin-left: 8px; border-radius: 50%; background: var(--green); vertical-align: 2px; }
+.lib-livedot[hidden] { display: none; }
+.lib-subhead > .lib-livedot { margin-left: 2px; }
+.lib-livedot::after { left: 0; top: 0; }
 /* what is taller than the 36px a row has inside, its two lines of text by
    a pixel or two and a narrow window's 44px buttons, reaches into its
    padding */

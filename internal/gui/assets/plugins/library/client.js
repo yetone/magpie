@@ -6357,22 +6357,57 @@ magpie.plugin("library", (ctx) => {
   // (CHENGJIAHEGOXIS on X, #12176). It is the line's data-used, drawn by
   // library.css: the line's text is the description's, put again when its
   // translation comes, and the row keeps its height. Read behind the page,
-  // at most once a minute; a read that failed says nothing
+  // again every USE_POLL while the Skills tab is in sight, so a skill an
+  // agent takes up lights its row by itself; a read that failed changes
+  // nothing
+  const USE_POLL = 5000;
   let skillUse = null, skillUseAsking = null; // { at, skills: name → { calls, ago, now } }
   function loadSkillUse() {
-    if (skillUseAsking || skillUse && Date.now() - skillUse.at < 60000) return;
+    if (skillUseAsking || skillUse && Date.now() - skillUse.at < USE_POLL - 500) return;
     skillUseAsking = api("sessions/library-skills")
       .then((v) => {
         if (!v?.skills) return;
+        // a row flashes for a call made while the page was watched, not for
+        // the first answer nor for what happened while it was out of sight
+        const before = skillUse && Date.now() - skillUse.at < 3 * USE_POLL ? skillUse.skills : null;
         skillUse = { at: Date.now(), skills: v.skills };
-        for (const p of page.querySelectorAll(".lib-skill > .who > .sub")) paintSkillUse(p);
+        for (const p of page.querySelectorAll(".lib-skill > .who > .sub")) {
+          paintSkillUse(p);
+          const u = v.skills[p._skill];
+          if (before && u?.now && u.calls > (before[p._skill]?.calls || 0)) flashUse(p._row);
+        }
+        for (const dot of page.querySelectorAll(".lib-livedot")) paintLiveDot(dot);
       })
       .catch(() => {})
       .finally(() => { skillUseAsking = null; });
   }
+  function watchSkillUse() {
+    if (!lib?.skills.length || !page || page.hidden || tab !== "skills" || document.hidden) return;
+    loadSkillUse();
+  }
+  // its row lit at once and let go. The class is taken off again: a row the
+  // list puts back while scrolling would play it once more
+  function flashUse(row) {
+    if (!row) return;
+    row.classList.add("justused");
+    setTimeout(() => row.classList.remove("justused"), 500);
+  }
+  // the dot on a folded heading, for the skills in use its rows would show
+  function liveDot(skills) {
+    const dot = el("i", "lib-livedot");
+    dot.title = t("In use now");
+    dot._skills = skills.map((s) => s.name);
+    paintLiveDot(dot);
+    return dot;
+  }
+  const paintLiveDot = (dot) => { dot.hidden = !dot._skills.some((n) => skillUse?.skills[n]?.now); };
   function paintSkillUse(p) {
     const u = p._skill && skillUse?.skills[p._skill];
+    const drawn = u ? [u.calls, u.ago, !!u.now].join() : "";
+    if (p._drawn === drawn) return; // as it is drawn already
+    p._drawn = drawn;
     p._said ??= p.title;
+    p._row?.classList.toggle("usenow", !!u?.now);
     // no description: its line is laid out as none until something is in it
     if (u && !p.firstChild) p.append(el("i"));
     p.classList.toggle("lib-usenow", !!u?.now);
@@ -11182,6 +11217,7 @@ magpie.plugin("library", (ctx) => {
     if (picking) head.append(pickAll(hits));
     head.append(chev, el("span", "name" + (p.mono && p.key ? " mono" : ""), p.label),
       el("span", "sub", filtering && hits.length !== n ? t("{n} of {total}", { n: hits.length, total: n }) : String(n)));
+    if (folded) head.append(liveDot(hits));
     // a dot when GitHub changed some of its skills
     const stale = p.skills.filter((s) => s.check?.status === "update" && !isGone(s)).length;
     if (stale) {
@@ -11229,6 +11265,7 @@ magpie.plugin("library", (ctx) => {
     const who = el("div", "who");
     const title = g.mine || repoLabel(g.repo) || t("On this computer");
     const name = el("div", "name" + (g.repo ? " mono" : ""), title);
+    if (folded) name.append(liveDot(hits));
     who.append(name);
     const n = g.skills.length;
     const sub = el("div", "sub", filtering && hits.length !== n ? t("{n} of {total} skills", { n: hits.length, total: n })
@@ -14430,6 +14467,7 @@ magpie.plugin("library", (ctx) => {
     const line = s.missing ? sub : aboutSub(noteSub(s.note, sub), s);
     if (!s.missing) {
       line._skill = s.name;
+      line._row = row;
       paintSkillUse(line);
     }
     who.append(line);
@@ -16889,9 +16927,10 @@ magpie.plugin("library", (ctx) => {
       // leaving the page with the shared text not saved asks first
       window.addEventListener("beforeunload", (e) => { if (lib && (dirty() || memDirty())) e.preventDefault(); });
       page.addEventListener("scroll", () => page.querySelector(".lib-head")?.classList.toggle("stuck", page.scrollTop > 0), { passive: true });
-      document.addEventListener("visibilitychange", () => { if (!document.hidden) quietLoad(); });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) { quietLoad(); watchSkillUse(); } });
       window.addEventListener("focus", quietLoad);
       setInterval(() => retryFailed(false, FAIL_POLL), FAIL_POLL);
+      setInterval(watchSkillUse, USE_POLL);
     },
     open: () => {
       askedTab = "";
