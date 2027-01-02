@@ -23,8 +23,10 @@ const (
 	// a minute at the most however many long requests come, or twice when
 	// some were still held the first time.
 	settleApart = time.Minute
-	// settleWorth is how much the heap has to have grown for a collection.
-	settleWorth = 32 << 20
+	// settleWorth is how much the heap has to have grown for a collection:
+	// what three requests of 4 MB take, with room to spare, and one alone
+	// doesn't, which would spend the minute others may need.
+	settleWorth = 16 << 20
 	// settleLeft is the same for the second time within a minute: the first
 	// took the rest, and what is left is the held requests themselves.
 	settleLeft = 8 << 20
@@ -57,6 +59,21 @@ type settledMemory struct {
 	release func()
 }
 
+// longComes is told of each request whose body is about to be read and may be
+// long, for what the heap takes before it. Once it has been read is too late:
+// of requests that come together the others are half read by then.
+func (s *Server) longComes() {
+	m := &s.settled
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.due != nil { // others came before
+		return
+	}
+	if now := m.heap(); m.base == 0 || now < m.base {
+		m.base = now
+	}
+}
+
 // longRead is told of each request's body once it has been read.
 func (s *Server) longRead(n int) {
 	if n < longRequest {
@@ -67,9 +84,6 @@ func (s *Server) longRead(n int) {
 	defer m.mu.Unlock()
 	m.read = monoNow()
 	if m.due == nil {
-		if now := m.heap(); m.base == 0 || now < m.base {
-			m.base = now
-		}
 		m.due = time.AfterFunc(m.wait(m.read), s.settle)
 	}
 }

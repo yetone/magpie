@@ -1,6 +1,9 @@
 package gateway
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http/httptest"
 	"runtime"
 	"runtime/debug"
@@ -111,6 +114,86 @@ func TestShortRequestsSettleNothing(t *testing.T) {
 	settleNow(s, 0)
 	if n := gave.Load(); n != 0 || dueIn(s) {
 		t.Fatalf("handed back %d times though the heap hardly grew", n)
+	}
+}
+
+// heapGrows is a body that takes the heap up as it is read.
+type heapGrows struct {
+	io.Reader
+	heap *atomic.Uint64
+	by   uint64
+}
+
+func (r *heapGrows) Read(p []byte) (int, error) {
+	r.heap.Add(r.by)
+	r.by = 0
+	return r.Reader.Read(p)
+}
+
+// What reading long requests took counts as grown, the first one's too: the
+// heap is looked at before the body is read, whether its length is known, it
+// says none or it came compressed. Three of 4 MB are enough, at the 10 MB each
+// takes, and one alone is not: it would spend the minute others may need.
+func TestLongRequestsSettleTheirOwnBodies(t *testing.T) {
+	plain := []byte(`{"model":"m","input":"` + strings.Repeat("a", longRequest) + `"}`)
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	z.Write(plain)
+	z.Close()
+	for _, c := range []struct {
+		name, coding string
+		body         []byte
+		says         bool
+	}{
+		{"its length said", "", plain, true},
+		{"no length said", "", plain, false},
+		{"compressed", "gzip", packed.Bytes(), true},
+	} {
+		s, heap, gave := settling(t, time.Hour)
+		for i := range 3 {
+			r := httptest.NewRequest("POST", "/v1/responses", &heapGrows{bytes.NewReader(c.body), heap, 10 << 20})
+			if r.ContentLength = -1; c.says {
+				r.ContentLength = int64(len(c.body))
+			}
+			if c.coding != "" {
+				r.Header.Set("Content-Encoding", c.coding)
+			}
+			if b, ok := s.requestBody(httptest.NewRecorder(), r, provider.Responses); !ok || len(b) != len(plain) {
+				t.Fatalf("%s: read %d bytes, %v, want %d", c.name, len(b), ok, len(plain))
+			}
+			if i > 0 {
+				continue
+			}
+			settleNow(s, 0)
+			if n := gave.Load(); n != 0 {
+				t.Errorf("%s: handed back after one request", c.name)
+			}
+		}
+		if s.settled.base != 100<<20 {
+			t.Errorf("%s: counts from %d MB, want the 100 there were before", c.name, s.settled.base>>20)
+		}
+		settleNow(s, 0)
+		if n := gave.Load(); n != 1 {
+			t.Errorf("%s: handed back %d times, want once: what reading them took isn't counted", c.name, n)
+		}
+	}
+}
+
+// A long request has the heap looked at before it is read, unless a look is to
+// come already, and a short one not at all.
+func TestLongRequestsLookAtTheHeapOnce(t *testing.T) {
+	s, heap, _ := settling(t, time.Hour)
+	looks := 0
+	s.settled.held = func() uint64 { looks++; return heap.Load() }
+	readLong(t, s, longRequest/2)
+	if looks != 0 {
+		t.Fatalf("a short request had the heap looked at %d times", looks)
+	}
+	for range 3 {
+		readLong(t, s, longRequest)
+	}
+	if looks != 1 {
+		t.Fatalf("three long requests had the heap looked at %d times, want once", looks)
 	}
 }
 

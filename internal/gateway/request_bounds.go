@@ -123,6 +123,9 @@ func (s *Server) readRequestBody(w http.ResponseWriter, r *http.Request, from pr
 			return nil, false
 		}
 	}
+	if n := r.ContentLength; n <= 0 || n >= longRequest || r.Header.Get("Content-Encoding") != "" {
+		s.longComes()
+	}
 	body, status, err := readBoundedRequestBody(w, r, limits)
 	if err != nil {
 		writeError(w, from, status, err.Error())
