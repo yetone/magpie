@@ -27,7 +27,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -158,11 +157,20 @@ func (f *projectFolders) join(g projectFolders) {
 type projectMemory struct {
 	mu   sync.Mutex
 	said map[string]*projectSaid
+	uses uint64 // counted up with each look at a conversation
 }
 
 type projectSaid struct {
 	projectFolders
-	at time.Time
+	// used is uses at the last look: a count, as two looks within one step
+	// of the clock, Windows' being coarse, have no order by time (#12178)
+	used uint64
+}
+
+// touch says f was asked about now. m.mu is held.
+func (m *projectMemory) touch(f *projectSaid) {
+	m.uses++
+	f.used = m.uses
 }
 
 // projectsKeep is how many conversations' folders are kept, the one asked
@@ -245,7 +253,7 @@ func (m *projectMemory) recall(k projectKin) projectFolders {
 	var all projectFolders
 	find := func(key string, agent bool) {
 		if was := m.said[key]; was != nil && key != "" {
-			was.at = time.Now()
+			m.touch(was)
 			f := was.projectFolders
 			f.agent = f.agent && agent
 			all.join(f)
@@ -276,7 +284,7 @@ func (m *projectMemory) keep(key string, said projectFolders) {
 		was = &projectSaid{}
 		m.said[key] = was
 	}
-	was.at = time.Now()
+	m.touch(was)
 	for _, dir := range said.dirs {
 		if !slices.Contains(was.dirs, dir) {
 			// a copy: dir may be a piece of the whole request
@@ -287,7 +295,7 @@ func (m *projectMemory) keep(key string, said projectFolders) {
 	for len(m.said) > projectsKeep {
 		oldest := ""
 		for k, f := range m.said {
-			if k != key && (oldest == "" || f.at.Before(m.said[oldest].at)) {
+			if k != key && (oldest == "" || f.used < m.said[oldest].used) {
 				oldest = k
 			}
 		}
