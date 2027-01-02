@@ -101,9 +101,10 @@ textarea{display:block;width:100%;min-height:36px;max-height:200px;resize:none;b
 textarea:focus{outline:none;border-color:var(--accent)}
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-top:8px}
 .row .err{flex:1;min-width:0;color:var(--danger);font-size:12px}
-.btn{height:28px;padding:0 12px;border-radius:7px;font-weight:500;background:var(--fill);transition:background-color .15s ease,transform .12s cubic-bezier(.23,1,.32,1)}
+.btn{height:28px;padding:0 12px;border-radius:7px;font-weight:500;white-space:nowrap;background:var(--fill);transition:background-color .15s ease,transform .12s cubic-bezier(.23,1,.32,1)}
 .btn:active:not(:disabled){transform:scale(.97)}
 .btn.primary{background:var(--accent);color:#fff}
+.row>.btn,.pop.save .acts>.btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .split{display:inline-flex;gap:1px;min-width:0}
 .split>.btn:first-child{border-radius:7px 0 0 7px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .split>.more{width:24px;padding:0;border-radius:0 7px 7px 0;display:grid;place-items:center;flex:none}
@@ -119,7 +120,7 @@ textarea:focus{outline:none;border-color:var(--accent)}
 .drawer .top{display:flex;align-items:center;gap:8px;padding:12px 10px 8px 16px}
 .drawer h2{flex:1;margin:0;font-size:15px;font-weight:600}
 .seg{display:flex;margin:0 16px 8px;padding:2px;border-radius:8px;background:var(--fill)}
-.seg button{flex:1;height:26px;border-radius:6px;font-size:12px;font-weight:500;color:var(--mute);transition:background-color .15s ease,color .15s ease}
+.seg button{flex:1;height:26px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;color:var(--mute);transition:background-color .15s ease,color .15s ease}
 .seg button.on{background:var(--bg);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .drawer>.run{margin-bottom:8px}
 .list{flex:1;overflow:auto;padding:0 8px}
@@ -138,9 +139,11 @@ textarea:focus{outline:none;border-color:var(--accent)}
 @media (hover:hover) and (pointer:fine){.others:hover{color:var(--fg)}}
 .drawer .compose{border-top:.5px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.pop,.menu{transform:none}.drawer{transition:opacity .2s ease;transform:none;opacity:0}.drawer.in{opacity:1}.pin,.bar button,.btn{transition:none}}
-.pop.save.perms .perm{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
-.pop.save.perms .seg{margin:0;flex:none}
-.pop.save.perms .seg button{padding:0 10px}
+.pop.save.perms{left:0;right:0;width:max-content;min-width:min(300px,calc(100vw - 24px));max-width:min(410px,calc(100vw - 24px));margin:0 auto;overflow-y:auto}
+.pop.save.perms .netlist,.pop.save.perms .statlist{width:0;min-width:100%}
+.pop.save.perms .perm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px}
+.pop.save.perms .seg{margin:0 0 0 auto;flex:none}
+.pop.save.perms .seg button{flex:auto;padding:0 10px}
 .pop.save.perms .perm span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pop.save.perms .netlist{margin-top:10px;padding-top:8px;border-top:.5px solid var(--line);font-size:12px;color:var(--mute)}
 .pop.save.perms .netlist .nl-h{font-weight:600;color:var(--fg);margin-bottom:4px}
@@ -189,13 +192,13 @@ body.vp-framed #page{left:50%;right:auto;transform:translateX(-50%);box-shadow:v
 .source-drawer .acts{display:flex;justify-content:flex-end;gap:6px;padding:10px 14px 12px;border-top:.5px solid var(--line)}
 .dfilt{display:flex;flex-direction:column;gap:6px;margin:0 16px 8px}
 .dfilt .dwho{display:flex;gap:4px}
-.dfilt .dwho button{height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;color:var(--mute);background:var(--fill)}
+.dfilt .dwho button{white-space:nowrap;height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;color:var(--mute);background:var(--fill)}
 .dfilt .dwho button.on{background:var(--accent);color:#fff}
 .dfilt input{width:100%;height:28px;padding:0 9px;border:.5px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg);font:inherit;font-size:12px}
 .dfilt input:focus{outline:none;border-color:var(--accent)}
-.pop.save.perms .statlist{margin-top:10px;padding-top:8px;border-top:.5px solid var(--line);font-size:12px;display:grid;gap:6px}
+.pop.save.perms .statlist{margin-top:10px;padding-top:8px;border-top:.5px solid var(--line);font-size:12px;display:grid;gap:8px}
 .pop.save.perms .statlist .st-h{font-weight:600;color:var(--fg)}
-.pop.save.perms .statrow{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--mute)}
+.pop.save.perms .statrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;color:var(--mute);white-space:nowrap}
 .pop.save.perms .statrow .btn{height:24px;padding:0 8px;font-size:11.5px}
 .pop.save .rename-in{width:100%;height:32px;margin-top:8px;padding:0 9px;border:.5px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg);font:inherit}
 .pop.save .rename-in:focus{outline:none;border-color:var(--accent)}
@@ -212,7 +215,7 @@ body.vp-framed #page{left:50%;right:auto;transform:translateX(-50%);box-shadow:v
 .call-why{position:fixed;bottom:62px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(420px,calc(100vw - 24px));max-height:30vh;overflow:hidden;overflow-wrap:anywhere;padding:8px 12px;border-radius:12px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);box-shadow:var(--shadow);border:.5px solid var(--line);font-size:12px;line-height:1.45}
 @media (max-width:640px){.call-bar{bottom:60px}.call-why{bottom:106px}}
 .pop.save .dwarn{margin-top:6px;padding:7px 9px;border-radius:7px;background:rgba(255,69,58,.12);color:var(--danger);font-size:11.5px;line-height:1.4}
-.pop.save.perms .stat-acts{display:inline-flex;gap:4px}
+.pop.save.perms .stat-acts{flex:0 0 100%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
 .ver-diff-btn{margin-left:auto;padding:2px 6px;border-radius:5px;font-size:11px;color:var(--accent);background:var(--fill);flex:none}
 .ver-diff-btn:hover{background:var(--accent);color:#fff}
 .diff-pick{justify-content:flex-start}

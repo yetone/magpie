@@ -2095,7 +2095,9 @@ so in one line, there only.
     drawer with file tabs and Copy, Find in page (`Cmd/Ctrl+F`, bridged
     to `runtime.js` text-node `<mark>` highlighting), Export HTML / ZIP,
     Print, Rename, Duplicate, Permissions & storage dialog (with live DB
-    and Assets storage stats + Clear buttons), and Delete.
+    and Assets storage stats + Clear buttons; as wide as its words need,
+    300 to 410px, and each of them on one line in every language:
+    `artifact-perms-layout.test.cjs`), and Delete.
   - Comment enhancements: drag-box area comments (`>= 12px` pointer drag
     in comment mode produces `{path, x, y, w, h}` validated in
     `CheckAnchor`), voice dictation button in comment composer when

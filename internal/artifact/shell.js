@@ -3086,7 +3086,7 @@
           clrAs.disabled = true;
           shellAPI("clear", { what: "assets" }).then(function (j) { renderStats(j && j.stats); }, function () { clrAs.disabled = false; });
         });
-        asRow.appendChild(clrAs);
+        asRow.appendChild(el("span", "stat-acts", [clrAs]));
       }
       statBox.appendChild(asRow);
     }
