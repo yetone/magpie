@@ -817,6 +817,10 @@ type planned struct {
 	// dry: planned for a preview (PlanGroup), every pool's state left as
 	// it was
 	dry bool
+	// turned: the pools routed in turn or by weight that the request took
+	// its turn in already, for a group planned a second time in it
+	// (replanMovedGroups) to take it anew (turnOf)
+	turned []string
 	// media, decides, size: what the request is, as each candidate has it
 	media, decides bool
 	size           int

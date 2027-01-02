@@ -406,8 +406,12 @@ var PaceDrain = Strategy{ByUse: true, Exact: true, Order: func(pool string, seat
 
 // Rotate starts each request one further along the pool.
 var Rotate = Strategy{Order: func(pool string, seats []Seat) []int {
+	pool, redo := again(pool)
 	pool, peek := peeked(pool)
 	turns.Lock()
+	if redo && turns.m[pool] > 0 {
+		turns.m[pool]--
+	}
 	n := turns.m[pool] % len(seats)
 	if !peek {
 		turns.m[pool]++

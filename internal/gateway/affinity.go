@@ -990,7 +990,7 @@ func strictKeepAt(scope, key string, in http.Header, written []byte, cs []candid
 	}
 	if len(back) > 0 {
 		pl.capped = lessThose(pl.capped, st.on)
-		return append(back, cs...), planned{order: append(order, pl.order...), left: pl.left, held: pl.held, capped: pl.capped, routing: pl.routing, grouped: pl.grouped}, nil
+		return append(back, cs...), planned{order: append(order, pl.order...), left: pl.left, held: pl.held, capped: pl.capped, turned: pl.turned, routing: pl.routing, grouped: pl.grouped}, nil
 	}
 	var held []Weighed
 	for _, c := range pl.held {
@@ -1004,7 +1004,7 @@ func strictKeepAt(scope, key string, in http.Header, written []byte, cs []candid
 	if len(held) > 0 {
 		// only its own reset, should it spend one by itself, brings it back
 		pl.held = lessThose(pl.held, func(c *candidate) bool { return !st.on(c) })
-		return nil, planned{order: nil, left: pl.left, held: pl.held, capped: pl.capped, routing: pl.routing, grouped: pl.grouped}, held[:1]
+		return nil, planned{order: nil, left: pl.left, held: pl.held, capped: pl.capped, turned: pl.turned, routing: pl.routing, grouped: pl.grouped}, held[:1]
 	}
 	return cs, pl, nil
 }

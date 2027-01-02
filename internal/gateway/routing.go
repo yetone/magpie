@@ -4291,7 +4291,7 @@ const (
 
 // route orders one provider's candidates as its routing says.
 func route(p provider.Provider, cs []candidate, model string, from provider.Protocol) []candidate {
-	cs, _ = weighAs(&p, cs, model, from, false)
+	cs, _ = weighAs(&p, cs, model, from, takesTurn)
 	return cs
 }
 
@@ -4490,13 +4490,14 @@ func learns(c *candidate, lefts map[allowanceKey]left) bool {
 // account; with Sink on, those rate limited with quota left behind the
 // others (sink.go). A group's heads keep the group's order: a member's
 // trial is spent before the next member.
-// With dry it is for a preview (PlanGroup): the routing's strategy
+// With at looksOnly it is for a preview (PlanGroup): the routing's strategy
 // orders cs from its pool's state and changes none of it (routes.Peek),
 // another magpie's card isn't asked for again, and a strategy a plugin
 // registered isn't run — it may keep state of its own — so its pool is
-// left in its listed order.
-func weighAs(p *provider.Provider, cs []candidate, model string, from provider.Protocol, dry bool) ([]candidate, weighing) {
-	cs, wg := weighRouted(p, cs, model, from, dry)
+// left in its listed order. With at retakesTurn the request ordered the pool
+// once already (turning).
+func weighAs(p *provider.Provider, cs []candidate, model string, from provider.Protocol, at turning) ([]candidate, weighing) {
+	cs, wg := weighRouted(p, cs, model, from, at)
 	if p.Routing != provider.Manual && !strings.HasPrefix(p.ID, provider.GroupPrefix) {
 		cs, wg.behind = behindOthers(cs, time.Now())
 	}
@@ -4536,7 +4537,8 @@ func goesRound(routing string) bool {
 }
 
 // weighRouted is weigh by the routing alone.
-func weighRouted(p *provider.Provider, cs []candidate, model string, from provider.Protocol, dry bool) ([]candidate, weighing) {
+func weighRouted(p *provider.Provider, cs []candidate, model string, from provider.Protocol, at turning) ([]candidate, weighing) {
+	dry := at == looksOnly
 	var wg weighing
 	if len(cs) == 0 {
 		return cs, wg
@@ -4759,10 +4761,7 @@ func weighRouted(p *provider.Provider, cs []candidate, model string, from provid
 			wg.window[c.restID()] = seats[i].Window
 		}
 	}
-	pool := p.ID
-	if dry {
-		pool = routes.Peek(pool)
-	}
+	pool := at.of(p.ID, p.Routing)
 	order := routes.Apply(st, pool, seats)
 	out := make([]candidate, 0, len(cs))
 	for _, i := range order {

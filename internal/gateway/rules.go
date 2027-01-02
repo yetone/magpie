@@ -1753,6 +1753,10 @@ func homedForRule(hit *RuleHit, ms []provider.Member) ([]provider.Member, bool) 
 // named by a nested rule that gained a shared member via homedForRule, so
 // that group's own routing (pace, rotate, weighted, ordered…) orders all of
 // its members together without resurrecting candidates already filtered out.
+// The group was ordered once already, without the shared member: a pool
+// routed in turn or by weight takes that turn back and takes it anew over all
+// of its members (planned.turned, routes.Again), so the request moves it on
+// once and the shared member gets its share.
 func replanMovedGroups(hit *RuleHit, before, after []provider.Member, cs []candidate, pl planned, from provider.Protocol) ([]candidate, planned) {
 	if len(cs) < 2 {
 		return cs, pl
@@ -1782,7 +1786,8 @@ func replanMovedGroups(hit *RuleHit, before, after []provider.Member, cs []candi
 		for i, m := range gms {
 			innerMs[i] = m.Below(1)
 		}
-		subCands, subPl := planGroupFor(gms[0].Via[0], innerMs, from, planned{size: pl.size})
+		subCands, subPl := planGroupFor(gms[0].Via[0], innerMs, from, planned{size: pl.size, turned: pl.turned})
+		pl.turned = subPl.turned
 		if len(subCands) == 0 {
 			continue
 		}

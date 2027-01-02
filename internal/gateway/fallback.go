@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/routes"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -776,7 +777,7 @@ func (s *Server) planFor(p provider.Provider, model string, from provider.Protoc
 		pl.left = append(pl.left, barredOf(barred, q, fallback, from, nil)...)
 		pl.held = append(pl.held, creditsHeld(barred)...)
 		pl.capped = append(pl.capped, capHeldOnly(barred)...)
-		cs, wg := weighAs(q, cs, m, from, false)
+		cs, wg := weighAs(q, cs, m, from, takesTurn)
 		for i := range cs {
 			pl.order = withWeighed(pl.order, &cs[i], q, &wg, fallback, from)
 			pl.order[len(pl.order)-1].Turn = i == 0 && goesRound(q.Routing) && len(cs) > 1
@@ -1216,8 +1217,9 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				for j < len(ms) && len(ms[j].Path) > depth+1 && ms[j].Path[depth] == m.Path[depth] {
 					j++
 				}
-				sub := planned{dry: pl.dry, media: pl.media, decides: pl.decides, size: pl.size}
+				sub := planned{dry: pl.dry, turned: pl.turned, media: pl.media, decides: pl.decides, size: pl.size}
 				cs := planLevel(root, m.Via[depth], ms[i:j], depth+1, from, &sub, asides, wAsides, hold)
+				pl.turned = sub.turned
 				cs, sub.order = sinkOwn(m.Via[depth], cs, sub.order, depth+1)
 				pl.left = append(pl.left, sub.left...)
 				pl.capped = append(pl.capped, sub.capped...)
@@ -1235,7 +1237,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 				// would try, and tried whole in its own order (kchen0x
 				// on X: Antigravity in order inside a Smart group)
 				pool, alike := keys(m)
-				cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.dry)
+				cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.turnOf(&m.Provider, m.Model, len(pool) > 1))
 				var order []Weighed
 				for k := range cs {
 					w := weighedAt(&cs[k], &m.Provider, &wg, false, from)
@@ -1262,8 +1264,9 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 			for i := range units {
 				members[i] = units[i].member
 			}
+			as := &provider.Provider{ID: provider.GroupPrefix + g.ID, Routing: provider.Weighted}
 			var out []candidate
-			for i, k := range weightedUnits(g, members, heads, pl.dry) {
+			for i, k := range weightedUnits(g, members, heads, pl.turnOf(as, "", true)) {
 				u := &units[k]
 				seat := wrrSeat{round: provider.GroupPrefix + g.ID, member: u.member}
 				n := len(out)
@@ -1284,7 +1287,8 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 		if routing == provider.Manual || routing == provider.Dynamic {
 			routing = "" // manual's pick or dynamic's underlying pool: accounts/keys weighed smartly
 		}
-		weighedHeads, wg := weighAs(&provider.Provider{ID: provider.GroupPrefix + g.ID, Routing: routing}, heads, "", from, pl.dry)
+		as := &provider.Provider{ID: provider.GroupPrefix + g.ID, Routing: routing}
+		weighedHeads, wg := weighAs(as, heads, "", from, pl.turnOf(as, "", len(heads) > 1))
 		var out []candidate
 		var priceSet *settings.Settings
 		var priceAt time.Time
@@ -1347,7 +1351,7 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 			continue
 		}
 		pool, alike := keys(m)
-		cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.dry)
+		cs, wg := weighAs(&m.Provider, pool, m.Model, from, pl.turnOf(&m.Provider, m.Model, len(pool) > 1))
 		for k := range cs {
 			w := weighedAt(&cs[k], &m.Provider, &wg, false, from)
 			w.Turn = k == 0 && goesRound(m.Provider.Routing) && len(cs) > 1
@@ -1359,6 +1363,47 @@ func planLevel(root, g provider.Group, ms []provider.Member, depth int, from pro
 		i++
 	}
 	return out
+}
+
+// turning is what ordering a pool does to whose turn it is in it.
+type turning int
+
+const (
+	takesTurn   turning = iota // the request takes the pool's turn
+	looksOnly                  // a preview: nothing moves (routes.Peek)
+	retakesTurn                // the request took one already, and takes it anew (routes.Again)
+)
+
+// of is pool's name as a strategy is given it for t. Only a pool in turn
+// or by weight counts its requests: another is ordered anew as it was.
+func (t turning) of(pool, routing string) string {
+	switch {
+	case t == looksOnly:
+		return routes.Peek(pool)
+	case t == retakesTurn && goesRound(routing):
+		return routes.Again(pool)
+	}
+	return pool
+}
+
+// turnOf is how the pool p's model is routed by is ordered, counts being
+// whether that counts a request in it (one alone in turn doesn't): a
+// request that plans a group a second time (replanMovedGroups) takes its
+// turn there anew, not a second one. Moved on twice by each request, of a
+// pool of four in turn two would never go first.
+func (pl *planned) turnOf(p *provider.Provider, model string, counts bool) turning {
+	if pl.dry {
+		return looksOnly
+	}
+	if !counts || !goesRound(p.Routing) {
+		return takesTurn
+	}
+	pool := p.ID + "/" + model
+	if slices.Contains(pl.turned, pool) {
+		return retakesTurn
+	}
+	pl.turned = append(slices.Clip(pl.turned), pool)
+	return takesTurn
 }
 
 // sinkOwn is cs, the keys and accounts of sub, a group in a group depth

@@ -6,7 +6,7 @@ import "github.com/yetone/magpie/internal/provider"
 // candidate.rests by value, as the tests give them what they make on the
 // spot.
 func weigh(p provider.Provider, cs []candidate, model string, from provider.Protocol) ([]candidate, weighing) {
-	return weighAs(&p, cs, model, from, false)
+	return weighAs(&p, cs, model, from, takesTurn)
 }
 
 func restingOf(c candidate) (Rest, bool) { return c.resting() }

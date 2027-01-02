@@ -22,6 +22,25 @@ type round struct {
 	cur   map[string]int // a key, or a group's member → current weight
 	total int
 	last  string // the one the last pick was charged to
+	// before the last pick: what each key's weight was to it, and the
+	// weights of the keys it dropped (Again)
+	gave, left map[string]int
+}
+
+// back takes the last pick back: its charge, what each key was given for
+// it, and the keys it dropped.
+func (r *round) back() {
+	if r.gave == nil {
+		return
+	}
+	for k, w := range r.gave {
+		r.cur[k] -= w
+	}
+	r.cur[r.last] += r.total
+	for k, w := range r.left {
+		r.cur[k] += w
+	}
+	r.gave, r.left = nil, nil
 }
 
 // curOf is r's current weights, none for a pool not routed yet.
@@ -37,6 +56,7 @@ func (r *round) curOf() map[string]int {
 // The pick is charged the round's total. A pool given by Peek is picked
 // from a copy of its round, which stays as it was.
 func Round(pool string, keys []string, weights []int, rests []bool) int {
+	pool, redo := again(pool)
 	pool, peek := peeked(pool)
 	rounds.Lock()
 	defer rounds.Unlock()
@@ -46,14 +66,18 @@ func Round(pool string, keys []string, weights []int, rests []bool) int {
 	} else if r == nil {
 		r = &round{cur: map[string]int{}}
 		rounds.m[pool] = r
+	} else if redo {
+		r.back()
 	}
 	// keys no longer on are dropped from the round
 	on := make(map[string]bool, len(keys))
 	for _, k := range keys {
 		on[k] = true
 	}
-	for k := range r.cur {
+	gave, left := map[string]int{}, map[string]int{}
+	for k, w := range r.cur {
 		if !on[k] {
+			left[k] = w
 			delete(r.cur, k)
 		}
 	}
@@ -63,16 +87,18 @@ func Round(pool string, keys []string, weights []int, rests []bool) int {
 			continue
 		}
 		r.cur[k] += weights[i]
+		gave[k] = weights[i]
 		total += weights[i]
 		if best < 0 || r.cur[k] > r.cur[keys[best]] {
 			best = i
 		}
 	}
 	if best < 0 {
+		r.gave, r.left = nil, nil
 		return -1
 	}
 	r.cur[keys[best]] -= total
-	r.total, r.last = total, keys[best]
+	r.total, r.last, r.gave, r.left = total, keys[best], gave, left
 	return best
 }
 
