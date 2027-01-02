@@ -424,9 +424,8 @@ func Stage(ctx context.Context, rel *Release, bundle string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("release %s has no %s", rel.Version, AppAsset())
 	}
-	dir := stageDir(filepath.Dir(bundle))
-	os.RemoveAll(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := freshStageDir(filepath.Dir(bundle))
+	if err != nil {
 		return "", err
 	}
 	out := filepath.Join(dir, "unzip")
@@ -509,6 +508,25 @@ func stageDir(dir string) string {
 		}
 	}
 	return filepath.Join(dir, ".magpie-update")
+}
+
+// freshStageDir is stageDir(dir), made and empty. What another user of this
+// computer downloaded there waits for their magpie to restart, and can't be
+// cleared: the download went on into their folder and every update of a
+// Mac's second user failed with "couldn't clear the earlier download …
+// permission denied" (#12222). It is this user's cache then, as where
+// magpie may not write beside the app, and what is theirs is left alone.
+func freshStageDir(dir string) (string, error) {
+	d := stageDir(dir)
+	if err := os.RemoveAll(d); err != nil {
+		if cache, cerr := appdir.SystemCache(); cerr == nil {
+			if own := filepath.Join(cache, "update"); own != d && os.RemoveAll(own) == nil {
+				log.Println("update: what is beside the app can't be cleared, so the download goes to magpie's cache:", err)
+				d = own
+			}
+		}
+	}
+	return d, os.MkdirAll(d, 0o755)
 }
 
 // Install swaps the staged app in for bundle. The running copy keeps going

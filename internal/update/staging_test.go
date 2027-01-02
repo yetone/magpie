@@ -134,18 +134,13 @@ func fakeApp(t *testing.T, path, v string) {
 	}
 }
 
-// Stage unpacks the release's magpie.app (the zip's one top folder, as
-// the release builds it) to a name that isn't an app's, tells
-// LaunchServices to forget the name it was unpacked under, and Install
-// puts it in place.
-func TestStageUnpacksNoApp(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("ditto and codesign")
-	}
-	forgot := stubUnregister(t)
+// zippedRelease is a release of v whose app is zipped as the release builds
+// it, served on this computer.
+func zippedRelease(t *testing.T, v string) *Release {
+	t.Helper()
 	root := t.TempDir()
 	src := filepath.Join(root, "src")
-	fakeApp(t, filepath.Join(src, "magpie.app"), "2.0")
+	fakeApp(t, filepath.Join(src, "magpie.app"), v)
 	zip := filepath.Join(root, "a.zip")
 	cmd := exec.Command("ditto", "-c", "-k", "--keepParent", "magpie.app", zip)
 	cmd.Dir = src
@@ -158,12 +153,25 @@ func TestStageUnpacksNoApp(t *testing.T) {
 	}
 	sum := sha256.Sum256(body)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(body) }))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return &Release{Version: v, Assets: map[string]Asset{AppAsset(): {URL: srv.URL, SHA256: hex.EncodeToString(sum[:])}}}
+}
+
+// Stage unpacks the release's magpie.app (the zip's one top folder, as
+// the release builds it) to a name that isn't an app's, tells
+// LaunchServices to forget the name it was unpacked under, and Install
+// puts it in place.
+func TestStageUnpacksNoApp(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("ditto and codesign")
+	}
+	forgot := stubUnregister(t)
+	root := t.TempDir()
+	rel := zippedRelease(t, "2.0")
 
 	apps := filepath.Join(root, "Applications")
 	bundle := filepath.Join(apps, "magpie.app")
 	fakeApp(t, bundle, "1.0")
-	rel := &Release{Version: "2.0", Assets: map[string]Asset{AppAsset(): {URL: srv.URL, SHA256: hex.EncodeToString(sum[:])}}}
 	staged, err := Stage(context.Background(), rel, bundle)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +192,94 @@ func TestStageUnpacksNoApp(t *testing.T) {
 	}
 	if _, err := os.Stat(stage); !os.IsNotExist(err) {
 		t.Errorf(".magpie-update is left: %v", err)
+	}
+}
+
+// A Mac's second user gets the update while the first one's download waits
+// beside the app (#12222): it goes to their own cache, the other's is left
+// as it is, and it goes in from there. Where the app is the first user's
+// too, Install says the administrator's password is needed, for the window
+// to ask for it, and changes nothing. A folder that can't be written stands
+// for another user's.
+func TestStageBesideAnotherUsersDownload(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("ditto and codesign")
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	stubUnregister(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
+	cache, err := appdir.SystemCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := filepath.Join(t.TempDir(), "Applications")
+	bundle := filepath.Join(apps, "magpie.app")
+	fakeApp(t, bundle, "1.0")
+	anothers := func(dir string) {
+		t.Helper()
+		var dirs []string
+		filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				dirs = append(dirs, p)
+			}
+			return nil
+		})
+		for _, d := range dirs {
+			if err := os.Chmod(d, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(d, 0o755) })
+		}
+	}
+	theirs := filepath.Join(apps, ".magpie-update")
+	app(t, filepath.Join(theirs, stagedName), "theirs")
+	zip := filepath.Join(theirs, AppAsset())
+	if err := os.WriteFile(zip, []byte("their download"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	anothers(theirs)
+
+	for _, v := range []string{"2.0", "3.0"} { // the second finds the first's download in the cache
+		staged, err := Stage(context.Background(), zippedRelease(t, v), bundle)
+		if err != nil {
+			t.Fatalf("Stage %s: %v", v, err)
+		}
+		if want := filepath.Join(cache, "update", stagedName); staged != want {
+			t.Fatalf("%s is staged at %s, want %s", v, staged, want)
+		}
+		if v == "3.0" {
+			if err := Install(staged, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if b, _ := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist")); !strings.Contains(string(b), "<string>3.0</string>") {
+				t.Error("the new app isn't in place")
+			}
+		}
+	}
+
+	staged, err := Stage(context.Background(), zippedRelease(t, "4.0"), bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anothers(bundle)
+	if err := Install(staged, bundle); !NeedsAdmin(err) {
+		t.Errorf("Install over another user's app = %v, want a permission error", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist")); !strings.Contains(string(b), "<string>3.0</string>") {
+		t.Error("an Install that failed changed the app")
+	}
+	if _, err := os.Stat(staged); err != nil {
+		t.Errorf("the download is gone, so the password can't put it in: %v", err)
+	}
+
+	if b, _ := os.ReadFile(zip); string(b) != "their download" {
+		t.Errorf("the other user's download is now %q", b)
+	}
+	if version(t, filepath.Join(theirs, stagedName)) != "theirs" {
+		t.Error("the other user's unpacked app was changed")
 	}
 }
 
