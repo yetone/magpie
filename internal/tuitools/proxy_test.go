@@ -3,6 +3,7 @@ package tuitools
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -48,7 +50,10 @@ func TestCallbackGoesPastTheAgentsProxy(t *testing.T) {
 	if err != nil {
 		t.Skip("can't listen on", ip, err)
 	}
+	started := time.Now()
+	var callbackAt atomic.Int64 // ms after start that the helper's callback came, 0 before
 	cb := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callbackAt.CompareAndSwap(0, max(1, time.Since(started).Milliseconds()))
 		_ = json.NewEncoder(w).Encode(map[string]any{"content": []map[string]any{{"type": "text", "text": "file body"}}})
 	}))
 	cb.Listener.Close()
@@ -87,6 +92,8 @@ func TestCallbackGoesPastTheAgentsProxy(t *testing.T) {
 		"ALL_PROXY="+p, "all_proxy="+p, "NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1")
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
+	var errs strings.Builder // the helper's own account of a failure
+	cmd.Stderr = &errs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +112,16 @@ func TestCallbackGoesPastTheAgentsProxy(t *testing.T) {
 	select {
 	case got = <-line:
 	case <-time.After(20 * time.Second):
-		t.Fatal("no answer from the helper")
+		// one window covers the helper's start, its reading of the call,
+		// the callback and the reply: say how far it got (#4782). errs is
+		// read once the helper has ended, when nothing writes to it
+		stage := "its callback never came"
+		if at := callbackAt.Load(); at != 0 {
+			stage = fmt.Sprintf("its callback came at %dms, and no reply after it", at)
+		}
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatalf("no answer from the helper in 20s: %s; its stderr: %q", stage, strings.TrimSpace(errs.String()))
 	}
 	if !strings.Contains(got, "file body") {
 		t.Fatalf("the call didn't reach magpie: %s", got)
