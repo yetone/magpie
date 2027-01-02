@@ -1243,8 +1243,9 @@ it lands.**
   channel closed at zero.
 - Seen 1× (2026-12-11).
 
-**A test made heavy to reach a limit is timed under -race, against the
-race step's 8 minutes, before it lands.**
+**A test that runs differently under -race is run under -race before
+it lands: one made heavy is timed against the race step's 8 minutes,
+and one that shrinks its input under raceOn still meets its floors.**
 - 2ce773d823 (12-31) gave each of TestDeepVendorReply's 120 cases a
   million levels of JSON. Its record ran them on macOS without -race.
   CI's race step runs internal/gateway in chunks with
@@ -1256,7 +1257,15 @@ race step's 8 minutes, before it lands.**
   out isn't a race. Size such a test to what proves the limit, or skip
   it under -race when its guarantee isn't about races, and time it with
   `go test -race -run` before pushing.
-- Seen 1× (2026-12-31).
+- d81eb8f53a (01-02, v0.1.8274) added the `https://<token>@host` rule
+  and left its matches to TestSpotsFindWhatTheTextHas's random texts:
+  150,000 of them without -race, 10,000 with it (`if raceOn`). Its
+  record ran internal/redact whole on macOS without -race. The seed is
+  fixed, so ubuntu's race job was red on every run with "rule 99 TOKEN:
+  only 6 matches looked at" (run 53285271144) until 8d949deda0 gave the
+  rule texts of its own. A rule added where a test counts matches gets
+  its own texts, not the random ones.
+- Seen 2× (2026-12-31, 2027-01-02).
 
 **A goroutine that outlives its request takes the swappable values it
 reads when it starts.**
