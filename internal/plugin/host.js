@@ -2924,19 +2924,18 @@ function authOf(provider) {
 // modelsDev is the models.dev catalog's entry for each provider in mdevIds,
 // read from modelsDevPath again when the file changes. The rest of the
 // catalog (~330 providers and ~10,000 models, ~11 MB of the host's heap
-// parsed) isn't kept: info reads the entry of a provider a plugin signs in
-// to and no other.
+// parsed) isn't kept, nor parsed (readCatalog): info reads the entry of a
+// provider a plugin signs in to and no other.
 let modelsDev
 let modelsDevMtime = 0
-// modelsDevSize: the providers the whole catalog last read had
-let modelsDevSize = 0
+// modelsDevIds: the providers the whole catalog last read has
+let modelsDevIds = new Map()
 // mdevIds are the providers whose entries modelsDev keeps: every plugin's
 // own as the catalog was read, and any other info was asked of.
 const mdevIds = new Set()
-const mdevKept = (md) => {
+const mdevKept = (kept, catalog) => {
   for (const id of auths().keys()) mdevIds.add(id)
-  const kept = Object.create(null)
-  for (const id of mdevIds) if (Object.hasOwn(md, id)) kept[id] = md[id]
+  for (const id of mdevIds) if (!(id in kept) && catalog.ids.has(id)) kept[id] = catalog.entry(id)
   return kept
 }
 // mdev is the catalog as kept, read again when its file changed; id is a
@@ -2949,24 +2948,15 @@ function mdev(id) {
     try {
       const st = fs.statSync(modelsDevPath, { throwIfNoEntry: false })
       const mtime = st ? st.mtimeMs : 0
-      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (modelsDevSize === 0 && mtime > 0)) {
+      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (modelsDevIds.size === 0 && mtime > 0)) {
         // a file caught half written (an older magpie's catalog.Sync wrote
-        // it in place; it goes through a rename now)
-        // reads as unknown: keep what was read before, rather than list the
+        // it in place; it goes through a rename now) reads as unknown: keep what was read before, rather than list the
         // providers without models.dev, and read it again next time
-        const md = readJSON(modelsDevPath)
-        if (md && typeof md === "object") {
-          modelsDev = mdevKept(md)
-          modelsDevMtime = mtime
-          modelsDevSize = Object.keys(md).length
-        } else if (modelsDev === undefined) modelsDev = Object.create(null)
-      } else if (miss && modelsDevSize > 0) {
-        const md = readJSON(modelsDevPath)
-        if (md && typeof md === "object") {
-          const kept = mdevKept(md)
-          for (const k in kept) if (!(k in modelsDev)) modelsDev[k] = kept[k]
-        }
-      }
+        const catalog = readCatalog(modelsDevPath)
+        modelsDev = mdevKept(Object.create(null), catalog)
+        modelsDevMtime = mtime
+        modelsDevIds = catalog.ids
+      } else if (miss && modelsDevIds.has(id)) mdevKept(modelsDev, readCatalog(modelsDevPath))
     } catch {
       if (modelsDev === undefined) modelsDev = Object.create(null)
     }
@@ -2974,6 +2964,61 @@ function mdev(id) {
     modelsDev = Object.create(null)
   }
   return modelsDev
+}
+
+// readCatalog reads the catalog in file: ids has its providers, entry(id)
+// is one's entry. Parsing all of its ~7 MB for the few entries the host
+// wants took ~15 ms and ~28 MB of its memory, so only those are parsed,
+// found by their bytes (catalogAt). A catalog written any other way is
+// parsed whole, and one that isn't JSON (half written) throws.
+function readCatalog(file) {
+  const b = fs.readFileSync(file)
+  const at = catalogAt(b)
+  if (at) return { ids: at, entry: (id) => JSON.parse(b.toString("utf8", at.get(id), objectEnd(b, at.get(id)) + 1)) }
+  const md = JSON.parse(b.toString("utf8"))
+  return { ids: new Map(Object.keys(md).map((id) => [id, 0])), entry: (id) => md[id] }
+}
+
+const CATALOG_ENV = Buffer.from('","env":[')
+const CATALOG_MODELS = Buffer.from('"models":{')
+// catalogAt is where each provider's entry begins in b, a catalog's bytes,
+// or undefined when b isn't written as models.dev writes it: compact, each
+// provider "id":{"id":"id","env":[…],…,"models":{…}} and no other object
+// with an id then an env, or with models. A quote inside a JSON string is
+// escaped, so these bytes are never found in one. The last entry has to end
+// with the catalog, so one half written isn't taken either.
+function catalogAt(b) {
+  const at = new Map()
+  let last = 0
+  for (let i = b.indexOf(CATALOG_ENV); i >= 0; i = b.indexOf(CATALOG_ENV, i + CATALOG_ENV.length)) {
+    const id = b.toString("utf8", b.lastIndexOf(34, i - 1) + 1, i)
+    const head = Buffer.from(`"${id}":{"id":"${id}"`)
+    const start = i + 1 - head.length
+    if (start < 1 || id.includes("\\") || !b.subarray(start, i + 1).equals(head)) return
+    // the first opens the catalog, each later one follows an object
+    if (at.size === 0 ? start !== 1 || b[0] !== 123 : b[start - 1] !== 44 || b[start - 2] !== 125) return
+    last = b.indexOf(123, start + head.indexOf('":{"id":"'))
+    at.set(id, last)
+  }
+  let models = 0
+  for (let i = b.indexOf(CATALOG_MODELS); i >= 0; i = b.indexOf(CATALOG_MODELS, i + CATALOG_MODELS.length)) models++
+  if (at.size === 0 || models !== at.size) return
+  return b.at(-1) === 125 && objectEnd(b, last) === b.length - 2 ? at : undefined
+}
+
+// objectEnd is the } that closes the JSON object beginning at byte i of b.
+function objectEnd(b, i) {
+  let depth = 0
+  for (let said = false; i < b.length; i++) {
+    const c = b[i]
+    if (said) {
+      if (c === 92) i++
+      else if (c === 34) said = false
+    } else if (c === 34) said = true
+    else if (c === 123) depth++
+    else if (c === 125 && --depth === 0) return i
+  }
+  return -1
 }
 
 function cost(c) {
