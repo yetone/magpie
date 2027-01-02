@@ -119,6 +119,7 @@ func leftBehind(key string, whole, ms []provider.Member) bool {
 type nestedLook struct {
 	at     string   // the key the group's own rules are kept by
 	req    *Request // nil where no group has any rules
+	from   provider.Protocol
 	agent  string
 	ask    classifier
 	picked string // the effort the group's own rules picked

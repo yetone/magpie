@@ -1610,6 +1610,10 @@ again:
 			continue
 		}
 		subMs := below(ms, lead, depth)
+		if rehomed, moved := homedForRule(h, subMs); moved {
+			cs, csPl = replanMovedGroups(h, subMs, rehomed, cs, csPl, l.from)
+			subMs = rehomed
+		}
 		cs, csPl = ruleOver(h, subMs, cs, csPl, aff, lead.Via[:depth+1])
 		if led := ruleLed(h, subMs, cs); strings.HasPrefix(led, provider.GroupPrefix) {
 			// further down, the way the group it chose has its models
@@ -1683,16 +1687,158 @@ func ruleLed(hit *RuleHit, ms []provider.Member, cs []candidate) string {
 
 // homeAt are the places (At) of the rule's models met first in the
 // members it names, not shared with a group ahead of them: only those
-// were planned in that member's own routing (#2407, #2361).
+// were planned in that member's own routing (#2407, #2361, #12115).
 func homeAt(hit *RuleHit, ms []provider.Member) map[int]bool {
 	out := map[int]bool{}
-	uses := hit.uses()
+	if hit == nil {
+		return out
+	}
+	uses := append(hit.uses(), hit.Then...)
 	for _, m := range ms {
 		if slices.Contains(uses, m.ID) {
 			out[m.At] = true
 		}
 	}
 	return out
+}
+
+// ruleGroups are the unique group member ids named by hit, in priority order
+// (Use, More, Then).
+func ruleGroups(hit *RuleHit) []string {
+	if hit == nil || hit.Use == "" {
+		return nil
+	}
+	var groups []string
+	for _, id := range append(hit.uses(), hit.Then...) {
+		if strings.HasPrefix(id, provider.GroupPrefix) && !slices.Contains(groups, id) {
+			groups = append(groups, id)
+		}
+	}
+	return groups
+}
+
+// homedForRule is ms with each model shared with an earlier group homed in
+// the first group that hit names (Use, More, Then) that has it (#12115):
+// planning then weighs that group's members together by its own routing
+// (pace, rotate, weighted, ordered, sink, peak), instead of planning the
+// shared member in the earlier group and leaving the named group short of it.
+// Sorting by At keeps each group's slice contiguous in its listed order.
+func homedForRule(hit *RuleHit, ms []provider.Member) ([]provider.Member, bool) {
+	groups := ruleGroups(hit)
+	if len(groups) == 0 {
+		return ms, false
+	}
+	out := make([]provider.Member, len(ms))
+	moved := false
+	for i, m := range ms {
+		out[i] = m
+		for _, id := range groups {
+			if o, ok := m.Homed([]string{id}); ok {
+				if !slices.Equal(o.Path, m.Path) {
+					moved = true
+				}
+				out[i] = o
+				break
+			}
+		}
+	}
+	if !moved {
+		return ms, false
+	}
+	slices.SortStableFunc(out, func(a, b provider.Member) int { return a.At - b.At })
+	return out, true
+}
+
+// replanMovedGroups reorders candidates in cs (and pl.order) for any group
+// named by a nested rule that gained a shared member via homedForRule, so
+// that group's own routing (pace, rotate, weighted, ordered…) orders all of
+// its members together without resurrecting candidates already filtered out.
+func replanMovedGroups(hit *RuleHit, before, after []provider.Member, cs []candidate, pl planned, from provider.Protocol) ([]candidate, planned) {
+	if len(cs) < 2 {
+		return cs, pl
+	}
+	wasHome := homeAt(hit, before)
+	for _, id := range ruleGroups(hit) {
+		gms := membersNamed(id, after)
+		if len(gms) < 2 || len(gms[0].Via) == 0 {
+			continue
+		}
+		if !slices.ContainsFunc(gms, func(m provider.Member) bool { return !wasHome[m.At] }) {
+			continue
+		}
+		var pos []int
+		for i := range cs {
+			if i < len(pl.order) && (!pl.order[i].fresh() || pl.order[i].SignedOut) {
+				continue
+			}
+			if slices.ContainsFunc(gms, func(m provider.Member) bool { return ofMember(&cs[i], m) }) {
+				pos = append(pos, i)
+			}
+		}
+		if len(pos) < 2 {
+			continue
+		}
+		innerMs := make([]provider.Member, len(gms))
+		for i, m := range gms {
+			innerMs[i] = m.Below(1)
+		}
+		subCands, subPl := planGroupFor(gms[0].Via[0], innerMs, from, planned{size: pl.size})
+		if len(subCands) == 0 {
+			continue
+		}
+		rankBySeat := make(map[string]int, len(subCands))
+		for i := range subCands {
+			seat := subCands[i].seat()
+			if _, seen := rankBySeat[seat]; !seen {
+				rankBySeat[seat] = i
+			}
+		}
+		sorted := slices.Clone(pos)
+		slices.SortStableFunc(sorted, func(a, b int) int {
+			ra, oka := rankBySeat[cs[a].seat()]
+			rb, okb := rankBySeat[cs[b].seat()]
+			switch {
+			case oka && okb:
+				return ra - rb
+			case oka:
+				return -1
+			case okb:
+				return 1
+			default:
+				return 0
+			}
+		})
+		nextCS := make([]candidate, len(pos))
+		nextOrder := make([]Weighed, len(pos))
+		for k, src := range sorted {
+			c := cs[src]
+			var w Weighed
+			if src < len(pl.order) {
+				w = pl.order[src]
+			}
+			if r, ok := rankBySeat[c.seat()]; ok {
+				if len(subCands[r].seats) > 0 {
+					c.seats = append(slices.Clip(c.seats), subCands[r].seats...)
+				}
+				if len(subCands[r].probes) > 0 {
+					c.probes = append(slices.Clip(c.probes), subCands[r].probes...)
+				}
+				if r < len(subPl.order) {
+					w.Turn = subPl.order[r].Turn
+				}
+			}
+			nextCS[k], nextOrder[k] = c, w
+		}
+		cs = slices.Clone(cs)
+		pl.order = slices.Clone(pl.order)
+		for k, dst := range pos {
+			cs[dst] = nextCS[k]
+			if dst < len(pl.order) {
+				pl.order[dst] = nextOrder[k]
+			}
+		}
+	}
+	return cs, pl
 }
 
 // homed is ms with each model that has a place under path (the group's
@@ -1751,19 +1897,24 @@ func ruleFirst(ms []provider.Member, cs []candidate, pl planned, own int, home m
 			return -1
 		}
 		at := slices.IndexFunc(ms, func(m provider.Member) bool { return ofMember(&cs[i], m) })
-		if at < 0 || at >= own {
-			return at
+		if at < 0 {
+			return -1
+		}
+		lo, hi := 0, own
+		if at >= own {
+			lo, hi = own, len(ms)
 		}
 		// the group in the group the rule names is one member here: its
 		// models rank as the group's block, in the order the group's own
 		// routing planned them, not the group's listed order — ranked
 		// apart, a rotate group in the group was pinned to its first
 		// member on every request the rule put it first (#2407). A model
-		// it shares with a group ahead of it was planned in that group's
-		// order, so it keeps its rank in the named group's (#2361).
+		// it shares with a group ahead of it is homed into the named group
+		// before planning (#12115), so it is in home too; one that wasn't
+		// keeps its rank in the named group's (#2361).
 		if len(ms[at].Path) > 1 && home[ms[at].At] {
-			if first := slices.IndexFunc(ms[:own], func(m provider.Member) bool { return m.ID == ms[at].ID && home[m.At] }); first >= 0 {
-				return first
+			if first := slices.IndexFunc(ms[lo:hi], func(m provider.Member) bool { return m.ID == ms[at].ID && home[m.At] }); first >= 0 {
+				return lo + first
 			}
 		}
 		return at
