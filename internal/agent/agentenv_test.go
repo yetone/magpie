@@ -32,6 +32,7 @@ var notAnAgent = map[string]string{
 	"XDG_DATA_DIRS":         "the system's own data folders, where a .deb puts Lody's desktop entry; a test that reaches agent.OpenLody sets it to its own, and DeepSeek Harness Desktop's entries are read there through proc.SystemDirs",
 	"XDG_CACHE_HOME":        "Go's build cache's too, which a sandbox keeps shared; Air's ACP OpenCode under it is found by path in a test's own home (#2423)",
 	"MAGPIE_ADDR":           "magpie's own",
+	"MAGPIE_GATEWAY":        "magpie's own: the address of the magpie that a command is to ask, which ClientKeyAt only compares with the one it is asked about",
 	"MAGPIE_DEBUG":          "magpie's own debug flag",
 	"MAGPIE_PUBLIC_URL":     "magpie's own public URL",
 	"MAGPIE_TRUST_PROXY":    "magpie's own: a proxy here signs its clients in (#1022)",
