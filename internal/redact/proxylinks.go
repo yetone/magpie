@@ -278,8 +278,8 @@ func drawnToken(v string) bool {
 	return turns >= 4
 }
 
-// nodeProtocols are the ones whose users are UUIDs.
-var nodeProtocols = [][]byte{[]byte("vless"), []byte("vmess"), []byte("tuic")}
+// nodeNames are the protocols whose users are UUIDs.
+var nodeNames = []string{"vless", "vmess", "tuic"}
 
 // nodeNear is how far from its account's UUID a config names the protocol.
 const nodeNear = 400
@@ -289,9 +289,9 @@ const nodeNear = 400
 // id in a text about one beside what only such a user has (Xray, V2Ray).
 func nodeIDSpans(s string) (found []span) {
 	var named []int // where s names a protocol, in order
-	for _, p := range nodeProtocols {
+	for _, p := range nodeNames {
 		for from := 0; ; {
-			i := indexFoldASCII(s[from:], p)
+			i := indexFoldASCII(s[from:], []byte(p))
 			if i < 0 {
 				break
 			}

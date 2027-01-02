@@ -40,17 +40,27 @@ func emphases(s string) []emphasis {
 	var out []emphasis
 	var e emphasis
 	opened := false
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '\n', '\r':
-			opened = false
-			continue
-		case '*', '_':
-		default:
-			continue
+	star, under := -1, -1 // the next of each, or len(s)
+	next := func(i int, mark byte) int {
+		if n := strings.IndexByte(s[i:], mark); n >= 0 {
+			return i + n
 		}
-		at := i
-		for i < len(s) && (s[i] == '*' || s[i] == '_') {
+		return len(s)
+	}
+	for i := 0; ; {
+		if star < i {
+			star = next(i, '*')
+		}
+		if under < i {
+			under = next(i, '_')
+		}
+		at := min(star, under)
+		if at == len(s) {
+			return out
+		}
+		// a label is on one line, and no longer than maxLabel
+		opened = opened && at-e.from <= maxLabel && strings.IndexByte(s[i:at], '\n') < 0 && strings.IndexByte(s[i:at], '\r') < 0
+		for i = at; i < len(s) && (s[i] == '*' || s[i] == '_'); {
 			i++
 		}
 		marks := s[at:i]
@@ -61,9 +71,8 @@ func emphases(s string) []emphasis {
 		if i < len(s) {
 			after = s[i]
 		}
-		i-- // the loop's
 		switch {
-		case opened && before > ' ' && at-e.from <= maxLabel && marks == mirror(s[e.open:e.from]) &&
+		case opened && before > ' ' && marks == mirror(s[e.open:e.from]) &&
 			!(alnumByte(after) && (len(marks) == 1 || marks[0] == '_')):
 			e.to, e.end = at, at+len(marks)
 			out = append(out, e)
@@ -73,7 +82,6 @@ func emphases(s string) []emphasis {
 			opened = true
 		}
 	}
-	return out
 }
 
 // mirror is the mark that closes what mark opens: _** is closed by **_.
@@ -127,12 +135,12 @@ type boldLabel struct {
 
 // boldLabels are the labels in s with marks round them: a name the rules know
 // between a pair of marks, and a separator in them or right after.
-func boldLabels(s string) []boldLabel {
-	if strings.IndexByte(s, '*') < 0 && strings.IndexByte(s, '_') < 0 {
+func boldLabels(s string, words *textWords) []boldLabel {
+	if strings.IndexByte(s, '*') < 0 && strings.IndexByte(s, '_') < 0 || !words.anyFold(labelWords()) {
 		return nil
 	}
 	var out []boldLabel
-	for _, e := range emphases(s) {
+	for _, e := range words.emphases() {
 		name := s[e.from:e.to]
 		if !containsAny(lowerASCII(name), labelWords()) {
 			continue
@@ -159,9 +167,9 @@ func boldLabels(s string) []boldLabel {
 // boldSpans are the values right after a label that has Markdown's marks
 // round it: what the rules that read a label (rule.field) and markedSpans
 // find there with the marks read as spaces.
-func boldSpans(s string) []span {
+func boldSpans(s string, words *textWords) []span {
 	var found []span
-	labels := boldLabels(s)
+	labels := boldLabels(s, words)
 	for i, l := range labels {
 		// up to where the line ends or the next label starts, and no further
 		// past the value than its rules look, so that no part of s is read

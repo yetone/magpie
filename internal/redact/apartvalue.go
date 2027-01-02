@@ -1,6 +1,8 @@
 package redact
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -58,6 +60,65 @@ var apartFlags = func() map[string]apartFlag {
 // apartLens has a bit for each length of the names in apartFlags that start
 // with a letter: what most words of a text are told from them by.
 var apartLens [128]uint16
+
+// apartWords are the words without which apartSpans has only names that end in
+// a label to look at: its commands, and what is before a password in SQL and in
+// PowerShell. A command counts at a name's end, wherever the name starts.
+func apartWords() []bookWord {
+	words := []bookWord{{text: "identified ", fold: true}, {text: "convertto-securestring", fold: true}}
+	for _, name := range slices.Sorted(maps.Keys(apartFlags)) {
+		words = append(words, bookWord{text: name, ends: true})
+	}
+	return words
+}
+
+// nameEnds tells nextEnd, in one look at each byte, where a name ends whose
+// last two letters are those of a label or of a passFlag. By a byte, its bits
+// 0-7 say it is no name's, 8-15 the endings it is the last letter of, and 16-23
+// those it is the letter before in.
+var nameEnds = func() (t [256]uint32) {
+	for i, end := range []struct{ before, last string }{
+		{"e", "y"},       // key
+		{"ei", "n"},      // token, passin
+		{"rw", "d"},      // password, pwd
+		{"eu", "t"},      // secret, passout
+		{"sd", "e"},      // passphrase, passcode
+		{"yndtesl", "s"}, // their plurals, and pass
+		{"at", "lh"},     // credential, masterauth
+	} {
+		for _, c := range []byte(end.last + strings.ToUpper(end.last)) {
+			t[c] |= 1 << (8 + i)
+		}
+		for _, c := range []byte(end.before + strings.ToUpper(end.before)) {
+			t[c] |= 1 << (16 + i)
+		}
+	}
+	for c := range t {
+		if c >= 0x80 { // a label that isn't English, and with an s
+			t[c] |= 1<<(8+7) | 1<<(16+5)
+		}
+		t[c] |= 1 << (16 + 7)
+		if !codeNames[c] {
+			t[c] |= 0xff
+		}
+	}
+	return
+}()
+
+// nextEnd is the end of the first name of s[from:to] that apartEnd could have
+// something to say about and that ends before to; to for none.
+func nextEnd(s string, from, to int) int {
+	var before, last uint32
+	for i := from; i < to; i++ {
+		t := nameEnds[s[i]]
+		if last&t != 0 { // and s[i] is no name's
+			return i
+		}
+		last = before & (t >> 8)
+		before = t >> 16
+	}
+	return to
+}
 
 // apartEnd says a run of a name's characters can end in a label or in a
 // passFlag.
@@ -117,11 +178,24 @@ var (
 )
 
 // apartSpans are the values that are neither after a colon nor an equals sign.
-func apartSpans(s string) []span {
+// No word of apartWords is before s[first]: up to there only the names that can
+// end in a label are looked at.
+func apartSpans(s string, first int) []span {
 	var vs []mdValue
 	cmd, has := apartFlag{}, false // the command this line runs
 	for i := 0; i < len(s); {
-		if !codeNames[s[i]] {
+		from := i
+		if i < first {
+			if i = nextEnd(s, i, first); i == first {
+				for first = 0; i > from && codeNames[s[i-1]]; { // to where its name starts
+					i--
+				}
+				continue
+			}
+			for from < i && codeNames[s[i-1]] {
+				i--
+			}
+		} else if !codeNames[s[i]] {
 			switch s[i] {
 			case '|', ';', '&':
 				has = false

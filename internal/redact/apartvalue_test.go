@@ -119,7 +119,7 @@ func TestApartValueLong(t *testing.T) {
 	for _, line := range []string{"mysql --password hunter2pass9\n", "--password ", `"--password","`, "the password is ", "password for a b c ", "<td>password</td> <td>", `<password a="`, `name="password" a="b" c="d" `, `"name":"password",   `, "curl -u a", "sshpass -p", `password("`, "password", `password\\\\\\`, "identified by ", "username/password: a ", "DB_PASSWORD := "} {
 		s := strings.Repeat(line, longText/len(line))
 		start := time.Now()
-		apartSpans(s)
+		apartSpans(s, 0)
 		if took := time.Since(start); took > 20*time.Second {
 			t.Errorf("%d bytes of %q took %v", len(s), line, took)
 		} else {

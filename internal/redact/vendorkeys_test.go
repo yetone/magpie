@@ -348,3 +348,71 @@ func BenchmarkVendorKeySpans(b *testing.B) {
 		}
 	}
 }
+
+// next stops at the first leastKey of a key's characters on end, wherever they
+// are, and passes over what is shorter.
+func TestVendorKeysAreLookedForInLongRuns(t *testing.T) {
+	keys := vendorKeys()
+	for n := range 2*leastKey + 2 {
+		for long := leastKey - 2; long < 2*leastKey+2; long++ {
+			for _, pre := range []string{strings.Repeat(" ", n), strings.Repeat("a ", n), strings.Repeat("a", leastKey-1) + strings.Repeat(" ", n+1)} {
+				for _, after := range []string{"", " ", " abc ", strings.Repeat(" ", leastKey)} {
+					s := pre + strings.Repeat("k", long) + after
+					from, to := len(pre), len(pre)+long
+					if long < leastKey {
+						from, to = len(s), len(s)
+					}
+					if a, b := keys.next(s, 0); a != from || b != to {
+						t.Fatalf("%q: %d to %d, want %d to %d", s, a, b, from, to)
+					}
+				}
+			}
+		}
+	}
+}
+
+// No key is shorter than leastKey, and its first leastKey bytes are of chars:
+// what vendorKeySpans passes over holds none, wherever a key stands.
+func TestVendorKeysAreNoneTooShort(t *testing.T) {
+	keys := vendorKeys()
+	const letters = "k9Zt4Qw8Lm2Xv7Rb"
+	shapes := []string{letters, hexKey(16), "0123456789012345", "abcdefghijklmnop", "aaaaaaaaaaaaaaaa", "A-b_C-d_E-f_G-h_", "a1.b2.c3.d4.e5.f", "a+1/b=2+c/3=d+4/"}
+	heads := 0
+	for _, by := range keys.by {
+		for _, k := range by {
+			heads++
+			for n := 0; len(k.head)+n < leastKey; n++ {
+				for _, x := range shapes {
+					if k.rest(x[:n]) {
+						t.Errorf("%s with %q is a key", k.head, x[:n])
+					}
+				}
+			}
+		}
+	}
+	if heads < 150 {
+		t.Errorf("only %d heads", heads)
+	}
+	all := []string{"7123456789:AA" + wordKey(33), hexKey(32) + "." + wordKey(16)}
+	for head, rest := range vendorSamples() {
+		all = append(all, head+rest)
+	}
+	for _, key := range all {
+		if len(key) < leastKey {
+			t.Errorf("%.12s… has %d bytes", key, len(key))
+			continue
+		}
+		for _, c := range []byte(key[:leastKey]) {
+			if !keys.chars[c] {
+				t.Errorf("%.12s… has %q", key, c)
+			}
+		}
+		for n := range 2*leastKey + 2 {
+			for _, pre := range []string{strings.Repeat(" ", n), strings.Repeat("a ", n), strings.Repeat(" ", n) + "ab "} {
+				if got := vendorKeySpans(pre + key + " x"); len(got) != 1 || got[0].start != len(pre) {
+					t.Fatalf("%.12s… after %q: %v", key, pre, got)
+				}
+			}
+		}
+	}
+}

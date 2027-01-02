@@ -19,6 +19,7 @@ package redact
 import (
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"html"
 	"net/url"
@@ -212,6 +213,10 @@ type rule struct {
 	// near, where set, says a match can have its fold marker at s[at]: the
 	// pattern isn't run around one where none can
 	near func(s string, at int) bool
+	// starts, with ahead, tells whether a match can start at a word of fold,
+	// s[at:end], in what is read from from on. Nil: it can at each. A match
+	// that can start at other places than these has none.
+	starts func(s string, from, at, end int) bool
 	// cat is what turns the rule on (Options.covers): "" the secrets
 	cat string
 	// field is a rule that takes a value after a field's name and = or :,
@@ -1759,18 +1764,22 @@ func ruleSpans(s string, o Options) []span {
 			}
 		}
 		if o.Secrets {
-			found = append(found, vendorKeySpans(s)...)         // vendorkeys.go
-			found = append(found, keyFormSpans(s)...)           // keyforms.go
-			found = append(found, proxyLinkSpans(s)...)         // proxylinks.go
-			found = append(found, nodeIDSpans(s)...)            // the same
-			found = append(found, harSpans(s)...)               // har.go
-			found = append(found, markedSpans(s, &words)...)    // marked.go
-			found = append(found, boldSpans(s)...)              // boldlabel.go
-			found = append(found, anchoredSpans(s)...)          // yamlanchor.go
-			found = append(found, codeSpans(s)...)              // mdvalue.go
-			found = append(found, codeValueSpans(s, &words)...) // codevalue.go
-			found = append(found, cellSpans(s)...)              // mdvalue.go
-			found = append(found, apartSpans(s)...)             // apartvalue.go
+			found = append(found, vendorKeySpans(s)...) // vendorkeys.go
+			found = append(found, keyFormSpans(s)...)   // keyforms.go
+			found = append(found, proxyLinkSpans(s)...) // proxylinks.go
+			if words.anyFold(nodeNames) {
+				found = append(found, nodeIDSpans(s)...) // the same
+			}
+			if words.any(harNames()) {
+				found = append(found, harSpans(s)...) // har.go
+			}
+			found = append(found, markedSpans(s, &words)...)     // marked.go
+			found = append(found, boldSpans(s, &words)...)       // boldlabel.go
+			found = append(found, anchoredSpans(s)...)           // yamlanchor.go
+			found = append(found, codeSpans(s)...)               // mdvalue.go
+			found = append(found, codeValueSpans(s, &words)...)  // codevalue.go
+			found = append(found, cellSpans(s)...)               // mdvalue.go
+			found = append(found, apartSpans(s, words.apart)...) // apartvalue.go
 		}
 		if words.anyFold(saidWords()) {
 			found = append(found, boldPersonal(s, &words, o)...) // boldperson.go
@@ -2273,7 +2282,11 @@ func (r rule) matches(s, lower string) [][]int {
 	if r.ahead == 0 {
 		return r.findAll(s)
 	}
-	var wins [][2]int
+	type window struct {
+		a, b int
+		on   bool // whether a match can start in it
+	}
+	var wins []window
 	for _, f := range r.fold {
 		for i := 0; ; {
 			j := strings.Index(lower[i:], f)
@@ -2299,6 +2312,9 @@ func (r rule) matches(s, lower string) [][]int {
 					start++
 				}
 				if start == at && strings.IndexByte(alnum+"_", s[at-1]) >= 0 {
+					if r.starts != nil && r.starts(s, 0, at, i) {
+						wins = append(wins, window{at, at, true}) // read in the window of one before it
+					}
 					continue // inside a longer word
 				}
 			} else {
@@ -2308,21 +2324,25 @@ func (r rule) matches(s, lower string) [][]int {
 					start++
 				}
 			}
-			wins = append(wins, [2]int{start, min(len(s), i+r.ahead)})
+			wins = append(wins, window{start, min(len(s), i+r.ahead), r.starts == nil || r.starts(s, start, at, i)})
 		}
 	}
-	sort.Slice(wins, func(i, j int) bool { return wins[i][0] < wins[j][0] })
+	sort.Slice(wins, func(i, j int) bool { return wins[i].a < wins[j].a })
 	var out [][]int
 	for k := 0; k < len(wins); k++ {
 		w := wins[k]
-		for k+1 < len(wins) && wins[k+1][0] <= w[1] {
+		for k+1 < len(wins) && wins[k+1].a <= w.b {
 			k++
-			w[1] = max(w[1], wins[k][1])
+			w.b = max(w.b, wins[k].b)
+			w.on = w.on || wins[k].on
 		}
-		for _, m := range r.findAll(s[w[0]:w[1]]) {
+		if !w.on {
+			continue
+		}
+		for _, m := range r.findAll(s[w.a:w.b]) {
 			for x := range m {
 				if m[x] >= 0 {
-					m[x] += w[0]
+					m[x] += w.a
 				}
 			}
 			out = append(out, m)
@@ -2398,7 +2418,11 @@ func (r rule) can(s string) bool {
 // outside ASCII is never an ASCII letter). It is s itself, not a copy,
 // where s has no capital.
 func lowerASCII(s string) string {
+	from := unsafe.Slice(unsafe.StringData(s), len(s))
 	i := 0
+	for i+8 <= len(from) && capitals(binary.LittleEndian.Uint64(from[i:])) == 0 {
+		i += 8
+	}
 	for i < len(s) && !('A' <= s[i] && s[i] <= 'Z') {
 		i++
 	}
@@ -2406,12 +2430,23 @@ func lowerASCII(s string) string {
 		return s
 	}
 	b := []byte(s)
+	for ; i+8 <= len(b); i += 8 {
+		w := binary.LittleEndian.Uint64(b[i:])
+		binary.LittleEndian.PutUint64(b[i:], w|capitals(w)>>2) // the 0x20 of each
+	}
 	for ; i < len(b); i++ {
 		if c := b[i]; 'A' <= c && c <= 'Z' {
 			b[i] = c + 'a' - 'A'
 		}
 	}
-	return string(b)
+	return unsafe.String(unsafe.SliceData(b), len(b)) // nothing writes to b any more
+}
+
+// capitals has the high bit of each of w's eight bytes that is a capital A to Z.
+func capitals(w uint64) uint64 {
+	const each = 0x0101010101010101
+	low := w & (0x7f * each)
+	return (low + (0x80-'A')*each) &^ (low + (0x80-'Z'-1)*each) &^ w & (0x80 * each)
 }
 
 // takes says s[a:b] is a value r masks: nothing it may not touch beside

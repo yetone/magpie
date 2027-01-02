@@ -1,6 +1,9 @@
 package redact
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // A HAR file (what a browser's DevTools saves of a page's requests), a
 // Playwright storageState.json and a Postman collection hold a session's
@@ -33,6 +36,15 @@ var harArrays = []struct {
 	{"params", SecretName}, // a HAR's postData
 	{"query", SecretName},  // a Postman url's
 }
+
+// harNames are harArrays' names.
+var harNames = sync.OnceValue(func() []string {
+	var names []string
+	for _, arr := range harArrays {
+		names = append(names, arr.name)
+	}
+	return names
+})
 
 // harSpans are the values s holds in such arrays.
 func harSpans(s string) []span {

@@ -92,7 +92,7 @@ func TestBoldLabelRestored(t *testing.T) {
 func TestBoldLabelsReadOnce(t *testing.T) {
 	read := func(s string) uint64 {
 		before := labelledBytes.Load()
-		boldSpans(s)
+		boldSpans(s, wordsOf(s))
 		return labelledBytes.Load() - before
 	}
 	for _, s := range []string{
@@ -130,7 +130,7 @@ func BenchmarkBoldLabels(b *testing.B) {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			b.SetBytes(int64(len(s)))
 			for b.Loop() {
-				boldSpans(s)
+				boldSpans(s, wordsOf(s))
 			}
 		})
 	}

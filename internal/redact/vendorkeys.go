@@ -54,7 +54,11 @@ const (
 type vendorHeads struct {
 	by     [128][]vendorKey
 	second [128]uint64
+	chars  [256]bool // what is in a key's first leastKey bytes, whichever it is
 }
+
+// leastKey is the length of the shortest of vendorKeySpans' keys.
+const leastKey = 16
 
 // vendorKeys are by the head's first letter, so that a word is held to the
 // few heads it could begin with. The table is made on first use.
@@ -64,7 +68,14 @@ var vendorKeys = sync.OnceValue(func() *vendorHeads {
 		for _, h := range heads {
 			keys.by[h[0]] = append(keys.by[h[0]], vendorKey{h, rest, also})
 			keys.second[h[0]] |= 1 << (h[1] & 63)
+			for _, c := range []byte(h) {
+				keys.chars[c] = true
+			}
 		}
+	}
+	keys.chars = tokenBytes
+	for _, c := range []byte(base64Too + dotsToo + ":") { // and a Telegram bot's
+		keys.chars[c] = true
 	}
 	// providers and tools of magpie's own presets
 	add(madeUp(40), "", "nvapi-", "jina_", "tgp_v1_")
@@ -382,12 +393,19 @@ func vendorHead(v string) string {
 // vendorKeySpans are the keys in s told by their vendor's head, and those
 // that have a form and no head: a Telegram and a Discord bot's token, a
 // Zhipu and an Ollama key, a private key's file in base64. One starts only
-// where a word begins, so s is gone through once.
+// where a word begins, so s is gone through once, and only what of it has
+// leastKey of a key's characters on end is gone through by the byte.
 func vendorKeySpans(s string) (found []span) {
 	// the runs of a key's characters read last, with base64's and with dots
 	var runs [2]struct{ from, to int }
 	keys := vendorKeys()
+	to := 0
 	for i := 0; i < len(s); i++ {
+		if i >= to {
+			if i, to = keys.next(s, i); i == len(s) {
+				break
+			}
+		}
 		if !tokenBytes[s[i]] {
 			continue
 		}
@@ -408,6 +426,27 @@ func vendorKeySpans(s string) (found []span) {
 		}
 	}
 	return found
+}
+
+// next is the first stretch of s[from:] that a key can start in: of no fewer
+// than leastKey of chars; len(s) twice for none.
+func (keys *vendorHeads) next(s string, from int) (int, int) {
+	for from+leastKey <= len(s) {
+		at := from + leastKey - 1
+		for at >= from && keys.chars[s[at]] {
+			at--
+		}
+		if at >= from { // nothing that long starts up to it
+			from = at + 1
+			continue
+		}
+		to := from + leastKey
+		for to < len(s) && keys.chars[s[to]] {
+			to++
+		}
+		return from, to
+	}
+	return len(s), len(s)
 }
 
 // issuedKey is how long the key s begins with is, and its kind, for the keys

@@ -15,6 +15,10 @@ type textWords struct {
 	lower string // lowerASCII(s), or "" until a word needs it
 	book  *wordBook
 	has   bookSet
+	apart int // where the first of apartSpans' words is, or len(s)
+
+	marked bool       // whether marks is read
+	marks  []emphasis // emphases(s)
 }
 
 // bookSet has a bit for each word of a wordBook.
@@ -37,12 +41,14 @@ type wordBook struct {
 	from  [][]bookWord
 	lists map[*string]*wordList // by a rule's markers or fold
 	rules []*wordList           // those of rules, in their order; nil for none
+	apart uint8                 // the one bit of all of apartWords
 }
 
 type bookWord struct {
 	text string
 	id   uint8 // its bit in a bookSet
 	fold bool  // in lower case here, and met in any
+	ends bool  // met only where no more of a name follows
 }
 
 // wordList is a rule's words: those of the book, by place in the list and as
@@ -81,7 +87,7 @@ var theBook = sync.OnceValue(func() *wordBook {
 			w := bookWord{text: x, fold: fold}
 			id, ok := seen[w]
 			if !ok {
-				if len(seen) == 255 {
+				if len(seen) == 254 { // and apart's
 					panic("redact: more words than a wordBook holds")
 				}
 				id = uint8(len(seen))
@@ -107,6 +113,13 @@ var theBook = sync.OnceValue(func() *wordBook {
 	add(assignFold, true)
 	add(saidWords(), true)
 	add(labelWords(), true)
+	add(nodeNames, true)
+	add(harNames(), false)
+	b.apart = uint8(len(seen))
+	for _, w := range apartWords() {
+		w.id = b.apart
+		b.start(w)
+	}
 	return b
 })
 
@@ -117,9 +130,11 @@ func (b *wordBook) start(w bookWord) {
 		b.startAt(bookAt(then(two, w.text[2])), w)
 		return
 	}
-	b.from = append(b.from, []bookWord{w})
-	own := uint8(len(b.from))
+	own := b.place([]bookWord{w})
 	for c := range 256 {
+		if w.ends && codeNames[c] {
+			continue
+		}
 		switch i := bookAt(then(two, byte(c))); b.at[i] {
 		case 0:
 			b.at[i] = own
@@ -130,10 +145,18 @@ func (b *wordBook) start(w bookWord) {
 	}
 }
 
+// place is what at holds for words, kept in from.
+func (b *wordBook) place(words []bookWord) uint8 {
+	if len(b.from) == 255 {
+		panic("redact: more places than a wordBook holds")
+	}
+	b.from = append(b.from, words)
+	return uint8(len(b.from))
+}
+
 func (b *wordBook) startAt(i uint32, w bookWord) {
 	if b.at[i] == 0 {
-		b.from = append(b.from, nil)
-		b.at[i] = uint8(len(b.from))
+		b.at[i] = b.place(nil)
 	}
 	if on := &b.from[b.at[i]-1]; !slices.Contains(*on, w) {
 		*on = append(*on, w)
@@ -151,7 +174,7 @@ func (b *wordBook) list(words []string) *wordList {
 // read makes w about s.
 func (w *textWords) read(s string) {
 	b := theBook()
-	w.s, w.book = s, b
+	w.s, w.book, w.apart = s, b, len(s)
 	if len(s) < 2 {
 		return
 	}
@@ -183,6 +206,12 @@ next:
 			if c != x.text[j] {
 				continue next
 			}
+		}
+		if x.id == w.book.apart {
+			if to := i + len(x.text); x.ends && to < len(w.s) && codeNames[w.s[to]] {
+				continue
+			}
+			w.apart = i
 		}
 		w.has[x.id>>6] |= 1 << (x.id & 63)
 	}
@@ -234,6 +263,14 @@ func (w *textWords) ofFold(words []string) []string {
 		}
 	}
 	return has
+}
+
+// emphases is emphases(s), read once.
+func (w *textWords) emphases() []emphasis {
+	if !w.marked {
+		w.marked, w.marks = true, emphases(w.s)
+	}
+	return w.marks
 }
 
 // lowered is the text in lower case.

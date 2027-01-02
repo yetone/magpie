@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -217,12 +218,100 @@ func labelPhrases(src string) []string {
 	return out
 }
 
+// labelPatterns are the labels written as patterns, by kind: a password, one
+// key, any token, any key.
+func labelPatterns() []*lazyre.RE {
+	return []*lazyre.RE{
+		lazyre.New(`(?:password|passwd|passphrase|passcode|pwd|(?:^|[^a-z])pass|` + strings.Join(lowerAll(cjkPasswordNames), "|") + `)s?$`),
+		lazyre.New(`(?:(?:api|access|secret|account|master|license|auth|signing|encryption|instrumentation|subscription)[-_ ]?key|` +
+			`(?:client|app|api|shared|webhook|jwt|auth|consumer)[-_ ]?secret|(?:access|api|auth|bearer|bot|refresh)[-_ ]?token|credential|` +
+			`api[ ]?(?:密钥|密鑰|秘钥|秘鑰|金钥|金鑰|キー|키)|アクセスキー|访问令牌|存取權杖|アクセストークン)s?$`),
+		lazyre.New(`(?:token|令牌|权杖|權杖|トークン|토큰)s?$`),
+		lazyre.New(`(?:secret|key|` + strings.Join(lowerAll(cjkKeyNames), "|") + `)s?$`),
+	}
+}
+
+// labelKindOf tells a label in English by its last letter. It says of each
+// name what the labels' patterns do.
+func TestLabelKindIsItsPatterns(t *testing.T) {
+	kinds := []labelKind{password, oneKey, anyToken, anyKey}
+	patterns := labelPatterns()
+	byPattern := func(name string) labelKind {
+		cut := max(0, len(name)-48)
+		for cut < len(name) && !utf8.RuneStart(name[cut]) {
+			cut++
+		}
+		name = lowerASCII(name[cut:])
+		for i, re := range patterns {
+			if re.MatchString(name) {
+				return kinds[i]
+			}
+		}
+		return noLabel
+	}
+	few := []string{"", "s", "ss", "bypass", "by pass", "pas", "é pass", "\xffpass", "compass", "api-_key", "api__key", "password key"}
+	n := map[labelKind]int{}
+	seen := map[string]bool{}
+	check := func(name string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		want := byPattern(name)
+		if n[want]++; labelKindOf(name) != want {
+			t.Fatalf("labelKindOf(%q) = %d, want %d", name, labelKindOf(name), want)
+		}
+	}
+	phrases := 0
+	for _, re := range patterns { // some 18,000 in all: each as it is, and some in every way
+		for i, x := range labelPhrases(re.String()) {
+			if phrases++; i%20 == 0 {
+				few = append(few, x)
+			}
+			for _, name := range []string{x, x + "s", "x" + x, "my " + strings.ToUpper(x), x + "x"} {
+				check(name)
+			}
+		}
+	}
+	if phrases < 10000 {
+		t.Errorf("only %d phrases", phrases)
+	}
+	for _, x := range few {
+		for _, before := range []string{"", "x", "my ", "9", "my_", "é", strings.Repeat("a", 44), strings.Repeat("é ", 20)} {
+			for _, after := range []string{"", "s", "ss", "S", "x", " ", "密钥", "d"} {
+				check(before + x + after)
+				check(strings.ToUpper(before+x) + after)
+			}
+		}
+		for i := range x { // and each of its ends and beginnings
+			check(x[:i])
+			check(x[i:])
+		}
+	}
+	ends := 0
+	for _, s := range spotTexts(t) {
+		for i := 1; i < len(s) && i < 4<<10; i++ { // the names in real texts: where a word ends
+			if !alnumByte(s[i-1]) || alnumByte(s[i]) {
+				continue
+			}
+			if ends++; ends%7 == 0 {
+				check(s[max(0, i-28):i]) // the longest labels are among the phrases
+			}
+		}
+	}
+	for _, k := range append(kinds, noLabel) {
+		if n[k] < 100 {
+			t.Errorf("only %d names of kind %d", n[k], k)
+		}
+	}
+}
+
 // endsInLabel is asked before the patterns that read a label, to spare a
 // text's code and cells them, so it may never turn away what they'd find: a
 // word added to one of them needs its end in labelEnds or cjkLabels.
 func TestEndsInLabelMissesNone(t *testing.T) {
 	n := 0
-	for _, re := range []*lazyre.RE{passLabelRe, keyLabelRe, tokenLabelRe, bareLabelRe, copulaRe} {
+	for _, re := range append(labelPatterns(), copulaRe) {
 		for _, name := range labelPhrases(re.String()) {
 			for _, name := range []string{name, strings.ToUpper(name), "the " + name + " is", name + " set to"} {
 				if labelKindOf(name) == noLabel && !copulaRe.MatchString(name) {

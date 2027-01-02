@@ -113,7 +113,7 @@ var moreRules = []rule{
 	{kind: "SERIAL", cat: "serial", said: true, anyGroup: true, bound: alnum + "-", ok: serialOK,
 		re: lazyre.New(`(?i:\bserial[ \t_-]?(?:number|num|no\.?|#)?|\bs/n|\bsn)(?:[ \t]*\([^)\n]{1,20}\))?["']?[ \t]*[:#=：][ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})` +
 			`|(?:序列号|序列號|シリアル番号|(?i:seriennummer))[ \t]*[:：=]?[ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})`),
-		fold: []string{"serial", "s/n", "sn", "序列", "シリアル", "seriennummer"}, back: 8, ahead: 80},
+		fold: []string{"serial", "s/n", "sn", "序列", "シリアル", "seriennummer"}, back: 8, ahead: 80, starts: serialStarts},
 
 	{kind: "USCC", cat: "uscc", re: usccText, bound: tokenCh, ok: usccOK,
 		fold: []string{"统一社会信用代码", "統一社會信用代碼", "unified", "uscc"}, back: 8, ahead: 96},
@@ -298,6 +298,19 @@ func macOK(v string) bool {
 		return false
 	}
 	return strings.ContainsAny(l, "abcdef")
+}
+
+// serialStarts is whether the SERIAL rule can match from one of its words on,
+// s[at:end]: isn't and snapshot have an sn no number follows.
+func serialStarts(s string, from, at, end int) bool {
+	if s[at] >= 0x80 || end-at == len("seriennummer") {
+		return true // these can follow a letter
+	}
+	if at > from && (alnumByte(s[at-1]) || s[at-1] == '_') || end == len(s) {
+		return false
+	}
+	c := s[end]
+	return c >= 0x80 || strings.IndexByte(" \t_-#(\"':=nN", c) >= 0
 }
 
 func serialOK(v string) bool {
