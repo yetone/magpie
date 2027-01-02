@@ -41,7 +41,7 @@ func TestTeleAgentDiscoversAccountsAndFindsTheirIDs(t *testing.T) {
 		t.Fatalf("accounts: %+v", all)
 	}
 	for _, a := range all {
-		if a.ListsFor() != teleAgentID || a.Icon != "generic" || len(a.UA) != 0 || !a.Detected() || a.About().Description == "" {
+		if a.ListsFor() != teleAgentID || a.Icon != "teleagent-color" || len(a.UA) != 0 || !a.Detected() || a.About().Description == "" {
 			t.Errorf("%s: catalog %q icon %q UA %v detected %v about %+v", a.ID, a.ListsFor(), a.Icon, a.UA, a.Detected(), a.About())
 		}
 	}

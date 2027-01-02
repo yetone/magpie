@@ -88,7 +88,10 @@ func sessionReadsTo(w io.Writer, args []string) error {
 	on := args[0] == "on"
 	var all *bool
 	agents := map[string]bool{}
-	known := agentNames()
+	known := map[string]bool{}
+	for _, a := range agent.All() {
+		known[a.ID] = true
+	}
 	for _, a := range args[1:] {
 		if a == "all" {
 			all = &on
@@ -101,7 +104,7 @@ func sessionReadsTo(w io.Writer, args []string) error {
 		if strings.HasPrefix(a, "-") {
 			return fmt.Errorf("%s", sessionReadsUsage)
 		}
-		if _, ok := known[a]; !ok && !slices.Contains(sessions.Found(), a) {
+		if !known[a] && !slices.Contains(sessions.Found(), a) {
 			return fmt.Errorf("unknown agent %q (magpie sessions read lists them)\n%s", a, sessionReadsUsage)
 		}
 		agents[a] = on
@@ -283,9 +286,17 @@ func resolve(kind, typed string, have []string) (string, error) {
 	return "", fmt.Errorf("no %s %q; there are: %s", kind, typed, strings.Join(have, ", "))
 }
 
+// agentNames are the names a session's agent is shown by: every agent's, and
+// those of the apps whose sessions are read under an id no agent has
+// (TeleAgent's, whose agents are one for each of its accounts; CatPaw,
+// Raft), which were shown as the id (Xiao-Chenguang, #11681).
 func agentNames() map[string]string {
+	all := agent.All()
 	names := map[string]string{}
-	for _, a := range agent.All() {
+	for _, a := range agent.ClientsIn(all) {
+		names[a.ID] = a.SharedName()
+	}
+	for _, a := range all {
 		names[a.ID] = a.SharedName()
 	}
 	return names

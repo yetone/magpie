@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -142,5 +143,54 @@ func TestSessionsReadAllIncludesAbsentSavedAgents(t *testing.T) {
 	}
 	if sr = settings.Load().SessionReads; sr.All || !sr.Reads("claude") {
 		t.Fatalf("SetReads(&false, nil) changed more than All: %+v", sr)
+	}
+}
+
+// An agent whose sessions are read under an id no agent in the list has is
+// shown by its name too, not by the id (Xiao-Chenguang, #11681, on a real
+// TeleAgent: its agents are one for each account, so `sessions read` and the
+// session list said "teleagent"). Every agent Found can give is looked at.
+func TestSessionsReadNamesEveryAgent(t *testing.T) {
+	sessionsHome(t)
+	src, err := os.ReadFile(filepath.Join("..", "sessions", "access.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(src), "\nfunc Found() []string {")
+	if !ok {
+		t.Fatal("sessions.Found isn't in access.go any more")
+	}
+	body, _, _ = strings.Cut(body, "\n}\n")
+	ids := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\badd\("([a-z-]+)"`).FindAllStringSubmatch(body, -1) {
+		ids[m[1]] = true
+	}
+	// the three this is about, and enough of the others that the pattern
+	// still reads the function
+	for _, id := range []string{"teleagent", "catpaw", "raft", "claude", "codex"} {
+		if !ids[id] {
+			t.Fatalf("%s isn't among the agents read from sessions.Found: %v", id, ids)
+		}
+	}
+	names := agentNames()
+	for id := range ids {
+		if names[id] == "" {
+			t.Errorf("%s has no name, so its sessions are listed by the id", id)
+		}
+	}
+
+	if err := settings.SetSessionReads(func(*settings.SessionReads) *settings.SessionReads {
+		return &settings.SessionReads{Asked: true, Agents: map[string]bool{"teleagent": true}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := sessionReadsTo(&b, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, b.String(), "on   TeleAgent (teleagent)")
+	// a client magpie only knows by name has no sessions to read
+	if err := sessionReadsTo(&b, []string{"on", "curl"}); err == nil || !strings.Contains(err.Error(), "usage: magpie sessions read") {
+		t.Errorf("read on curl: %v, want the usage", err)
 	}
 }

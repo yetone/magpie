@@ -383,7 +383,7 @@ var others = []*Agent{
 	{ID: "catpaw", Name: "CatPaw", Icon: "catpaw"},
 	// TeleAgent sessions can be present without a discoverable config account;
 	// per-account agents use teleagent#uid while this names their shared source.
-	{ID: "teleagent", Name: "TeleAgent", Icon: "generic"},
+	{ID: "teleagent", Name: "TeleAgent", Icon: "teleagent-color"},
 	// Proval (seoes/proval) is a code-review server the user points at a
 	// model provider in its own web dashboard, kept in its database, so
 	// there is no config magpie can write. Its model calls go out with the

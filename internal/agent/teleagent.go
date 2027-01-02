@@ -50,7 +50,7 @@ func teleAgentAgentsAt(home, cfg string) []*Agent {
 		}
 		dir := filepath.Dir(path)
 		id := teleAgentID + "#" + uid
-		a := openCodeOn(here(home), path, teleAgentID, "TeleAgent · "+uid, "generic", "", dir, "", nil)
+		a := openCodeOn(here(home), path, teleAgentID, "TeleAgent · "+uid, "teleagent-color", "", dir, "", nil)
 		a.ID = id
 		a.Description = "Multi-account AI agent with per-user JSONC configuration."
 		teleAgentWrap(a)
