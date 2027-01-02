@@ -653,14 +653,17 @@ func reopenBundle(ctx context.Context, a *Agent, bundle, exe string) error {
 
 // appQuitDone runs once agent id's app has quit and before it opens
 // again: the Codex app's projects are carried to its other accounts then,
-// while it can't write over them (provider.CodexAppClosed), and
-// OpenMausBot's bots are moved to magpie's engine as it is now
-// (ombMoveBots). A var so
-// tests don't touch the state file.
+// while it can't write over them (provider.CodexAppClosed), Claude
+// Desktop's two lists of sessions are made the same, when that is on
+// (desktopSessionsQuit), and OpenMausBot's bots are moved to magpie's
+// engine as it is now (ombMoveBots). A var so tests don't touch the state
+// file.
 var appQuitDone = func(id string) {
 	switch id {
 	case "codex":
 		provider.CodexAppClosed()
+	case "claude-desktop":
+		desktopSessionsQuit()
 	case "openmausbot": // its bots' choices, which it writes back while it runs (openmausbot_bots.go)
 		home, _ := homes()
 		o := openMausBot(home)

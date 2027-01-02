@@ -616,6 +616,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CodexAsyncCompact, in.CodexAsyncCompactPercent = cur.CodexAsyncCompact, cur.CodexAsyncCompactPercent
 	// Claude Desktop's list, set in its row on the Agents page
 	in.DesktopLongest = cur.DesktopLongest
+	// and whether its sessions are listed the same on and off magpie
+	in.DesktopSessions = cur.DesktopSessions
 	// and whether it runs in a folder of its own, set there too (#5671)
 	in.DesktopIsolated = cur.DesktopIsolated
 	// and whether its Code tab has a Claude Code folder of its own (#6459)

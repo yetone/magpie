@@ -1548,6 +1548,11 @@ type Settings struct {
 	// "[1m]", and adds none to one whose id has it. Off, as before, it shows
 	// both, the plain one compacting at Claude Code's 200K.
 	DesktopLongest bool `json:"desktopLongest,omitempty"`
+	// DesktopSessions keeps the sessions Claude Desktop's Code tab lists the
+	// same signed in with Anthropic and on magpie (#12126): magpie writes
+	// Desktop's own list on the side that is closed
+	// (agent.KeepDesktopSessions). macOS only.
+	DesktopSessions bool `json:"desktopSessions,omitempty"`
 	// DesktopIsolated runs Claude Desktop on magpie in a folder of its own
 	// (#5671): magpie's 3p mode goes into
 	// ~/Library/Application Support/Claude-Magpie-3p instead of Claude and
@@ -2848,7 +2853,8 @@ func (s Settings) Compact() int {
 // place and whether it was maximised, the proxy (and plugin downloads'), the gateway's port, whether it
 // is shared on the local network and the addresses let in to it, whether
 // the pages are drawn on the GPU (GPURendering), the
-// address Claude Desktop is pointed at (DesktopGateway), what
+// address Claude Desktop is pointed at (DesktopGateway), whether its
+// lists of sessions are kept the same (DesktopSessions), what
 // its MCP router says of itself, what this magpie is called (Name), the Dock, whether a plain open shows the window (OpenInTray), gateway mode, whether WSL is
 // looked in, whether agents' sign-ins are read, when allowances are read, the terminal app a session resumes
 // in, the quick panel's shortcut, the names and icons given to clients
@@ -2891,7 +2897,8 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.NoAccountDiscovery = cur.NoAccountDiscovery
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
 	s.Tunnels, s.LocalKey = cur.Tunnels, cur.LocalKey
-	s.DesktopGateway = cur.DesktopGateway // an address of this computer
+	s.DesktopGateway = cur.DesktopGateway   // an address of this computer
+	s.DesktopSessions = cur.DesktopSessions // writes this computer's Desktop's lists, asked for here alone
 	s.RouterNote, s.RouterAllTools, s.RouterNoCode = cur.RouterNote, cur.RouterAllTools, cur.RouterNoCode
 	s.MCPTelemetry = cur.MCPTelemetry
 	s.Name = cur.Name // what this magpie is called

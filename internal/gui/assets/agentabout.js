@@ -119,6 +119,8 @@ window.agentAboutPanel = function (a) {
     kv(t("Import link"), line(importButton(a)));
   }
   window.agentAboutRows(a, kv, line);
+  // Claude Desktop's sessions, kept the same while it is off magpie too
+  window.deskSessions?.(a, kv); // desktopsessions.js
   return box;
 };
 

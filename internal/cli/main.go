@@ -817,6 +817,9 @@ func run(args []string) error {
 	// ran Desktop from the user's Claude.app, which then wouldn't open
 	// beside it (baranwang on X)
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepClaudeMagpieCurrent)
+	// and the sessions Claude Desktop lists the same on and off magpie,
+	// for a user who turned that on (#12126)
+	gateway.WhileServing = append(gateway.WhileServing, agent.KeepDesktopSessions)
 	// and every agent's own telemetry off while Settings › Privacy & Security says so,
 	// an agent found since too
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepTelemetryAllOff)

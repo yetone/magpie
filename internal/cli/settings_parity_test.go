@@ -420,6 +420,8 @@ var notYet = map[string]string{
 	"POST /api/settings/desktop-isolated":        A,  // api.go; `magpie claude-desktop launcher`, an agent's form this check can't read
 	"POST /api/settings/desktop-isolated-claude": A,  // api.go; `magpie claude-desktop launcher claude-dir`, an agent's form this check can't read
 	"POST /api/settings/desktop-longest":         S2, // api.go
+	"POST /api/settings/desktop-sessions":        S2, // api.go: Claude Desktop's sessions listed the same on and off magpie
+	"POST /api/settings/desktop-sessions/undo":   S2, // api.go: and what magpie wrote in its lists taken back
 	"POST /api/settings/disabled-models":         S2, // api.go
 	"POST /api/settings/full-context":            S2, // api.go
 	"POST /api/settings/github-token":            S2, // api.go

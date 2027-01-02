@@ -11,6 +11,7 @@ import "./agentmask.js";
 import "./agentspeed.js";
 import "./agentsuffix.js";
 import "./agentwindow.js";
+import "./desktopsessions.js";
 import "./hermesrows.js";
 import "./kimisub.js";
 import "./menucap.js";

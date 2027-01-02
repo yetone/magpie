@@ -7273,8 +7273,8 @@ a.link.ag-site:focus-visible { outline: 1.5px solid var(--accent); outline-offse
 .ag-menu-cap > .ag-dot { margin-top: calc(0.8em - 3px); }
 .ag-menu-cap > span:last-child { flex: 1; min-width: 0; }
 /* Claude Desktop's "largest window only" switch (#1272): its words beside it, the hint after them */
-.ag-longest, .ag-isolated, .ag-iso-claude { cursor: pointer; }
-.ag-longest-say, .ag-isolated-say, .ag-iso-claude-say { color: var(--fg-2); }
+.ag-longest, .ag-isolated, .ag-iso-claude, .ag-sessions { cursor: pointer; }
+.ag-longest-say, .ag-isolated-say, .ag-iso-claude-say, .ag-sessions-say { color: var(--fg-2); }
 /* every fold advFold makes (Advanced, an editor's More endpoints) is a
    macOS disclosure on a line of its own above what it folds: a block,
    whatever else its classes meet (billion-context's took the toolbar's

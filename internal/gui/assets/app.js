@@ -2432,7 +2432,9 @@ function connectPanel(a, { fields, fieldBtn }) {
   } else if (menuFromList(a)) window.agentMenuRows?.(a, kv, line); // agentabout.js
   else if (AIR_KINDS.has(kindOf(a))) kv(t("In {agent}", { agent: a.name }), ...airSaid(a, line));
   // Claude Magpie.app (#5671), macOS only
-  if (a.id === "claude-desktop" && a.isolated) kv(t("Separate app"), desktopIsolatedLine(a.isolated), ...(a.isolated.on ? [isoLazy("desktopIsolatedMore", a.isolated)] : []));
+  if (a.isolated) kv(t("Separate app"), desktopIsolatedLine(a.isolated), ...(a.isolated.on ? [isoLazy("desktopIsolatedMore", a.isolated)] : []));
+  // its sessions listed the same on and off magpie (desktopsessions.js)
+  window.deskSessions?.(a, kv);
   // Hermes's other profiles and its side tasks' models, drawn by
   // hermesrows.js, which Details imports before it first opens
   if (a.fields.some(hermesBot)) window.hermesRows?.(a, kv, line, fieldBtn);
