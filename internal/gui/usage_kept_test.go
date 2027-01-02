@@ -19,6 +19,8 @@ import (
 // (?asked=1&all=1) reads, and a page with a period set reads as it did.
 func TestUsageKeptAsksNoVendor(t *testing.T) {
 	sandboxHome(t)
+	provider.PlanQuotas(t.Context()) // as a test before this one: no plan, kept for a minute
+	sandboxHome(t)                   // a home of its own, asked about anew
 	var asked atomic.Int32
 	old := http.DefaultClient.Transport
 	http.DefaultClient.Transport = upstreamFake(func(r *http.Request) (*http.Response, error) {

@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -50,7 +51,19 @@ func sandboxHome(t *testing.T) string {
 	// The GUI keeps stats by day range across sessions.Reset (#11527).
 	forgetStats()
 	t.Cleanup(forgetStats)
+	// Nor are the plans' windows a test before read this home's: with no
+	// plan there, none was asked about here for a minute, and a key read
+	// there had its card here before it was asked about.
+	forgetCards()
+	t.Cleanup(forgetCards)
 	return h
+}
+
+// forgetCards has the plans' cards asked about again, and the readings
+// kept on disk read from the home a test has set.
+func forgetCards() {
+	provider.ForgetPlanQuotas()
+	provider.ForgetKeptCardsForTest()
 }
 
 // The Settings page's Export and Import carry the library, and leave it
