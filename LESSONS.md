@@ -1329,6 +1329,14 @@ Two habits from them:
   margin over a 3s hook meant to show two accounts listed side by side
   (#8420); 8df38f7ee has the hooks wait for each other and write down
   whether they met, red with the listing made serial by hand.
+- 01-02: TestCleanVersionWhileNPMIsSilent (12-24) checked that npm was
+  asked for the version, but the ask goes out on its own goroutine and
+  is cancelled once the install returns, and the test's grace was 10ms.
+  On macOS CI at 288191aabd the branch's tarball came first and the ask
+  was never sent (job 164865977886). A 100ms sleep before the ask made
+  it red 3 of 3 with CI's message; 1785cae515 holds the tarball until
+  the fake npm has the ask. A check on what a goroutine does waits until
+  it has done it, not until the call that started it returns.
 
 **What a started process's reader goes by is set before the process
 starts, not after the call that started it returns.**
