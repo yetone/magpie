@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -321,16 +322,26 @@ func TestCleanVersionWhileNPMIsSilent(t *testing.T) {
 				}
 			}
 			var asked atomic.Bool
+			askedNow, once := make(chan struct{}), sync.Once{}
 			npmSays(t, func(w http.ResponseWriter, r *http.Request) bool {
 				if r.URL.EscapedPath() == manifest {
 					asked.Store(true)
+					once.Do(func() { close(askedNow) })
 				}
 				return c.npm(w, r)
 			})
 			npmGraceFor(t, c.grace)
 			fakeDist(t, map[string][]string{distOnly: {"0.1.285", "0.1.286"}}, c.tamper)
-			if c.stuck {
+			// the one Bun installs from is the one asked, and of the version
+			wantAsked := c.spec == spec && c.mirror == nil
+			switch {
+			case c.stuck:
 				stuckTarballs(t)
+			case wantAsked:
+				// The ask goes out on its own goroutine and ends with the
+				// install. The branch's tarball comes once npm has it, so a
+				// busy machine's late ask isn't read as none.
+				tarballsAfter(t, askedNow)
 			}
 			var flagged []string
 			if c.flagged {
@@ -358,9 +369,8 @@ func TestCleanVersionWhileNPMIsSilent(t *testing.T) {
 			} else if !slices.Equal(adds, []string{c.spec}) {
 				t.Errorf("bun was asked to add %q, want %q as npm has it", adds, c.spec)
 			}
-			// the one Bun installs from is the one asked, and of the version
-			if want := c.spec == spec && c.mirror == nil; asked.Load() != want {
-				t.Errorf("npm was asked for the version: %v, want %v", asked.Load(), want)
+			if asked.Load() != wantAsked {
+				t.Errorf("npm was asked for the version: %v, want %v", asked.Load(), wantAsked)
 			}
 		})
 	}
@@ -368,7 +378,11 @@ func TestCleanVersionWhileNPMIsSilent(t *testing.T) {
 
 // stuckTarballs is the dist branch as it is, but for its tarballs, which
 // never come.
-func stuckTarballs(t *testing.T) {
+func stuckTarballs(t *testing.T) { t.Helper(); tarballsAfter(t, nil) }
+
+// tarballsAfter is the dist branch as it is, but for its tarballs, which
+// come once ready is closed (never, for nil).
+func tarballsAfter(t *testing.T, ready <-chan struct{}) {
 	t.Helper()
 	to, err := url.Parse(distBase)
 	if err != nil {
@@ -384,6 +398,8 @@ func stuckTarballs(t *testing.T) {
 		select {
 		case <-r.Context().Done():
 		case <-over:
+		case <-ready:
+			pass.ServeHTTP(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
