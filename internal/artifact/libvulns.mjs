@@ -1,13 +1,17 @@
-// Asks OSV (https://osv.dev) whether a JavaScript library magpie ships has a
-// published advisory, and fails when one has. govulncheck reads Go only:
-// lodash 4.17.21 and PapaParse 5.5.2 went to pages for weeks after theirs
-// were out. Run by .github/workflows/vuln.yml each day:
+// Asks OSV (https://osv.dev) whether a JavaScript library magpie ships, the
+// Bun it runs plugins with or the Docker image's uv has a published
+// advisory, and nodejs.org whether the image's Node has had a security
+// release since, and fails when one has. govulncheck reads Go only: lodash
+// 4.17.21 and PapaParse 5.5.2 went to pages for weeks after theirs were
+// out, and the image kept Node 24.22.3 for weeks after 24.24.0's sixteen.
+// Run by .github/workflows/vuln.yml each day:
 //
 //	node internal/artifact/libvulns.mjs
 //
 // To mend a red one, take the version it is fixed in (the npm package's own
 // minified file, gzipped into libs/, and its version in libs.go and
-// THIRD_PARTY_LICENSES.txt). ACCEPTED is for an advisory magpie can't meet.
+// THIRD_PARTY_LICENSES.txt), or the one in bun.go (with bunSums) or the
+// Dockerfile. ACCEPTED is for an advisory magpie can't meet.
 import fs from "node:fs"
 import path from "node:path"
 import zlib from "node:zlib"
@@ -49,7 +53,7 @@ const one = (what, text, re) => {
 
 function shipped() {
   const out = new Map()
-  const add = (name, version, where) => out.set(`${name}@${version}`, { name, version, where })
+  const add = (name, version, where, ecosystem = "npm") => out.set(`${ecosystem} ${name}@${version}`, { name, version, where, ecosystem })
   const meta = read("internal/artifact/libs.go").match(/var bundledLibMeta = [^\n]*\n([\s\S]*?)\n}/)?.[1] ?? ""
   const rows = [...meta.matchAll(/^\t"?([\w.-]+)"?:\s+\{"([\d.]+)"/gm)]
   if (rows.length !== meta.split("\n").length) throw new Error(`libs.go: ${rows.length} of ${meta.split("\n").length} libraries read`)
@@ -62,14 +66,16 @@ function shipped() {
   add("temml", one("Temml", read("internal/gui/assets/vendor/temml/temml.min.js"), /version:"(\d+\.\d+\.\d+)"/g), "the window")
   for (const [at, p] of Object.entries(JSON.parse(read("site/package-lock.json")).packages))
     if (at) add(p.name ?? at.split("node_modules/").pop(), p.version, "site")
+  add("bun", one("Bun", read("internal/plugin/bun.go"), /^const BunVersion = "(\d+\.\d+\.\d+)"/gm), "plugins")
+  add("uv", one("uv", read("Dockerfile"), /^FROM ghcr\.io\/astral-sh\/uv:(\d+\.\d+\.\d+) /gm), "the Docker image", "PyPI")
   return [...out.values()]
 }
 
-async function osv(url, body) {
+async function ask(url, body) {
   for (let n = 1; ; n++) {
     try {
-      const r = await fetch("https://api.osv.dev/v1/" + url, { ...(body && { method: "POST", body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
-      if (!r.ok) throw new Error(`osv.dev: HTTP ${r.status}`)
+      const r = await fetch(url, { ...(body && { method: "POST", body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) })
+      if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`)
       return await r.json()
     } catch (e) {
       if (n === 3) throw e
@@ -78,11 +84,26 @@ async function osv(url, body) {
   }
 }
 
+const osv = (url, body) => ask("https://api.osv.dev/v1/" + url, body)
+
+// OSV has no Node; nodejs.org marks each release that mends one
+async function nodeBehind() {
+  const have = one("Node", read("Dockerfile"), /^FROM node:(\d+\.\d+\.\d+)-/gm)
+  const all = await ask("https://nodejs.org/dist/index.json")
+  const at = all.findIndex((r) => r.version === "v" + have)
+  if (at < 0) throw new Error(`nodejs.org doesn't list Node ${have}`)
+  const line = have.split(".")[0]
+  // newest first
+  const fix = all.slice(0, at).find((r) => r.security && r.version.startsWith(`v${line}.`))
+  if (fix) console.log(`node ${have} (the Docker image): ${fix.version} of ${fix.date} is a security release`)
+  return fix ? 1 : 0
+}
+
 const libs = shipped()
-const { results } = await osv("querybatch", { queries: libs.map(({ name, version }) => ({ package: { name, ecosystem: "npm" }, version })) })
+const { results } = await osv("querybatch", { queries: libs.map(({ name, version, ecosystem }) => ({ package: { name, ecosystem }, version })) })
 if (results?.length !== libs.length) throw new Error(`osv.dev answered ${results?.length} of ${libs.length}`)
 const met = new Set()
-let bad = 0
+let bad = await nodeBehind()
 for (const [i, { name, version, where }] of libs.entries())
   for (const { id } of results[i].vulns ?? []) {
     if (ACCEPTED[id]?.[0] === name) {
@@ -95,5 +116,5 @@ for (const [i, { name, version, where }] of libs.entries())
     console.log(`${name} ${version} (${where}): ${id} ${d.summary ?? ""}; fixed in ${[...new Set(fixed)].join(", ") || "no version yet"}`)
   }
 for (const id of Object.keys(ACCEPTED)) if (!met.has(id)) console.log(`${id} is no longer met: take it out of ACCEPTED`)
-console.log(`${libs.length} libraries asked about, ${bad} advisories to mend, ${met.size} accepted`)
+console.log(`${libs.length} libraries and Node asked about, ${bad} to mend, ${met.size} accepted`)
 if (bad) process.exitCode = 1

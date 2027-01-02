@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 go build -tags nogui,grpcnotrace -trimpath \
 # mcp_npx.go), and uvx. Node is the official build, taken from the image
 # of the same Debian release as the one below; uv's static binaries
 # download the Python a uvx server needs into the volume the first time.
-FROM node:24.22.3-trixie-slim AS node
+FROM node:24.24.0-trixie-slim AS node
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
 
 # Debian, not distroless: a subscription's CLI is installed with its

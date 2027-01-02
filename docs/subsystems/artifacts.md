@@ -2234,7 +2234,8 @@ so in one line, there only.
     `Pele 1.13.0`, `Marked 15.0.12`) and SIL OFL fonts (`Inter`, `DM Sans`, `Space Grotesk`),
     design conventions, and working zero-CDN interactive starter studios.
     `internal/artifact/libvulns.mjs` asks OSV each day whether one of them has a
-    published advisory (`.github/workflows/vuln.yml`).
+    published advisory (`.github/workflows/vuln.yml`), and the same of the
+    plugins' Bun and the Docker image's uv and Node.
   - Server-side `.jsx`/`.tsx`/`.ts` transpilation (`internal/artifact/jsx.go`,
     powered by embedded Sucrase inside in-process `moejs` with SHA-256 caching)
     compiles supporting `.jsx`/`.tsx`/`.ts` files on serve and auto-wraps

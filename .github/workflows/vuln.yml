@@ -1,8 +1,9 @@
 name: Vulnerabilities
 
 # The Go toolchain and the modules magpie is built with, against Go's
-# vulnerability database, and the JavaScript libraries it ships, against
-# OSV's (internal/artifact/libvulns.mjs says how to mend that one): red
+# vulnerability database, and the JavaScript libraries it ships, its Bun
+# and the Docker image's Node and uv, against OSV's and nodejs.org's
+# (internal/artifact/libvulns.mjs says how to mend that one): red
 # when magpie's code reaches something with a published advisory. Releases
 # were built with Go 1.26.8 and x/net v0.56.0 for two months after #3208
 # named eleven such advisories (41 by the time they were raised), and no
@@ -19,7 +20,7 @@ on:
     - cron: '23 1 * * *'
   push:
     branches: [main]
-    paths: [go.mod, go.sum, internal/artifact/libs.go, internal/artifact/libvulns.mjs, site/package-lock.json, .github/workflows/vuln.yml]
+    paths: [go.mod, go.sum, internal/artifact/libs.go, internal/artifact/libvulns.mjs, internal/plugin/bun.go, Dockerfile, site/package-lock.json, .github/workflows/vuln.yml]
   workflow_dispatch:
 
 permissions:
