@@ -2690,6 +2690,17 @@ standards since 10-18, widened to a worktree and its logs. See
   not finished at push", the third day (12-02, 12-04) a run left for
   after the push wrote no result anywhere. A new lesson is first
   checked against this list: the 12-02 entry restated this rule.
+  On 01-02 three security fixes, two marked Urgent, were pushed and
+  tagged with their own package "still going": a6fc2dade7
+  (internal/gateway), 2450dfc9f9 (internal/agent, library, provider)
+  and df0faa27b3 (internal/agent, v0.1.8267).
+  df0faa27b3 quoted the key in every launch line and ran the launch,
+  agy, Cursor and key tests by name. TestWSLAgyPick, in the same
+  package, pinned the unquoted line and was red on main until
+  931db161e4, when the author's whole run ended. An Urgent trailer
+  doesn't make a package's run optional: it is minutes, and a test
+  named for another thing (TestWSL*) that pins the changed text is
+  found by grepping the tests for that text, not by its name.
 - **One full suite runs on a machine at a time** (10-16, 10-17, 11-16).
   On 11-16 64c426158 ran the GUI suite on mica beside another session's
   full suite, was pushed with it still running, and named its 90 reds by
