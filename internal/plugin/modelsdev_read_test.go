@@ -12,11 +12,11 @@ import (
 // TestHostParsesOnlyItsProvidersOfModelsDev: host.js read the whole
 // models.dev catalog (~7 MB) into objects at every start, and again for
 // each provider asked of that it hadn't kept, to take a few providers'
-// entries. It finds those by their bytes and parses nothing else, in the
-// catalog magpie is built with; each entry is what a whole parse gives. A
-// catalog written another way is still read, one half written is unknown,
-// and a provider the catalog hasn't is known to be missing without another
-// read.
+// entries. It finds those by their bytes, a piece of the catalog at a time,
+// and parses nothing else, in the catalog magpie is built with; each entry
+// is what a whole parse gives, wherever a piece ends. A catalog written
+// another way is still read, one half written is unknown, and a provider
+// the catalog hasn't is known to be missing without another read.
 func TestHostParsesOnlyItsProvidersOfModelsDev(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -46,14 +46,28 @@ assert.ok(start >= 0 && end > start, 'production section exists')
 const [path, bundled] = process.argv.slice(1)
 const whole = require('node:zlib').gunzipSync(realFs.readFileSync(bundled))
 const all = JSON.parse(whole.toString('utf8'))
-let reads = 0, parsed = 0
-const fs = { ...realFs, readFileSync: (...a) => { reads++; return realFs.readFileSync(...a) } }
+let reads = 0, wholes = 0, parsed = 0, most = 0, short = Infinity
+const fs = {
+  ...realFs,
+  openSync: (...a) => { reads++; return realFs.openSync(...a) },
+  readFileSync: (...a) => { wholes++; return realFs.readFileSync(...a) },
+  // a read may give fewer bytes than asked for
+  readSync: (fd, b, at, n, from) => { most = Math.max(most, b.length); return realFs.readSync(fd, b, at, Math.min(n, short), from) },
+}
 const json = { parse: (s) => { parsed += s.length; return JSON.parse(s) } }
-const host = () => {
+const host = (piece, again) => {
   const signIns = new Map()
+  let js = source.slice(start, end)
+  if (piece) {
+    for (const [name, n] of [['PIECE', piece], ['AGAIN', again]]) {
+      const was = js
+      js = js.replace(new RegExp('const CATALOG_' + name + ' = .*'), 'const CATALOG_' + name + ' = ' + n)
+      assert.notEqual(js, was, name)
+    }
+  }
   const context = vm.createContext({ fs, modelsDevPath: path, auths: () => signIns, Buffer, JSON: json })
-  vm.runInContext(source.slice(start, end), context)
-  return { signIns, run: (code) => vm.runInContext(code, context), mdev: (id) => (reads = parsed = 0, context.mdev(id)) }
+  vm.runInContext(js, context)
+  return { signIns, run: (code) => vm.runInContext(code, context), mdev: (id) => (reads = wholes = parsed = most = 0, context.mdev(id)) }
 }
 const same = (got, want, what) => assert.equal(JSON.stringify(got), JSON.stringify(want), what)
 let at = Date.now() - 3600e3
@@ -64,7 +78,7 @@ write(whole)
 const ids = Object.keys(all)
 assert.ok(ids.length > 100 && ids.includes('openai'), 'the bundled catalog is models.dev')
 let h = host()
-same([...h.run('catalogAt(fs.readFileSync(modelsDevPath)).keys()')], ids, 'the providers found')
+same([...h.run('const fd = fs.openSync(modelsDevPath); const found = catalogAt(fd); fs.closeSync(fd); found.keys()')], ids, 'the providers found')
 for (const id of ids) same(h.mdev(id)[id], all[id], id)
 
 // a start parses its own providers' entries and no more, in one read
@@ -74,7 +88,9 @@ h.signIns.set('not-in-the-catalog', {})
 const md = h.mdev()
 same(md, { openai: all.openai }, 'the entries kept')
 assert.equal(reads, 1)
+assert.equal(wholes, 0, 'the catalog is read whole')
 assert.ok(parsed > 0 && parsed < whole.length / 20, 'parsed ' + parsed + ' of ' + whole.length + ' bytes')
+assert.ok(most > 0 && most < whole.length / 20, 'held ' + most + ' of ' + whole.length + ' bytes at once')
 // asked again: nothing is read
 assert.equal(h.mdev(), md)
 assert.equal(h.mdev('openai'), md)
@@ -90,8 +106,21 @@ assert.equal(h.mdev('nobody'), md)
 assert.ok(!('nobody' in md))
 assert.equal(reads, 0, 'a provider the catalog has not is looked for in the file again')
 
-// the file written again: read again, the new entries
+// wherever a piece ends, and however few bytes a read gives
 const entry = (id, more) => ({ id, env: ['K'], npm: 'n', name: 'N', models: { m: { id: 'm', name: 'M' } }, ...more })
+const few = { first: entry('first'), openai: entry('openai', { name: 'Ä}"{' }), 'a-much-longer-id': entry('a-much-longer-id', { doc: 'x'.repeat(150) }), last: entry('last') }
+write(JSON.stringify(few))
+for (let piece = 65; piece < 800; piece++) {
+  short = piece % 3 ? Infinity : piece % 50 + 1
+  const g = host(piece, 64)
+  same(g.mdev('openai').openai, few.openai, 'in pieces of ' + piece)
+  assert.equal(wholes, 0, 'not found in pieces of ' + piece)
+  same([...g.run('modelsDevIds.keys()')], Object.keys(few), 'the providers in pieces of ' + piece)
+  for (const id of Object.keys(few)) same(g.mdev(id)[id], few[id], id + ' in pieces of ' + piece)
+}
+short = Infinity
+
+// the file written again: read again, the new entries
 write(JSON.stringify({ openai: entry('openai'), nobody: entry('nobody') }))
 same(h.mdev(), { openai: entry('openai'), nobody: entry('nobody') }, 'the catalog written again')
 assert.equal(reads, 1)
