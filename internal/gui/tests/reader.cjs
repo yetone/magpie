@@ -52,7 +52,8 @@ async function reach(page, locator) {
     const b = e.getBoundingClientRect(), v = view.getBoundingClientRect();
     const sticky = [...view.querySelectorAll("*")].filter((n) => {
       const r = n.getBoundingClientRect();
-      return getComputedStyle(n).position === "sticky" && r.top <= v.top + 1 && r.bottom > v.top;
+      // a held head stops under the view's top padding, 3px (--ring-room)
+      return getComputedStyle(n).position === "sticky" && r.top <= v.top + 4 && r.bottom > v.top;
     });
     const top = Math.max(v.top, ...sticky.map((n) => n.getBoundingClientRect().bottom));
     const x = b.left + b.width / 2, y = b.top + b.height / 2;

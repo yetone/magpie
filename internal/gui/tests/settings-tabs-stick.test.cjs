@@ -108,13 +108,20 @@ const focusables = (v, head) => [...document.querySelector(v).querySelectorAll("
 async function tabOut(page, v, head, where) {
   const box = await page.locator(v).boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // wheeled by just what brings the nearest control above it, one that fits,
+  // under the head's middle: steps of 13px met one only by luck, and met none
+  // once the head was held 2px lower
   let i = -1;
-  for (let k = 0; k < 60 && i < 1; k++) {
-    if (k) { await page.mouse.wheel(0, -13); await page.waitForTimeout(60); }
-    i = await page.evaluate(([v, head, f]) => {
+  for (let k = 0; k < 10 && i < 1; k++) {
+    const at = await page.evaluate(([v, head, f]) => {
       const h = document.querySelector(v).querySelector(head).getBoundingClientRect();
-      return eval(f)(v, head).findIndex((e) => { const r = e.getBoundingClientRect(); return r.top > h.top && r.bottom < h.bottom - 1; });
+      const rs = eval(f)(v, head).map((e) => e.getBoundingClientRect());
+      const under = rs.findIndex((r) => r.top > h.top && r.bottom < h.bottom - 1);
+      const off = rs.slice(1).filter((r) => r.height < h.height - 3).map((r) => (r.top + r.bottom - h.top - h.bottom) / 2).filter((d) => d < 0);
+      return { under, by: off.length ? Math.round(Math.max(...off)) : 0 };
     }, [v, head, focusables.toString()]);
+    i = at.under;
+    if (i < 1 && at.by) { await page.mouse.wheel(0, at.by); await page.waitForTimeout(200); }
   }
   assert.ok(i >= 1, `${where}: a control under the head to reach`);
   await page.waitForTimeout(300);
@@ -200,7 +207,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // each one under nothing, on a strip the rows don't show through
       await toFoot(page, set);
       const at = await headAt(page, set, ".set-head");
-      assert.ok(at.gap >= -0.5 && at.gap <= 1, `the tabs at the top of the view: ${at.gap}`);
+      // held under the view's top padding, the 3px a focus ring takes
+      assert.ok(at.gap >= 2.5 && at.gap <= 3.5, `the tabs at the top of the view: ${at.gap}`);
       assert.ok(at.controls >= 9, `every tab and the search box seen: ${at.controls}`);
       assert.ok(at.under, "nothing over the tabs or the search box");
       const s = await strip(page, `${set} .set-head`);
@@ -218,7 +226,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.locator("#setPage-general").isVisible(), "General shown");
       assert.equal(await page.locator("#setPage-about").isVisible(), false, "About hidden");
       const after = await headAt(page, set, ".set-head");
-      assert.ok(after.gap >= -0.5 && after.gap <= 1, `the tabs still at the top: ${after.gap}`);
+      assert.ok(after.gap >= 2.5 && after.gap <= 3.5, `the tabs still at the top: ${after.gap}`);
 
       // the Library's tabs, the same way (they stayed already: .lib-head)
       const libv = "#view-library";

@@ -185,7 +185,6 @@
   background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
 }
-body.window .msk-onebar { top: -2px; }
 body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px -16px; }
 .msk-back { display: inline-flex; align-items: center; gap: 2px; margin-left: -4px; }
 .msk-crumb { color: var(--faint); }

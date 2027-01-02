@@ -4653,6 +4653,17 @@ at 1100px and 420px (the head's two rows) on Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS` and
 `WIDTHS` narrow a run.
 
+`held-head-ring.test.cjs` checks that a page's head held at the top while
+the page scrolls keeps the whole focus ring of each control in it (the
+owner: the Providers search's was cut at its top). Each head is wheeled to
+where it is held and every control in it that draws a ring is focused and
+measured against the view's edge: the Agents, Settings, groups, Library and
+Plugins toolbars with the tabs across the top, and the Providers list's, the
+add sheet's, the gallery's and an open masked request's in both layouts. At
+1100px and 420px on Chromium and WebKit. `focus-ring-room.test.cjs` reads
+every page unscrolled. `MAGPIE_ASSETS` selects older assets to see it fail,
+`BROWSER` narrows a run, `RING_SHOTS` is a folder for pictures.
+
 `plugin-check.test.cjs` checks the skill check on the Plugins page (gandli
 on X). On Installed, a plugin whose package warns has the check's tag on
 its row and the reminder over the list once, a clean one has neither, and

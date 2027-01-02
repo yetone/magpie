@@ -562,7 +562,6 @@ body.side-nav #view-groups .rt-gacts.afloat > .rt-gfilter { flex: 0 1 220px; wid
 /* a narrow window has no room in its bar: the toolbar stays at the top of
    the page, frosted once the groups pass under it */
 body:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child { position: sticky; top: 0; z-index: 5; }
-body.window:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child { top: -2px; }
 body:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: 0; right: 0; border-radius: 0 0 13px 13px;
@@ -1097,7 +1096,7 @@ body.panel .rt-found { border-radius: 10px; }
    stay in sight over the groups being picked, under the held toolbar in a
    narrow window */
 #view-groups .rt-gsel { position: sticky; top: 0; z-index: 4; background: var(--card); box-shadow: 0 1px 0 var(--line-2); }
-body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 4px); }
+body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 6px); }
 .rt-group.rt-gpick { cursor: default; }
 .rt-group.rt-gpick.on { background: var(--card-2); }
 /* picking, a narrow list's row is its box, its logos and its words, a
@@ -1159,7 +1158,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
    ground meets the toolbar's frost */
 .rt-gedit { --ged-pt: 16px; --ged-px: 18px; }
 .rt-gedit > .ehead { position: sticky; top: calc(var(--ged-pt) - 1.5px - var(--ring-room)); z-index: 2; }
-body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 26px) + 4px + var(--ged-pt) - 1.5px); }
+body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 26px) + 6px + var(--ged-pt) - 1.5px); }
 .rt-gedit > .ehead.stuck::before {
   content: ""; position: absolute; z-index: -1;
   top: calc(1.5px - var(--ged-pt)); bottom: 0; left: calc(1.5px - var(--ged-px)); right: calc(1.5px - var(--ged-px));
@@ -1834,7 +1833,6 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
    toggles .stuck once scrolled, fading in the frosted band across the view's
    padding without ever causing horizontal overflow */
 #view-gallery .rt-gal-head { position: sticky; top: 0; z-index: 5; }
-body.window #view-gallery .rt-gal-head { top: -2px; }
 #view-gallery .rt-gal-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: calc(-1 * (var(--gal-pt, 3px) + 4px)); bottom: -6px;

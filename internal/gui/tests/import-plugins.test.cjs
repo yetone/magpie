@@ -122,7 +122,7 @@ async function settingsAt(t, engine, width, lang, theme) {
     const view = document.querySelector("#view-settings"), v = view.getBoundingClientRect();
     return Math.max(v.top, ...[...view.querySelectorAll("*")].filter((n) => {
       const r = n.getBoundingClientRect();
-      return getComputedStyle(n).position === "sticky" && r.top <= v.top + 1 && r.bottom > v.top;
+      return getComputedStyle(n).position === "sticky" && r.top <= v.top + 4 && r.bottom > v.top;
     }).map((n) => n.getBoundingClientRect().bottom));
   });
   // the button as high as it goes, the form above it out of sight
