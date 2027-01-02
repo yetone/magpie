@@ -360,9 +360,11 @@ window.keySpendFill = function (row, p, k) {
       const h = k.capHeld, back = h.back ? Date.parse(h.back) : 0;
       // the cap holds its paid models alone: OpenCode Go's free ones,
       // which no window counts, still go to it (xzhih on X, #7773)
-      // or the models chosen for it alone (h.stops, qzcn2 on X)
+      // or the models chosen for it alone (h.stops, qzcn2 on X), or a
+      // window's own (h.some: OpenRouter's free models, #12243)
       const several = p.keyList?.filter((x) => x.on).length > 1;
       const n = h.stops ? capHeldNote({ pace: h.pace, name: winWord(h.window || ""), used: h.used, cap: h.cap, back, some: h.stops, stops: h.stops }, h.cap, several, "", 0, p)
+        : h.some ? capHeldNote({ pace: h.pace, name: winWord(h.some), used: h.used, cap: h.cap, back, some: [winWord(h.some)] }, h.cap, several, "")
         : h.pace ? capHeldNote({ pace: 1, name: winWord(h.window), used: h.used, cap: h.cap, back, all: !h.free?.length, some: [t("Paid models")] }, h.cap, several, "")
         : h.free?.length ? el("span", "using acap-held", back ? t("Paid models at its cap · back {in}", { in: untilText(back) }) : t("Paid models at its cap"))
         : capHeldNote({ used: h.used, cap: h.cap, back, all: true, some: [] }, h.cap, several, "");
@@ -371,7 +373,7 @@ window.keySpendFill = function (row, p, k) {
       cl.append(n);
       const at = afterMain();
       at ? at.after(cl) : row.append(cl);
-      if (!h.free?.length && !h.stops) row.classList.add("resting");
+      if (!h.free?.length && !h.stops && !h.some) row.classList.add("resting");
     }
   }
   const line = keySpendLine(k);

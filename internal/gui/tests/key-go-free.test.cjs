@@ -6,6 +6,8 @@
 // names the free ones in its title, and isn't dimmed; a key whose models
 // rest alone has a line for each, with Try now on a rest and none on a
 // notice, and isn't dimmed either. A key held whole is shown as before.
+// An OpenRouter key whose free models alone are at its cap says so,
+// undimmed (coeo91 on Discord, #12243).
 // At a phone's width the rows stay inside the window. In every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -19,7 +21,7 @@ const fresh = () => ({
   id: "go", name: "OpenCode Go", icon: "generic", chat: "https://opencode.ai/zen/go/v1", responses: "", anthropic: "", catalog: "",
   models: [{ id: "glm-5.3", name: "GLM-5.3", on: true }, { id: "hy4-flash-free", name: "Hy4 Flash Free", on: true }], agents: [], fallback: [], headers: {},
   key: { set: true, masked: "sk-…one" },
-  accountCaps: { k1: 50, k3: 50 },
+  accountCaps: { k1: 50, k3: 50, k4: 95 },
   keyList: [
     { id: "k1", name: "Main", masked: "sk-…one", on: true, usageCap: true, capHeld: { used: 80, cap: 50, back: later(3), free: ["hy4-flash-free"] } },
     { id: "k2", name: "Team", masked: "sk-…two", on: true, usageCap: true, rests: [
@@ -27,6 +29,8 @@ const fresh = () => ({
       { why: "quota", status: 429, until: later(5), key: "go#k2/kimi-k3", model: "kimi-k3", notice: true, error: "usage limit reached", at: later(-1) },
     ] },
     { id: "k3", name: "Spare", masked: "sk-…three", on: true, usageCap: true, capHeld: { used: 80, cap: 50, back: later(3) } },
+    // OpenRouter's free requests a day, which its free models alone use up
+    { id: "k4", name: "Router", masked: "sk-…four", on: true, usageCap: true, capHeld: { used: 98, cap: 95, back: later(3), some: "Free models" } },
   ],
   balanceToken: { takes: false, set: false }, proxy: "",
 });
@@ -57,11 +61,11 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { paid: "Paid models at its cap · back ", held: "At its cap · back ", free: "free models still use this key", other: "this key's other models are used as before", tryNow: "Try now" },
-  zh: { paid: "付费模型已达上限 · ", held: "已达上限 · ", free: "免费模型仍使用此密钥", other: "这个密钥的其他模型照常使用", tryNow: "立即重试" },
-  "zh-TW": { paid: "付費模型已達上限 · ", held: "已達上限 · ", free: "免費模型仍使用此金鑰", other: "這個金鑰的其他模型照常使用", tryNow: "立即重試" },
-  ja: { paid: "有料モデルは上限に到達 · ", held: "上限に到達 · ", free: "無料モデルは引き続きこのキーを使います", other: "このキーの他のモデルはそのまま使います", tryNow: "今すぐ試す" },
-  de: { paid: "Bezahlte Modelle am Limit · wieder ", held: "Am Limit · wieder ", free: "kostenlosen Modelle nutzen diesen Schlüssel weiter", other: "die übrigen Modelle dieses Schlüssels werden wie gewohnt genutzt", tryNow: "Jetzt versuchen" },
+  en: { some: "Free models at its cap · back ", paid: "Paid models at its cap · back ", held: "At its cap · back ", free: "free models still use this key", other: "this key's other models are used as before", tryNow: "Try now" },
+  zh: { some: "免费模型已达上限 · ", paid: "付费模型已达上限 · ", held: "已达上限 · ", free: "免费模型仍使用此密钥", other: "这个密钥的其他模型照常使用", tryNow: "立即重试" },
+  "zh-TW": { some: "免費模型已達上限 · ", paid: "付費模型已達上限 · ", held: "已達上限 · ", free: "免費模型仍使用此金鑰", other: "這個金鑰的其他模型照常使用", tryNow: "立即重試" },
+  ja: { some: "無料モデルが上限に到達 · ", paid: "有料モデルは上限に到達 · ", held: "上限に到達 · ", free: "無料モデルは引き続きこのキーを使います", other: "このキーの他のモデルはそのまま使います", tryNow: "今すぐ試す" },
+  de: { some: "Kostenlose Modelle am Limit · wieder ", paid: "Bezahlte Modelle am Limit · wieder ", held: "Am Limit · wieder ", free: "kostenlosen Modelle nutzen diesen Schlüssel weiter", other: "die übrigen Modelle dieses Schlüssels werden wie gewohnt genutzt", tryNow: "Jetzt versuchen" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -114,6 +118,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const whole = row("k3").locator(".key-cap-line");
         assert((await whole.textContent()).startsWith(w.held), await whole.textContent());
         assert.equal(await dimmed("k3"), true, "a key held whole isn't dimmed");
+
+        // k4: its free models alone are at the cap (#12243)
+        const some = row("k4").locator(".key-cap-line");
+        assert.equal(await some.count(), 1);
+        assert((await some.textContent()).startsWith(w.some), await some.textContent());
+        assert((await some.locator("span").first().getAttribute("title")).includes("98"));
+        assert.equal(await dimmed("k4"), false, "a key whose paid models go on is dimmed");
 
         const over = await page.evaluate(() => [...document.querySelectorAll(".editor .accts .acc, .editor .key-rest-line")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
         assert.equal(over, 0, "a key's row past the window's edge");

@@ -130,13 +130,16 @@ type UnreadFile struct {
 // the pace Window is kept to (cap_pace.go): Cap is then the share of
 // it free to use so far, and Back when more is free than was used. With
 // Stops the key isn't held: its caps stop chosen models only, and those are
-// at one (KeyCapStops).
+// at one (KeyCapStops). With Some it isn't either: the window of that name,
+// which counts some models only, is at its cap, and those models alone are
+// held (KeyCapFree: an OpenRouter key's free ones, #12243).
 type KeyCapState struct {
 	Used  float64   `json:"used"`
 	Cap   float64   `json:"cap"`
 	Back  time.Time `json:"back,omitzero"`
 	Free  []string  `json:"free,omitempty"`
 	Stops []string  `json:"stops,omitempty"`
+	Some  string    `json:"some,omitempty"`
 
 	Pace   bool   `json:"pace,omitempty"`
 	Window string `json:"window,omitempty"`

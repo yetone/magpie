@@ -928,6 +928,11 @@ func withCappedWindows(src []QuotaWindow) []QuotaWindow {
 		// before (allowanceOf), and at no other
 		w.OwnCap = w.Aside && !w.Unlimited && !w.Text && w.Model == "" && !pool
 		w.Capped = w.Capped || w.OwnCap
+		if openRouterFreeWindow(w) {
+			// routing doesn't set this one aside (openRouterFreeOnly):
+			// the key's own cap holds its free models too
+			w.CapsSome, w.OwnCap = true, false
+		}
 		if w.Capped {
 			w.CapID = WindowCapID(w.Name)
 		}

@@ -1807,6 +1807,8 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 				if h.Pace {
 					out.KeyList[i].CapHeld.Window = h.Window
 				}
+			} else if h := p.KeyCapFree(ka, now, keyAllowance); h != nil {
+				out.KeyList[i].CapHeld = &provider.KeyCapState{Used: h.Used, Cap: h.Cap, Back: h.Back, Some: h.Window, Pace: h.Pace}
 			}
 		}
 	}

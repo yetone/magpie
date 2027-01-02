@@ -1316,13 +1316,23 @@ purchased credits less usage) and, once that is read, a *Free models*
 window from `/api/v1/key` asked with the same key
 (`free_model_daily_requests`: the requests to `:free` models today against
 the account's limit, 50 or 1000 a UTC day; #4599, leon38998 on Discord).
-It counts requests, runs a day, starts again at 00:00 UTC and is `Aside`:
-using it up stops the free models only, and routing doesn't read it
-(`readsKeyWindows`). A failed or unparsable `/key` leaves the balance with
-no window, never a zero. A balance in a currency is never taken for a
+It counts requests, runs a day, starts again at 00:00 UTC and is `Aside`
+on the card: using it up stops the free models only. Routing reads it for
+those models (`openRouterFreeOnly`; coeo91 on Discord, #12243): the key
+takes a usage cap as an account does, and at the cap, or with the day's
+requests used up, a model whose id ends in `:free` goes to the next key
+until 00:00 UTC while the key's paid models go on. Routing asks `/key`
+alone, a minute apart at most while the key is in use, so up to a minute
+of requests can go past the cap. The key's row says *Free models at its
+cap* and isn't dimmed (`Provider.KeyCapFree`, `KeyCapState.Some`). A key
+read at the user's own Balance URL takes no cap (`openRouterFreeKey`). A
+failed or unparsable `/key` leaves the balance with no window, never a
+zero, and routing with what it knew. A balance in a currency is never taken for a
 window counted in requests (`BalanceRepeated`, `balanceRepeated` in
 plugins/usage/page.js): $0.00 beside 50 of 50 used stays on the card.
 [`readOpenRouterFreeDaily`, `balanceWindowsOf`](../../internal/provider/balance.go),
+[`openrouter_free.go`](../../internal/provider/openrouter_free.go),
+`TestOpenRouterKeyCapHoldsItsFreeModels`, `TestOpenRouterFreeCapMovesFreeModelsAlone`,
 `TestOpenRouterFreeModelsDailyWindow`, `TestReadOpenRouterFreeDaily`,
 [balance-repeated.test.cjs](../../internal/gui/tests/balance-repeated.test.cjs).
 

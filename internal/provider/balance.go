@@ -722,7 +722,7 @@ func readOpenRouterFreeDaily(b []byte, now time.Time) (QuotaWindow, bool) {
 	used = max(0, used)
 	reset := now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 	return QuotaWindow{
-		Name:     "Free models",
+		Name:     openRouterFreeDaily,
 		Span:     24 * time.Hour,
 		Used:     min(100, used/limit*100),
 		Amount:   used,
@@ -2239,15 +2239,8 @@ func balanceWindowsOf(ctx context.Context, p Provider, src balanceSource, b []by
 	if src.url != openRouterCredits || p.BalanceURL != "" {
 		return nil
 	}
-	b, err := balanceAsk(ctx, p, src, openRouterKey, http.MethodGet)
-	if err != nil {
-		return nil
-	}
-	w, ok := readOpenRouterFreeDaily(b, time.Now())
-	if !ok {
-		return nil
-	}
-	return []QuotaWindow{w}
+	ws, _ := openRouterFreeWindows(ctx, p)
+	return ws
 }
 
 // vercelCreditsURL is Vercel AI Gateway's credits, its Token Pass with them.
@@ -2649,7 +2642,10 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 				// for a key routing weighs by its balance: one weighed by its
 				// plan (a Step Plan key) keeps the plan's windows
 				// its own card just read, never this card's none
-				if !keyWindowsOfPlan(j.p) {
+				// (nor an OpenRouter key's free models' requests a day, read
+				// beside its credits: none told here may be a read that
+				// failed, so what routing knows stands)
+				if !keyWindowsOfPlan(j.p) && (len(ws) > 0 || !openRouterFreeKey(j.p)) {
 					noteKeyAllowance(j.p, ws, now)
 				}
 			}

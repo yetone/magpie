@@ -78,6 +78,11 @@ func readsKeyWindows(p Provider) bool {
 	if clineKeyCard(p) {
 		return true
 	}
+	// an OpenRouter key's free models' requests a day, which its card has
+	// shown since #4599 while no cap could hold them (#12243)
+	if openRouterFreeKey(p) {
+		return true
+	}
 	return accountPlanOf(p) != ""
 }
 
@@ -326,6 +331,11 @@ func keyWindows(ctx context.Context, p Provider) (keyReading, error) {
 		}
 		return r, nil
 	}
+	if openRouterFreeKey(q) {
+		// its /key alone: the credits are the card's to ask (KeyBalances)
+		r.ws, err = openRouterFreeWindows(ctx, q)
+		return r, err
+	}
 	var parts []BalancePart
 	r.balance, parts, r.split, r.ws, _, _, err = balanceRead(ctx, q)
 	r.parts = cardParts(parts)
@@ -427,6 +437,9 @@ func keyAllowanceRead(p Provider, q SubscriptionQuota, now time.Time, keep bool)
 func (p *Provider) paidOnly(ws []QuotaWindow) []QuotaWindow {
 	if len(ws) > 0 && clineKeyCard(*p) {
 		return clinePassOnly(ws)
+	}
+	if len(ws) > 0 && openRouterFreeKey(*p) {
+		return openRouterFreeOnly(ws)
 	}
 	if len(ws) == 0 || !p.atOpenCodeGo() {
 		return ws
