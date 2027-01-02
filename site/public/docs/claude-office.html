@@ -178,7 +178,7 @@
       <li><b>Connect Claude for Microsoft 365 on the <span class="ui">Agents</span> page</b>magpie makes a gateway key for it and lets the add-in's page reach the gateway with a key.</li>
       <li><b>Choose Cloud provider or gateway › Gateway in the add-in's sign-in</b>Paste the address and the key from the row's <span class="ui">Copy address</span> and <span class="ui">Copy key</span>.</li>
     </ol>
-    <p>The address is the gateway's own, with no <code>/v1</code> after it. The key is listed with your other gateway keys, where you can limit it or turn it off. The page is listed under <span class="ui">Web pages</span> in <span class="ui">Settings › Network and sharing</span>; without a gateway key it is refused, as every web page is.</p>
+    <p>The address is the gateway's own, with no <code>/v1</code> after it. The key is listed with your other gateway keys, where you can limit it or turn it off. It is for models only: with it, none of your MCP servers can be used. The page is listed under <span class="ui">Web pages</span> in <span class="ui">Settings › Network and sharing</span>; without a gateway key it is refused, as every web page is.</p>
     <h2 id="mac"><a class="anchor" href="#mac">Office on a Mac</a></h2>
     <p>On a Mac, Office shows the add-in in WebKit, which doesn't let an https page reach an http address, not even <code>http://127.0.0.1</code>. Turn on <span class="ui">HTTPS</span> in <span class="ui">Settings › Network and sharing</span>, then <span class="ui">Trust on this computer</span> under it. Until both are on, the row says so instead of giving an address.</p>
     <h2 id="windows"><a class="anchor" href="#windows">Office on Windows</a></h2>

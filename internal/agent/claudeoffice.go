@@ -67,6 +67,8 @@ type claudeOfficeState struct {
 	Key string `json:"key,omitempty"`
 	// Page: the add-in's origin was added by this entry, not by the user
 	Page bool `json:"page,omitempty"`
+	// Held: the key was held to models once (claudeOfficeHold)
+	Held bool `json:"held,omitempty"`
 }
 
 // claudeOfficeFile has a folder of its own, as Infinitary's has: the
@@ -115,6 +117,7 @@ func claudeOffice(home string) *Agent {
 		ChosenIn:    claudeOfficeChosen,
 		Left:        claudeOfficeLeft,
 		ListOnly:    true,
+		Sync:        claudeOfficeSync,
 		ListsModels: true, // it asks /v1/models at each sign-in and pane
 		Fields: []Field{{
 			Key: "provider", Label: "provider", Wire: true,
@@ -151,8 +154,41 @@ func claudeOfficeOn() error {
 			return err
 		}
 	}
+	if !st.Held {
+		if err := claudeOfficeHold(st.Key); err != nil {
+			return err
+		}
+		st.Held = true
+	}
 	st.On = true
 	return claudeOfficeWrite(st)
+}
+
+// claudeOfficeSync holds a key made before keys were (claudeOfficeHold),
+// at magpie's next start: a Connect of one connected already writes nothing.
+func claudeOfficeSync() error {
+	st, err := claudeOfficeRead()
+	if err != nil || !st.On || st.Held {
+		return err
+	}
+	return claudeOfficeOn()
+}
+
+// claudeOfficeHold holds the add-in's key to models: a web page keeps it,
+// and the add-in asks for models alone, so it reaches no MCP server of the
+// user's (access.NoMCP). Done once, before the row gives the key out; MCP
+// servers the user picked for it on the Gateway page stay, then and after.
+func claudeOfficeHold(id string) error {
+	keys, err := access.List()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
+	if i < 0 || len(keys[i].MCP) > 0 {
+		return nil
+	}
+	_, err = access.Update("mcp-key", access.Change{Key: id, MCP: []string{access.NoMCP}})
+	return err
 }
 
 // claudeOfficeFirst makes the add-in's key and lets its page in, each

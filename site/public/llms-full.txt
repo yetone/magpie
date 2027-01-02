@@ -8198,7 +8198,7 @@ Claude for Microsoft 365 is Anthropic's add-in for Excel, Word, PowerPoint and O
 2. **Connect Claude for Microsoft 365 on the Agents page.** magpie makes a gateway key for it and lets the add-in's page reach the gateway with a key.
 3. **Choose Cloud provider or gateway › Gateway in the add-in's sign-in.** Paste the address and the key from the row's Copy address and Copy key.
 
-The address is the gateway's own, with no `/v1` after it. The key is listed with your other gateway keys, where you can limit it or turn it off. The page is listed under Web pages in Settings › Network and sharing; without a gateway key it is refused, as every web page is.
+The address is the gateway's own, with no `/v1` after it. The key is listed with your other gateway keys, where you can limit it or turn it off. It is for models only: with it, none of your MCP servers can be used. The page is listed under Web pages in Settings › Network and sharing; without a gateway key it is refused, as every web page is.
 
 ## Office on a Mac
 

@@ -178,7 +178,7 @@
       <li><b><span class="ui">エージェント</span> ページで Claude for Microsoft 365 を接続</b>magpie がゲートウェイキーを作り、アドインのページがキー付きでゲートウェイに届くようにします。</li>
       <li><b>アドインのサインイン画面で Cloud provider or gateway › Gateway を選ぶ</b>行の <span class="ui">アドレスをコピー</span> と <span class="ui">キーをコピー</span> で、アドレスとキーを貼り付けます。</li>
     </ol>
-    <p>アドレスはゲートウェイそのもので、後ろに <code>/v1</code> は付けません。キーはほかのゲートウェイキーと一緒に並び、上限を付けたりオフにしたりできます。アドインのページは <span class="ui">設定 › ネットワークと共有</span> の <span class="ui">Web ページ</span> に並びます。ほかの Web ページと同じく、ゲートウェイキーがなければ拒否されます。</p>
+    <p>アドレスはゲートウェイそのもので、後ろに <code>/v1</code> は付けません。キーはほかのゲートウェイキーと一緒に並び、上限を付けたりオフにしたりできます。このキーで使えるのはモデルだけで、MCP サーバーは使えません。アドインのページは <span class="ui">設定 › ネットワークと共有</span> の <span class="ui">Web ページ</span> に並びます。ほかの Web ページと同じく、ゲートウェイキーがなければ拒否されます。</p>
     <h2 id="mac"><a class="anchor" href="#mac">Mac の Office</a></h2>
     <p>Mac の Office はアドインを WebKit で表示します。WebKit は https のページから http のアドレスへの接続を許さず、<code>http://127.0.0.1</code> も例外ではありません。<span class="ui">設定 › ネットワークと共有</span> で <span class="ui">HTTPS</span> をオンにし、その下の <span class="ui">このコンピュータで信頼</span> もオンにしてください。両方がオンになるまで、行はアドレスの代わりにそのことを知らせます。</p>
     <h2 id="windows"><a class="anchor" href="#windows">Windows の Office</a></h2>

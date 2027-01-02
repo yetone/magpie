@@ -97,11 +97,19 @@ func writeStateJSON(rw http.ResponseWriter, s stateJSON) ([32]byte, bool) {
 	both := io.MultiWriter(out, h)
 	_, _ = out.WriteString(`{"agents":[`)
 	h.Write([]byte(keptHead[:len(keptHead)-len("null")] + "["))
-	// each agent goes straight to rw and the sum, as Encode writes it
+	// each agent goes straight to rw and the sum, as Encode writes it; one
+	// that isn't kept as it is (keptAgent), to each alone
 	enc := json.NewEncoder(lineless{both})
 	for i := range agents {
 		if i > 0 {
 			_, _ = both.Write([]byte{','})
+		}
+		if !keepsAgent(&agents[i]) {
+			k := keptAgent(agents[i])
+			if json.NewEncoder(lineless{out}).Encode(&agents[i]) != nil || json.NewEncoder(lineless{h}).Encode(&k) != nil {
+				return [32]byte{}, false
+			}
+			continue
 		}
 		// a pointer, so a method on *T is used as it is in the slice
 		if enc.Encode(&agents[i]) != nil {

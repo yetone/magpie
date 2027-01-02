@@ -275,3 +275,69 @@ func TestClaudeOfficeUnreadFileMakesNoKey(t *testing.T) {
 		t.Errorf("its keys are %v, were %v", got, was)
 	}
 }
+
+// The add-in's key is kept by a web page that asks for models alone, so it
+// reaches no MCP server: from the first Connect, and a key made before that
+// was so from the next one. MCP servers the user picked for it stay, and
+// so does every server given back to it.
+func TestClaudeOfficeKeyIsForModelsOnly(t *testing.T) {
+	home := syncHome(t)
+	a := claudeOffice(home)
+	reach := func() []string {
+		t.Helper()
+		keys, err := access.List()
+		if err != nil || len(keys) != 1 {
+			t.Fatalf("its keys are %v, %v", keys, err)
+		}
+		return keys[0].MCP
+	}
+	pick := func(mcp ...string) {
+		t.Helper()
+		if _, err := access.Update("mcp-key", access.Change{Key: officeKeys(t)[0], MCP: mcp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unheld := func() {
+		t.Helper()
+		st, err := claudeOfficeRead()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Held = false
+		if err := claudeOfficeWrite(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync := func() {
+		t.Helper()
+		if _, err := a.SyncNow(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := []string{access.NoMCP}
+	if err := a.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reach(); !slices.Equal(got, none) {
+		t.Errorf("connected, its key reaches the MCP servers %q, want none", got)
+	}
+	// one made before its key was held
+	pick()
+	unheld()
+	sync()
+	if got := reach(); !slices.Equal(got, none) {
+		t.Errorf("a key made before reaches the MCP servers %q after a sync, want none", got)
+	}
+	// the user's own pick, in both
+	pick("files")
+	unheld()
+	sync()
+	if got := reach(); !slices.Equal(got, []string{"files"}) {
+		t.Errorf("the user's pick of MCP servers became %q", got)
+	}
+	pick()
+	sync()
+	if got := reach(); len(got) != 0 {
+		t.Errorf("every MCP server given back to its key, a sync made it %q", got)
+	}
+}

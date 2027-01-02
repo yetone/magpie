@@ -1,10 +1,13 @@
 package gui
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -24,7 +27,9 @@ import (
 //
 // What is kept leaves the settings out (they hold the GitHub token and the
 // LAN key): the last-known state is served with the settings as they are
-// now, so it never brings back one the user changed since.
+// now, so it never brings back one the user changed since. It leaves out
+// the key an app takes pasted in too (keptAgent): that row's Copy key is
+// there once the fresh state is in. The file is this user's alone to read.
 
 var lastState struct {
 	sync.Mutex
@@ -89,7 +94,48 @@ func keptFile(s stateJSON) stateFile {
 	s.Fetching = false
 	// and the magpie serving the gateway now, which the next start asks
 	s.GatewayOther = nil
+	// and each key an app takes pasted in
+	if slices.ContainsFunc(s.Agents, func(a agentJSON) bool { return !keepsAgent(&a) }) {
+		s.Agents = slices.Clone(s.Agents)
+		for i := range s.Agents {
+			s.Agents[i] = keptAgent(s.Agents[i])
+		}
+	}
 	return stateFile{Version: Version, State: s}
+}
+
+// keptAgent is what is kept of an agent's row: all of it but the gateway
+// key the user pastes into the app (chosenInJSON.Key).
+func keptAgent(a agentJSON) agentJSON {
+	if !keepsAgent(&a) {
+		c := *a.ChosenIn
+		c.Key = ""
+		a.ChosenIn = &c
+	}
+	return a
+}
+
+// keepsAgent reports whether a is kept as it is: keptAgent leaves it the
+// same.
+func keepsAgent(a *agentJSON) bool { return a.ChosenIn == nil || a.ChosenIn.Key == "" }
+
+// dropOldState removes the state another version kept, which this one
+// never draws: older ones' holds the keys keptAgent leaves out, in a file
+// every account on the computer could read.
+func dropOldState() {
+	p := lastStatePath()
+	f, err := os.Open(p)
+	if err != nil {
+		return
+	}
+	v, _ := json.Marshal(Version)
+	want := []byte(`{"version":` + string(v) + `,`)
+	head := make([]byte, len(want))
+	_, err = io.ReadFull(f, head)
+	f.Close()
+	if err != nil || !bytes.Equal(head, want) {
+		_ = os.Remove(p)
+	}
 }
 
 // keepStateSummed is keepState given sum, encodedSum(keptFile(s)), found
@@ -114,7 +160,8 @@ func keepStateSummed(s stateJSON, sum [32]byte) {
 	lastState.kept, lastState.sum = b, sum
 	p := lastStatePath()
 	if os.MkdirAll(filepath.Dir(p), 0o755) == nil {
-		_ = steady.WriteFile(p, b, 0o644)
+		// only this user's to read: it names their accounts and files
+		_ = steady.WriteFile(p, b, 0o600)
 	}
 }
 

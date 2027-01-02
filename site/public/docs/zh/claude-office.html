@@ -178,7 +178,7 @@
       <li><b>在 <span class="ui">Agent</span> 页接入 Claude for Microsoft 365</b>magpie 会为它建一个网关密钥，并允许加载项的网页带着密钥访问网关。</li>
       <li><b>在加载项的登录页选择 Cloud provider or gateway › Gateway</b>用这一行的 <span class="ui">复制地址</span> 和 <span class="ui">复制密钥</span>，把地址和密钥粘贴进去。</li>
     </ol>
-    <p>地址就是网关本身的地址，后面不要加 <code>/v1</code>。这个密钥和你其他的网关密钥列在一起，可以给它设限额，也可以停用。加载项的网页列在 <span class="ui">设置 › 网络与共享</span> 的 <span class="ui">网页</span> 里；和所有网页一样，不带网关密钥就会被拒绝。</p>
+    <p>地址就是网关本身的地址，后面不要加 <code>/v1</code>。这个密钥和你其他的网关密钥列在一起，可以给它设限额，也可以停用。它只能用来调用模型，用不了你的 MCP 服务器。加载项的网页列在 <span class="ui">设置 › 网络与共享</span> 的 <span class="ui">网页</span> 里；和所有网页一样，不带网关密钥就会被拒绝。</p>
     <h2 id="mac"><a class="anchor" href="#mac">Mac 版 Office</a></h2>
     <p>Mac 版 Office 用 WebKit 显示加载项，而 WebKit 不让 https 网页访问 http 地址，<code>http://127.0.0.1</code> 也不行。请在 <span class="ui">设置 › 网络与共享</span> 打开 <span class="ui">HTTPS</span>，再打开它下面的 <span class="ui">在本机信任</span>。两个都打开之前，这一行会提示你去打开，不会给出地址。</p>
     <h2 id="windows"><a class="anchor" href="#windows">Windows 版 Office</a></h2>
